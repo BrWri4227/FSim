@@ -45,7 +45,10 @@ jobs:
       - uses: actions/upload-artifact@v4
         with:
           name: FSim-mac
-          path: release/*.{dmg,zip}
+          # upload-artifact globs don't support {a,b} braces — one pattern per line.
+          path: |
+            release/*.dmg
+            release/*.zip
           if-no-files-found: error
 
   # ── Windows distributable build ─────────────────────────────────────────────
