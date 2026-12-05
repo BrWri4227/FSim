@@ -1,5 +1,4 @@
 import * as THREE from 'three'
-import { FA18Exterior } from './FA18Exterior'
 import { F15CExterior } from '../aircraftmodels/f15c/F15CExterior'
 import { F16CExterior } from '../aircraftmodels/f16c/F16CExterior'
 import { F22ARaptorExterior } from '../aircraftmodels/f22a-raptor/F22ARaptorExterior'
@@ -8,6 +7,8 @@ import { MiG29AExterior } from '../aircraftmodels/mig29a/MiG29AExterior'
 import { Su27Exterior } from '../aircraftmodels/su27/Su27Exterior'
 import { Su35SExterior } from '../aircraftmodels/su35s/Su35SExterior'
 import { Su57Exterior } from '../aircraftmodels/su57/Su57Exterior'
+import { ProceduralAirframe } from '../aircraftmodels/core/AirframeKit'
+import { FA18CExterior, FA18EExterior } from '../aircraftmodels/fa18/HornetFamily'
 
 // Per-aircraft procedural geometry. Fuselage nose points along local +X.
 // Aircraft.ts updateMesh applies a +90° Y quaternion bias to align with world -Z (NED North).
@@ -163,14 +164,6 @@ function addRadomeCap(
   return noseTipX + len
 }
 
-/** Pitot tube extending forward from the given X. */
-function addPitotAt(
-  g: THREE.Group, frontX: number,
-  len = 0.4, y = 0.10, z = 0.25
-): void {
-  addCylX(g, mm(0x999999), 0.016, 0.008, len, frontX + len / 2, y, z, 6)
-}
-
 /** Circular nozzle bell mounted at nacelle tail; returns exhaust X. */
 function addNozzleAt(
   g: THREE.Group, rearX: number, y: number, z: number,
@@ -178,45 +171,6 @@ function addNozzleAt(
 ): number {
   addCylX(g, mm(0x2a2a2a), radius, radius * 0.90, depth, rearX - depth / 2, y, z, 10)
   return rearX - depth
-}
-
-/** LEX pair blending from fuselage shoulders. */
-function addLexPair(
-  g: THREE.Group, m: THREE.Material,
-  fuseW: number, x: number, y: number,
-  len: number, height: number, depth: number,
-  sweepRz = 0.12
-): void {
-  const z = sideZ(fuseW, depth)
-  addBox(g, m, len, height, depth, x, y, z, 0, -sweepRz)
-  addBox(g, m, len, height, depth, x, y, -z, 0, sweepRz)
-}
-
-/** Side intake pair flush with fuselage. */
-function addSideIntakePair(
-  g: THREE.Group, m: THREE.Material,
-  fuseW: number, fuseH: number,
-  x: number, w: number, h: number, d: number,
-  bellyInset = 0.04
-): void {
-  const z = sideZ(fuseW, d)
-  const y = -fuseH / 2 + h / 2 + bellyInset
-  addBox(g, m, w, h, d, x, y, z)
-  addBox(g, m, w, h, d, x, y, -z)
-}
-
-/** Outward- or inward-canted vertical stabilizer rooted on fuselage top. */
-function addCantedVStab(
-  g: THREE.Group, m: THREE.Material,
-  x: number, fuseTopY: number, z: number,
-  w: number, h: number, d: number,
-  cantRad: number
-): void {
-  const mesh = new THREE.Mesh(new THREE.BoxGeometry(w, h, d), m)
-  mesh.position.set(x, fuseTopY + h / 2, z)
-  mesh.rotation.x = cantRad
-  mesh.castShadow = true
-  g.add(mesh)
 }
 
 /**
@@ -313,7 +267,8 @@ function placeNozzle(g: THREE.Group, positions: [number, number, number][]): voi
  * Wrap a v2 procedural exterior (nose along −Z) for the roster mesh convention.
  * Rotating −90° about Y maps −Z → +X so MESH_BIAS_QUAT orients the nose to NED North.
  */
-function buildV2Exterior(ext: THREE.Group, nozzles: [number, number, number][]): THREE.Group {
+function buildV2Exterior(ext: ProceduralAirframe): THREE.Group {
+  const nozzles = ext.nozzleAnchors
   const g = new THREE.Group()
   ext.rotation.y = -Math.PI / 2
   g.add(ext)
@@ -333,137 +288,20 @@ function buildV2Exterior(ext: THREE.Group, nozzles: [number, number, number][]):
   return g
 }
 
-// ── F-15C Eagle ─────────────────────────────────────────────────────────────
-function buildF15C(_nation: 'USA' | 'RUS'): THREE.Group {
-  return buildV2Exterior(
-    new F15CExterior({ landingGearDown: true }),
-    [[-0.78, 0.47, 4.55], [0.78, 0.47, 4.55]],
-  )
-}
-
-// ── F-16C Fighting Falcon ───────────────────────────────────────────────────
-function buildF16C(_nation: 'USA' | 'RUS'): THREE.Group {
-  return buildV2Exterior(new F16CExterior({ landingGearDown: true }), [[0, 0.62, 4.75]])
-}
-
-// ── F/A-18C Hornet ──────────────────────────────────────────────────────────
-function buildFA18C(_nation: 'USA' | 'RUS'): THREE.Group {
-  const g = new THREE.Group()
-  const C = 0x556677
-  const Cw = C - 0x0e0e0e
-  const Cd = C - 0x1a1a1a
-  const fm = bm(C), wm = bm(Cw), dm = bm(Cd)
-  const fLen = 9.5, fH = 1.0, fW = 1.25
-
-  addFuselage(g, fm, fLen, fH, fW)
-  const noseTip = addNoseCone(g, fm, 6.15, 2.8, 0.50)
-  addPitotAt(g, addRadomeCap(g, noseTip, 0.50))
-
-  addCanopy(g, 3.0, fH / 2 + 0.06, 0.48, 0.50)
-
-  addLexPair(g, bm(C - 0x08080a), fW, 1.8, -0.10, 4.2, 0.18, 1.4, 0.12)
-  addSideIntakePair(g, dm, fW, fH, 1.0, 2.0, 0.55, 0.65, 0.02)
-
-  const wingY = -0.28
-  addWing(g, wm, 1, 1.5, wingY, sideZ(fW, 0.10), 3.9, 1.6, 3.5, 0.95, 0.11)
-  addWing(g, wm, -1, 1.5, wingY, sideZ(fW, 0.10), 3.9, 1.6, 3.5, 0.95, 0.11)
-
-  const tailZ = sideZ(fW, 0.13)
-  addCantedVStab(g, wm, -3.6, fH / 2, tailZ, 2.0, 1.8, 0.13, 0.36)
-  addCantedVStab(g, wm, -3.6, fH / 2, -tailZ, 2.0, 1.8, 0.13, -0.36)
-
-  const stabZ = sideZ(fW, 2.2)
-  addBox(g, wm, 1.8, 0.10, 2.2, -4.2, wingY + 0.08, stabZ)
-  addBox(g, wm, 1.8, 0.10, 2.2, -4.2, wingY + 0.08, -stabZ)
-
-  const engZ = sideZ(fW, 0.65)
-  const nLen = 3.8, nCx = -3.0
-  addCylX(g, dm, 0.38, 0.46, nLen, nCx, -0.05, engZ, 12)
-  addCylX(g, dm, 0.38, 0.46, nLen, nCx, -0.05, -engZ, 12)
-  const exL = addNozzleAt(g, cylRearX(nCx, nLen), -0.05, engZ, 0.46, 0.26)
-  const exR = addNozzleAt(g, cylRearX(nCx, nLen), -0.05, -engZ, 0.46, 0.26)
-
-  addFlapsGroup(g, 0.0, 0.7, 1.9, 1.1, wingY)
-  addGearGroup(g, 3.5, 0.5, 0.9, -fH / 2, 0.5, 0.21)
-  placeNozzle(g, [[exL, -0.05, engZ], [exR, -0.05, -engZ]])
-  g.rotation.y = Math.PI / 2
-  return g
-}
-
-// ── F/A-18E Super Hornet (detailed procedural exterior) ──────────────────────
-function buildFA18E(_nation: 'USA' | 'RUS'): THREE.Group {
-  const g = new THREE.Group()
-
-  // FA18Exterior is authored nose-along-−Z. Every other builder here uses
-  // nose-along-+X so the shared MESH_BIAS_QUAT (+90° Y) rotates +X → world −Z
-  // (NED North). Rotating the exterior −90° about Y maps its −Z nose onto +X,
-  // making it behave identically: Ry(−90°)·(0,0,−1) = (1,0,0).
-  const ext = new FA18Exterior({ landingGearDown: true, showWeapons: false })
-  ext.rotation.y = -Math.PI / 2
-  g.add(ext)
-
-  // Reparent the gear parts into a hideable 'gear-group' so the existing
-  // retract animation (setGearAnimT / setGearVisible) works. They stay children
-  // of `ext`, so their local transforms are preserved by the move.
-  const gearGroup = new THREE.Group()
-  gearGroup.name = 'gear-group'
-  ext.add(gearGroup)
-  for (const child of [...ext.children]) {
-    if (child !== gearGroup && /Gear|Wheel/.test(child.name)) gearGroup.add(child)
-  }
-  gearGroup.visible = true
-
-  // Engine exhausts sit at model (±0.78, 0.55, 4.15); after the −90° Y wrap that
-  // maps to g-local (−4.15, 0.55, ±0.78) (model (x,y,z) → (−z, y, x)).
-  placeNozzle(g, [[-4.15, 0.55, 0.78], [-4.15, 0.55, -0.78]])
-
-  g.rotation.y = Math.PI / 2
-  return g
-}
-
-// ── MiG-29 Fulcrum ──────────────────────────────────────────────────────────
-function buildMiG29(_nation: 'USA' | 'RUS'): THREE.Group {
-  return buildV2Exterior(
-    new MiG29AExterior({ landingGearDown: true }),
-    [[-0.82, 0.4, 4.52], [0.82, 0.4, 4.52]],
-  )
-}
-
-// ── Su-27 Flanker ───────────────────────────────────────────────────────────
-function buildSu27(_nation: 'USA' | 'RUS'): THREE.Group {
-  return buildV2Exterior(
-    new Su27Exterior({ landingGearDown: true }),
-    [[-1.0, 0.3, 5.25], [1.0, 0.3, 5.25]],
-  )
-}
-
-// ── Su-35 Flanker-E ─────────────────────────────────────────────────────────
-function buildSu35(_nation: 'USA' | 'RUS'): THREE.Group {
-  return buildV2Exterior(
-    new Su35SExterior({ landingGearDown: true }),
-    [[-1.02, 0.29, 5.3], [1.02, 0.29, 5.3]],
-  )
-}
-
-// ── F-22A Raptor ────────────────────────────────────────────────────────────
-function buildF22(_nation: 'USA' | 'RUS'): THREE.Group {
-  return buildV2Exterior(
-    new F22ARaptorExterior({ landingGearDown: true }),
-    [[-0.72, 0.66, 4.82], [0.72, 0.66, 4.82]],
-  )
-}
-
-// ── F-35A Lightning II ─────────────────────────────────────────────────────
-function buildF35A(_nation: 'USA' | 'RUS'): THREE.Group {
-  return buildV2Exterior(new F35AExterior({ landingGearDown: true }), [[0, 0.61, 4.65]])
-}
-
-// ── Su-57 Felon ─────────────────────────────────────────────────────────────
-function buildSu57(_nation: 'USA' | 'RUS'): THREE.Group {
-  return buildV2Exterior(
-    new Su57Exterior({ landingGearDown: true }),
-    [[-1.02, 0.38, 5.2], [1.02, 0.38, 5.2]],
-  )
+// ── Roster builders ─────────────────────────────────────────────────────────
+// Each exterior is a ProceduralAirframe at real-world scale (see aircraftmodels/);
+// nozzle anchors come from the model's own nozzle meshes.
+const EXTERIORS: Record<string, () => ProceduralAirframe> = {
+  f15c: () => new F15CExterior({ landingGearDown: true }),
+  f16c: () => new F16CExterior({ landingGearDown: true }),
+  fa18c: () => new FA18CExterior({ landingGearDown: true }),
+  fa18e: () => new FA18EExterior({ landingGearDown: true }),
+  mig29: () => new MiG29AExterior({ landingGearDown: true }),
+  su27: () => new Su27Exterior({ landingGearDown: true }),
+  su35: () => new Su35SExterior({ landingGearDown: true }),
+  f22: () => new F22ARaptorExterior({ landingGearDown: true }),
+  f35a: () => new F35AExterior({ landingGearDown: true }),
+  su57: () => new Su57Exterior({ landingGearDown: true }),
 }
 
 // ── Fallback generic jet ────────────────────────────────────────────────────
@@ -500,19 +338,8 @@ function buildGeneric(_nation: 'USA' | 'RUS'): THREE.Group {
 // ── Public API ──────────────────────────────────────────────────────────────
 
 export function createPlaceholderAircraftMesh(aircraftId: string, nation: 'USA' | 'RUS'): THREE.Group {
-  switch (aircraftId) {
-    case 'f15c':  return buildF15C(nation)
-    case 'f16c':  return buildF16C(nation)
-    case 'fa18c': return buildFA18C(nation)
-    case 'fa18e': return buildFA18E(nation)
-    case 'mig29': return buildMiG29(nation)
-    case 'su27':  return buildSu27(nation)
-    case 'su35':  return buildSu35(nation)
-    case 'f22':   return buildF22(nation)
-    case 'f35a':  return buildF35A(nation)
-    case 'su57':  return buildSu57(nation)
-    default:      return buildGeneric(nation)
-  }
+  const build = EXTERIORS[aircraftId]
+  return build ? buildV2Exterior(build()) : buildGeneric(nation)
 }
 
 /** All engine nozzle anchor points on an aircraft mesh (1 or 2). */
@@ -537,18 +364,20 @@ export function getThrusterScale(engineCount: number): number {
   return engineCount > 1 ? 1.45 : 1.8
 }
 
-// v2 procedural models: main wheel bottom ≈ y −1.02 below origin.
+// Height of the mesh origin above the ground. gearDown = tyre contact (each
+// exterior's gearDownClearance); gearUp = lowest point of the airframe itself.
+// PlaceholderMeshes.test.ts checks these against the models.
 const GEAR_CLEARANCE: Record<string, { gearUp: number; gearDown: number }> = {
-  f15c:  { gearUp: 0.38, gearDown: 1.55 },
-  f16c:  { gearUp: 0.35, gearDown: 1.55 },
-  fa18c: { gearUp: 0.50, gearDown: 1.21 },
-  fa18e: { gearUp: 0.55, gearDown: 1.60 },
-  mig29: { gearUp: 0.38, gearDown: 1.55 },
-  su27:  { gearUp: 0.38, gearDown: 1.55 },
-  su35:  { gearUp: 0.38, gearDown: 1.55 },
-  f22:   { gearUp: 0.38, gearDown: 1.55 },
-  f35a:  { gearUp: 0.35, gearDown: 1.55 },
-  su57:  { gearUp: 0.38, gearDown: 1.55 },
+  f15c:  { gearUp: 0.60, gearDown: 2.08 },
+  f16c:  { gearUp: 1.17, gearDown: 1.68 },
+  fa18c: { gearUp: 0.70, gearDown: 1.53 },
+  fa18e: { gearUp: 0.70, gearDown: 1.60 },
+  mig29: { gearUp: 0.88, gearDown: 1.97 },
+  su27:  { gearUp: 1.04, gearDown: 2.45 },
+  su35:  { gearUp: 1.04, gearDown: 2.45 },
+  f22:   { gearUp: 0.68, gearDown: 1.82 },
+  f35a:  { gearUp: 0.66, gearDown: 1.68 },
+  su57:  { gearUp: 0.92, gearDown: 2.19 },
 }
 
 export function getGroundClearance(aircraftId: string, gearDown: boolean): number {
@@ -611,12 +440,19 @@ export function setGearAnimT(group: THREE.Group, t: number): void {
 
 import type { WeaponCategory } from '../types/aircraft'
 
+/** Body radius of each store mesh (m), for sizing the pylon above it. */
+const STORE_RADIUS: Partial<Record<WeaponCategory, number>> = {
+  IR_MISSILE: 0.09, ARH_MISSILE: 0.12, AGM_MISSILE: 0.2, LGB: 0.22, BOMB: 0.22, FUEL_TANK: 0.25, GUN_POD: 0.175,
+}
+
 /**
  * Build a simple recognisable store mesh for the given weapon category.
  * The long axis of the store runs along +X (forward), same as aircraft fuselage.
- * Returns null for EMPTY / GUN_POD (gun pod stays internal for now).
+ * `pylonM` (the hardpoint's centre-to-structure distance) adds a pylon from the
+ * top of the store up to the wing or belly it hangs from.
+ * Returns null for EMPTY.
  */
-export function buildStoreMesh(category: WeaponCategory): THREE.Group | null {
+export function buildStoreMesh(category: WeaponCategory, pylonM?: number): THREE.Group | null {
   const g = new THREE.Group()
   switch (category) {
     case 'IR_MISSILE': {
@@ -716,6 +552,17 @@ export function buildStoreMesh(category: WeaponCategory): THREE.Group | null {
     case 'EMPTY':
     default:
       return null
+  }
+  const r = STORE_RADIUS[category] ?? 0.15
+  if (pylonM !== undefined && pylonM > r) {
+    // Pylon runs from inside the store body up into the structure above it.
+    const h = pylonM - r + 0.08
+    const pylonMat = new THREE.MeshStandardMaterial({ color: 0x7a8085, metalness: 0.3, roughness: 0.7 })
+    const pylon = new THREE.Mesh(new THREE.BoxGeometry(category === 'FUEL_TANK' ? 1.6 : 1.1, h, 0.07), pylonMat)
+    pylon.name = 'Pylon'
+    pylon.position.set(0.1, r - 0.04 + h / 2, 0)
+    pylon.castShadow = true
+    g.add(pylon)
   }
   return g
 }

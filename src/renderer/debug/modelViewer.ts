@@ -1,0 +1,123 @@
+import * as THREE from 'three'
+import { buildStoreMesh, createPlaceholderAircraftMesh, createNozzlePoints, getGroundClearance, setFlapsVisible, setGearVisible } from '../scene/PlaceholderMeshes'
+import { getAircraftById } from '../data/aircraft/catalog'
+
+/**
+ * Dev-only aircraft model viewer (renderer dev server: /debug/model-viewer.html?id=f16c).
+ * Four viewports — top, side, front (orthographic, 1 grid square = 1 m) and a
+ * 3/4 perspective — for checking the procedural exteriors against 3-view drawings.
+ */
+const IDS = ['f16c', 'f15c', 'fa18c', 'fa18e', 'f22', 'f35a', 'mig29', 'su27', 'su35', 'su57']
+
+const params = new URLSearchParams(location.search)
+const select = document.getElementById('id') as HTMLSelectElement
+const gearBox = document.getElementById('gear') as HTMLInputElement
+const flapsBox = document.getElementById('flaps') as HTMLInputElement
+const spinBox = document.getElementById('spin') as HTMLInputElement
+const storesBox = document.getElementById('stores') as HTMLInputElement
+const info = document.getElementById('info') as HTMLSpanElement
+for (const id of IDS) select.add(new Option(id, id))
+select.value = params.get('id') ?? 'f16c'
+gearBox.checked = params.get('gear') !== '0'
+storesBox.checked = params.get('stores') === '1'
+
+const renderer = new THREE.WebGLRenderer({ antialias: true, preserveDrawingBuffer: true })
+renderer.setPixelRatio(window.devicePixelRatio)
+renderer.shadowMap.enabled = true
+renderer.toneMapping = THREE.ACESFilmicToneMapping
+document.body.appendChild(renderer.domElement)
+
+const scene = new THREE.Scene()
+scene.background = new THREE.Color(0xc9ced2)
+scene.add(new THREE.HemisphereLight(0xdfe8f0, 0x50555a, 1.4))
+const sun = new THREE.DirectionalLight(0xffffff, 2.2)
+sun.position.set(12, 20, 8)
+sun.castShadow = true
+sun.shadow.mapSize.set(2048, 2048)
+Object.assign(sun.shadow.camera, { left: -15, right: 15, top: 15, bottom: -15 })
+scene.add(sun)
+const fill = new THREE.DirectionalLight(0xe8eef5, 1.3)
+fill.position.set(-14, 6, -10)
+scene.add(fill)
+const grid = new THREE.GridHelper(40, 40, 0x7a8288, 0x9aa1a6)
+scene.add(grid)
+
+let model: THREE.Group | null = null
+function load(): void {
+  if (model) scene.remove(model)
+  const id = select.value
+  model = createPlaceholderAircraftMesh(id, 'USA')
+  setGearVisible(model, gearBox.checked)
+  setFlapsVisible(model, flapsBox.checked)
+  model.position.y = getGroundClearance(id, gearBox.checked)
+  if (storesBox.checked) {
+    // Fill every station (fuel tanks where allowed), placed exactly as Aircraft does.
+    for (const hp of getAircraftById(id)?.hardpoints ?? []) {
+      const category = hp.compatibleTypes.includes('FUEL_TANK') ? 'FUEL_TANK' : hp.compatibleTypes[0]!
+      const store = buildStoreMesh(category, hp.pylonM)
+      if (!store) continue
+      const [nx, ny, nz] = hp.posBodyM
+      store.position.set(nx, -nz, ny)
+      model.add(store)
+    }
+  }
+  scene.add(model)
+  const box = new THREE.Box3().setFromObject(model)
+  const size = box.getSize(new THREE.Vector3())
+  let meshes = 0
+  model.traverse(o => { if (o instanceof THREE.Mesh) meshes++ })
+  info.textContent = `length ${size.z.toFixed(2)} m · span ${size.x.toFixed(2)} m · height ${size.y.toFixed(2)} m · ${meshes} meshes · ${createNozzlePoints(model).length} nozzle(s)`
+  params.set('id', id)
+  if (gearBox.checked) params.delete('gear'); else params.set('gear', '0')
+  if (storesBox.checked) params.set('stores', '1'); else params.delete('stores')
+  history.replaceState(null, '', `?${params.toString()}`)
+}
+select.onchange = gearBox.onchange = flapsBox.onchange = storesBox.onchange = load
+load()
+
+const ortho = (eye: THREE.Vector3, up: THREE.Vector3) => {
+  const cam = new THREE.OrthographicCamera(-1, 1, 1, -1, 0.1, 200)
+  cam.position.copy(eye)
+  cam.up.copy(up)
+  cam.lookAt(0, eye.y === 60 ? 0 : 2, 0)
+  return cam
+}
+const views = [
+  { cam: ortho(new THREE.Vector3(0, 60, 0), new THREE.Vector3(0, 0, -1)), label: 'top' },
+  { cam: ortho(new THREE.Vector3(-60, 2, 0), new THREE.Vector3(0, 1, 0)), label: 'side' },
+  { cam: ortho(new THREE.Vector3(0, 2, -60), new THREE.Vector3(0, 1, 0)), label: 'front' },
+  { cam: new THREE.PerspectiveCamera(32, 1, 0.1, 400), label: '3/4' },
+]
+
+function frame(): void {
+  const w = window.innerWidth, h = window.innerHeight - 30
+  renderer.setSize(window.innerWidth, window.innerHeight)
+  renderer.setScissorTest(true)
+  const t = performance.now() / 1000
+  const persp = views[3]!.cam as THREE.PerspectiveCamera
+  const az = spinBox.checked ? t * 0.4 : Number(params.get('az') ?? -2.3)
+  const dist = params.get('view') ? 24 : 30
+  persp.position.set(Math.sin(az) * dist, dist * 0.3, Math.cos(az) * dist)
+  persp.lookAt(0, 1.5, 0)
+  const only = params.get('view') // top | side | front | 3/4 → single full-window view
+  const half = only ? 10.5 : 12
+  views.forEach((v, i) => {
+    if (only && v.label !== only) return
+    const vx = only ? 0 : (i % 2) * (w / 2), vy = only ? 0 : (i < 2 ? h / 2 : 0)
+    const vw = only ? w : w / 2, vh = only ? h : h / 2
+    renderer.setViewport(vx, vy, vw, vh)
+    renderer.setScissor(vx, vy, vw, vh)
+    const aspect = vw / vh
+    if (v.cam instanceof THREE.OrthographicCamera) {
+      Object.assign(v.cam, { left: -half * aspect, right: half * aspect, top: half, bottom: -half })
+      v.cam.updateProjectionMatrix()
+    } else {
+      v.cam.aspect = aspect
+      v.cam.updateProjectionMatrix()
+    }
+    grid.visible = v.label === 'top' || v.label === '3/4'
+    renderer.render(scene, v.cam)
+  })
+  requestAnimationFrame(frame)
+}
+frame()

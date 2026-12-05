@@ -16,7 +16,7 @@ import { GLOCModel } from '../physics/GLOCModel'
 import type { RWRState } from '../types/radar'
 import type { HMSState } from '../types/ir'
 import { defaultDamageState, type DamageZone } from '../types/damage'
-import { getMissileSpec, getStoreDragPenalty } from '../data/weapons/catalog'
+import { getMissileSpec, getStoreDragPenalty, LAUNCHER_DATALINK_MISSILES } from '../data/weapons/catalog'
 import { quatRotateVec, clamp } from '../utils/MathUtils'
 
 export class PlayerAircraft extends Aircraft {
@@ -45,6 +45,13 @@ export class PlayerAircraft extends Aircraft {
    * the shot silently doing nothing.
    */
   weaponInhibitRemainSec = 0
+  /**
+   * Master arm off: no gun, missile or bomb release. Set when a multiplayer
+   * match ends. This used to be done by setting `weaponInhibitRemainSec` to
+   * infinity, but that is only the HUD's "NO LOCK" message timer — the
+   * weapons still fired, and the HUD said NO LOCK forever.
+   */
+  weaponsSafe = false
   private ejectKeyPrev = false
   /** True when the player initiated ejection (survived bailout); false for forced eject. */
   voluntaryEject = false
@@ -169,17 +176,17 @@ export class PlayerAircraft extends Aircraft {
     if (this.weaponInhibitRemainSec > 0)
       this.weaponInhibitRemainSec = Math.max(0, this.weaponInhibitRemainSec - dt)
 
-    if (controls.fireGun) this.gun.fire(this.state, this.spec)
+    if (controls.fireGun && !this.weaponsSafe) this.gun.fire(this.state, this.spec)
     this.gun.update(dt, enemies)
 
-    if (controls.fireMissile) this.fireMissile(enemies, groundTargets)
+    if (controls.fireMissile && !this.weaponsSafe) this.fireMissile(enemies, groundTargets)
 
     // AMRAAM midcourse support should come only from an active STT lock.
     const sttId = this.radar.getSttTargetId()
     const sttTrack = sttId ? this.radar.getTrack(sttId) : null
     const radarTgtPos = sttTrack?.positionNED as [number,number,number] | undefined
     const radarTgtVel = sttTrack?.velocityNED as [number,number,number] | undefined
-    this.missiles.update(dt, this.state, enemies, undefined, radarTgtPos, radarTgtVel, groundTargets)
+    this.missiles.update(dt, this.state, enemies, undefined, radarTgtPos, radarTgtVel, groundTargets, sttId ?? undefined)
     this.bombs.update(dt, groundTargets)
 
     // Targeting pod controls
@@ -351,7 +358,7 @@ export class PlayerAircraft extends Aircraft {
       tgtVel = [...best.state.velocityNED] as [number,number,number]
     } else {
       const sttTargetId = this.radar.getSttTargetId()
-      if (store.weaponId === 'aim120b' && !sttTargetId) {
+      if (LAUNCHER_DATALINK_MISSILES.has(store.weaponId) && !sttTargetId) {
         // AIM-120 launch requires a valid radar lock for midcourse support.
         // Silently swallowing the trigger reads as a broken game, so flag it
         // for the HUD to explain why nothing came off the rail.
@@ -522,6 +529,7 @@ export class PlayerAircraft extends Aircraft {
     this.reloadWeapons()
     this.voluntaryEject = false
     this.weaponInhibitRemainSec = 0
+    this.weaponsSafe = false
     this.resetFlightControlShaping()
     this.radar.unlockSTT()
     this.missiles.clear()

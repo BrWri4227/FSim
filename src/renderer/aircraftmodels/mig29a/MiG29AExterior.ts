@@ -1,38 +1,105 @@
-import * as THREE from "three";
-import { Materials, loft, prismXZ, box, cylinder, capsule, verticalFin, canopyWedge, wheel } from "../core/MeshTools";
+import { ProceduralAirframe } from '../core/AirframeKit'
 
-export interface MiG29AExteriorOptions { landingGearDown?: boolean; canopyOpen?: boolean; }
+export interface MiG29AExteriorOptions { landingGearDown?: boolean; canopyOpen?: boolean }
 
-export class MiG29AExterior extends THREE.Group {
+/**
+ * MiG-29A Fulcrum — 17.32 m long, 11.36 m span, 4.73 m tall.
+ * Reference: Mikoyan MiG-29 3-view (Wikimedia Commons). Slim drooped nose
+ * with a long pitot, humped spine, flat lifting-body centre, wedge intakes
+ * under the LEX feeding widely spaced nacelles, outward-canted fins on booms.
+ */
+export class MiG29AExterior extends ProceduralAirframe {
   constructor(options: MiG29AExteriorOptions = {}) {
-    super(); this.name = "MiG-29A Fulcrum Exterior";
-    loft(this,"CompactForwardBody",[
-  {z:-7.2,width:.04,height:.04,y:.72},{z:-5.7,width:.38,height:.32,y:.75},{z:-3.8,width:.75,height:.52,y:.78},
-  {z:-1.6,width:1.25,height:.58,y:.68},{z:.9,width:1.35,height:.48,y:.58},{z:3.9,width:.86,height:.38,y:.54},{z:4.8,width:.32,height:.2,y:.54}
-],Materials.body,18);
-prismXZ(this,"LeftRoundedLERX",[[-.45,-3.0],[-1.85,-1.55],[-2.25,-.3],[-.68,-.9]],.13,.72,Materials.body);
-prismXZ(this,"RightRoundedLERX",[[.45,-3.0],[1.85,-1.55],[2.25,-.3],[.68,-.9]],.13,.72,Materials.body);
-prismXZ(this,"LeftSweptWing",[[-.72,-.7],[-5.35,.45],[-4.5,2.35],[-.9,2.4]],.13,.7,Materials.body);
-prismXZ(this,"RightSweptWing",[[.72,-.7],[5.35,.45],[4.5,2.35],[.9,2.4]],.13,.7,Materials.body);
-capsule(this,"LeftEnginePod",.48,4.2,[-.82,.38,1.45],Materials.bodyDark,[1,.8,1]);
-capsule(this,"RightEnginePod",.48,4.2,[.82,.38,1.45],Materials.bodyDark,[1,.8,1]);
-box(this,"CentralTunnel",[.7,.28,4.0],[0,.18,1.2],Materials.bodyDark);
-box(this,"LeftIntake",[.68,.55,.05],[-.84,.3,-1.35],Materials.intake,[0,.08,0]);
-box(this,"RightIntake",[.68,.55,.05],[.84,.3,-1.35],Materials.intake,[0,-.08,0]);
-for(let i=0;i<5;i++){box(this,'LeftAuxDoor'+i,[.11,.02,.28],[-.82+i*.0,.77,-1.15+i*.24],Materials.bodyDark);box(this,'RightAuxDoor'+i,[.11,.02,.28],[.82,.77,-1.15+i*.24],Materials.bodyDark);}
-cylinder(this,"LeftNozzle",.4,.35,.68,[-.82,.4,4.52],Materials.exhaust,[Math.PI/2,0,0],26);
-cylinder(this,"RightNozzle",.4,.35,.68,[.82,.4,4.52],Materials.exhaust,[Math.PI/2,0,0],26);
-verticalFin(this,"LeftTail",[[-.55,0],[-.25,2.55],[.25,2.82],[.58,.15]],-1.12,2.75,.12,-.2,Materials.body);
-verticalFin(this,"RightTail",[[-.55,0],[-.25,2.55],[.25,2.82],[.58,.15]],1.12,2.75,.12,.2,Materials.body);
-prismXZ(this,"LeftTailplane",[[-.5,2.45],[-3.1,3.1],[-2.55,4.15],[-.62,3.8]],.1,.67,Materials.body);
-prismXZ(this,"RightTailplane",[[.5,2.45],[3.1,3.1],[2.55,4.15],[.62,3.8]],.1,.67,Materials.body);
-canopyWedge(this,"ShortCanopy",2.15,.84,.7,[0,1.24,-2.75],false);
-    if (options.landingGearDown ?? true) this.addLandingGear();
-    const canopy=this.getObjectByName("GoldCanopy") ?? this.getObjectByName("SinglePieceCanopy") ?? this.getObjectByName("BubbleCanopy") ?? this.getObjectByName("FramedCanopy") ?? this.getObjectByName("ShortCanopy") ?? this.getObjectByName("FacetedCanopy") ?? this.getObjectByName("FlankerCanopy") ?? this.getObjectByName("ModernFlankerCanopy");
-    if (options.canopyOpen && canopy) { canopy.rotation.x=-0.48; canopy.position.z += .55; canopy.position.y += .38; }
-  }
-  private addLandingGear(): void {
-    cylinder(this,"NoseGearStrut",.045,.06,1.05,[0,-.48,-3.7],Materials.metal,[0,0,0],14); wheel(this,"NoseWheel",[0,-1.02,-3.7],.22,.13);
-    for (const side of [-1,1]) { cylinder(this,side<0?"LeftMainStrut":"RightMainStrut",.06,.085,1.35,[side*1.05,-.35,.55],Materials.metal,[0,0,side*.18],14); wheel(this,side<0?"LeftMainWheel":"RightMainWheel",[side*1.25,-1.0,.55],.34,.17); }
+    super('MiG-29A Fulcrum Exterior', {
+      skin: 0x8f989d, accent: 0x6f7b82, radome: 0xcfd2cb,
+      camo: { kind: 'soft', colors: [0x8f989d, 0x6f7b82, 0xa6aeb1], weights: [0.5, 0.3, 0.2], tileM: 15, seed: 29 },
+    })
+    const b = this.b, m = this.mats
+
+    b.hullParts([
+      { z: -9.4, w: 0.02, top: 0.02, bot: 0.02, y: -0.18 },
+      { z: -8.7, w: 0.26, top: 0.26, bot: 0.26, y: -0.14 },
+      { z: -7.6, w: 0.43, top: 0.43, bot: 0.42, y: -0.06 },
+      { z: -6.4, w: 0.52, top: 0.52, bot: 0.5 },
+      { z: -5.0, w: 0.58, top: 0.58, bot: 0.52, y: 0.05 },
+      { z: -3.4, w: 0.72, top: 0.58, bot: 0.45, y: 0.1, n: 2.3 },
+      { z: -1.5, w: 1.25, top: 0.5, bot: 0.3, y: 0.15, n: 3 },
+      { z: 1.5, w: 1.4, top: 0.45, bot: 0.28, y: 0.15, n: 3.5 },
+      { z: 4.5, w: 1.1, top: 0.35, bot: 0.24, y: 0.12, n: 3 },
+      { z: 6.6, w: 0.42, top: 0.25, bot: 0.2, y: 0.08 },
+      { z: 7.35, w: 0.12, top: 0.1, bot: 0.1, y: 0.06 },
+    ], [
+      { name: 'Radome', toZ: -7.35, mat: m.radome },
+      { name: 'Fuselage', toZ: 99 },
+    ])
+    b.hull('Spine', [
+      { z: -4.0, y: 0.38, w: 0.42, top: 0.48, bot: 0.2 },
+      { z: -1.5, y: 0.42, w: 0.5, top: 0.46, bot: 0.2 },
+      { z: 2.0, y: 0.35, w: 0.42, top: 0.32, bot: 0.15 },
+      { z: 5.0, y: 0.25, w: 0.2, top: 0.15, bot: 0.1 },
+    ])
+
+    b.intake('Nacelle', [
+      { z: -2.7, x: 1.0, y: -0.46, w: 0.38, top: 0.42, bot: 0.34, n: 5, rake: 0.7 },
+      { z: -1.8, x: 1.0, y: -0.46, w: 0.4, top: 0.44, bot: 0.36, n: 5 },
+      { z: 1.0, x: 1.0, y: -0.4, w: 0.5, top: 0.48, bot: 0.46, n: 3 },
+      { z: 5.0, x: 1.0, y: -0.38, w: 0.52, top: 0.5, bot: 0.5, n: 2.3 },
+      { z: 6.9, x: 1.0, y: -0.38, w: 0.5, top: 0.5, bot: 0.5 },
+    ])
+    this.nozzleAnchors.push(
+      b.nozzle('LeftEngineNozzle', [-1.0, -0.38, 7.65], { rIn: 0.5, rOut: 0.45, len: 0.85, petals: 16 }),
+      b.nozzle('RightEngineNozzle', [1.0, -0.38, 7.65], { rIn: 0.5, rOut: 0.45, len: 0.85, petals: 16 }),
+    )
+    for (const side of [-1, 1] as const) {
+      b.hull(side < 0 ? 'LeftTailBoom' : 'RightTailBoom', [
+        { z: 2.2, x: side * 1.62, y: -0.05, w: 0.05, top: 0.05, bot: 0.06 },
+        { z: 3.6, x: side * 1.62, y: -0.05, w: 0.2, top: 0.2, bot: 0.22 },
+        { z: 7.3, x: side * 1.62, y: -0.05, w: 0.17, top: 0.18, bot: 0.18 },
+        { z: 7.8, x: side * 1.62, y: -0.05, w: 0.04, top: 0.04, bot: 0.04 },
+      ], { radial: 16 })
+    }
+
+    b.canopy([
+      { z: -6.2, y: 0.5, w: 0.07, top: 0.04, bot: 0.06 },
+      { z: -5.7, y: 0.5, w: 0.4, top: 0.36, bot: 0.06 },
+      { z: -4.9, y: 0.52, w: 0.46, top: 0.56, bot: 0.06 },
+      { z: -4.1, y: 0.54, w: 0.44, top: 0.55, bot: 0.06 },
+      { z: -3.5, y: 0.58, w: 0.32, top: 0.38, bot: 0.05 },
+      { z: -3.1, y: 0.62, w: 0.1, top: 0.08, bot: 0.04 },
+    ], [-5.45, -4.7])
+    b.sphere('IRSTBall', 0.12, [0.24, 0.63, -6.35], m.glass)
+    b.sphere('IRSTBase', 0.13, [0.24, 0.58, -6.35], m.dark, [1, 0.5, 1])
+
+    b.surface('LEX', [
+      { s: 0.55, le: -5.3, c: 5.6, t: 0.1 },
+      { s: 1.4, le: -2.4, c: 3.8, t: 0.14 },
+      { s: 2.0, le: -0.7, c: 3.9, t: 0.18 },
+    ], { pos: [0, 0.08, 0] })
+    b.surface('Wing', [
+      { s: 1.9, le: -0.6, c: 4.1, t: 0.22 },
+      { s: 5.68, le: 2.82, c: 1.05, t: 0.06 },
+    ], { pos: [0, 0.08, 0], angle: -0.035 })
+    b.surface('Stabilator', [
+      { s: 1.7, le: 5.15, c: 2.4, t: 0.1 },
+      { s: 3.89, le: 6.55, c: 0.95, t: 0.04 },
+    ], { pos: [0, -0.1, 0] })
+    b.surface('VerticalTail', [
+      { s: 0, le: 3.0, c: 3.85, t: 0.15 },
+      { s: 0.35, le: 3.55, c: 3.3, t: 0.13 },
+      { s: 2.65, le: 5.95, c: 1.25, t: 0.05 },
+    ], { pos: [1.62, 0.12, 0], vertical: true, angle: 0.1 })
+
+    b.probe('NosePitot', [0, -0.18, -9.38], 0.85, 0.02)
+    b.navLights([5.6, 0.1, 3.4], [0, 0.12, 7.4])
+
+    b.flaps([{ x0: 2.0, x1: 3.8, z: 3.5, chord: 0.7, y: 0.02 }])
+
+    this.setGear({
+      groundY: -1.97,
+      nose: { z: -4.7, topY: -0.4, r: 0.25, w: 0.13, twin: true },
+      main: { z: 0.55, x: 1.55, topY: -0.55, attachX: 1.25, r: 0.38, w: 0.2 },
+    }, options.landingGearDown ?? true)
+
+    this.complete(options)
   }
 }

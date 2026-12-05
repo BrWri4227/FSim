@@ -1,0 +1,164 @@
+{
+  "timeOfDay": {
+    "DAWN": {
+      "label": "Dawn",
+      "sunDirThree": [
+        0.82,
+        0.2,
+        -0.53
+      ],
+      "sunColor": 16767392,
+      "sunIntensity": 1.9,
+      "ambientColor": 7039624,
+      "ambientIntensity": 0.5,
+      "hemiSky": 10124208,
+      "hemiGround": 4210735,
+      "hemiIntensity": 0.55,
+      "fogColor": 14136460,
+      "exposure": 1,
+      "bloomStrength": 0.5,
+      "starOpacity": 0.12,
+      "sky": {
+        "top": 1716070,
+        "high": 4157360,
+        "mid": 9084614,
+        "horizon": 15120778,
+        "ground": 2761751,
+        "sun": 16770752,
+        "sunHalo": 16758903
+      }
+    },
+    "DAY": {
+      "label": "Day",
+      "sunDirThree": [
+        0.5185,
+        0.8296,
+        -0.2074
+      ],
+      "sunColor": 16775400,
+      "sunIntensity": 3,
+      "ambientColor": 8425648,
+      "ambientIntensity": 0.6,
+      "hemiSky": 3848432,
+      "hemiGround": 4881471,
+      "hemiIntensity": 0.8,
+      "fogColor": 11846342,
+      "exposure": 1.1,
+      "bloomStrength": 0.45,
+      "starOpacity": 0,
+      "sky": {
+        "top": 666475,
+        "high": 2060228,
+        "mid": 5941468,
+        "horizon": 10473702,
+        "ground": 2241559,
+        "sun": 16774609,
+        "sunHalo": 16762752
+      }
+    },
+    "DUSK": {
+      "label": "Dusk",
+      "sunDirThree": [
+        -0.79,
+        0.17,
+        0.59
+      ],
+      "sunColor": 16748610,
+      "sunIntensity": 1.7,
+      "ambientColor": 5263470,
+      "ambientIntensity": 0.42,
+      "hemiSky": 9067114,
+      "hemiGround": 3026470,
+      "hemiIntensity": 0.46,
+      "fogColor": 12150335,
+      "exposure": 1,
+      "bloomStrength": 0.6,
+      "starOpacity": 0.35,
+      "sky": {
+        "top": 728144,
+        "high": 3821455,
+        "mid": 9071244,
+        "horizon": 14711356,
+        "ground": 1840912,
+        "sun": 16756832,
+        "sunHalo": 16742970
+      }
+    },
+    "NIGHT": {
+      "label": "Night",
+      "sunDirThree": [
+        0.28,
+        0.86,
+        -0.42
+      ],
+      "sunColor": 10466528,
+      "sunIntensity": 0.35,
+      "ambientColor": 2764880,
+      "ambientIntensity": 0.3,
+      "hemiSky": 1713472,
+      "hemiGround": 1053711,
+      "hemiIntensity": 0.34,
+      "fogColor": 660774,
+      "exposure": 0.9,
+      "bloomStrength": 0.8,
+      "starOpacity": 1,
+      "sky": {
+        "top": 198159,
+        "high": 528680,
+        "mid": 1056060,
+        "horizon": 2241360,
+        "ground": 329740,
+        "sun": 13161712,
+        "sunHalo": 5925520
+      }
+    }
+  },
+  "weatherPresets": {
+    "CLEAR": {
+      "cloudCover": "CLEAR",
+      "turbulence": "CALM",
+      "visibilityM": 60000,
+      "surfaceWindMS": 0,
+      "upperWindMS": 0
+    },
+    "SCATTERED": {
+      "cloudCover": "SCATTERED",
+      "turbulence": "LIGHT",
+      "visibilityM": 42000,
+      "surfaceWindFromDeg": 250,
+      "surfaceWindMS": 4,
+      "upperWindFromDeg": 260,
+      "upperWindMS": 18
+    },
+    "BROKEN": {
+      "cloudCover": "BROKEN",
+      "turbulence": "MODERATE",
+      "visibilityM": 20000,
+      "surfaceWindFromDeg": 220,
+      "surfaceWindMS": 8,
+      "upperWindFromDeg": 240,
+      "upperWindMS": 30
+    },
+    "OVERCAST": {
+      "cloudCover": "OVERCAST",
+      "turbulence": "MODERATE",
+      "visibilityM": 11000,
+      "surfaceWindFromDeg": 200,
+      "surfaceWindMS": 10,
+      "upperWindFromDeg": 230,
+      "upperWindMS": 38
+    }
+  },
+  "weatherLabels": {
+    "CLEAR": "Clear",
+    "SCATTERED": "Scattered cloud",
+    "BROKEN": "Broken cloud + wind",
+    "OVERCAST": "Overcast + turbulence"
+  },
+  "glocDefaults": {
+    "enabled": true,
+    "baseGTolerance": 4,
+    "gSuitBonus": 1,
+    "agsmBonusMax": 3.5
+  }
+}

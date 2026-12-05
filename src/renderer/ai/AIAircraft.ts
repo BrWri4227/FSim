@@ -36,6 +36,8 @@ export class AIAircraft extends Aircraft {
   wvrFireCooldownSec = 0
   /** Skips physics/AI when the player is beyond sim cull range. */
   simCulled = false
+  /** Who this bandit is currently fighting, kept so it does not flip-flop between pilots. */
+  targetId: string | null = null
 
   constructor(spec: AircraftSpec, stores: LoadedStore[], scene: THREE.Scene, behavior: AIBehavior, spawnPos: Vec3, spawnVel: Vec3) {
     super(spec, stores, scene)
@@ -208,13 +210,27 @@ export class AIAircraft extends Aircraft {
     const track = trackId ? this.radar.getTrack(trackId) : undefined
     const radarTgtPos = track?.positionNED as [number, number, number] | undefined
     const radarTgtVel = track?.velocityNED as [number, number, number] | undefined
-    this.missiles.update(dt, this.state, targets, playerAircraft, radarTgtPos, radarTgtVel, groundTargets)
+    this.missiles.update(dt, this.state, targets, playerAircraft, radarTgtPos, radarTgtVel, groundTargets, track?.entityId)
   }
 
   override dispose(): void {
     this.gun.dispose()
     this.missiles.dispose()
     super.dispose()
+  }
+
+  /**
+   * Remove the airframe from the world mid-session but hand back its missile
+   * system, so rounds already in the air keep flying after the shooter dies.
+   *
+   * Deliberately avoids `MissileSystem.dispose()`: that releases the scene's
+   * shared explosion pool, which would wipe every explosion on screen —
+   * including the one that just killed this aircraft.
+   */
+  retireKeepingMissiles(): MissileSystem {
+    this.gun.dispose()
+    super.dispose()
+    return this.missiles
   }
 
   /** Hostile radar vs the player: range-based track + STT when supported (debug-spawn AI). */
@@ -224,7 +240,9 @@ export class AIAircraft extends Aircraft {
     const bid = bandit.entityId
     if (!this.radar.getTrack(bid)) return
     this.radar.state.selectedTrackId = bid
-    if (this.radar.state.mode !== 'STT') this.radar.lockSTT(bid)
+    // Re-lock on a target switch too, or a bandit that turned onto a new pilot
+    // kept its STT (and its missiles' datalink) on the old one.
+    if (this.radar.state.mode !== 'STT' || this.radar.state.sttTargetId !== bid) this.radar.lockSTT(bid)
   }
 
 }

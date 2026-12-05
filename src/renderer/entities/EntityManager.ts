@@ -4,7 +4,7 @@ import type { LoadedStore } from '../types/weapons'
 import type { Vec3 } from '../types/common'
 import type { FlareContact } from '../types/ir'
 import type { ChaffCloud } from '../avionics/CMDS'
-import { AIAircraft, type AIBehavior } from '../ai/AIAircraft'
+import { AIAircraft, type AIBehavior, type AISide } from '../ai/AIAircraft'
 import { runAIBrain } from '../ai/AIBrain'
 import type { MissileThreat } from '../ai/behaviors/EvadeMissile'
 import { WVR_MERGE_RANGE_M } from '../ai/behaviors/WVREngage'
@@ -12,6 +12,7 @@ import { MIN_FIRE_INTERVAL_S } from '../ai/behaviors/BVREngage'
 import { MissileSystem } from '../weapons/MissileSystem'
 import type { Aircraft } from './Aircraft'
 import type { PlayerAircraft } from './PlayerAircraft'
+import type { AircraftState } from '../types/aircraft'
 import { NetworkAircraft } from './NetworkAircraft'
 import { GroundTarget } from './GroundTarget'
 import type { GroundTargetSpec } from '../types/groundTarget'
@@ -22,6 +23,28 @@ import { DEFAULT_TEAM } from '../network/MultiplayerTypes'
 const AI_SIM_CULL_RANGE_M = 80_000
 /** Horizontal distance beyond which AI meshes are hidden. */
 const AI_MESH_CULL_RANGE_M = 120_000
+/**
+ * A bandit only switches to a different pilot when that pilot is this much
+ * closer than its current target — enough hysteresis that two pilots at
+ * similar range do not have it reversing its turn every tick.
+ */
+const TARGET_SWITCH_RATIO = 0.7
+/**
+ * How long a hit keeps its shooter responsible for a kill, in sim seconds.
+ * Matches FlightSession's multiplayer window: long enough to cover a mortally
+ * damaged bandit spiralling in, short enough that terrain keeps its own kills.
+ */
+const KILL_CREDIT_WINDOW_SEC = 10
+/** Shooter id the player's own weapons report hits under. */
+export const LOCAL_PLAYER_SOURCE_ID = 'player'
+
+/** Missiles still flying after the aircraft that launched them was destroyed. */
+interface OrphanMissiles {
+  system: MissileSystem
+  /** Launcher's last state — only read for launch, which an orphan never does. */
+  lastState: AircraftState
+  side: AISide
+}
 
 export class EntityManager {
   private enemies: AIAircraft[] = []
@@ -34,7 +57,10 @@ export class EntityManager {
   private debugMissiles: MissileSystem
   /** Missile system used by SAM ground-launchers to engage the player. */
   private samMissiles: MissileSystem
+  /** Bandits the local player is credited with destroying. */
   killCount = 0
+  /** Every bandit destroyed by anyone or anything — what mission objectives count. */
+  enemiesDestroyed = 0
   groundKillCount = 0
   lastWingmanCmd: 'ENGAGE' | 'COVER' | 'RTB' | 'REJOIN' | null = null
   /**
@@ -48,6 +74,13 @@ export class EntityManager {
   private _hostileCache: Aircraft[] | null = null
   private _friendlyCache: Aircraft[] | null = null
   private localTeam: Team = DEFAULT_TEAM
+
+  /** Sim clock (s), advanced in update(); pauses with the sim. */
+  private simTimeSec = 0
+  /** Last shooter to damage each AI, for kill credit when it finally dies. */
+  private lastHitBy = new Map<string, { sourceId: string; atSec: number }>()
+  /** Missile systems whose launcher is gone, stepped until their rounds expire. */
+  private orphanMissiles: OrphanMissiles[] = []
 
   /** Rebuilt lazily by getHostiles/getFriendlies on the next call. */
   private invalidateContactCaches(): void {
@@ -91,9 +124,28 @@ export class EntityManager {
     | ((aiEntityId: string, targetId: string, zone: DamageZone, severity: number, weapon: 'GUN' | 'MISSILE') => void)
     | null = null
 
+  /**
+   * Note who just damaged an AI, so its eventual death is credited correctly.
+   * Weapon systems only report hits through their own callbacks, so every
+   * shooter — the player, a wingman, a remote peer — has to be routed here.
+   */
+  recordHit(targetId: string, sourceId: string): void {
+    this.lastHitBy.set(targetId, { sourceId, atSec: this.simTimeSec })
+  }
+
+  /** True if the local player's weapons should be credited with this AI's death. */
+  private isPlayerKill(entityId: string): boolean {
+    const hit = this.lastHitBy.get(entityId)
+    return hit !== undefined &&
+      hit.sourceId === LOCAL_PLAYER_SOURCE_ID &&
+      this.simTimeSec - hit.atSec <= KILL_CREDIT_WINDOW_SEC
+  }
+
   private wireAIHitReporting(ai: AIAircraft): void {
     const report = (weapon: 'GUN' | 'MISSILE') =>
       (target: Aircraft, zone: DamageZone, severity: number): void => {
+        // A wingman's hit on a bandit is the wingman's kill, not the player's.
+        this.recordHit(target.entityId, ai.entityId)
         // Only remote players need telling; local damage already happened.
         if (!this.remotePlayers.has(target.entityId)) return
         this.onAIHitRemotePlayer?.(ai.entityId, target.entityId, zone, severity, weapon)
@@ -114,9 +166,10 @@ export class EntityManager {
    * kill. Damage stays client-authoritative, as it is for players — the
    * difference is that for AI the authority is the host rather than the victim.
    */
-  applyHitToAI(aiEntityId: string, zone: DamageZone, severity: number): boolean {
+  applyHitToAI(aiEntityId: string, zone: DamageZone, severity: number, sourceId?: string): boolean {
     const ai = this.getSimulatedAI().find(a => a.entityId === aiEntityId)
     if (!ai) return false
+    if (sourceId) this.recordHit(aiEntityId, sourceId)
     const wasDown = ai.damage.structuralFailure || ai.state.ejected
     ai.applyIncomingHit(zone, severity)
     return !wasDown && (ai.damage.structuralFailure || ai.state.ejected)
@@ -183,11 +236,31 @@ export class EntityManager {
     const idx = this.enemies.findIndex(e => e.entityId === entityId)
     if (idx < 0) return
     const ai = this.enemies[idx]!
-    this.scene.remove(ai.mesh)
+    this.retireAI(ai)
     this.enemies.splice(idx, 1)
     this.invalidateContactCaches()
-    this.killCount++
-    this.onEnemyDestroyed?.(ai.spec.displayName)
+    this.enemiesDestroyed++
+    // Only the player's own kills are the player's. Wingman kills, bandits
+    // that flew into terrain, and (on a multiplayer host) bandits a peer shot
+    // down all used to be announced as "You" with a kill sound.
+    if (this.isPlayerKill(ai.entityId)) {
+      this.killCount++
+      this.onEnemyDestroyed?.(ai.spec.displayName)
+    }
+    this.lastHitBy.delete(ai.entityId)
+  }
+
+  /**
+   * Take a destroyed AI out of the world: every mesh and effect it owns, not
+   * just the main airframe mesh. Removing only `mesh` left the distant LOD
+   * model, contrail and engine glow frozen in the sky, and froze its missiles
+   * mid-air. Missiles already launched keep flying as orphans.
+   */
+  private retireAI(ai: AIAircraft): void {
+    const system = ai.retireKeepingMissiles()
+    if (system.getMissiles().length > 0) {
+      this.orphanMissiles.push({ system, lastState: ai.state, side: ai.side })
+    }
   }
 
   private despawnGround(entityId: string): void {
@@ -237,14 +310,72 @@ export class EntityManager {
     for (const m of this.player.missiles.getMissiles()) add(m)
     for (const m of this.samMissiles.getMissiles()) add(m)
     for (const m of this.debugMissiles.getMissiles()) add(m)
+    for (const o of this.orphanMissiles) {
+      for (const m of o.system.getMissiles()) add(m)
+    }
     for (const wm of this.wingmen) {
       for (const m of wm.missiles.getMissiles()) add(m)
     }
     for (const ai of this.enemies) {
       for (const m of ai.missiles.getMissiles()) add(m)
     }
+    // Shots from other players. Only the host simulates AI, and it used to
+    // see nothing but its own pilot's missiles, so a bandit never defended
+    // against anyone else in the session.
+    for (const remote of this.remotePlayers.values()) {
+      for (const m of remote.getNetMissiles()) {
+        if (!m.active || m.targetEntityId !== entityId) continue
+        threats.push({
+          id: m.id,
+          positionNED: [...m.positionNED] as [number, number, number],
+          velocityNED: [...m.velocityNED] as [number, number, number],
+          guidance: 'UNKNOWN',
+        })
+      }
+    }
 
     return threats
+  }
+
+  /**
+   * Every pilot the bandits fight: the local player plus each human on the
+   * local side. Host AI used to fight only the host, so in a session every
+   * other pilot was ignored — never chased, locked or shot at.
+   *
+   * Bandits play for the side opposite ours (see FlightSession.publishAI), so
+   * remote players on the other team are their teammates and are left alone.
+   * Downed pilots are skipped; if everyone is down, the player is returned so
+   * the brain always has someone to orient on.
+   */
+  getBanditTargets(player: Aircraft): Aircraft[] {
+    const out: Aircraft[] = []
+    if (!player.state.ejected) out.push(player)
+    for (const remote of this.remotePlayers.values()) {
+      if (remote.team !== this.localTeam) continue
+      if (remote.state.ejected || remote.damage.structuralFailure) continue
+      out.push(remote)
+    }
+    return out.length > 0 ? out : [player]
+  }
+
+  /** Nearest pilot, with hysteresis so the bandit sticks with its current target. */
+  private chooseBanditTarget(ai: AIAircraft, candidates: Aircraft[]): Aircraft {
+    const rangeTo = (c: Aircraft): number => {
+      const a = ai.state.positionNED, b = c.state.positionNED
+      return Math.hypot(b[0] - a[0], b[1] - a[1], b[2] - a[2])
+    }
+    let best = candidates[0]!
+    let bestRange = rangeTo(best)
+    for (const c of candidates) {
+      const r = rangeTo(c)
+      if (r < bestRange) { best = c; bestRange = r }
+    }
+    const current = candidates.find(c => c.entityId === ai.targetId)
+    if (current && current !== best && bestRange > rangeTo(current) * TARGET_SWITCH_RATIO) {
+      best = current
+    }
+    ai.targetId = best.entityId
+    return best
   }
 
   /** Fire BVR or WVR weapons based on range and brain request. */
@@ -274,12 +405,14 @@ export class EntityManager {
   }
 
   update(dt: number, player: PlayerAircraft): void {
+    this.simTimeSec += dt
     // Update debug missiles — pass player aircraft so 'player' target resolves correctly
     this.debugMissiles.update(dt, player.state, this.getHostiles(), player as unknown as Aircraft, undefined, undefined, this.groundTargets)
 
     // Pre-compute missile target lists for AI weapon systems.
     const playerAsAircraft = player as unknown as Aircraft
-    const enemyMissileTargets = [playerAsAircraft, ...this.wingmen]
+    const banditTargets = this.getBanditTargets(playerAsAircraft)
+    const enemyMissileTargets = [...banditTargets, ...this.wingmen]
     const wingmanGunTargets = this.enemies
 
     const playerPos = player.state.positionNED
@@ -297,17 +430,23 @@ export class EntityManager {
         continue
       }
 
-      const distM = this.horizontalDistM(ai.state.positionNED, playerPos)
+      // Culled only when every pilot it could fight is out of range, so a
+      // bandit near a distant teammate keeps flying on the host.
+      let distM = Infinity
+      for (const t of banditTargets) {
+        distM = Math.min(distM, this.horizontalDistM(ai.state.positionNED, t.state.positionNED))
+      }
       ai.simCulled = distM > AI_SIM_CULL_RANGE_M
       if (ai.simCulled) continue
 
       const threats = this.collectInboundThreats(ai.entityId)
+      const target = this.chooseBanditTarget(ai, banditTargets)
 
-      const controls = runAIBrain(ai, playerAsAircraft, dt, threats)
-      this.handleAIFireRequest(ai, playerAsAircraft, controls)
+      const controls = runAIBrain(ai, target, dt, threats)
+      this.handleAIFireRequest(ai, target, controls)
 
-      ai.update(controls, dt, [playerAsAircraft])
-      ai.updateRadarVsBandit(dt, playerAsAircraft)
+      ai.update(controls, dt, banditTargets)
+      ai.updateRadarVsBandit(dt, target)
       ai.updateMissiles(dt, enemyMissileTargets, playerAsAircraft, this.groundTargets)
     }
 
@@ -317,7 +456,7 @@ export class EntityManager {
     for (let i = this.wingmen.length - 1; i >= 0; i--) {
       const wm = this.wingmen[i]!
       if (wm.state.ejected || wm.damage.structuralFailure) {
-        wm.dispose()
+        this.retireAI(wm)
         this.wingmen.splice(i, 1)
         continue
       }
@@ -326,22 +465,36 @@ export class EntityManager {
       wm.simCulled = distM > AI_SIM_CULL_RANGE_M
       if (wm.simCulled) continue
 
-      // Wingman primary "target" is whatever the player has locked, else nearest enemy.
+      // Wingman's bandit is whatever the player has locked, else the first enemy.
       const sttId = player.radar.getSttTargetId()
       const lockedEnemy = sttId ? this.enemies.find(e => e.entityId === sttId) : null
-      const wmTarget = lockedEnemy ?? this.enemies[0] ?? playerAsAircraft
+      const bandit = lockedEnemy ?? this.enemies[0] ?? null
 
       const wmThreats = this.collectInboundThreats(wm.entityId)
 
-      const controls = runAIBrain(wm, wmTarget, dt, wmThreats)
-      if (wmTarget !== playerAsAircraft) {
-        this.handleAIFireRequest(wm, wmTarget, controls)
-      }
+      // The brain's second argument is the leader for formation behaviours and
+      // the target for ENGAGE. Passing the bandit unconditionally made REJOIN
+      // trail 700 m behind the enemy and COVER sit high-right of it — and every
+      // wingman spawns in REJOIN. Only an engaging wingman with a bandit to
+      // fight looks at the enemy; everything else formates on the player.
+      const engaging = wm.behavior === 'BVR_ENGAGE' && bandit !== null
+      const brainSubject = engaging ? bandit : playerAsAircraft
+      const controls = runAIBrain(wm, brainSubject, dt, wmThreats)
+      if (engaging) this.handleAIFireRequest(wm, bandit, controls)
       wm.update(controls, dt, wingmanGunTargets)
-      if (wmTarget !== playerAsAircraft) {
-        wm.updateRadarVsBandit(dt, wmTarget)
-      }
+      // Radar stays on the bandit in any formation, so an ENGAGE call has a
+      // track to shoot from the moment it is given.
+      if (bandit) wm.updateRadarVsBandit(dt, bandit)
       wm.updateMissiles(dt, this.enemies, playerAsAircraft, this.groundTargets)
+    }
+
+    // Missiles whose launcher died. No launcher radar, so datalink shots go
+    // inertial — but they stay in the air and stay dangerous.
+    for (let i = this.orphanMissiles.length - 1; i >= 0; i--) {
+      const o = this.orphanMissiles[i]!
+      const targets = o.side === 'WINGMAN' ? this.enemies : enemyMissileTargets
+      o.system.update(dt, o.lastState, targets, playerAsAircraft, undefined, undefined, this.groundTargets)
+      if (o.system.getMissiles().length === 0) this.orphanMissiles.splice(i, 1)
     }
 
     // Ground targets — update + SAM engagement
@@ -397,8 +550,16 @@ export class EntityManager {
       }
     }
 
-    // Step SAM missiles forward against the player.
-    this.samMissiles.update(dt, player.state, [], player as unknown as Aircraft, undefined, undefined, this.groundTargets)
+    // Step SAM missiles forward against the player. A site whose radar can
+    // see the player feeds its rounds midcourse updates, as a fighter does.
+    const samTracking = samEmitters.length > 0
+    this.samMissiles.update(
+      dt, player.state, [], player as unknown as Aircraft,
+      samTracking ? [...player.state.positionNED] as [number, number, number] : undefined,
+      samTracking ? [...player.state.velocityNED] as [number, number, number] : undefined,
+      this.groundTargets,
+      samTracking ? player.entityId : undefined,
+    )
 
     // Push SAM emitters onto player RWR
     if (samEmitters.length > 0) player.rwr.addSAMEmitterThreats(samEmitters, player.state)
@@ -548,6 +709,12 @@ export class EntityManager {
       }
     }
 
+    for (const o of this.orphanMissiles) {
+      for (const m of o.system.getMissiles()) {
+        if (m.active && idSet.has(m.targetEntityId) && this.isInboundToPlayer(m.positionNED, m.velocityNED)) out.push(m)
+      }
+    }
+
     for (const remote of this.remotePlayers.values()) {
       for (const m of remote.getNetMissiles()) {
         if (m.active && idSet.has(m.targetEntityId) && this.isInboundToPlayer(m.positionNED, m.velocityNED)) out.push(m)
@@ -599,6 +766,9 @@ export class EntityManager {
     this.wingmen.length = 0
     this.remotePlayers.clear()
     this.groundTargets.length = 0
+    for (const o of this.orphanMissiles) o.system.dispose()
+    this.orphanMissiles.length = 0
+    this.lastHitBy.clear()
     this.debugMissiles.dispose()
     this.samMissiles.dispose()
   }

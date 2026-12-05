@@ -2,7 +2,7 @@
  * InputManager controller integration: stick → control axes, right-stick throttle,
  * one-shot button edges, and the paused-safe frame actions (View / Menu).
  */
-import { describe, it, expect } from 'vitest'
+import { describe, it, expect, vi } from 'vitest'
 import { InputManager } from './InputManager'
 import { GamepadManager, PAD, type GamepadLike } from './GamepadManager'
 import { DEFAULT_GAMEPAD_BINDINGS as GB } from './ControlMapping'
@@ -122,5 +122,39 @@ describe('InputManager — frame actions (work while paused)', () => {
     const im = harness(() => press([PAD.MENU]))
     im.beginFrame()
     expect(im.getFrameActions().pauseToggle).toBe(true)
+  })
+})
+
+describe('InputManager — focus loss', () => {
+  const noPad = () => new GamepadManager({ getGamepads: () => [], target: null })
+
+  it('drops held keys when asked, so nothing stays latched', () => {
+    const im = new InputManager({ gamepad: noPad() })
+    im.handleKey('Space', true)
+    im.handleKey('KeyS', true)
+    im.beginFrame()
+    expect(im.getControls(DT).fireGun).toBe(true)
+
+    im.releaseAllKeys()
+    const c = im.getControls(DT)
+    expect(c.fireGun).toBe(false)
+    expect(c.pitch).toBe(0)
+  })
+
+  it('releases held keys when the window loses focus (alt-tab)', () => {
+    const fakeWindow = new EventTarget()
+    vi.stubGlobal('window', fakeWindow)
+    try {
+      const im = new InputManager({ gamepad: noPad() })
+      im.handleKey('Space', true)
+      im.beginFrame()
+      expect(im.getControls(DT).fireGun).toBe(true)
+
+      fakeWindow.dispatchEvent(new Event('blur'))
+      expect(im.getControls(DT).fireGun).toBe(false)
+      im.dispose()
+    } finally {
+      vi.unstubAllGlobals()
+    }
   })
 })

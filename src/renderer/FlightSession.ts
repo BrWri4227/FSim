@@ -1,7 +1,7 @@
 import { SceneManager } from './scene/SceneManager'
 import { CameraManager } from './camera/CameraManager'
 import { PlayerAircraft } from './entities/PlayerAircraft'
-import { EntityManager } from './entities/EntityManager'
+import { EntityManager, LOCAL_PLAYER_SOURCE_ID } from './entities/EntityManager'
 import { InputManager } from './input/InputManager'
 import { HUD } from './ui/HUD'
 import { DebugOverlay } from './debug/DebugOverlay'
@@ -92,6 +92,13 @@ export class FlightSession {
   private lastTime = 0
   private accumulator = 0
   private sessionStartTime = 0
+  /**
+   * Simulated seconds since the sortie started. Advanced only by tick(), so it
+   * stops while single-player is paused — mission time limits, logged flight
+   * time and time-to-first-kill used wall-clock time and kept running in the
+   * pause menu.
+   */
+  private simTimeSec = 0
   private disposed = false
   private completionScheduled = false
   private completionTimer: ReturnType<typeof setTimeout> | null = null
@@ -227,6 +234,10 @@ export class FlightSession {
     this.entityManager = new EntityManager(this.sceneManager.scene, this.player)
     // AI and ground kills were silent — only multiplayer deaths reached the feed.
     this.entityManager.onEnemyDestroyed = victimName => {
+      // In a live session the host reports the death and the server echoes it
+      // back to everyone, sender included — announcing it here as well put two
+      // kill-feed lines and two kill sounds on the host's screen.
+      if (this.isMultiplayerLive()) return
       this.hud.notifyKillScored()
       this.hud.notifyKill(this.localDisplayName(), victimName, true, false)
       this.audioManager.play('KILL_CONFIRMED')
@@ -242,6 +253,8 @@ export class FlightSession {
       this.audioManager.play('HIT')
     }
     this.player.setOnTargetHit((targetId, zone, severity, weapon) => {
+      // Kill credit for local AI is decided when the bandit dies, from who hit it last.
+      this.entityManager.recordHit(targetId, LOCAL_PLAYER_SOURCE_ID)
       this.sortieStats.onWeaponHit(weapon)
       // Delivering side. This callback already fed the stats and the network;
       // the one party it never told was the pilot who pulled the trigger.
@@ -533,6 +546,7 @@ export class FlightSession {
   }
 
   private tick(dt: number): void {
+    this.simTimeSec += dt
     const controls = this.inputManager.getControls(dt)
     // Wingman radio commands — issued before update so the wingman responds this tick.
     if (controls.wingmanEngage) this.entityManager.commandWingmen('ENGAGE')
@@ -586,7 +600,7 @@ export class FlightSession {
   /** Per-tick sortie telemetry + takeoff/landing progress. */
   private sampleFlightState(): void {
     const s = this.player.state
-    const elapsed = (performance.now() - this.sessionStartTime) / 1000
+    const elapsed = this.simTimeSec
     const aglM = getAGLM(s.positionNED)
 
     this.sortieStats.onTick(
@@ -611,7 +625,7 @@ export class FlightSession {
   private updateMissionEnd(_dt: number): void {
     if (this.completionScheduled || this.respawning) return
 
-    const elapsed = (performance.now() - this.sessionStartTime) / 1000
+    const elapsed = this.simTimeSec
     const playerKilled = this.player.state.ejected && !this.player.voluntaryEject
     const playerEjected = this.player.state.ejected && this.player.voluntaryEject
 
@@ -623,7 +637,7 @@ export class FlightSession {
     if (this.missionTracker) {
       const evaluation = this.missionTracker.evaluate({
         elapsedSec: elapsed,
-        enemyKills: this.entityManager.killCount,
+        enemyKills: this.entityManager.enemiesDestroyed,
         groundKills: this.entityManager.groundKillCount,
         enemiesRemaining: this.entityManager.getEnemyCount(),
         groundRemaining: this.entityManager.getGroundTargetCount(),
@@ -813,11 +827,11 @@ export class FlightSession {
 
   private finishMission(outcome: MissionOutcome, fromMatchEnd = false): void {
     if (this.disposed) return
-    const elapsed = (performance.now() - this.sessionStartTime) / 1000
+    const elapsed = this.simTimeSec
     const tracker = this.missionTracker
     const tickState = {
       elapsedSec: elapsed,
-      enemyKills: this.entityManager.killCount,
+      enemyKills: this.entityManager.enemiesDestroyed,
       groundKills: this.entityManager.groundKillCount,
       enemiesRemaining: this.entityManager.getEnemyCount(),
       groundRemaining: this.entityManager.getGroundTargetCount(),
@@ -944,7 +958,7 @@ export class FlightSession {
       // client that can decide it died.
       if (this.isSessionHost() && hit.targetId !== this.localNetworkId) {
         this.aiLastDamageBy.set(hit.targetId, hit.sourceId)
-        const destroyed = this.entityManager.applyHitToAI(hit.targetId, hit.zone, hit.severity)
+        const destroyed = this.entityManager.applyHitToAI(hit.targetId, hit.zone, hit.severity, hit.sourceId)
         if (destroyed && !this.reportedAIDeaths.has(hit.targetId)) {
           this.reportedAIDeaths.add(hit.targetId)
           this.multiplayer.sendAIDeath(hit.targetId, hit.sourceId)
@@ -1024,6 +1038,11 @@ export class FlightSession {
     if (this.aiSendAccumSec < FlightSession.AI_SEND_INTERVAL_SEC) return
     this.aiSendAccumSec = 0
 
+    // Our own aircraft is 'player' locally but has a network id everywhere
+    // else. Sent untranslated, an AI missile at the host read as inbound on
+    // every client — each one is 'player' to itself.
+    const toNetId = (id: string | null): string | null =>
+      id === this.player.entityId ? this.localNetworkId : id
     const entities: NetAIEntity[] = []
     for (const ai of this.entityManager.getSimulatedAI()) {
       if (ai.state.ejected || ai.damage.structuralFailure) continue
@@ -1042,12 +1061,13 @@ export class FlightSession {
           throttle: ai.state.throttle,
           ejected: ai.state.ejected,
           structuralFailure: ai.damage.structuralFailure,
-          radar: { mode: 'OFF', sttTargetId: null },
+          // Real radar state, so a pilot the AI has locked gets an RWR warning.
+          radar: { mode: ai.radar.state.mode, sttTargetId: toNetId(ai.radar.state.sttTargetId) },
           missiles: ai.missiles.getMissiles().map(m => ({
             id: m.id,
             positionNED: [...m.positionNED] as [number, number, number],
             velocityNED: [...m.velocityNED] as [number, number, number],
-            targetEntityId: m.targetEntityId,
+            targetEntityId: toNetId(m.targetEntityId) ?? m.targetEntityId,
             active: true,
           })),
           countermeasures: null,
@@ -1098,7 +1118,7 @@ export class FlightSession {
   private showMatchEnd(match: MatchState): void {
     if (this.matchEndScreen || !this.multiplayer) return
     // Nobody gets a post-buzzer kill.
-    this.player.weaponInhibitRemainSec = Number.POSITIVE_INFINITY
+    this.player.weaponsSafe = true
 
     const spec = this.player.spec
     const stats = this.sortieStats.finalize({

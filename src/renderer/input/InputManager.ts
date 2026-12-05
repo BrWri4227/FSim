@@ -57,6 +57,16 @@ export class InputManager {
 
   private onContextMenu = (e: Event): void => { e.preventDefault() }
 
+  /**
+   * The window never sees a keyup for a key released while it is unfocused,
+   * so alt-tabbing with Space or a pitch key down left it held for good —
+   * the gun kept firing until the player pressed that key again.
+   */
+  private onFocusLost = (): void => { this.releaseAllKeys() }
+  private onVisibilityChange = (): void => {
+    if (typeof document !== 'undefined' && document.hidden) this.releaseAllKeys()
+  }
+
   constructor(opts: InputOptions = {}) {
     this.opts = opts
     this.gpAxis = opts.gamepadAxes ?? DEFAULT_GAMEPAD_AXES
@@ -67,7 +77,16 @@ export class InputManager {
       window.addEventListener('keydown', this.onKeyDown)
       window.addEventListener('keyup', this.onKeyUp)
       window.addEventListener('contextmenu', this.onContextMenu)
+      window.addEventListener('blur', this.onFocusLost)
     }
+    if (typeof document !== 'undefined' && typeof document.addEventListener === 'function') {
+      document.addEventListener('visibilitychange', this.onVisibilityChange)
+    }
+  }
+
+  /** Forget every held key, as if all were released. Throttle is kept. */
+  releaseAllKeys(): void {
+    this.keys.clear()
   }
 
   setInvertPitch(invert: boolean): void { this.opts.invertPitch = invert }
@@ -78,6 +97,12 @@ export class InputManager {
   }
 
   private onKeyUp = (e: KeyboardEvent) => { this.keys.delete(e.code) }
+
+  /** Test seam: feed a key event without a DOM. */
+  handleKey(code: string, down: boolean): void {
+    if (down) this.keys.add(code)
+    else this.keys.delete(code)
+  }
 
   /**
    * Poll the controller once per rendered frame. Must be called before
@@ -257,6 +282,10 @@ export class InputManager {
       window.removeEventListener('keydown',      this.onKeyDown)
       window.removeEventListener('keyup',        this.onKeyUp)
       window.removeEventListener('contextmenu',  this.onContextMenu)
+      window.removeEventListener('blur',         this.onFocusLost)
+    }
+    if (typeof document !== 'undefined' && typeof document.removeEventListener === 'function') {
+      document.removeEventListener('visibilitychange', this.onVisibilityChange)
     }
     this.pad.dispose()
   }

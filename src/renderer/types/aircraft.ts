@@ -59,9 +59,19 @@ export type WeaponCategory =
 
 export interface HardpointDef {
   id: string
-  posBodyM: Vec3                        // position relative to CG in body frame
+  /**
+   * Store centre relative to the CG in the body frame (forward, right, down),
+   * measured from the aircraft's exterior model: wing stations sit under the
+   * wing, tip stations on the launch rail, bay stations inside the fuselage.
+   */
+  posBodyM: Vec3
   compatibleTypes: WeaponCategory[]
   maxStoreKg: number
+  /**
+   * Distance from the store centre up to the structure it hangs from. When set,
+   * a pylon is drawn bridging the gap; omitted for tip rails and internal bays.
+   */
+  pylonM?: number
 }
 
 export interface GunSpec {
