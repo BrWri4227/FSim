@@ -10,7 +10,7 @@ import { evaluateFlareSeduction, selectBestFlare, computeHeatSignatureKW } from 
 import { checkProximityFuse, computeLethality, hitZoneFromMissileApproach } from './Warhead'
 import { v3add, v3scale, v3norm, v3sub, v3dist, nedToThree, v3len, quatRotateVec } from '../utils/MathUtils'
 import type { MissileSpec } from '../types/weapons'
-import { MISSILE_SPECS } from '../data/weapons/catalog'
+import { MISSILE_SPECS, LAUNCHER_DATALINK_MISSILES } from '../data/weapons/catalog'
 import { ExplosionManager } from '../scene/ExplosionEffect'
 import { ThrusterEffect, RocketTrail } from '../scene/ThrusterEffect'
 import { computeAtmosphere } from '../physics/Atmosphere'
@@ -253,7 +253,9 @@ export class MissileSystem {
     this.trails.push(new RocketTrail(this.scene, 80, 1.4))
   }
 
-  // shooterRadarTargetPos/Vel: current radar track of the target (for ARH datalink)
+  // radarTargetPos/Vel/Id: the launcher's current radar track (for ARH datalink).
+  // A missile only takes datalink updates from a track on its own target, so a
+  // pilot who re-locks a second bandit does not drag the first shot onto it.
   update(
     dt: number,
     shooterState: AircraftState,
@@ -262,6 +264,7 @@ export class MissileSystem {
     radarTargetPos?: [number,number,number],
     radarTargetVel?: [number,number,number],
     groundTargets: GroundTarget[] = [],
+    radarTargetId?: string,
   ): void {
     // Explosion particle pool is shared per-scene across every MissileSystem/BombSystem —
     // it is stepped exactly once per tick from FlightSession.tick(), not here (see
@@ -355,11 +358,11 @@ export class MissileSystem {
             }
           }
         } else {
-          const isAim120 = m.spec.id === 'aim120b'
+          const usesLauncherDatalink = LAUNCHER_DATALINK_MISSILES.has(m.spec.id)
 
           // ARH: INERTIAL / DATALINK ─→ ACTIVE at terminal range.
-          // AIM-120 specifically only gets midcourse updates while the launcher
-          // maintains lock; once ACTIVE it no longer depends on launcher radar.
+          // Midcourse updates arrive only while the launcher holds a track on
+          // this missile's target; once ACTIVE it no longer depends on launcher radar.
           if (m.guidanceMode !== 'ACTIVE') {
             const dist = v3dist(m.positionNED, tPos)
             const termRange = m.spec.arSeeker?.terminalActivationRangeM ?? 12000
@@ -369,28 +372,36 @@ export class MissileSystem {
             }
           }
 
+          // This used to exclude any missile aimed at 'player', so AI and SAM
+          // shots at the player never got datalink and flew to the launch-time
+          // point until the seeker went active — while the player's own shots
+          // were guided all the way. Matching the track's id is the real rule.
           const hasDatalinkTrack = Boolean(
-            radarTargetVel && radarTargetPos && m.targetEntityId !== 'player'
+            radarTargetVel && radarTargetPos && radarTargetId === m.targetEntityId
           )
 
           if (m.guidanceMode === 'ACTIVE') {
-            guidanceTargetPos = [...tPos] as [number,number,number]
-            guidanceTargetVel = [...tVel] as [number,number,number]
-            m.lastKnownTargetPos = [...tPos] as [number,number,number]
-            m.lastKnownTargetVel = [...tVel] as [number,number,number]
-
             const arSeeker = m.spec.arSeeker
             const missileFwd = v3norm(m.velocityNED) as [number, number, number]
             const hasLock = arSeeker && checkARHLock(
               arSeeker, m.positionNED, missileFwd, target.state, target.spec,
             )
             m.locked = Boolean(hasLock)
-            if (!hasLock) {
+            if (hasLock) {
+              guidanceTargetPos = [...tPos] as [number,number,number]
+              guidanceTargetVel = [...tVel] as [number,number,number]
+              m.lastKnownTargetPos = [...tPos] as [number,number,number]
+              m.lastKnownTargetVel = [...tVel] as [number,number,number]
+            } else {
+              // Seeker memory only updates on a real lock. It used to be
+              // written with the target's true position *before* the lock
+              // check, and the mode re-enters ACTIVE every tick inside
+              // terminal range — so a notched missile coasted on perfect
+              // truth and the beam only ever worked against shots with no
+              // datalink.
               m.guidanceMode = 'COAST'
-              guidanceTargetPos = undefined
-              guidanceTargetVel = undefined
             }
-          } else if (isAim120) {
+          } else if (usesLauncherDatalink) {
             if (hasDatalinkTrack && radarTargetPos && radarTargetVel) {
               m.guidanceMode = 'DATALINK'
               m.locked = true

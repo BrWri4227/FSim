@@ -14,6 +14,11 @@ import { applyHit, computeFlightPenalties, overallDamage } from '../systems/Dama
 import { ThrusterEffect } from '../scene/ThrusterEffect'
 import { ContrailEffect } from '../scene/ContrailEffect'
 import { applyFCSLimits } from '../avionics/FCS'
+import { terrainGradient, terrainImpactSpeedMS, isLethalGroundContact } from '../physics/GroundImpact'
+
+/** Water-clamped surface elevation by north/east, for the contact gradient. */
+const surfaceHeightAt = (northM: number, eastM: number): number =>
+  getTerrainHeightAtNED([northM, eastM, 0])
 
 /** Set this from FlightSession after camera is ready so all aircraft can LOD against it. */
 export let _lodCamera: THREE.Camera | null = null
@@ -102,7 +107,7 @@ export class Aircraft {
       if (store.category === 'EMPTY') continue
       const hp = this.spec.hardpoints.find(h => h.id === store.hardpointId)
       if (!hp) continue
-      const storeMesh = buildStoreMesh(store.category)
+      const storeMesh = buildStoreMesh(store.category, hp.pylonM)
       if (!storeMesh) continue
       // Convert NED body frame (forward, right, down) to group local (x=fwd, y=up, z=right)
       const [nx, ny, nz] = hp.posBodyM
@@ -119,9 +124,9 @@ export class Aircraft {
 
     const prevVN = this.state.velocityNED[0]
     const prevVE = this.state.velocityNED[1]
-    // Sink rate captured BEFORE the integrator's ground clamp zeros vz on contact.
-    // NED: +z = down, so positive vz means descending.
-    const preSinkMS = Math.max(0, this.state.velocityNED[2])
+    // Vertical speed captured BEFORE the integrator's ground clamp zeros vz on
+    // contact. NED: +z = down, so positive vz means descending.
+    const prevVD = this.state.velocityNED[2]
 
     const gearDrag = this.state.gearDown ? 0.05 : 0
     const speedBrakeDrag = this.state.speedBrake ? 0.12 : 0
@@ -186,22 +191,40 @@ export class Aircraft {
     this.state.onGround = aglM <= groundClearM + 0.1
     this.state.brakeHeld = controls.brakeHeld
 
-    if (!wasOnGround && this.state.onGround) {
-      // Touchdown event — use pre-step sink rate; the integrator's ground clamp
-      // has already zeroed vviMps by the time we reach this point.
-      const sinkMS = preSinkMS
-      this.state.lastTouchdownSinkMS = sinkMS
+    if (this.state.onGround) {
+      // Impact speed along the terrain normal, from the pre-step velocity (the
+      // integrator's clamp has already zeroed a descending vz). On flat ground
+      // this is the plain sink rate; on a slope, speed toward rising ground
+      // counts — which is what makes flying into a hillside fatal.
+      const { dhdN, dhdE } = terrainGradient(surfaceHeightAt, this.state.positionNED[0], this.state.positionNED[1])
+      const impactMS = terrainImpactSpeedMS([prevVN, prevVE, prevVD], dhdN, dhdE)
+      // Judged on the gear as it met the ground, so a landing that collapses
+      // the gear is graded as the gear-down arrival it was, not as a belly-in.
+      const gearOkAtContact = this.state.gearDown && !this.state.gearCollapsed
 
-      // Gear collapse on hard landing (>5 m/s sink with gear down)
-      if (this.state.gearDown && sinkMS > 5) {
-        this.state.gearCollapsed = true
-        const wear = Math.min(0.6, (sinkMS - 5) * 0.15 + 0.2)
-        this.damage.zones.FUSELAGE = Math.min(1, this.damage.zones.FUSELAGE + wear)
-        if (sinkMS > 9) this.damage.structuralFailure = true
-      } else if (!this.state.gearDown && sinkMS > 3) {
-        // Belly landing — much less forgiving
-        this.damage.zones.FUSELAGE = Math.min(1, this.damage.zones.FUSELAGE + 0.5)
-        if (sinkMS > 6) this.damage.structuralFailure = true
+      if (!wasOnGround) {
+        this.state.lastTouchdownSinkMS = impactMS
+
+        // Gear collapse on hard landing (>5 m/s sink with gear down)
+        if (this.state.gearDown && impactMS > 5) {
+          this.state.gearCollapsed = true
+          const wear = Math.min(0.6, (impactMS - 5) * 0.15 + 0.2)
+          this.damage.zones.FUSELAGE = Math.min(1, this.damage.zones.FUSELAGE + wear)
+        } else if (!this.state.gearDown && impactMS > 3) {
+          // Belly landing — much less forgiving
+          this.damage.zones.FUSELAGE = Math.min(1, this.damage.zones.FUSELAGE + 0.5)
+        }
+      }
+
+      // Checked every tick on the ground, not just at touchdown: an aircraft
+      // already sliding can still run into a slope or catch a wingtip.
+      if (isLethalGroundContact({
+        impactSpeedMS: impactMS,
+        groundSpeedMS: Math.hypot(prevVN, prevVE),
+        rollDeg: this.state.rollDeg,
+        gearOk: gearOkAtContact,
+      })) {
+        this.damage.structuralFailure = true
       }
     }
 

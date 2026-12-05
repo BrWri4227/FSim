@@ -1,0 +1,66 @@
+{
+  "sa10": {
+    "id": "sa10",
+    "displayName": "SA-10 Grumble",
+    "category": "SAM_SITE",
+    "hpMax": 100,
+    "rcsM2": 25,
+    "irSignatureKW": 12,
+    "speedMS": 0,
+    "meshSize": {
+      "lengthM": 9,
+      "widthM": 3,
+      "heightM": 4
+    },
+    "meshColor": 4872762,
+    "samDetectionRangeM": 60000,
+    "samMissileId": "r77",
+    "samEngagementRangeM": 50000,
+    "samReloadSec": 8
+  },
+  "t90": {
+    "id": "t90",
+    "displayName": "T-90 MBT",
+    "category": "ARMOR",
+    "hpMax": 60,
+    "rcsM2": 8,
+    "irSignatureKW": 5,
+    "speedMS": 0,
+    "meshSize": {
+      "lengthM": 7,
+      "widthM": 3,
+      "heightM": 2.5
+    },
+    "meshColor": 3817520
+  },
+  "frigate": {
+    "id": "frigate",
+    "displayName": "Frigate",
+    "category": "SHIP",
+    "hpMax": 250,
+    "rcsM2": 220,
+    "irSignatureKW": 30,
+    "speedMS": 12,
+    "meshSize": {
+      "lengthM": 130,
+      "widthM": 16,
+      "heightM": 22
+    },
+    "meshColor": 2766144
+  },
+  "shelter": {
+    "id": "shelter",
+    "displayName": "Hardened Shelter",
+    "category": "STRUCTURE",
+    "hpMax": 200,
+    "rcsM2": 30,
+    "irSignatureKW": 1,
+    "speedMS": 0,
+    "meshSize": {
+      "lengthM": 22,
+      "widthM": 14,
+      "heightM": 8
+    },
+    "meshColor": 6842472
+  }
+}

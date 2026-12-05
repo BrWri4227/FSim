@@ -1,0 +1,782 @@
+import * as THREE from 'three'
+
+/**
+ * Procedural airframe toolkit used by every roster exterior.
+ *
+ * Model convention (same as the v2 exteriors it replaces): metres, nose along
+ * −Z, +X = starboard, +Y = up, origin ≈ centre of gravity. PlaceholderMeshes
+ * rotates the finished group into the roster's nose-along-+X frame.
+ *
+ * The pieces are deliberately few and general:
+ *  - `hull`     smooth lofted bodies from superellipse stations (fuselages,
+ *               nacelles, canopies, spines, fairings, intake ducts)
+ *  - `surface`  lifting surfaces with a real NACA thickness distribution
+ *               (wings, tailplanes, fins, LEX, canards)
+ *  - `nozzle`   lathed engine nozzles with an origin on the exit plane
+ *  - `gear`     tricycle landing gear grouped as "LandingGear"
+ * plus a camouflage DataTexture generator (no canvas needed, so it works in
+ * the node test environment too).
+ */
+
+export type Vec3 = [number, number, number]
+
+// ── Materials & livery ────────────────────────────────────────────────────────
+
+export interface CamoSpec {
+  /** 'soft' = blended blotches, 'splinter' = hard-edged Voronoi polygons. */
+  kind: 'soft' | 'splinter'
+  /** Colours, most-common first. */
+  colors: number[]
+  /** Share of each colour (same length as colors); normalised internally. */
+  weights?: number[]
+  /** Metres covered by one texture tile. */
+  tileM?: number
+  seed?: number
+}
+
+export interface AirframeLivery {
+  skin: number
+  /** Control surfaces, dielectric panels, fairings. */
+  accent: number
+  radome: number
+  antiGlare?: number
+  camo?: CamoSpec
+  gear?: number
+  /** Gold-tinted canopy (F-22, F-35, Su-57). */
+  goldCanopy?: boolean
+  roughness?: number
+  metalness?: number
+}
+
+export interface AirframeMaterials {
+  skin: THREE.MeshStandardMaterial
+  accent: THREE.MeshStandardMaterial
+  radome: THREE.MeshStandardMaterial
+  antiGlare: THREE.MeshStandardMaterial
+  dark: THREE.MeshStandardMaterial
+  intake: THREE.MeshStandardMaterial
+  nozzle: THREE.MeshStandardMaterial
+  nozzleInner: THREE.MeshStandardMaterial
+  glass: THREE.MeshPhysicalMaterial
+  frame: THREE.MeshStandardMaterial
+  gear: THREE.MeshStandardMaterial
+  tire: THREE.MeshStandardMaterial
+  metal: THREE.MeshStandardMaterial
+  lightRed: THREE.MeshBasicMaterial
+  lightGreen: THREE.MeshBasicMaterial
+  lightWhite: THREE.MeshBasicMaterial
+}
+
+/**
+ * Fresh materials per airframe instance. They must not be shared between
+ * aircraft: applyDamageTint writes the emissive colour of every standard
+ * material on a damaged jet, which would otherwise set the whole fleet on fire.
+ */
+export function createAirframeMaterials(l: AirframeLivery): AirframeMaterials {
+  const rough = l.roughness ?? 0.62
+  const metal = l.metalness ?? 0.22
+  const std = (color: number, roughness = rough, metalness = metal, side: THREE.Side = THREE.DoubleSide) =>
+    new THREE.MeshStandardMaterial({ color, roughness, metalness, side })
+
+  const skin = std(l.skin)
+  if (l.camo) {
+    skin.map = camoTexture(l.camo)
+    skin.color.set(0xffffff)
+    skin.userData.camoTileM = l.camo.tileM ?? 14
+  }
+  return {
+    skin,
+    accent: std(l.accent),
+    radome: std(l.radome, 0.55, 0.08),
+    antiGlare: std(l.antiGlare ?? 0x2a2e31, 0.85, 0.05),
+    dark: std(0x2c3033, 0.7, 0.3),
+    intake: std(0x0b0d0e, 0.95, 0.0),
+    nozzle: new THREE.MeshStandardMaterial({ color: 0x4a4744, roughness: 0.42, metalness: 0.85, side: THREE.DoubleSide, flatShading: true }),
+    nozzleInner: new THREE.MeshStandardMaterial({ color: 0x1a1512, roughness: 0.7, metalness: 0.5, emissive: 0x220a00, side: THREE.DoubleSide }),
+    glass: new THREE.MeshPhysicalMaterial({
+      color: l.goldCanopy ? 0xc9a35a : 0x7fa3b0,
+      metalness: l.goldCanopy ? 0.55 : 0.1,
+      roughness: 0.06,
+      transparent: true,
+      opacity: l.goldCanopy ? 0.62 : 0.42,
+      depthWrite: false,
+      side: THREE.DoubleSide,
+    }),
+    frame: std(0x2b3033, 0.7, 0.3),
+    gear: std(l.gear ?? 0xd9dcdb, 0.45, 0.55),
+    tire: std(0x141414, 0.95, 0.0),
+    metal: std(0x8d9396, 0.35, 0.8),
+    lightRed: new THREE.MeshBasicMaterial({ color: 0xff2a1a }),
+    lightGreen: new THREE.MeshBasicMaterial({ color: 0x2aff5a }),
+    lightWhite: new THREE.MeshBasicMaterial({ color: 0xffffff }),
+  }
+}
+
+// ── Camouflage texture ───────────────────────────────────────────────────────
+
+const camoCache = new Map<string, THREE.DataTexture>()
+
+function rng(seed: number): () => number {
+  let s = seed >>> 0 || 1
+  return () => {
+    s ^= s << 13; s >>>= 0
+    s ^= s >>> 17
+    s ^= s << 5; s >>>= 0
+    return s / 4294967296
+  }
+}
+
+/** Tileable camouflage as an sRGB DataTexture, cached by spec. */
+export function camoTexture(spec: CamoSpec): THREE.DataTexture {
+  const key = JSON.stringify(spec)
+  const cached = camoCache.get(key)
+  if (cached) return cached
+
+  const N = 256
+  const field = spec.kind === 'splinter' ? splinterField(N, spec.colors.length, spec.seed ?? 7) : softField(N, spec.seed ?? 7)
+  const weights = spec.weights ?? spec.colors.map(() => 1)
+  const total = weights.reduce((a, b) => a + b, 0)
+
+  // Map field values to colour indices by quantile so each colour gets its share.
+  let index: Uint8Array
+  if (spec.kind === 'splinter') {
+    index = new Uint8Array(N * N)
+    // Splinter cells carry a uniform random value: threshold by cumulative weight.
+    for (let i = 0; i < N * N; i++) index[i] = pickByWeight(field[i]!, weights, total)
+  } else {
+    const sorted = Float32Array.from(field).sort()
+    const cuts: number[] = []
+    let acc = 0
+    for (let c = 0; c < weights.length - 1; c++) {
+      acc += weights[c]! / total
+      cuts.push(sorted[Math.min(N * N - 1, Math.floor(acc * N * N))]!)
+    }
+    index = new Uint8Array(N * N)
+    for (let i = 0; i < N * N; i++) {
+      let c = 0
+      while (c < cuts.length && field[i]! > cuts[c]!) c++
+      index[i] = c
+    }
+  }
+
+  // Raw sRGB bytes straight from the hex values (THREE.Color would hand back linear).
+  const data = new Uint8Array(N * N * 4)
+  for (let i = 0; i < N * N; i++) {
+    const hex = spec.colors[index[i]!]!
+    data[i * 4] = (hex >> 16) & 255
+    data[i * 4 + 1] = (hex >> 8) & 255
+    data[i * 4 + 2] = hex & 255
+    data[i * 4 + 3] = 255
+  }
+  const tex = new THREE.DataTexture(data, N, N, THREE.RGBAFormat)
+  tex.wrapS = tex.wrapT = THREE.RepeatWrapping
+  tex.magFilter = THREE.LinearFilter
+  tex.minFilter = THREE.LinearMipmapLinearFilter
+  tex.generateMipmaps = true
+  tex.colorSpace = THREE.SRGBColorSpace
+  tex.needsUpdate = true
+  camoCache.set(key, tex)
+  return tex
+}
+
+function pickByWeight(v: number, weights: number[], total: number): number {
+  let acc = 0
+  for (let i = 0; i < weights.length; i++) {
+    acc += weights[i]! / total
+    if (v < acc) return i
+  }
+  return weights.length - 1
+}
+
+/** Periodic fractal value noise in [0,1]. */
+function softField(N: number, seed: number): Float32Array {
+  const rand = rng(seed)
+  const out = new Float32Array(N * N)
+  const octaves = [{ cells: 3, amp: 1 }, { cells: 6, amp: 0.55 }, { cells: 12, amp: 0.25 }]
+  for (const o of octaves) {
+    const g = o.cells
+    const lattice = Array.from({ length: g * g }, () => rand())
+    const at = (ix: number, iy: number) => lattice[((iy % g + g) % g) * g + ((ix % g + g) % g)]!
+    for (let y = 0; y < N; y++) {
+      for (let x = 0; x < N; x++) {
+        const fx = (x / N) * g, fy = (y / N) * g
+        const ix = Math.floor(fx), iy = Math.floor(fy)
+        const tx = smooth(fx - ix), ty = smooth(fy - iy)
+        const a = at(ix, iy), b = at(ix + 1, iy), c = at(ix, iy + 1), d = at(ix + 1, iy + 1)
+        out[y * N + x]! += o.amp * ((a * (1 - tx) + b * tx) * (1 - ty) + (c * (1 - tx) + d * tx) * ty)
+      }
+    }
+  }
+  return out
+}
+
+/** Periodic Voronoi cells, each with a random value in [0,1): hard polygon edges. */
+function splinterField(N: number, _colors: number, seed: number): Float32Array {
+  const rand = rng(seed)
+  const g = 7
+  const pts: { x: number; y: number; v: number }[] = []
+  for (let gy = 0; gy < g; gy++) for (let gx = 0; gx < g; gx++) {
+    pts.push({ x: (gx + 0.15 + rand() * 0.7) / g, y: (gy + 0.15 + rand() * 0.7) / g, v: rand() })
+  }
+  const out = new Float32Array(N * N)
+  for (let y = 0; y < N; y++) {
+    for (let x = 0; x < N; x++) {
+      const u = x / N, v = y / N
+      let best = Infinity, val = 0
+      for (const p of pts) {
+        let dx = Math.abs(u - p.x), dy = Math.abs(v - p.y)
+        if (dx > 0.5) dx = 1 - dx
+        if (dy > 0.5) dy = 1 - dy
+        // Anisotropic metric stretches cells into long splinters.
+        const d = dx * dx * 0.35 + dy * dy
+        if (d < best) { best = d; val = p.v }
+      }
+      out[y * N + x] = val
+    }
+  }
+  return out
+}
+
+function smooth(t: number): number { return t * t * (3 - 2 * t) }
+
+/**
+ * Planar camouflage UVs in airframe space for every mesh using `skin`.
+ * Each vertex is projected along the dominant axis of its normal, so the
+ * pattern reads continuously across fuselage, wings and fins.
+ */
+export function applyCamoUVs(root: THREE.Object3D, skin: THREE.Material): void {
+  const tileM = (skin.userData.camoTileM as number | undefined) ?? 14
+  root.updateMatrixWorld(true)
+  const inv = new THREE.Matrix4().copy(root.matrixWorld).invert()
+  const m = new THREE.Matrix4()
+  const nm = new THREE.Matrix3()
+  const p = new THREE.Vector3()
+  const n = new THREE.Vector3()
+  root.traverse(obj => {
+    if (!(obj instanceof THREE.Mesh) || obj.material !== skin) return
+    const geo = obj.geometry as THREE.BufferGeometry
+    const pos = geo.getAttribute('position')
+    let nor = geo.getAttribute('normal')
+    if (!nor) { geo.computeVertexNormals(); nor = geo.getAttribute('normal') }
+    m.multiplyMatrices(inv, obj.matrixWorld)
+    nm.getNormalMatrix(m)
+    const uv = new Float32Array(pos.count * 2)
+    for (let i = 0; i < pos.count; i++) {
+      p.fromBufferAttribute(pos, i).applyMatrix4(m)
+      n.fromBufferAttribute(nor!, i).applyMatrix3(nm)
+      const ax = Math.abs(n.x), ay = Math.abs(n.y), az = Math.abs(n.z)
+      let u: number, v: number
+      if (ay >= ax && ay >= az) { u = p.x; v = p.z }
+      else if (ax >= az) { u = p.z; v = p.y + 0.37 * tileM }
+      else { u = p.x + 0.21 * tileM; v = p.y }
+      uv[i * 2] = u / tileM
+      uv[i * 2 + 1] = v / tileM
+    }
+    geo.setAttribute('uv', new THREE.BufferAttribute(uv, 2))
+  })
+}
+
+// ── Geometry primitives ──────────────────────────────────────────────────────
+
+/** Loft closed rings (all the same vertex count) into a mesh, with optional flat caps. */
+export function ringLoftGeometry(rings: THREE.Vector3[][], capStart = true, capEnd = true): THREE.BufferGeometry {
+  const n = rings[0]!.length
+  const pos: number[] = []
+  const idx: number[] = []
+  for (const ring of rings) for (const v of ring) pos.push(v.x, v.y, v.z)
+  for (let j = 0; j < rings.length - 1; j++) {
+    for (let i = 0; i < n; i++) {
+      const a = j * n + i, b = j * n + ((i + 1) % n), c = (j + 1) * n + ((i + 1) % n), d = (j + 1) * n + i
+      idx.push(a, d, b, b, d, c)
+    }
+  }
+  const cap = (ring: THREE.Vector3[], flip: boolean) => {
+    const base = pos.length / 3
+    const centre = new THREE.Vector3()
+    for (const v of ring) centre.add(v)
+    centre.divideScalar(ring.length)
+    pos.push(centre.x, centre.y, centre.z)
+    for (const v of ring) pos.push(v.x, v.y, v.z)
+    for (let i = 0; i < n; i++) {
+      const a = base + 1 + i, b = base + 1 + ((i + 1) % n)
+      if (flip) idx.push(base, b, a); else idx.push(base, a, b)
+    }
+  }
+  if (capStart) cap(rings[0]!, false)
+  if (capEnd) cap(rings[rings.length - 1]!, true)
+  const g = new THREE.BufferGeometry()
+  g.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3))
+  g.setIndex(idx)
+  g.computeVertexNormals()
+  return g
+}
+
+export function mirrorGeometryX(src: THREE.BufferGeometry): THREE.BufferGeometry {
+  const g = src.clone()
+  g.scale(-1, 1, 1)
+  const index = g.getIndex()
+  if (index) {
+    const arr = index.array as Uint16Array | Uint32Array
+    for (let i = 0; i < arr.length; i += 3) { const t = arr[i + 1]!; arr[i + 1] = arr[i + 2]!; arr[i + 2] = t }
+    index.needsUpdate = true
+  }
+  g.computeVertexNormals()
+  return g
+}
+
+// ── Hull (lofted bodies) ─────────────────────────────────────────────────────
+
+export interface HullStation {
+  z: number
+  /** Half-width. */
+  w: number
+  /** Extent above the station centre. */
+  top: number
+  /** Extent below the station centre. */
+  bot: number
+  y?: number
+  x?: number
+  /** Superellipse exponent of the upper half: 2 = ellipse, >2 boxier, <2 diamond-like. */
+  n?: number
+  /** Superellipse exponent of the lower half (defaults to n). */
+  nb?: number
+  /** z += rake·(y − centre): raked intake mouths. */
+  rake?: number
+  /** x += shear·(y − centre): caret / parallelogram sections. */
+  shear?: number
+}
+
+const HULL_KEYS = ['z', 'w', 'top', 'bot', 'y', 'x', 'n', 'nb', 'rake', 'shear'] as const
+
+function fillStation(s: HullStation): Required<HullStation> {
+  return { y: 0, x: 0, n: 2, rake: 0, shear: 0, ...s, nb: s.nb ?? s.n ?? 2 }
+}
+
+/** Monotone (overshoot-clamped) Catmull-Rom resampling between stations. */
+export function smoothStations(input: HullStation[], sub: number): Required<HullStation>[] {
+  const st = input.map(fillStation)
+  if (sub <= 1 || st.length < 3) return st
+  const out: Required<HullStation>[] = []
+  for (let j = 0; j < st.length - 1; j++) {
+    const p0 = st[Math.max(0, j - 1)]!, p1 = st[j]!, p2 = st[j + 1]!, p3 = st[Math.min(st.length - 1, j + 2)]!
+    for (let k = 0; k < sub; k++) {
+      const t = k / sub
+      const s = {} as Record<string, number>
+      for (const key of HULL_KEYS) {
+        const a = p0[key], b = p1[key], c = p2[key], d = p3[key]
+        const v = 0.5 * ((2 * b) + (-a + c) * t + (2 * a - 5 * b + 4 * c - d) * t * t + (-a + 3 * b - 3 * c + d) * t * t * t)
+        s[key] = Math.min(Math.max(b, c), Math.max(Math.min(b, c), v))
+      }
+      out.push(s as unknown as Required<HullStation>)
+    }
+  }
+  out.push(st[st.length - 1]!)
+  return out
+}
+
+function lerpStation(a: Required<HullStation>, b: Required<HullStation>, t: number): Required<HullStation> {
+  const s = {} as Record<string, number>
+  for (const key of HULL_KEYS) s[key] = a[key] + (b[key] - a[key]) * t
+  return s as unknown as Required<HullStation>
+}
+
+export function hullRing(s: Required<HullStation>, radial: number): THREE.Vector3[] {
+  const ring: THREE.Vector3[] = []
+  for (let i = 0; i < radial; i++) {
+    const a = (i / radial) * Math.PI * 2
+    const c = Math.cos(a), si = Math.sin(a)
+    const up = si >= 0
+    const e = 2 / (up ? s.n : s.nb)
+    const dy = (up ? s.top : s.bot) * Math.sign(si) * Math.pow(Math.abs(si), e)
+    const dx = s.w * Math.sign(c) * Math.pow(Math.abs(c), e) + s.shear * dy
+    ring.push(new THREE.Vector3(s.x + dx, s.y + dy, s.z + s.rake * dy))
+  }
+  return ring
+}
+
+export interface HullOptions {
+  mat?: THREE.Material
+  radial?: number
+  /** Resampling steps between stations (1 = straight segments, crisp edges). */
+  sub?: number
+  capStart?: boolean
+  capEnd?: boolean
+  pos?: Vec3
+}
+
+// ── Lifting surfaces ─────────────────────────────────────────────────────────
+
+export interface SurfaceStation {
+  /** Spanwise position (local +X, outward). */
+  s: number
+  /** Leading-edge z. */
+  le: number
+  /** Chord. */
+  c: number
+  /** Maximum thickness (m). */
+  t: number
+  /** Vertical offset of the chord line (twist / camber line height). */
+  h?: number
+}
+
+export interface SurfaceOptions {
+  mat?: THREE.Material
+  pos?: Vec3
+  /** Dihedral (+ tip up) for wings; outward cant for vertical fins (radians). */
+  angle?: number
+  /** Build a mirrored port copy at −x (default true). */
+  mirror?: boolean
+  /** Span runs up (+Y) instead of outboard: vertical fins. */
+  vertical?: boolean
+  /** Chordwise resolution (points per surface). */
+  chordPts?: number
+  /** Lower-surface thickness factor (<1 for flat-bottomed sections). */
+  lower?: number
+}
+
+function nacaHalf(x: number): number {
+  return 5 * (0.2969 * Math.sqrt(x) - 0.126 * x - 0.3516 * x * x + 0.2843 * x ** 3 - 0.1036 * x ** 4)
+}
+
+function airfoilRing(st: SurfaceStation, K: number, lower: number): THREE.Vector3[] {
+  const ring: THREE.Vector3[] = []
+  const h = st.h ?? 0
+  // Upper surface trailing edge → leading edge, then lower surface back to TE.
+  for (let k = K; k >= 0; k--) {
+    const x = (1 - Math.cos((k / K) * Math.PI)) / 2
+    ring.push(new THREE.Vector3(st.s, h + st.t * nacaHalf(x), st.le + x * st.c))
+  }
+  for (let k = 1; k < K; k++) {
+    const x = (1 - Math.cos((k / K) * Math.PI)) / 2
+    ring.push(new THREE.Vector3(st.s, h - st.t * nacaHalf(x) * lower, st.le + x * st.c))
+  }
+  return ring
+}
+
+// ── Builder ──────────────────────────────────────────────────────────────────
+
+export interface GearSpec {
+  /** y of the tyre contact patch (ground plane with gear down). */
+  groundY: number
+  nose: { z: number; topY: number; r: number; w: number; twin?: boolean; /** wheel z offset from strut (trailing link) */ trail?: number }
+  main: { z: number; x: number; topY: number; attachX: number; r: number; w: number; twin?: boolean; trail?: number }
+}
+
+export class AirframeBuilder {
+  constructor(readonly root: THREE.Group, readonly m: AirframeMaterials) {}
+
+  add(name: string, geo: THREE.BufferGeometry, mat: THREE.Material, pos?: Vec3, rot?: Vec3, parent: THREE.Object3D = this.root): THREE.Mesh {
+    const mesh = new THREE.Mesh(geo, mat)
+    mesh.name = name
+    if (pos) mesh.position.set(...pos)
+    if (rot) mesh.rotation.set(...rot)
+    mesh.castShadow = true
+    // No self-shadowing: the game's sun frustum spans kilometres, so it would
+    // only add acne on these double-sided skins.
+    mesh.receiveShadow = false
+    parent.add(mesh)
+    return mesh
+  }
+
+  hull(name: string, stations: HullStation[], o: HullOptions = {}): THREE.Mesh {
+    const radial = o.radial ?? 28
+    const st = smoothStations(stations, o.sub ?? 4)
+    const geo = ringLoftGeometry(st.map(s => hullRing(s, radial)), o.capStart ?? true, o.capEnd ?? true)
+    return this.add(name, geo, o.mat ?? this.m.skin, o.pos)
+  }
+
+  /** One smooth loft cut into consecutive named pieces at the given z values (e.g. radome | fuselage). */
+  hullParts(stations: HullStation[], parts: { name: string; toZ: number; mat?: THREE.Material }[], o: HullOptions = {}): THREE.Mesh[] {
+    const radial = o.radial ?? 28
+    const st = smoothStations(stations, o.sub ?? 4)
+    const meshes: THREE.Mesh[] = []
+    let i = 0
+    let carry: Required<HullStation> | null = null
+    for (const part of parts) {
+      const seg: Required<HullStation>[] = carry ? [carry] : []
+      while (i < st.length && st[i]!.z <= part.toZ + 1e-6) seg.push(st[i++]!)
+      if (i < st.length && seg.length > 0) {
+        const a = seg[seg.length - 1]!, b = st[i]!
+        if (part.toZ > a.z + 1e-6) {
+          const cut = lerpStation(a, b, (part.toZ - a.z) / (b.z - a.z))
+          seg.push(cut)
+          carry = cut
+        } else carry = a
+      }
+      if (seg.length >= 2) {
+        const first = meshes.length === 0
+        const last = i >= st.length
+        const geo = ringLoftGeometry(seg.map(s => hullRing(s, radial)), first && (o.capStart ?? true), last && (o.capEnd ?? true))
+        meshes.push(this.add(part.name, geo, part.mat ?? o.mat ?? this.m.skin, o.pos))
+      }
+    }
+    return meshes
+  }
+
+  /** Lifting surface, built starboard and mirrored to port. Names: `Right${name}` / `Left${name}`. */
+  surface(name: string, stations: SurfaceStation[], o: SurfaceOptions = {}): THREE.Mesh[] {
+    const K = o.chordPts ?? 14
+    const lower = o.lower ?? 1
+    const geo = ringLoftGeometry(stations.map(s => airfoilRing(s, K, lower)), true, true)
+    if (o.vertical) geo.rotateZ(Math.PI / 2) // span +X → +Y; thickness → −X
+    const pos = o.pos ?? [0, 0, 0]
+    const angle = o.angle ?? 0
+    const mat = o.mat ?? this.m.skin
+    if (o.mirror === false) {
+      return [this.add(name, geo, mat, pos, [0, 0, o.vertical ? -angle : angle])]
+    }
+    // Vertical fins cant outboard with −rotZ on the starboard side; wings use +rotZ for dihedral.
+    const rz = o.vertical ? -angle : angle
+    return [
+      this.add(`Right${name}`, geo, mat, pos, [0, 0, rz]),
+      this.add(`Left${name}`, mirrorGeometryX(geo), mat, [-pos[0], pos[1], pos[2]], [0, 0, -rz]),
+    ]
+  }
+
+  /**
+   * Round engine nozzle. Mesh origin sits on the exit plane so the thruster
+   * anchor and the visual nozzle coincide. `name` should contain "Nozzle";
+   * the interior disc is named `${name}Interior` (excluded from exhaust counts).
+   */
+  nozzle(name: string, exit: Vec3, o: { rIn: number; rOut: number; len: number; petals?: number; tilt?: number }): Vec3 {
+    const seg = o.petals ?? 18
+    const pts = [
+      new THREE.Vector2(o.rIn, -o.len),
+      new THREE.Vector2((o.rIn + o.rOut) / 2 + 0.02, -o.len * 0.45),
+      new THREE.Vector2(o.rOut, 0),
+      new THREE.Vector2(o.rOut - 0.035, 0),
+      new THREE.Vector2(o.rOut * 0.86, -o.len * 0.55),
+    ]
+    const geo = new THREE.LatheGeometry(pts, seg)
+    geo.rotateX(Math.PI / 2) // lathe axis +Y → +Z (aft)
+    const mesh = this.add(name, geo, this.m.nozzle, exit)
+    if (o.tilt) mesh.rotation.x = o.tilt
+    const inner = new THREE.CircleGeometry(o.rOut * 0.86, 24)
+    this.add(`${name}Interior`, inner, this.m.nozzleInner, [0, 0, -o.len * 0.55], [0, 0, 0], mesh)
+    return exit
+  }
+
+  /** Rectangular 2-D nozzle (F-22). Origin on the exit plane. */
+  nozzle2D(name: string, exit: Vec3, o: { w: number; hIn: number; hOut: number; len: number; wIn?: number }): Vec3 {
+    const st: HullStation[] = [
+      { z: -o.len, w: o.wIn ?? o.w, top: o.hIn, bot: o.hIn, n: 6 },
+      { z: 0, w: o.w, top: o.hOut, bot: o.hOut, n: 8 },
+    ]
+    const geo = ringLoftGeometry(smoothStations(st, 1).map(s => hullRing(s, 24)), false, false)
+    const mesh = this.add(name, geo, this.m.nozzle, exit)
+    const inner = new THREE.PlaneGeometry(o.w * 1.8, o.hOut * 1.8)
+    this.add(`${name}Interior`, inner, this.m.nozzleInner, [0, 0, -o.len * 0.6], [0, 0, 0], mesh)
+    return exit
+  }
+
+  /**
+   * Intake duct: an open-mouthed outer shell in skin colour plus a dark inner
+   * liner and a dark compressor face, so the mouth reads as a deep opening.
+   */
+  intake(name: string, stations: HullStation[], o: { mirror?: boolean; radial?: number; mat?: THREE.Material } = {}): void {
+    const radial = o.radial ?? 24
+    const st = smoothStations(stations, 2)
+    const outer = ringLoftGeometry(st.map(s => hullRing(s, radial)), false, true)
+    const innerSt = st.slice(0, Math.max(2, Math.ceil(st.length / 2))).map(s => ({ ...s, w: s.w * 0.86, top: s.top * 0.82, bot: s.bot * 0.82 }))
+    const inner = ringLoftGeometry(innerSt.map(s => hullRing(s, radial)), false, true)
+    const put = (side: 1 | -1) => {
+      const label = o.mirror === false ? name : `${side > 0 ? 'Right' : 'Left'}${name}`
+      const g1 = side > 0 ? outer : mirrorGeometryX(outer)
+      const g2 = side > 0 ? inner : mirrorGeometryX(inner)
+      this.add(`${label}Intake`, g1, o.mat ?? this.m.skin)
+      this.add(`${label}IntakeDuct`, g2, this.m.intake)
+    }
+    put(1)
+    if (o.mirror !== false) put(-1)
+  }
+
+  /**
+   * Canopy glass plus frame bows at the given z stations, grouped as "Canopy"
+   * with its origin on the rear hinge so it can be swung open in one piece.
+   */
+  canopy(stations: HullStation[], bows: number[] = [], o: { radial?: number } = {}): THREE.Group {
+    const radial = o.radial ?? 32
+    const st = smoothStations(stations, 5)
+    const last = st[st.length - 1]!
+    const hinge = new THREE.Vector3(0, last.y, last.z)
+    const grp = new THREE.Group()
+    grp.name = 'Canopy'
+    grp.position.copy(hinge)
+    this.root.add(grp)
+    const glassGeo = ringLoftGeometry(st.map(s => hullRing(s, radial)), true, true)
+    glassGeo.translate(-hinge.x, -hinge.y, -hinge.z)
+    const glass = this.add('CanopyGlass', glassGeo, this.m.glass, undefined, undefined, grp)
+    glass.renderOrder = 4
+    glass.castShadow = false
+    for (let b = 0; b < bows.length; b++) {
+      const z = bows[b]!
+      let k = 0
+      while (k < st.length - 2 && st[k + 1]!.z < z) k++
+      const a = st[k]!, c = st[k + 1]!
+      const s = lerpStation(a, c, Math.min(1, Math.max(0, (z - a.z) / Math.max(1e-6, c.z - a.z))))
+      const grow = (v: number) => v + 0.025
+      const frame = [
+        { ...s, z: z - 0.045, w: grow(s.w), top: grow(s.top) },
+        { ...s, z: z + 0.045, w: grow(s.w), top: grow(s.top) },
+      ]
+      const geo = ringLoftGeometry(frame.map(f => hullRing(f, radial)), false, false)
+      geo.translate(-hinge.x, -hinge.y, -hinge.z)
+      this.add(`CanopyBow${b}`, geo, this.m.frame, undefined, undefined, grp)
+    }
+    return grp
+  }
+
+  box(name: string, size: Vec3, pos: Vec3, mat: THREE.Material = this.m.skin, rot: Vec3 = [0, 0, 0], parent?: THREE.Object3D): THREE.Mesh {
+    return this.add(name, new THREE.BoxGeometry(...size), mat, pos, rot, parent)
+  }
+
+  /** Cylinder along an arbitrary axis between two points. */
+  rod(name: string, a: Vec3, b: Vec3, r: number, mat: THREE.Material = this.m.gear, parent?: THREE.Object3D, rEnd?: number): THREE.Mesh {
+    const va = new THREE.Vector3(...a), vb = new THREE.Vector3(...b)
+    const len = va.distanceTo(vb)
+    const geo = new THREE.CylinderGeometry(rEnd ?? r, r, len, 10)
+    const mesh = this.add(name, geo, mat, undefined, undefined, parent)
+    mesh.position.copy(va).add(vb).multiplyScalar(0.5)
+    mesh.quaternion.setFromUnitVectors(new THREE.Vector3(0, 1, 0), vb.clone().sub(va).normalize())
+    return mesh
+  }
+
+  sphere(name: string, r: number, pos: Vec3, mat: THREE.Material, scale: Vec3 = [1, 1, 1], parent?: THREE.Object3D): THREE.Mesh {
+    const mesh = this.add(name, new THREE.SphereGeometry(r, 16, 12), mat, pos, undefined, parent)
+    mesh.scale.set(...scale)
+    return mesh
+  }
+
+  /** Nose / air-data probe pointing forward (−Z). */
+  probe(name: string, base: Vec3, len: number, r = 0.022): void {
+    this.rod(name, base, [base[0], base[1], base[2] - len], r, this.m.metal, undefined, r * 0.45)
+  }
+
+  navLights(port: Vec3, tail: Vec3): void {
+    this.sphere('LeftNavLight', 0.06, [-Math.abs(port[0]), port[1], port[2]], this.m.lightRed)
+    this.sphere('RightNavLight', 0.06, [Math.abs(port[0]), port[1], port[2]], this.m.lightGreen)
+    this.sphere('TailNavLight', 0.05, tail, this.m.lightWhite)
+  }
+
+  /** Missile launch rail along z under/at a wingtip. */
+  rail(name: string, pos: Vec3, len: number, mirror = true): void {
+    const geo = new THREE.BoxGeometry(0.1, 0.12, len)
+    this.add(mirror ? `Right${name}` : name, geo, this.m.accent, pos)
+    if (mirror) this.add(`Left${name}`, geo, this.m.accent, [-pos[0], pos[1], pos[2]])
+  }
+
+  /** Deployed flap panels (hidden until flaps are set): 'flaps-group'. */
+  flaps(panels: { x0: number; x1: number; z: number; chord: number; y: number; sweep?: number }[]): void {
+    const grp = new THREE.Group()
+    grp.name = 'flaps-group'
+    const angle = 0.55
+    for (const p of panels) {
+      for (const side of [1, -1] as const) {
+        const span = Math.abs(p.x1 - p.x0)
+        const geo = new THREE.BoxGeometry(span, 0.04, p.chord)
+        geo.translate(0, 0, p.chord / 2) // hinge at leading edge
+        const mesh = this.add(side > 0 ? 'RightFlap' : 'LeftFlap', geo, this.m.accent,
+          [side * (p.x0 + p.x1) / 2, p.y, p.z], [angle, side * (p.sweep ?? 0), 0], grp)
+        mesh.castShadow = false
+      }
+    }
+    grp.visible = false
+    this.root.add(grp)
+  }
+
+  /** Tricycle gear in a group named "LandingGear" (moved into the roster gear-group). */
+  gear(spec: GearSpec): THREE.Group {
+    const grp = new THREE.Group()
+    grp.name = 'LandingGear'
+    this.root.add(grp)
+    const m = this.m
+    const wheel = (name: string, pos: Vec3, r: number, w: number) => {
+      const tyre = new THREE.CylinderGeometry(r, r, w, 22)
+      tyre.rotateZ(Math.PI / 2)
+      this.add(name, tyre, m.tire, pos, undefined, grp)
+      const hub = new THREE.CylinderGeometry(r * 0.55, r * 0.55, w + 0.02, 16)
+      hub.rotateZ(Math.PI / 2)
+      this.add(`${name}Hub`, hub, m.gear, pos, undefined, grp)
+    }
+
+    // Nose gear
+    const n = spec.nose
+    const nWheelY = spec.groundY + n.r
+    const nWheelZ = n.z + (n.trail ?? 0.08)
+    this.rod('NoseGearStrut', [0, n.topY, n.z], [0, nWheelY + n.r * 0.35, n.z], 0.06, m.gear, grp)
+    this.rod('NoseGearOleo', [0, nWheelY + n.r * 0.6, n.z], [0, nWheelY, nWheelZ], 0.04, m.metal, grp)
+    if (n.twin) {
+      wheel('NoseWheelL', [-n.w * 0.75, nWheelY, nWheelZ], n.r, n.w)
+      wheel('NoseWheelR', [n.w * 0.75, nWheelY, nWheelZ], n.r, n.w)
+      this.rod('NoseGearAxle', [-n.w * 1.2, nWheelY, nWheelZ], [n.w * 1.2, nWheelY, nWheelZ], 0.025, m.metal, grp)
+    } else {
+      wheel('NoseWheel', [0, nWheelY, nWheelZ], n.r, n.w)
+      this.rod('NoseGearFork', [-n.w * 0.7, nWheelY, nWheelZ], [-n.w * 0.7, nWheelY + n.r * 1.1, n.z], 0.022, m.gear, grp)
+      this.rod('NoseGearFork2', [n.w * 0.7, nWheelY, nWheelZ], [n.w * 0.7, nWheelY + n.r * 1.1, n.z], 0.022, m.gear, grp)
+    }
+    const doorH = Math.min(0.5, Math.max(0.25, (n.topY - nWheelY) * 0.45))
+    for (const side of [1, -1] as const) {
+      this.box(side > 0 ? 'NoseGearDoorR' : 'NoseGearDoorL', [0.03, doorH, 0.65], [side * 0.22, n.topY - doorH / 2, n.z - 0.25], m.skin, [0, 0, side * 0.1], grp)
+    }
+    this.add('NoseGearLight', new THREE.SphereGeometry(0.045, 10, 8), m.lightWhite, [0, nWheelY + n.r * 1.3, n.z - 0.12], undefined, grp)
+
+    // Main gear
+    const g = spec.main
+    const mWheelY = spec.groundY + g.r
+    for (const side of [1, -1] as const) {
+      const label = side > 0 ? 'Right' : 'Left'
+      const wx = side * g.x
+      const wz = g.z + (g.trail ?? 0)
+      const strutBot: Vec3 = [wx - side * (g.w / 2 + 0.06), mWheelY + g.r * 0.2, wz]
+      this.rod(`${label}MainGearStrut`, [side * g.attachX, g.topY, g.z - 0.1], strutBot, 0.085, m.gear, grp)
+      this.rod(`${label}MainGearBrace`, [side * (g.attachX * 0.92), g.topY, g.z + 0.7], [strutBot[0], (strutBot[1] + g.topY) / 2, strutBot[2]], 0.035, m.gear, grp)
+      if (g.twin) {
+        wheel(`${label}MainWheelA`, [wx, mWheelY, wz - g.r * 1.05], g.r, g.w)
+        wheel(`${label}MainWheelB`, [wx, mWheelY, wz + g.r * 1.05], g.r, g.w)
+      } else {
+        wheel(`${label}MainWheel`, [wx, mWheelY, wz], g.r, g.w)
+      }
+      const doorLen = Math.max(0.7, g.r * 2.2)
+      const doorH = Math.min(0.7, Math.max(0.3, (g.topY - mWheelY) * 0.45))
+      this.box(`${label}MainGearDoor`, [0.03, doorH, doorLen], [side * (g.attachX + g.x) / 2 + side * 0.18, g.topY - doorH / 2, g.z], m.skin, [0, 0, side * 0.08], grp)
+    }
+    return grp
+  }
+
+  /** Call last: lay out camouflage UVs over every skin mesh. */
+  finish(): void {
+    if (this.m.skin.map) applyCamoUVs(this.root, this.m.skin)
+  }
+}
+
+/**
+ * Base class for roster exteriors. Carries the data PlaceholderMeshes needs so
+ * nozzle anchors and clearances come from the model itself, not magic numbers.
+ */
+export abstract class ProceduralAirframe extends THREE.Group {
+  /** Exhaust exit points (model space), port first. */
+  readonly nozzleAnchors: Vec3[] = []
+  /** Height of the origin above the ground with gear down (tyre contact). */
+  gearDownClearance = 1.5
+  protected readonly b: AirframeBuilder
+  protected readonly mats: AirframeMaterials
+
+  constructor(name: string, livery: AirframeLivery) {
+    super()
+    this.name = name
+    this.mats = createAirframeMaterials(livery)
+    this.b = new AirframeBuilder(this, this.mats)
+  }
+
+  protected setGear(spec: GearSpec, show: boolean): void {
+    this.gearDownClearance = -spec.groundY
+    if (show) this.b.gear(spec)
+  }
+
+  /** Call at the end of the constructor: opens the canopy if asked and lays out camo UVs. */
+  protected complete(opts: { canopyOpen?: boolean } = {}): void {
+    const canopy = this.getObjectByName('Canopy')
+    if (opts.canopyOpen && canopy) canopy.rotation.x = -0.5
+    this.b.finish()
+  }
+}

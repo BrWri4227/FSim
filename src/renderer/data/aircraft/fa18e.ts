@@ -1,16 +1,18 @@
 import type { AircraftSpec } from '../../types/aircraft'
 import { FA18C } from './fa18c'
+import { FA18E_HARDPOINTS } from '../hardpoints/fa18e_hardpoints'
 
 /**
  * F/A-18E Super Hornet — a larger, heavier development of the Hornet with more
  * powerful F414 engines and a bigger wing. Shares the Hornet aero shape (reuses
- * the F/A-18C aero/control tables and hardpoints) with scaled mass, thrust and
+ * the F/A-18C aero/control tables and station layout) with scaled mass, thrust and
  * inertia. Flown with the detailed FA18Cockpit and animated stick/throttle.
  */
 export const FA18E: AircraftSpec = {
   ...FA18C,
   id: 'fa18e',
   displayName: 'F/A-18E Super Hornet',
+  hardpoints: FA18E_HARDPOINTS,
   engine: {
     // 2× GE F414-GE-400: 62.3 kN dry / 97.9 kN wet each → combined totals below
     maxThrustDryN: 124600,

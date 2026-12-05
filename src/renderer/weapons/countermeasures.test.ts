@@ -82,7 +82,14 @@ function intercepted(weaponId: string, defence: Defence, launchRangeM: number): 
       target.state.positionNED[1] + target.state.velocityNED[1] * dt,
       target.state.positionNED[2] + target.state.velocityNED[2] * dt,
     ]
-    sys.update(dt, shooter, [], target as never)
+    // The launcher holds a radar track on the target for the whole flight, as
+    // an AI bandit does in game, so ARH rounds get midcourse datalink.
+    sys.update(
+      dt, shooter, [], target as never,
+      [...target.state.positionNED] as [number, number, number],
+      [...target.state.velocityNED] as [number, number, number],
+      [], 'player',
+    )
     if (overallDamage(target.damage) > 0 || target.state.ejected) return true
   }
   return false

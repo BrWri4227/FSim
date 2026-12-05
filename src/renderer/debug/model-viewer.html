@@ -1,0 +1,26 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <title>FSim — aircraft model viewer</title>
+  <style>
+    html, body { margin: 0; height: 100%; background: #c9ced2; font: 13px system-ui, sans-serif; overflow: hidden; }
+    #bar { position: fixed; top: 0; left: 0; right: 0; padding: 6px 10px; background: rgba(20,24,28,.85); color: #eee; display: flex; gap: 10px; align-items: center; z-index: 2; }
+    #bar select, #bar label { color: #eee; }
+    canvas { display: block; }
+    .tag { position: fixed; color: #233; font-weight: 600; z-index: 1; }
+  </style>
+</head>
+<body>
+  <div id="bar">
+    <strong>Model viewer</strong>
+    <select id="id"></select>
+    <label><input type="checkbox" id="gear" checked /> gear</label>
+    <label><input type="checkbox" id="flaps" /> flaps</label>
+    <label><input type="checkbox" id="stores" /> stores</label>
+    <label><input type="checkbox" id="spin" /> spin</label>
+    <span id="info"></span>
+  </div>
+  <script type="module" src="./modelViewer.ts"></script>
+</body>
+</html>

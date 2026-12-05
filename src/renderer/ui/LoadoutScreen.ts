@@ -4,7 +4,7 @@ import type { MultiplayerConfig } from '../network/MultiplayerTypes'
 import { MultiplayerClient } from '../network/MultiplayerClient'
 import { AIRCRAFT_ROSTER } from '../data/aircraft/catalog'
 import { getAircraftById } from '../data/aircraft/catalog'
-import { MISSILE_SPECS, getStoreDragPenalty } from '../data/weapons/catalog'
+import { MISSILE_SPECS, getStoreDragPenalty, canCarryWeapon } from '../data/weapons/catalog'
 import { deriveAircraftIdentity, BAR_LABELS } from '../data/aircraft/identity'
 import { LOADOUT_PRESETS, buildPreset, summariseStores, type LoadoutPreset } from '../data/hardpoints/presets'
 import { renderControlsReference } from '../input/controlsReference'
@@ -27,6 +27,7 @@ type LaunchCallback = (
 const WEAPON_OPTIONS: Record<string, { label: string; count: number }> = {
   'aim9x':   { label: 'AIM-9X Sidewinder', count: 1 },
   'aim120b': { label: 'AIM-120B AMRAAM',   count: 1 },
+  'aim260':  { label: 'AIM-260 JATM',      count: 1 },
   'r73':     { label: 'R-73 Archer',        count: 1 },
   'r77':     { label: 'R-77 Adder',         count: 1 },
   'none':    { label: '(Empty)',             count: 0 }
@@ -140,6 +141,9 @@ export class LoadoutScreen {
     }
     this.selectedPreset = null
     for (const [hpId, weaponId] of entries) {
+      // A loadout saved before stores were nation-locked may name the other
+      // side's missiles; drop those stations rather than launch with them.
+      if (weaponId !== 'none' && !canCarryWeapon(this.selectedSpec.nation, weaponId)) continue
       this.selectedWeaponByHardpoint.set(hpId, weaponId)
     }
   }
@@ -316,6 +320,7 @@ export class LoadoutScreen {
         const wSpec = MISSILE_SPECS[id]
         if (!wSpec) continue
         if (!hp.compatibleTypes.includes(wSpec.category)) continue
+        if (!canCarryWeapon(this.selectedSpec.nation, id)) continue
         const opt = document.createElement('option')
         opt.value = id
         opt.textContent = info.label

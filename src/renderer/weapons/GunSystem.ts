@@ -4,8 +4,41 @@ import type { GunRoundState } from '../types/weapons'
 import type { Aircraft } from '../entities/Aircraft'
 import type { DamageZone } from '../types/damage'
 import { updateGunRound } from './GunRound'
-import { v3add, v3scale, quatRotateVec, nedToThree, segmentPointDistance } from '../utils/MathUtils'
+import { v3add, v3scale, quatRotateVec, quatConjugate, nedToThree, segmentPointDistance } from '../utils/MathUtils'
 const HIT_RADIUS = 5  // meters for gun kill
+/** Float slack so an interval that should land exactly on a tick boundary does. */
+const FIRE_TIMER_EPS = 1e-9
+
+/**
+ * Which part of the airframe a round struck, from where it passed relative to
+ * the target's centre in the target's own body frame (+x nose, +y right wing,
+ * +z down).
+ *
+ * This used to read world NED offsets directly — east/west picked "engine",
+ * altitude picked "wings" — so the zone hit had nothing to do with the shot.
+ */
+export function gunHitZoneFromBodyOffset(body: readonly [number, number, number]): DamageZone {
+  const [x, y] = body
+  if (Math.abs(y) > 2.0) return y < 0 ? 'WING_LEFT' : 'WING_RIGHT'
+  if (x > 3.0) return 'COCKPIT'
+  if (x < -4.5) return 'TAIL'
+  if (x < -1.0) return 'ENGINE'
+  return 'FUSELAGE'
+}
+
+/** Closest point to `c` on segment a→b. */
+function closestPointOnSegment(
+  a: readonly [number, number, number],
+  b: readonly [number, number, number],
+  c: readonly [number, number, number],
+): [number, number, number] {
+  const ab: [number, number, number] = [b[0] - a[0], b[1] - a[1], b[2] - a[2]]
+  const len2 = ab[0] * ab[0] + ab[1] * ab[1] + ab[2] * ab[2]
+  const t = len2 > 1e-9
+    ? Math.max(0, Math.min(1, ((c[0] - a[0]) * ab[0] + (c[1] - a[1]) * ab[1] + (c[2] - a[2]) * ab[2]) / len2))
+    : 0
+  return [a[0] + ab[0] * t, a[1] + ab[1] * t, a[2] + ab[2] * t]
+}
 
 function makeMuzzleFlashTex(): THREE.Texture {
   const c = document.createElement('canvas')
@@ -25,7 +58,10 @@ export class GunSystem {
   private spec: GunSpec | null
   private rounds: GunRoundState[] = []
   private remainingRounds: number
+  /** Seconds until the next round is due while the trigger is held; ≤0 means overdue. */
   private fireTimer = 0
+  /** Set by fire() for this tick; update() turns it into however many rounds are due. */
+  private trigger: { state: AircraftState; spec: import('../types/aircraft').AircraftSpec } | null = null
   private roundMeshes: THREE.Mesh[] = []
   private scene: THREE.Scene
   private onTargetHit: ((target: Aircraft, zone: DamageZone, severity: number) => void) | null = null
@@ -61,13 +97,19 @@ export class GunSystem {
     this.onTargetHit = cb
   }
 
+  /**
+   * Hold the trigger for this tick. Rounds are spawned in update(), which knows
+   * dt: firing at most one round per call capped every gun at the 60 Hz tick
+   * rate, so the 6000 rpm M61 really fired 3600 rpm.
+   */
   fire(state: AircraftState, spec: import('../types/aircraft').AircraftSpec): void {
     if (!this.spec || this.remainingRounds <= 0) return
-    const interval = 60 / this.spec.rateOfFireRPM
-    if (this.fireTimer > 0) return
+    this.trigger = { state, spec }
+  }
 
-    this.fireTimer = interval
-
+  /** Spawn one round, carried `lagSec` along its path to spread a tick's burst. */
+  private spawnRound(state: AircraftState, spec: import('../types/aircraft').AircraftSpec, lagSec: number): void {
+    const gun = this.spec!
     // Spawn round at the gun muzzle, along body +x direction. The muzzle offset is
     // in body frame (+x fwd, +y right, +z down); rotate it into NED and add to CG.
     const bodyForward: [number,number,number] = [1, 0, 0]
@@ -77,27 +119,26 @@ export class GunSystem {
       state.positionNED,
       quatRotateVec(state.attitudeQuat, muzzleBodyM)
     )
-    const vel = v3add(state.velocityNED, v3scale(forwardNED, this.spec.muzzleVelocityMS))
+    const vel = v3add(state.velocityNED, v3scale(forwardNED, gun.muzzleVelocityMS))
 
     const round: GunRoundState = {
-      positionNED: [...muzzlePosNED],
+      positionNED: v3add(muzzlePosNED, v3scale(vel, lagSec)) as [number, number, number],
       velocityNED: vel,
-      ageSec: 0,
+      ageSec: lagSec,
       active: true,
       shooterEntityId: 'player',
-      spec: this.spec
+      spec: gun,
     }
     this.rounds.push(round)
 
-    // Muzzle flash at firing position
-    const flashPos = nedToThree(round.positionNED)
-    this.muzzleFlash.position.copy(flashPos)
+    // Muzzle flash at the muzzle
+    this.muzzleFlash.position.copy(nedToThree(muzzlePosNED))
     this.muzzleFlash.visible = true
     this.muzzleFlashTimer = GunSystem.MUZZLE_FLASH_DURATION
 
     // Round mesh
     const mesh = new THREE.Mesh(this.roundGeo, this.roundMat)
-    mesh.position.copy(flashPos)
+    mesh.position.copy(nedToThree(round.positionNED))
     this.scene.add(mesh)
     this.roundMeshes.push(mesh)
 
@@ -105,7 +146,24 @@ export class GunSystem {
   }
 
   update(dt: number, enemies: Aircraft[]): void {
-    if (this.fireTimer > 0) this.fireTimer -= dt
+    if (this.trigger && this.spec) {
+      const interval = 60 / this.spec.rateOfFireRPM
+      this.fireTimer -= dt
+      while (this.fireTimer <= FIRE_TIMER_EPS && this.remainingRounds > 0) {
+        // How long ago this round was due — the earlier in the tick, the
+        // further along its path it already is.
+        const lagSec = Math.min(dt, Math.max(0, -this.fireTimer))
+        this.spawnRound(this.trigger.state, this.trigger.spec, lagSec)
+        this.fireTimer += interval
+      }
+      // Only reachable with the magazine empty: don't let a held trigger bank
+      // overdue rounds that would all come out at once after a reload.
+      if (this.fireTimer < 0) this.fireTimer = 0
+      this.trigger = null
+    } else if (this.fireTimer > 0) {
+      // Released: let the bolt cycle finish, but never bank time for a burst.
+      this.fireTimer = Math.max(0, this.fireTimer - dt)
+    }
 
     // Fade out muzzle flash
     if (this.muzzleFlashTimer > 0) {
@@ -125,15 +183,11 @@ export class GunSystem {
       for (const enemy of enemies) {
         if (segmentPointDistance(prevPos, round.positionNED, enemy.state.positionNED) < HIT_RADIUS) {
           round.active = false
-          // Vary hit zone by proximity position relative to target
-          const dx = round.positionNED[0] - enemy.state.positionNED[0]
-          const dz = round.positionNED[2] - enemy.state.positionNED[2]
-          const dy = round.positionNED[1] - enemy.state.positionNED[1]
-          let zone: DamageZone = 'FUSELAGE'
-          if (Math.abs(dy) > 2.5 && dy < 0) zone = 'ENGINE'      // from below
-          else if (Math.abs(dz) > 2.0) zone = Math.random() < 0.5 ? 'WING_LEFT' : 'WING_RIGHT'
-          else if (dx > 3.0) zone = 'COCKPIT'                     // nose-on
-          else if (dx < -3.0) zone = 'TAIL'
+          // Where the round passed closest to the target, in the target's body frame.
+          const centre = enemy.state.positionNED
+          const p = closestPointOnSegment(prevPos, round.positionNED, centre)
+          const offsetNED: [number, number, number] = [p[0] - centre[0], p[1] - centre[1], p[2] - centre[2]]
+          const zone = gunHitZoneFromBodyOffset(quatRotateVec(quatConjugate(enemy.state.attitudeQuat), offsetNED))
           const severity = 0.22
           enemy.applyIncomingHit(zone, severity)
           this.onTargetHit?.(enemy, zone, severity)

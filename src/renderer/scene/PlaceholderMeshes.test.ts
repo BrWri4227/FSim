@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest'
 import * as THREE from 'three'
-import { createPlaceholderAircraftMesh, createNozzlePoints } from './PlaceholderMeshes'
+import { applyDamageTint, createPlaceholderAircraftMesh, createNozzlePoints, getGroundClearance } from './PlaceholderMeshes'
 
 /** Expected functional thruster anchors per aircraft type. */
 const ENGINE_NOZZLES: Record<string, number> = {
@@ -78,4 +78,53 @@ describe('aircraft mesh centering and nozzles', () => {
       }
     })
   }
+})
+
+/** Published length / span / height (m). Span over empty tip rails where fitted (no missiles). */
+const REAL_DIMENSIONS: Record<string, [number, number, number]> = {
+  f15c: [19.43, 13.05, 5.63],
+  f16c: [15.06, 9.45, 4.88],
+  fa18c: [17.1, 12.3, 4.66],
+  fa18e: [18.31, 13.62, 4.88],
+  f22: [18.92, 13.56, 5.08],
+  f35a: [15.67, 10.7, 4.38],
+  mig29: [17.32, 11.36, 4.73],
+  su27: [21.94, 14.7, 5.93],
+  su35: [21.9, 15.3, 5.9],
+  su57: [20.1, 14.1, 4.6],
+}
+
+describe('aircraft models at real-world scale', () => {
+  for (const [id, [len, span, height]] of Object.entries(REAL_DIMENSIONS)) {
+    it(`${id}: length, span and height within 6% of the real aircraft`, () => {
+      const { size } = meshBounds(createPlaceholderAircraftMesh(id, 'USA'))
+      // Builder output: nose along world −Z, span along X, up along Y.
+      expect(Math.abs(size.z - len) / len).toBeLessThan(0.06)
+      expect(Math.abs(size.x - span) / span).toBeLessThan(0.06)
+      expect(Math.abs(size.y - height) / height).toBeLessThan(0.06)
+    })
+
+    it(`${id}: ground clearance table matches the model`, () => {
+      const mesh = createPlaceholderAircraftMesh(id, 'USA')
+      mesh.updateMatrixWorld(true)
+      const withGear = new THREE.Box3().setFromObject(mesh)
+      expect(Math.abs(-withGear.min.y - getGroundClearance(id, true))).toBeLessThan(0.03)
+
+      mesh.getObjectByName('gear-group')!.visible = false
+      const airframe = new THREE.Box3()
+      mesh.traverseVisible(o => { if (o instanceof THREE.Mesh) airframe.expandByObject(o) })
+      expect(Math.abs(-airframe.min.y - getGroundClearance(id, false))).toBeLessThan(0.03)
+    })
+  }
+
+  it('damage tint stays on the damaged aircraft', () => {
+    const burning = createPlaceholderAircraftMesh('su27', 'RUS')
+    const healthy = createPlaceholderAircraftMesh('su27', 'RUS')
+    applyDamageTint(burning, 1, true)
+    healthy.traverse(o => {
+      if (o instanceof THREE.Mesh && o.material instanceof THREE.MeshStandardMaterial) {
+        expect(o.material.emissive.r).toBeLessThan(0.2)
+      }
+    })
+  })
 })
