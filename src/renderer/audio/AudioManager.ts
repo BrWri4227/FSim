@@ -1,5 +1,6 @@
 import type { ControlInputs } from '../types/aircraft'
 import { getMissileSpec } from '../data/weapons/catalog'
+import { AircraftAudio } from './AircraftAudio'
 
 export type AudioEvent =
   | 'RADAR_SEARCH'
@@ -57,6 +58,8 @@ export type AudioEvent =
 
 const SOUND_FILES: Record<string, string> = {
   engine_idle:       'engine_idle.wav',
+  engine_ab:         'engine_ab.wav',
+  engine_whine:      'engine_whine.wav',
   engine_flameout:   'engine_flameout.wav',
   engine_fire_left:  'engine_fire_left.wav',
   engine_fire_right: 'engine_fire_right.wav',
@@ -87,10 +90,11 @@ const SOUND_FILES: Record<string, string> = {
   hit_dealt:         'hit_dealt.wav',
   splash:            'splash.wav',
   explosion:         'explosion.wav',
+  explosion_far:     'explosion_far.wav',
 }
 
 const OPTIONAL_SOUND_FILES = new Set([
-  'pitbull', 'shoot', 'hit', 'hit_dealt', 'splash', 'explosion',
+  'pitbull', 'shoot', 'hit', 'hit_dealt', 'splash', 'explosion', 'explosion_far', 'engine_whine',
   'gun_20mm_tail', 'gun_30mm_tail',
 ])
 
@@ -105,6 +109,29 @@ const LOW_FUEL_FRACTION = 0.10
 const CALLOUT_COOLDOWN_SEC = 10
 /** Stops "Shoot" repeating while the launch solution flickers at an envelope edge. */
 const SHOOT_COOLDOWN_MS = 4000
+/** Explosions further than this are inaudible. */
+const EXPLOSION_MAX_RANGE_M = 8000
+/** Speed of sound, for the gap between a distant flash and its boom. */
+const SOUND_SPEED_MPS = 343
+/** Cap on that gap, so a kill at 8 km does not land its boom 20 s later. */
+const EXPLOSION_MAX_DELAY_SEC = 2.5
+/** A furball of simultaneous detonations otherwise stacks into clipping mush. */
+const MAX_EXPLOSION_VOICES = 6
+/** Explosions blend from the close recording to the distant one over this range. */
+const EXPLOSION_NEAR_M = 500
+const EXPLOSION_BLEND_M = 2000
+
+export interface OneShotOptions {
+  gain?: number
+  /** playbackRate: pitch + speed. */
+  rate?: number
+  /** Stereo pan, -1 left … +1 right. */
+  pan?: number
+  /** Start this many seconds from now. */
+  delaySec?: number
+  /** Low-pass corner (Hz) — distance dulls a sound's top end. */
+  lowpassHz?: number
+}
 
 export class AudioManager {
   private ctx: AudioContext
@@ -114,14 +141,10 @@ export class AudioManager {
   private soundsBasePath = 'sounds/'
   private soundsLoadFinished = false
 
-  // ── Engine (synthesis fallback) ─────────────────────────────────────────
-  private engineOsc:  OscillatorNode
-  private engineGain: GainNode
-  private engineLP:   BiquadFilterNode
-  // File-based engine looping nodes
-  private engineSrc:  AudioBufferSourceNode | null = null
-  private engineSrcGain: GainNode | null = null
-  private useFileEngine = false
+  // ── Own-ship engine, afterburner, airflow ───────────────────────────────
+  private aircraftAudio: AircraftAudio
+  private explosionVoices = 0
+  private launchPanSide = 1
   private prevEngineFailed = false
   private bingoFuelCalled = false
   private fuelLowCalled = false
@@ -175,26 +198,21 @@ export class AudioManager {
   constructor() {
     this.ctx = new AudioContext()
 
+    // Gun + afterburner + a close explosion summed past 0 dBFS and clipped
+    // hard. A gentle bus compressor keeps the peaks musical instead.
+    const limiter = this.ctx.createDynamicsCompressor()
+    limiter.threshold.value = -12
+    limiter.knee.value = 10
+    limiter.ratio.value = 4
+    limiter.attack.value = 0.003
+    limiter.release.value = 0.25
+    limiter.connect(this.ctx.destination)
+
     this.masterGain = this.ctx.createGain()
     this.masterGain.gain.value = 1.0
-    this.masterGain.connect(this.ctx.destination)
+    this.masterGain.connect(limiter)
 
-    // ── Synthesized engine tone (used until file loads) ──────────────────
-    this.engineOsc  = this.ctx.createOscillator()
-    this.engineOsc.type = 'sawtooth'
-    this.engineOsc.frequency.value = 80
-
-    this.engineLP = this.ctx.createBiquadFilter()
-    this.engineLP.type = 'lowpass'
-    this.engineLP.frequency.value = 600
-
-    this.engineGain = this.ctx.createGain()
-    this.engineGain.gain.value = 0.04
-
-    this.engineOsc.connect(this.engineLP)
-    this.engineLP.connect(this.engineGain)
-    this.engineGain.connect(this.masterGain)
-    this.engineOsc.start()
+    this.aircraftAudio = new AircraftAudio(this.ctx, this.masterGain)
   }
 
   // ── Sound file loading ──────────────────────────────────────────────────
@@ -243,9 +261,9 @@ export class AudioManager {
 
     console.log(`[Audio] ${this.buffers.size} / ${Object.keys(SOUND_FILES).length} sound files loaded.`)
 
-    if (this.buffers.has('engine_idle')) {
-      this.startFileEngine()
-    }
+    this.aircraftAudio.setBuffers(
+      this.buffers.get('engine_idle'), this.buffers.get('engine_ab'), this.buffers.get('engine_whine'),
+    )
   }
 
   private normalizeSoundBase(base: string): string {
@@ -299,16 +317,33 @@ export class AudioManager {
   // ── Buffer playback helpers ─────────────────────────────────────────────
 
   /** Play a one-shot sound buffer. Returns the source node so you can stop it. */
-  private playOnce(key: string, gainVal = 1.0): AudioBufferSourceNode | null {
+  private playOnce(key: string, gainOrOpts: number | OneShotOptions = 1.0): AudioBufferSourceNode | null {
     const buf = this.buffers.get(key)
     if (!buf) return null
+    const o: OneShotOptions = typeof gainOrOpts === 'number' ? { gain: gainOrOpts } : gainOrOpts
     const src = this.ctx.createBufferSource()
     src.buffer = buf
+    if (o.rate !== undefined) src.playbackRate.value = o.rate
+    let tail: AudioNode = src
+    if (o.lowpassHz !== undefined) {
+      const lp = this.ctx.createBiquadFilter()
+      lp.type = 'lowpass'
+      lp.frequency.value = o.lowpassHz
+      tail.connect(lp)
+      tail = lp
+    }
     const g = this.ctx.createGain()
-    g.gain.value = gainVal
-    src.connect(g)
-    g.connect(this.masterGain)
-    src.start()
+    g.gain.value = o.gain ?? 1.0
+    tail.connect(g)
+    tail = g
+    if (o.pan !== undefined && typeof this.ctx.createStereoPanner === 'function') {
+      const p = this.ctx.createStereoPanner()
+      p.pan.value = Math.max(-1, Math.min(1, o.pan))
+      tail.connect(p)
+      tail = p
+    }
+    tail.connect(this.masterGain)
+    src.start(this.ctx.currentTime + Math.max(0, o.delaySec ?? 0))
     return src
   }
 
@@ -347,7 +382,15 @@ export class AudioManager {
     enemies: import('../entities/Aircraft').Aircraft[] = []
   ): void {
     this.resume()
-    this.updateEngine(player.state.throttle, player.state.mach, player.damage.engineFailed)
+    const st = player.state
+    this.aircraftAudio.update({
+      spec: player.spec,
+      thrustN: player.getEngineThrustN(),
+      engineRunning: !player.damage.engineFailed && st.fuelKg > 0 && !st.ejected,
+      iasKts: st.iasKts,
+      alphaDeg: st.alphaDeg,
+      dragDevicesOut: (st.gearDown && !st.onGround) || st.speedBrake,
+    })
     this.updateSystemCallouts(player)
 
     // Gun
@@ -437,16 +480,16 @@ export class AudioManager {
   play(event: AudioEvent): void {
     switch (event) {
       case 'MISSILE_LAUNCH_IR':
-        if (!this.playOnce('missile_launch', 0.8)) this.speak('Fox Two')
-        else this.speak('Fox Two')
+        this.playMissileLaunch('IR')
+        this.speak('Fox Two')
         break
       case 'MISSILE_LAUNCH_ARH':
-        if (!this.playOnce('missile_launch', 0.8)) this.speak('Fox Three')
-        else this.speak('Fox Three')
+        this.playMissileLaunch('ARH')
+        this.speak('Fox Three')
         break
       case 'PITBULL':
-        if (!this.playOnce('pitbull', 0.9)) this.speak('Pitbull')
-        else this.speak('Pitbull')
+        this.playOnce('pitbull', 0.9)
+        this.speak('Pitbull')
         break
       case 'SHOOT': {
         const now = performance.now()
@@ -470,17 +513,17 @@ export class AudioManager {
         if (!this.playOnce('pull_up_urgent', 1.0)) this.speakUrgent('Pull up, pull up')
         break
       case 'ENGINE_FLAMEOUT':
+        // The engine loop winds itself down once the engine stops running.
         if (!this.playOnce('engine_flameout', 0.8)) this.speakUrgent('Engine flameout')
-        this.fadeEngineOut(0.5)
         break
       case 'HIT':
-        if (!this.playOnce('hit', 0.9)) this.playTone(140, 0.18, 0.5)
+        if (!this.playOnce('hit', { gain: 0.9, rate: jitter(1, 0.08) })) this.playTone(140, 0.18, 0.5)
         break
       // Outgoing hits read as a bright tick against the low thump of taking
       // one, so the pilot can tell the two apart without looking.
       case 'HIT_DEALT_GUN':
         if (this.throttleHitDealt()) break
-        if (!this.playOnce('hit_dealt', 0.5)) this.playTone(1150, 0.08, 0.05)
+        if (!this.playOnce('hit_dealt', { gain: 0.5, rate: jitter(1, 0.06) })) this.playTone(1150, 0.08, 0.05)
         break
       case 'HIT_DEALT_MISSILE':
         if (!this.playOnce('hit_dealt', 0.95)) this.playTone(820, 0.22, 0.16)
@@ -489,9 +532,25 @@ export class AudioManager {
         if (!this.playOnce('splash', 0.95)) this.speak('Splash')
         break
       case 'EXPLOSION':
-        if (!this.playOnce('explosion', 0.85)) this.playTone(70, 0.5, 0.6)
+        this.playExplosionAt(0)
         break
     }
+  }
+
+  /**
+   * Own missile leaving the rail. Every shot used to be the identical sample;
+   * now each one varies in pitch, alternates sides like the rails, and an
+   * AMRAAM-class motor sits lower and heavier than a Sidewinder.
+   */
+  private playMissileLaunch(kind: 'IR' | 'ARH'): void {
+    this.launchPanSide = -this.launchPanSide
+    const heavy = kind === 'ARH'
+    const played = this.playOnce('missile_launch', {
+      gain: heavy ? 0.9 : 0.8,
+      rate: jitter(heavy ? 0.88 : 1.04, 0.05),
+      pan: this.launchPanSide * 0.35,
+    })
+    if (!played) this.synthWhoosh(heavy ? 0.9 : 0.75, heavy ? 1.6 : 1.2, this.launchPanSide * 0.35)
   }
 
   /** True when this gun tick arrived too soon after the last one to be worth playing. */
@@ -503,58 +562,87 @@ export class AudioManager {
   }
 
   /**
-   * Distance-attenuated detonation boom. Keeps a distant kill audible without
-   * letting a furball three km away drown out the cockpit.
+   * Detonation heard from `distanceM` away. Close blasts are loud, bright and
+   * get a sub-bass punch; far ones are quieter, duller (air eats the highs) and
+   * arrive after the flash at the speed of sound.
    */
   playExplosionAt(distanceM: number): void {
-    const gain = clamp01(1 - distanceM / 4000)
-    if (gain <= 0.02) return
-    if (!this.playOnce('explosion', 0.85 * gain)) this.playTone(70, 0.5 * gain, 0.6)
+    const d = Math.max(0, distanceM)
+    if (d > EXPLOSION_MAX_RANGE_M) return
+    if (this.explosionVoices >= MAX_EXPLOSION_VOICES) return
+    const gain = 0.95 * (350 / (d + 350)) * (1 - d / EXPLOSION_MAX_RANGE_M)
+    if (gain < 0.02) return
+
+    const delaySec = Math.min(EXPLOSION_MAX_DELAY_SEC, d / SOUND_SPEED_MPS)
+    const lowpassHz = 300 + 14000 * Math.exp(-d / 900)
+    const rate = jitter(1 - Math.min(0.15, d / 40000), 0.08)
+
+    this.explosionVoices++
+    const releaseMs = (delaySec + 1.8) * 1000
+    setTimeout(() => { this.explosionVoices = Math.max(0, this.explosionVoices - 1) }, releaseMs)
+
+    // Close blasts use the sharp, broadband recording; distant ones crossfade
+    // into the deep rolling boom, which is what a far detonation sounds like.
+    const pan = jitter(0, 0.25)
+    const near = this.buffers.has('explosion_far') ? clamp01(1 - (d - EXPLOSION_NEAR_M) / EXPLOSION_BLEND_M) : 1
+    let played = false
+    if (near > 0.05) played = this.playOnce('explosion', { gain: gain * near, rate, delaySec, lowpassHz, pan }) !== null
+    if (near < 0.95) played = this.playOnce('explosion_far', { gain: gain * (1 - near) * 1.3, rate, delaySec, pan }) !== null || played
+    if (!played) this.synthWhoosh(gain, 1.4, 0, delaySec, lowpassHz * 0.5)
+    // Within a few hundred metres you feel it as much as hear it.
+    if (d < 600) this.subThump(gain * (1 - d / 600), delaySec)
   }
 
-  // ── Engine ─────────────────────────────────────────────────────────────────
-
-  private startFileEngine(): void {
-    if (this.engineSrc) return
-    this.useFileEngine = true
-    // Mute the synthesis path
-    this.engineGain.gain.setTargetAtTime(0, this.ctx.currentTime, 0.1)
-
-    const loop = this.startLoop('engine_idle', 0.3)
-    if (!loop) { this.useFileEngine = false; return }
-    ;[this.engineSrc, this.engineSrcGain] = loop
+  /** Decaying low sine — the chest-thump under a close explosion. */
+  private subThump(gain: number, delaySec: number): void {
+    if (gain < 0.02) return
+    const t0 = this.ctx.currentTime + delaySec
+    const osc = this.ctx.createOscillator()
+    osc.type = 'sine'
+    osc.frequency.setValueAtTime(75, t0)
+    osc.frequency.exponentialRampToValueAtTime(32, t0 + 0.5)
+    const g = this.ctx.createGain()
+    g.gain.setValueAtTime(0.0001, t0)
+    g.gain.exponentialRampToValueAtTime(Math.max(0.0002, gain * 0.9), t0 + 0.012)
+    g.gain.exponentialRampToValueAtTime(0.0001, t0 + 0.6)
+    osc.connect(g); g.connect(this.masterGain)
+    osc.start(t0); osc.stop(t0 + 0.65)
   }
 
-  private updateEngine(throttle: number, _mach: number, engineFailed: boolean): void {
-    if (engineFailed) {
-      this.fadeEngineOut(0.8)
-      return
-    }
-
-    if (this.useFileEngine && this.engineSrcGain) {
-      // Pitch-shift via playbackRate: 0.85 at idle → 1.25 at afterburner
-      if (this.engineSrc) this.engineSrc.playbackRate.setTargetAtTime(0.85 + throttle * 0.4, this.ctx.currentTime, 0.3)
-      const vol = 0.15 + throttle * 0.45
-      this.engineSrcGain.gain.setTargetAtTime(vol, this.ctx.currentTime, 0.2)
+  /** Filtered noise burst — fallback for launch / explosion when the file is missing. */
+  private synthWhoosh(gain: number, durSec: number, pan: number, delaySec = 0, lowpassHz = 2500): void {
+    const ctx = this.ctx
+    const t0 = ctx.currentTime + delaySec
+    const len = Math.floor(ctx.sampleRate * durSec)
+    const buf = ctx.createBuffer(1, Math.max(1, len), ctx.sampleRate)
+    const data = buf.getChannelData(0)
+    for (let i = 0; i < len; i++) data[i] = Math.random() * 2 - 1
+    const src = ctx.createBufferSource()
+    src.buffer = buf
+    const lp = ctx.createBiquadFilter()
+    lp.type = 'lowpass'
+    lp.frequency.value = lowpassHz
+    const g = ctx.createGain()
+    g.gain.setValueAtTime(0.0001, t0)
+    g.gain.exponentialRampToValueAtTime(Math.max(0.0002, gain), t0 + 0.02)
+    g.gain.exponentialRampToValueAtTime(0.0001, t0 + durSec)
+    src.connect(lp); lp.connect(g)
+    if (typeof ctx.createStereoPanner === 'function') {
+      const p = ctx.createStereoPanner()
+      p.pan.value = pan
+      g.connect(p); p.connect(this.masterGain)
     } else {
-      const freq = 80 + throttle * 200
-      const abMix = clamp01((throttle - 0.76) / 0.24)
-      const vol  = 0.02 + throttle * 0.07 + abMix * 0.055
-      this.engineOsc.frequency.setTargetAtTime(freq, this.ctx.currentTime, 0.3)
-      this.engineLP.frequency.setTargetAtTime(600 + abMix * 900, this.ctx.currentTime, 0.2)
-      this.engineGain.gain.setTargetAtTime(vol,  this.ctx.currentTime, 0.2)
+      g.connect(this.masterGain)
     }
+    src.start(t0)
   }
 
-  // Engine shutdown and caution callouts
-
-  private fadeEngineOut(timeConstantSec: number): void {
-    if (this.useFileEngine) {
-      this.engineSrcGain?.gain.setTargetAtTime(0, this.ctx.currentTime, timeConstantSec)
-    } else {
-      this.engineGain.gain.setTargetAtTime(0.002, this.ctx.currentTime, timeConstantSec)
-    }
+  /** Muffle the engine behind the canopy in cockpit view; open it up outside. */
+  setCockpitView(cockpit: boolean): void {
+    this.aircraftAudio.setCockpitView(cockpit)
   }
+
+  // Caution callouts
 
   private updateSystemCallouts(player: import('../entities/PlayerAircraft').PlayerAircraft): void {
     const state = player.state
@@ -611,7 +699,8 @@ export class AudioManager {
     this.gunCaliber = caliber
 
     const fileKey    = caliber === '20mm' ? 'gun_20mm' : 'gun_30mm'
-    const targetGain = caliber === '20mm' ? 0.7 : 0.85
+    // The 20 mm loop is a peak-limited field recording, ~5 dB under the old synth file.
+    const targetGain = caliber === '20mm' ? 1.0 : 0.85
     const loop = this.startLoop(fileKey, 0.0001)
     if (loop) {
       const [src, g] = loop
@@ -687,7 +776,7 @@ export class AudioManager {
       this.gunSrc = null; this.gunSrcGain = null
 
       const tailKey = this.gunCaliber === '20mm' ? 'gun_20mm_tail' : 'gun_30mm_tail'
-      this.playOnce(tailKey, this.gunCaliber === '20mm' ? 0.7 : 0.85)
+      this.playOnce(tailKey, this.gunCaliber === '20mm' ? 1.0 : 0.85)
       return
     }
 
@@ -898,9 +987,8 @@ export class AudioManager {
     }
     this.countermeasureCalloutQueue.length = 0
     this.countermeasureCalloutBusy = false
-    if (this.engineSrc) { try { this.engineSrc.stop() } catch { /* */ } }
-    try { this.engineOsc.stop() } catch { /* */ }
-    try { this.ctx.close()      } catch { /* */ }
+    this.aircraftAudio.dispose()
+    try { this.ctx.close() } catch { /* */ }
   }
 
   resume(): void {
@@ -1002,6 +1090,11 @@ export class AudioManager {
 
 function dist3(a: [number,number,number], b: [number,number,number]): number {
   return Math.sqrt((a[0]-b[0])**2 + (a[1]-b[1])**2 + (a[2]-b[2])**2)
+}
+
+/** `center` ± up to `spread`, so repeated one-shots are not carbon copies. */
+function jitter(center: number, spread: number): number {
+  return center + (Math.random() * 2 - 1) * spread
 }
 
 function clamp01(value: number): number {

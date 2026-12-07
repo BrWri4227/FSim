@@ -54,6 +54,11 @@ export class Aircraft {
   private shapedAxes = { pitch: 0, roll: 0, yaw: 0 }
   private engine: EngineDynamicsState = { thrustN: 5000, abLightOffSec: 0 }
 
+  /** Spooled engine thrust (N, before altitude lapse) — what the engine is actually doing, for audio. */
+  getEngineThrustN(): number {
+    return this.engine.thrustN
+  }
+
   constructor(spec: AircraftSpec, stores: LoadedStore[], scene: THREE.Scene, entityId?: string) {
     this.entityId = entityId ?? `aircraft_${++_entityCounter}`
     this.spec = spec
