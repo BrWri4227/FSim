@@ -4,13 +4,13 @@ import type { EntityManager } from '../entities/EntityManager'
 import type { AircraftSpec } from '../types/aircraft'
 import type { DataLinkContact } from '../types/radar'
 import { createPlaceholderCockpit } from './PlaceholderCockpits'
-import { FA18Cockpit } from './FA18Cockpit'
 import { GlassHUD } from './GlassHUD'
 import { MFDRenderer } from './MFDRenderer'
 import { nedToThree, nedQuatToThree } from '../utils/MathUtils'
 import { COCKPIT_VIEW_LAYER } from '../camera/CameraLayers'
 import { F15CCockpit } from '../aircraftmodels/f15c/F15CCockpit'
 import { F16CCockpit } from '../aircraftmodels/f16c/F16CCockpit'
+import { HornetCockpit } from '../aircraftmodels/fa18/HornetCockpit'
 import { F22ARaptorCockpit } from '../aircraftmodels/f22a-raptor/F22ARaptorCockpit'
 import { F35ACockpit } from '../aircraftmodels/f35a/F35ACockpit'
 import { MiG29ACockpit } from '../aircraftmodels/mig29a/MiG29ACockpit'
@@ -21,7 +21,8 @@ import { prepareCockpitForSim, type AnimatedCockpit } from '../aircraftmodels/co
 
 /** Roster id → detailed animated cockpit factory. Ids not listed fall back to the placeholder. */
 const DETAILED_COCKPIT_FACTORIES: Record<string, () => AnimatedCockpit> = {
-  fa18e: () => new FA18Cockpit(),
+  fa18c: () => prepareCockpitForSim('fa18c', new HornetCockpit()),
+  fa18e: () => prepareCockpitForSim('fa18e', new HornetCockpit()),
   f15c: () => prepareCockpitForSim('f15c', new F15CCockpit()),
   f16c: () => prepareCockpitForSim('f16c', new F16CCockpit()),
   f22: () => prepareCockpitForSim('f22', new F22ARaptorCockpit()),

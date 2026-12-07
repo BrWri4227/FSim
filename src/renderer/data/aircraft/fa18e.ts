@@ -6,7 +6,7 @@ import { FA18E_HARDPOINTS } from '../hardpoints/fa18e_hardpoints'
  * F/A-18E Super Hornet — a larger, heavier development of the Hornet with more
  * powerful F414 engines and a bigger wing. Shares the Hornet aero shape (reuses
  * the F/A-18C aero/control tables and station layout) with scaled mass, thrust and
- * inertia. Flown with the detailed FA18Cockpit and animated stick/throttle.
+ * inertia. Flown with the detailed HornetCockpit and animated stick/throttle.
  */
 export const FA18E: AircraftSpec = {
   ...FA18C,

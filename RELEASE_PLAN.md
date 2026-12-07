@@ -797,9 +797,17 @@ Done:
   resolution.
 
 Still open:
-- [ ] Check all 9 cockpits in daylight and at night; this pass was only looked at in the F-22
-      at dusk. Check the F-15C gauges, the F-35A panoramic display and the separate F/A-18E
-      `FA18Cockpit` especially.
+- [x] Check all cockpits in daylight (2026-12-06, Free Flight / DAY). Found and fixed:
+      the **F/A-18C** used the placeholder cockpit, whose canopy arches ran nose-to-tail
+      through the line of sight. The **F/A-18E** used an older copy of the cockpit with the same
+      buried MFDs, plus canopy glass that the flood lights glared on. Both Hornets now use
+      `aircraftmodels/fa18/HornetCockpit.ts` on `DetailedCockpit`, and `cockpit/FA18Cockpit.ts`
+      is deleted. The **F-15C / MiG-29A / Su-27** second MFD was placed behind the panel face;
+      it is now an `AuxDisplay` panel display right of the radar. F-16C, F-22, F-35A, Su-35S
+      and Su-57 were fine.
+- [ ] Glass HUD washes out to pale cyan against a daylight sky (additive blending in
+      `GlassHUD`). Try normal blending or a dark halo behind the symbology.
+- [ ] Night pass on all cockpits.
 - [ ] Unbound screens (e.g. F-22 `CenterDisplay`, UFC) only glow; give them a static page or
       bind them to a third MFD.
 - [ ] Glass HUD symbology is small at 1080p; consider larger fonts or a brightness control.
