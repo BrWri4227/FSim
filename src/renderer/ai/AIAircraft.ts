@@ -3,7 +3,8 @@ import type { Vec3 } from '../types/common'
 import type { LoadedStore } from '../types/weapons'
 import { Aircraft } from '../entities/Aircraft'
 import { Radar } from '../avionics/Radar'
-import { CMDS } from '../avionics/CMDS'
+import { CMDS, flarePairSpawns } from '../avionics/CMDS'
+import { CMDSProgrammer } from '../avionics/CMDSProgrammer'
 import { GunSystem } from '../weapons/GunSystem'
 import { MissileSystem } from '../weapons/MissileSystem'
 import { getMissileSpec, getStoreDragPenalty } from '../data/weapons/catalog'
@@ -21,6 +22,7 @@ export class AIAircraft extends Aircraft {
   declare radar: Radar
   readonly gun: GunSystem
   readonly cmds: CMDS
+  private readonly cmdsProgrammer = new CMDSProgrammer()
   readonly missiles: MissileSystem
   /**
    * Cooldown (sec) until next BVR shot is allowed. Decremented in update.
@@ -109,19 +111,17 @@ export class AIAircraft extends Aircraft {
     if (controls.fireGun) this.gun.fire(this.state, this.spec)
     this.gun.update(dt, gunTargets)
 
-    // Honour CMDS dispense flags from the brain. Spawn from the aircraft body offset
-    // (rear of the fuselage); velocity matches aircraft so flares "fall away".
-    if (controls.dispenseFlare) {
-      this.cmds.dispenseFlare(
-        [this.state.positionNED[0] - 1.5, this.state.positionNED[1], this.state.positionNED[2] + 0.5],
-        [this.state.velocityNED[0], this.state.velocityNED[1], this.state.velocityNED[2] + 4],
-      )
-    }
-    if (controls.dispenseChaff) {
-      this.cmds.dispenseChaff(
-        [this.state.positionNED[0] - 1.5, this.state.positionNED[1], this.state.positionNED[2] + 0.5],
-        [this.state.velocityNED[0], this.state.velocityNED[1], this.state.velocityNED[2] + 2],
-      )
+    // Honour CMDS dispense flags from the brain through the same sequencer and
+    // ejection geometry as the player, so a bandit's flares are exactly as good
+    // as yours. The brain holds the flags for the whole defence, which in P1 is
+    // a pair every half second — the same as a pilot holding the key.
+    const release = this.cmdsProgrammer.update(dt, {
+      flare: controls.dispenseFlare,
+      chaff: controls.dispenseChaff,
+    })
+    if (release.flare && !this.cmds.releaseFlarePair(flarePairSpawns(this.state))) this.cmdsProgrammer.stopFlares()
+    if (release.chaff && !this.cmds.releaseChaff(this.state.positionNED, this.state.velocityNED)) {
+      this.cmdsProgrammer.stopChaff()
     }
   }
 

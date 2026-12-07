@@ -1,5 +1,6 @@
 import type { Vec3 } from '../types/common'
 import type { FlareContact } from '../types/ir'
+import { quatRotateVec } from '../utils/MathUtils'
 
 export interface ChaffCloud {
   positionNED: Vec3
@@ -24,6 +25,41 @@ export const FLARE_PEAK_HEAT_KW = 400
 
 /** Seconds a flare burns before it is no longer competitive with the target. */
 export const FLARE_BURN_SEC = 4.0
+
+/** Dispenser location in body axes (m aft of CG, below the centreline). */
+const FLARE_DISPENSER_BODY_X_M = -2.8
+const FLARE_DISPENSER_BODY_Z_M = 0.85
+const FLARE_PAIR_SPACING_M = 0.7
+const FLARE_EJECTION_SPEED_MPS = 35
+
+/**
+ * Spawn points and velocities for one flare pair: one from each side of the
+ * rear fuselage, ejected 120° apart so the pair separates from the jet.
+ *
+ * Shared by the player and the AI. The AI used to drop a single flare at a
+ * fixed north offset with no sideways ejection, so its decoys sat closer to
+ * the jet than the player's and AI flares were measurably weaker.
+ */
+export function flarePairSpawns(state: {
+  positionNED: Vec3
+  velocityNED: Vec3
+  attitudeQuat: [number, number, number, number]
+}): { positionNED: Vec3; velocityNED: Vec3 }[] {
+  const half = FLARE_PAIR_SPACING_M * 0.5
+  const { positionNED: pos, velocityNED: vel, attitudeQuat: q } = state
+  return [-1, 1].map(side => {
+    const offset = quatRotateVec(q, [FLARE_DISPENSER_BODY_X_M, side * half, FLARE_DISPENSER_BODY_Z_M])
+    const eject = quatRotateVec(q, [-0.5, side * 0.8660254, 0])
+    return {
+      positionNED: [pos[0] + offset[0], pos[1] + offset[1], pos[2] + offset[2]] as Vec3,
+      velocityNED: [
+        vel[0] + eject[0] * FLARE_EJECTION_SPEED_MPS,
+        vel[1] + eject[1] * FLARE_EJECTION_SPEED_MPS,
+        vel[2] + eject[2] * FLARE_EJECTION_SPEED_MPS,
+      ] as Vec3,
+    }
+  })
+}
 
 /** Radar cross-section of a freshly bloomed chaff cloud, m². */
 export const CHAFF_PEAK_RCS_M2 = 25
