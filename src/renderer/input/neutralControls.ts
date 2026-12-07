@@ -21,6 +21,8 @@ export function neutralControls(overrides: Partial<ControlInputs> = {}): Control
     cyclePrevWeapon: false,
     dispenseFlare: false,
     dispenseChaff: false,
+    cmdsCycleProgram: false,
+    cmdsCycleMode: false,
     toggleGear: false,
     cycleFlaps: false,
     brakeHeld: false,

@@ -36,6 +36,8 @@ export const CONTROLS_REFERENCE: ControlGroup[] = [
     bindings: [
       ['Z', 'Flares — defeat an IR missile'],
       ['H', 'Chaff — defeat a radar missile'],
+      ['[', 'Next CMDS program (single / burst / long)'],
+      [']', 'CMDS mode — MAN, or SEMI to auto-dispense on missile warning'],
     ],
   },
   {

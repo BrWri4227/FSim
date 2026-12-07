@@ -494,6 +494,14 @@ export class HUD {
     ctx.fillStyle = chaffColor
     ctx.fillText(String(chaffCount).padStart(3, ' '), cmdsX + 40, cmdsY + 14)
 
+    // Selected program and mode beside the counters. SEMI is amber because the
+    // jet will spend stock on its own; the program flashes while it runs.
+    const prog = player.cmdsProgrammer
+    ctx.fillStyle = prog.running ? '#ffffff' : '#88bb88'
+    ctx.fillText(prog.program.name, cmdsX + 70, cmdsY)
+    ctx.fillStyle = prog.mode === 'SEMI' ? '#ffaa00' : '#88bb88'
+    ctx.fillText(prog.mode, cmdsX + 70, cmdsY + 14)
+
     // Decoy-success flash: "DECOY" in bright amber with fade-out
     if (this.decoyFlashRemainSec > 0 && this.decoyFlashType) {
       const alpha = Math.min(1, this.decoyFlashRemainSec * 2)

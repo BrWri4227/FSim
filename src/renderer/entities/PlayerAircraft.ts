@@ -11,12 +11,14 @@ import { BombSystem, BOMB_SPECS } from '../weapons/BombSystem'
 import { Radar } from '../avionics/Radar'
 import { RWR } from '../avionics/RWR'
 import { CMDS } from '../avionics/CMDS'
+import { CMDSProgrammer } from '../avionics/CMDSProgrammer'
 import { HMS } from '../avionics/HMS'
 import { GPWS } from '../avionics/GPWS'
 import { TargetingPod } from '../avionics/TargetingPod'
 import { GLOCModel } from '../physics/GLOCModel'
 import type { RWRState } from '../types/radar'
 import type { HMSState } from '../types/ir'
+import type { Vec3 } from '../types/common'
 import { defaultDamageState, type DamageZone } from '../types/damage'
 import { getMissileSpec, getStoreDragPenalty, LAUNCHER_DATALINK_MISSILES } from '../data/weapons/catalog'
 import { quatRotateVec, clamp } from '../utils/MathUtils'
@@ -34,6 +36,8 @@ export class PlayerAircraft extends Aircraft {
   readonly radar: Radar
   readonly rwr: RWR
   readonly cmds: CMDS
+  /** Program sequencing and MAN/SEMI mode in front of the dispenser. */
+  readonly cmdsProgrammer = new CMDSProgrammer()
   readonly hms: HMS
   readonly gpws: GPWS
   readonly targetingPod: TargetingPod
@@ -118,6 +122,7 @@ export class PlayerAircraft extends Aircraft {
         pitch: 0, roll: 0, yaw: 0,
         fireGun: false, fireMissile: false, cycleMissile: false, cyclePrevWeapon: false,
         dispenseFlare: false, dispenseChaff: false,
+        cmdsCycleProgram: false, cmdsCycleMode: false,
         ejectRequested: false,
       }
     }
@@ -207,53 +212,15 @@ export class PlayerAircraft extends Aircraft {
     if (controls.cycleMissile) this.cycleWeapon()
     if (controls.cyclePrevWeapon) this.cycleWeapon(-1)
 
-    // Countermeasures
-    if (controls.dispenseFlare) {
-      const halfSpacing = PlayerAircraft.FLARE_PAIR_SPACING_M * 0.5
-      const leftBody: [number, number, number] = [
-        PlayerAircraft.FLARE_DISPENSER_BODY_X_M,
-        -halfSpacing,
-        PlayerAircraft.FLARE_DISPENSER_BODY_Z_M,
-      ]
-      const rightBody: [number, number, number] = [
-        PlayerAircraft.FLARE_DISPENSER_BODY_X_M,
-        halfSpacing,
-        PlayerAircraft.FLARE_DISPENSER_BODY_Z_M,
-      ]
-      const leftOffsetNED = quatRotateVec(this.state.attitudeQuat, leftBody)
-      const rightOffsetNED = quatRotateVec(this.state.attitudeQuat, rightBody)
-      const leftSpawnNED: [number, number, number] = [
-        this.state.positionNED[0] + leftOffsetNED[0],
-        this.state.positionNED[1] + leftOffsetNED[1],
-        this.state.positionNED[2] + leftOffsetNED[2],
-      ]
-      const rightSpawnNED: [number, number, number] = [
-        this.state.positionNED[0] + rightOffsetNED[0],
-        this.state.positionNED[1] + rightOffsetNED[1],
-        this.state.positionNED[2] + rightOffsetNED[2],
-      ]
-
-      // Left/right flare vectors are symmetric and 120 degrees apart.
-      const leftEjectDirBody: [number, number, number] = [-0.5, -0.8660254, 0]
-      const rightEjectDirBody: [number, number, number] = [-0.5, 0.8660254, 0]
-      const leftEjectDirNED = quatRotateVec(this.state.attitudeQuat, leftEjectDirBody)
-      const rightEjectDirNED = quatRotateVec(this.state.attitudeQuat, rightEjectDirBody)
-      const leftVelocityNED: [number, number, number] = [
-        this.state.velocityNED[0] + leftEjectDirNED[0] * PlayerAircraft.FLARE_EJECTION_SPEED_MPS,
-        this.state.velocityNED[1] + leftEjectDirNED[1] * PlayerAircraft.FLARE_EJECTION_SPEED_MPS,
-        this.state.velocityNED[2] + leftEjectDirNED[2] * PlayerAircraft.FLARE_EJECTION_SPEED_MPS,
-      ]
-      const rightVelocityNED: [number, number, number] = [
-        this.state.velocityNED[0] + rightEjectDirNED[0] * PlayerAircraft.FLARE_EJECTION_SPEED_MPS,
-        this.state.velocityNED[1] + rightEjectDirNED[1] * PlayerAircraft.FLARE_EJECTION_SPEED_MPS,
-        this.state.velocityNED[2] + rightEjectDirNED[2] * PlayerAircraft.FLARE_EJECTION_SPEED_MPS,
-      ]
-      this.cmds.dispenseFlarePair([
-        { positionNED: leftSpawnNED, velocityNED: leftVelocityNED },
-        { positionNED: rightSpawnNED, velocityNED: rightVelocityNED },
-      ])
+    // Countermeasures — keys and the MWS go through the programmer, which
+    // decides when each release happens; CMDS owns the stock and the decoys.
+    if (controls.cmdsCycleProgram) this.cmdsProgrammer.cycleProgram()
+    if (controls.cmdsCycleMode) this.cmdsProgrammer.cycleMode()
+    const release = this.cmdsProgrammer.update(dt, { flare: controls.dispenseFlare, chaff: controls.dispenseChaff })
+    if (release.flare && !this.cmds.releaseFlarePair(this.flarePairSpawns())) this.cmdsProgrammer.stopFlares()
+    if (release.chaff && !this.cmds.releaseChaff(this.state.positionNED, this.state.velocityNED)) {
+      this.cmdsProgrammer.stopChaff()
     }
-    if (controls.dispenseChaff) this.cmds.dispenseChaff(this.state.positionNED, this.state.velocityNED)
     this.cmds.update(dt)
 
     // Landing gear toggle
@@ -481,6 +448,35 @@ export class PlayerAircraft extends Aircraft {
     for (const store of this.state.loadedStores) store.remainingRounds = 1
     this.gun.refill()
     this.cmds.reloadCountermeasures()
+    this.cmdsProgrammer.reset()
+  }
+
+  /**
+   * Spawn points and velocities for one flare pair: one from each side of the
+   * rear fuselage, ejected 120° apart so the pair separates from the jet.
+   */
+  private flarePairSpawns(): { positionNED: Vec3; velocityNED: Vec3 }[] {
+    const halfSpacing = PlayerAircraft.FLARE_PAIR_SPACING_M * 0.5
+    const q = this.state.attitudeQuat
+    const pos = this.state.positionNED
+    const vel = this.state.velocityNED
+    const ejectSpeed = PlayerAircraft.FLARE_EJECTION_SPEED_MPS
+    return [-1, 1].map(side => {
+      const offset = quatRotateVec(q, [
+        PlayerAircraft.FLARE_DISPENSER_BODY_X_M,
+        side * halfSpacing,
+        PlayerAircraft.FLARE_DISPENSER_BODY_Z_M,
+      ])
+      const eject = quatRotateVec(q, [-0.5, side * 0.8660254, 0])
+      return {
+        positionNED: [pos[0] + offset[0], pos[1] + offset[1], pos[2] + offset[2]] as Vec3,
+        velocityNED: [
+          vel[0] + eject[0] * ejectSpeed,
+          vel[1] + eject[1] * ejectSpeed,
+          vel[2] + eject[2] * ejectSpeed,
+        ] as Vec3,
+      }
+    })
   }
 
   /** Debug helper: append AGM-65 ×2 and Mk-82 ×4 to the loadout on A/G-capable hardpoints. */

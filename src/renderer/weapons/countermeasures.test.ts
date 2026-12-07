@@ -5,6 +5,14 @@ import { PlayerAircraft } from '../entities/PlayerAircraft'
 import { F16C } from '../data/aircraft/f16c'
 import { overallDamage } from '../systems/DamageModel'
 import type { AircraftState } from '../types/aircraft'
+import type { FlareContact } from '../types/ir'
+import { SU35 } from '../data/aircraft/su35'
+import { AIM9X } from '../data/weapons/aim9x'
+import { advanceFlare, FLARE_BURN_SEC, FLARE_PEAK_HEAT_KW } from '../avionics/CMDS'
+import {
+  computeHeatSignatureKW, evaluateFlareSeduction, irradiance,
+  flareAspectEffectiveness, HEAD_ON_FLARE_EFFECTIVENESS,
+} from './IRSeeker'
 
 /**
  * End-to-end countermeasure effectiveness.
@@ -23,18 +31,21 @@ import type { AircraftState } from '../types/aircraft'
 type Defence = 'straight' | 'chaff' | 'beam' | 'beam+chaff' | 'flares'
 
 /** Fly a defensive profile against one missile. Returns true if it connected. */
-function intercepted(weaponId: string, defence: Defence, launchRangeM: number): boolean {
+function intercepted(weaponId: string, defence: Defence, launchRangeM: number, fromBehind = false): boolean {
   const scene = new THREE.Scene()
   const target = new PlayerAircraft(F16C, [], scene, true, false)
   const sys = new MissileSystem(scene)
   target.state.positionNED = [0, 0, -6000]
   target.state.velocityNED = [250, 0, 0]
+  target.state.attitudeQuat = [1, 0, 0, 0]
 
+  // Head-on by default: the shooter ahead, flying at the target. `fromBehind`
+  // puts it in trail instead, the geometry flares work best in.
   const shooter: AircraftState = {
     ...target.state,
-    positionNED: [launchRangeM, 0, -6000],
-    velocityNED: [-250, 0, 0],
-    attitudeQuat: [0, 0, 0, 1],
+    positionNED: [fromBehind ? -launchRangeM : launchRangeM, 0, -6000],
+    velocityNED: [fromBehind ? 250 : -250, 0, 0],
+    attitudeQuat: fromBehind ? [1, 0, 0, 0] : [0, 0, 0, 1],
   }
   sys.launch(weaponId, shooter, 'player', 'bandit',
     [...target.state.positionNED] as [number, number, number],
@@ -95,14 +106,15 @@ function intercepted(weaponId: string, defence: Defence, launchRangeM: number): 
   return false
 }
 
-function hitRate(weaponId: string, defence: Defence, rangeM: number, trials = 40): number {
+function hitRate(weaponId: string, defence: Defence, rangeM: number, trials = 40, fromBehind = false): number {
   let hits = 0
-  for (let i = 0; i < trials; i++) if (intercepted(weaponId, defence, rangeM)) hits++
+  for (let i = 0; i < trials; i++) if (intercepted(weaponId, defence, rangeM, fromBehind)) hits++
   return hits / trials
 }
 
 const BVR_M = 20000
 const WVR_M = 6000
+const WVR_TAIL_M = 3000
 
 describe('countermeasure effectiveness', () => {
   it('kills an undefended target with every weapon', () => {
@@ -128,9 +140,17 @@ describe('countermeasure effectiveness', () => {
 
   it('defeats an IR missile with flares alone', () => {
     // Flares are the primary IR defence; they must work without also requiring
-    // a perfect manoeuvre.
-    expect(hitRate('r73', 'flares', WVR_M)).toBeLessThan(0.7)
-    expect(hitRate('aim9x', 'flares', WVR_M)).toBeLessThan(0.75)
+    // a perfect manoeuvre. From behind they are at their best (~0.5 measured).
+    expect(hitRate('r73', 'flares', WVR_TAIL_M, 60, true)).toBeLessThan(0.7)
+    expect(hitRate('aim9x', 'flares', WVR_TAIL_M, 60, true)).toBeLessThan(0.75)
+  })
+
+  it('still lets flares help against a head-on IR shot', () => {
+    // Head-on the flares separate from the target too fast to hold the seeker
+    // (see flareAspectEffectiveness), so they help less — ~0.6–0.7 measured
+    // against 1.0 undefended — but they must not become worthless.
+    expect(hitRate('r73', 'flares', WVR_M, 60)).toBeLessThan(0.88)
+    expect(hitRate('aim9x', 'flares', WVR_M, 60)).toBeLessThan(0.9)
   })
 
   it('makes a better seeker harder to decoy', () => {
@@ -140,5 +160,72 @@ describe('countermeasure effectiveness', () => {
     const r73 = hitRate('r73', 'flares', WVR_M, 80)
     const aim9x = hitRate('aim9x', 'flares', WVR_M, 80)
     expect(aim9x).toBeGreaterThan(r73 - 0.15)
+  })
+})
+
+describe('countermeasure fixes', () => {
+  it('ages every flare with the local peak heat, remote ones included', () => {
+    // NetworkAircraft once decayed remote flares from a peak of 60, not 400.
+    const f: FlareContact = { positionNED: [0, 0, 0], velocityNED: [250, 0, 0], heatSignatureKW: FLARE_PEAK_HEAT_KW, ageSec: 0 }
+    for (let i = 0; i < 60; i++) advanceFlare(f, 1 / 60)
+    expect(f.heatSignatureKW).toBeCloseTo(FLARE_PEAK_HEAT_KW * (1 - 1 / FLARE_BURN_SEC), 0)
+  })
+
+  it('lets a fresh flare beat an Su-35 in afterburner seen from behind', () => {
+    const state = { ...new PlayerAircraft(SU35, [], new THREE.Scene(), true, false).state, throttle: 1 }
+    state.attitudeQuat = [1, 0, 0, 0] // heading north
+    const missile: [number, number, number] = [-1500, 0, 0] // directly behind
+    const heat = computeHeatSignatureKW(SU35, state, [1500, 0, 0])
+    const alwaysFooled = { ...AIM9X.irSeeker!, flareRejectionCapability: 0 }
+    expect(evaluateFlareSeduction(
+      alwaysFooled,
+      irradiance(heat, missile, state.positionNED),
+      irradiance(FLARE_PEAK_HEAT_KW, missile, state.positionNED),
+    )).toBe(true)
+  })
+
+  it('makes flares much less effective against a head-on seeker', () => {
+    const state = new PlayerAircraft(F16C, [], new THREE.Scene(), true, false).state
+    state.attitudeQuat = [1, 0, 0, 0] // heading north
+    const tail = flareAspectEffectiveness(state, [1, 0, 0])  // seeker behind, looking north
+    const beam = flareAspectEffectiveness(state, [0, 1, 0])
+    const nose = flareAspectEffectiveness(state, [-1, 0, 0]) // seeker ahead, looking south
+    expect(tail).toBeCloseTo(1)
+    expect(nose).toBeCloseTo(HEAD_ON_FLARE_EFFECTIVENESS)
+    expect(beam).toBeGreaterThan(nose)
+    expect(beam).toBeLessThan(tail)
+  })
+
+  it('chases a decoy that falls behind and reports who it defended', () => {
+    // The decoy used to be extrapolated at release velocity, i.e. in formation
+    // with the aircraft, and the cue fired on the shooter's side.
+    const scene = new THREE.Scene()
+    const target = new PlayerAircraft(F16C, [], scene, true, false)
+    target.state.positionNED = [0, 0, -6000]
+    target.state.velocityNED = [250, 0, 0]
+    const sys = new MissileSystem(scene)
+    const defended: string[] = []
+    sys.setOnDecoySuccess((_type, id) => defended.push(id))
+    const shooter: AircraftState = { ...target.state, positionNED: [-3000, 0, -6000], attitudeQuat: [1, 0, 0, 0] }
+
+    let decoySpeed = Infinity
+    for (let trial = 0; trial < 20 && decoySpeed === Infinity; trial++) {
+      sys.launch('r73', shooter, 'player', 'bandit',
+        [...target.state.positionNED] as [number, number, number],
+        [...target.state.velocityNED] as [number, number, number])
+      for (let step = 0; step < 20 * 60; step++) {
+        const m = sys.getMissiles().find(x => x.active)
+        if (!m) break
+        target.cmds.dispenseFlare([...target.state.positionNED], [...target.state.velocityNED])
+        target.cmds.update(1 / 60)
+        target.state.positionNED = [target.state.positionNED[0] + 250 / 60, 0, -6000]
+        sys.update(1 / 60, shooter, [], target as never, undefined, undefined, [], 'player')
+        // Half a second into a hold the flare has shed most of its speed.
+        if (m.decoy && (m.decoyRemainSec ?? 0) < 1.3) { decoySpeed = Math.hypot(...m.decoy.velocityNED); break }
+      }
+    }
+    expect(defended.length).toBeGreaterThan(0)
+    expect(defended.every(id => id === 'player')).toBe(true)
+    expect(decoySpeed).toBeLessThan(150)
   })
 })

@@ -4,7 +4,7 @@ import type { NetPlayerState, NetRadarState, NetMissileState, Team } from '../ne
 import { DEFAULT_TEAM } from '../network/MultiplayerTypes'
 import { cloneNetPlayerState } from '../../shared/network/MultiplayerTypes'
 import { Aircraft } from './Aircraft'
-import type { ChaffCloud } from '../avionics/CMDS'
+import { advanceFlare, advanceChaff, type ChaffCloud } from '../avionics/CMDS'
 import type { FlareContact } from '../types/ir'
 import { RemoteMissileVisual } from '../weapons/RemoteMissileVisual'
 import { ArrivalJitterTracker } from '../network/interpolationDelay'
@@ -160,37 +160,10 @@ export class NetworkAircraft extends Aircraft {
    */
   private ageCountermeasures(dt: number): void {
     for (let i = this._netFlares.length - 1; i >= 0; i--) {
-      const f = this._netFlares[i]!
-      f.ageSec += dt
-      const drag = Math.max(0, 1 - dt * 1.8)
-      f.velocityNED = [
-        f.velocityNED[0] * drag,
-        f.velocityNED[1] * drag,
-        f.velocityNED[2] + dt * 3.5,
-      ]
-      f.positionNED = [
-        f.positionNED[0] + f.velocityNED[0] * dt,
-        f.positionNED[1] + f.velocityNED[1] * dt,
-        f.positionNED[2] + f.velocityNED[2] * dt,
-      ]
-      f.heatSignatureKW = Math.max(0, 60 * (1 - f.ageSec / 4.0))
-      if (f.ageSec > 4.0) this._netFlares.splice(i, 1)
+      if (!advanceFlare(this._netFlares[i]!, dt)) this._netFlares.splice(i, 1)
     }
     for (let i = this._netChaffClouds.length - 1; i >= 0; i--) {
-      const c = this._netChaffClouds[i]!
-      c.ageSec += dt
-      c.velocityNED = [
-        c.velocityNED[0] * (1 - dt * 0.9),
-        c.velocityNED[1] * (1 - dt * 0.9),
-        c.velocityNED[2] + dt * 2.0,
-      ]
-      c.positionNED = [
-        c.positionNED[0] + c.velocityNED[0] * dt,
-        c.positionNED[1] + c.velocityNED[1] * dt,
-        c.positionNED[2] + c.velocityNED[2] * dt,
-      ]
-      c.rcsM2 = Math.max(0.5, 25 * (1 - c.ageSec / 6.0))
-      if (c.ageSec > 6.0) this._netChaffClouds.splice(i, 1)
+      if (!advanceChaff(this._netChaffClouds[i]!, dt)) this._netChaffClouds.splice(i, 1)
     }
   }
 

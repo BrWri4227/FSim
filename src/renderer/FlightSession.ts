@@ -242,10 +242,15 @@ export class FlightSession {
       this.hud.notifyKill(this.localDisplayName(), victimName, true, false)
       this.audioManager.play('KILL_CONFIRMED')
     }
-    this.player.missiles.setOnDecoySuccess(type => {
+    // The DECOY cue and `decoyDefeats` stat are for the player's countermeasures
+    // beating an incoming missile. This used to hang off the player's own
+    // MissileSystem, so it fired when an enemy's flares spoofed *our* shot and
+    // stayed silent when our flares worked.
+    this.entityManager.onAIMissileDecoyed = (type, defendedId) => {
+      if (defendedId !== 'player') return
       this.hud.notifyDecoySuccess(type)
       this.sortieStats.onDecoySuccess()
-    })
+    }
     // Receiving side: the damage model already drove real flight consequences,
     // the player just had no way to know they had been hit.
     this.player.onHitTaken = (zone, severity) => {
@@ -577,6 +582,17 @@ export class FlightSession {
     const targetIds = this.localNetworkId ? ['player', this.localNetworkId] : ['player']
     const inboundMissiles = this.entityManager.getInboundMissiles(targetIds)
     this.player.rwr.addMissileThreats(inboundMissiles, this.player.state)
+    // MWS picture for SEMI-mode countermeasures; acted on next tick.
+    this.player.cmdsProgrammer.notifyThreats(
+      inboundMissiles.map(m => ({
+        id: m.id,
+        positionNED: m.positionNED,
+        guidance: m.spec?.category === 'IR_MISSILE' ? 'IR' as const
+          : m.spec?.category === 'ARH_MISSILE' ? 'RADAR' as const
+          : undefined,
+      })),
+      this.player.state.positionNED,
+    )
     for (const m of inboundMissiles) {
       if (!this.seenInboundMissileIds.has(m.id)) {
         this.seenInboundMissileIds.add(m.id)

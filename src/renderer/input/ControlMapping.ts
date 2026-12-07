@@ -15,6 +15,8 @@ export interface KeyBindings {
   cyclePrevWeapon: string
   flare:      string
   chaff:      string
+  cmdsProgram: string
+  cmdsMode:   string
   gear:       string
   flaps:      string
   brake:      string
@@ -52,6 +54,8 @@ export const DEFAULT_BINDINGS: KeyBindings = {
   // Separate from flares on purpose: an IR shot and a radar shot want different
   // decoys, and sharing one key meant defending one always spent both.
   chaff:        'KeyH',
+  cmdsProgram:  'BracketLeft',
+  cmdsMode:     'BracketRight',
   gear:         'KeyG',
   flaps:        'KeyV',
   brake:        'KeyB',

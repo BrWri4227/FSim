@@ -167,12 +167,14 @@ export class CockpitController {
     const gunRounds = player.gun.getRoundsRemaining()
     const selectedWeapon = player.getSelectedWeaponName()
 
+    const cmdsStatus = { program: player.cmdsProgrammer.program.name, mode: player.cmdsProgrammer.mode }
     this.mfdLeft?.update(
       state, player.radar.state, player.rwr.state,
       state.loadedStores, gunRounds, selectedWeapon,
       player.cmds.flareCount, player.cmds.chaffCount,
       dataLink, player.targetingPod.state, entityManager.getGroundTargets(),
       entityManager.getHostiles(),
+      cmdsStatus,
     )
     this.mfdRight?.update(
       state, player.radar.state, player.rwr.state,
@@ -180,6 +182,7 @@ export class CockpitController {
       player.cmds.flareCount, player.cmds.chaffCount,
       dataLink, player.targetingPod.state, entityManager.getGroundTargets(),
       entityManager.getHostiles(),
+      cmdsStatus,
     )
   }
 

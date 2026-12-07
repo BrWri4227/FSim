@@ -148,6 +148,10 @@ export interface ControlInputs {
   cyclePrevWeapon: boolean
   dispenseFlare: boolean
   dispenseChaff: boolean
+  /** Step to the next countermeasure program (one-shot edge). */
+  cmdsCycleProgram: boolean
+  /** Toggle countermeasures between MAN and SEMI (one-shot edge). */
+  cmdsCycleMode: boolean
   toggleGear: boolean
   cycleFlaps: boolean
   brakeHeld: boolean
