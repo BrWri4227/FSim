@@ -1,4 +1,5 @@
 import type { AircraftSpec } from '../../types/aircraft'
+import { buildAeroTables, type AeroShape } from './dragModel'
 import { GSH301 } from '../weapons/gsh301'
 import { MIG29_HARDPOINTS } from '../hardpoints/mig29_hardpoints'
 
@@ -16,17 +17,11 @@ const CL: number[][] = [
   [ 1.18, 1.13, 1.13, 1.08, 0.99, 0.88, 0.77],
   [ 0.96, 0.92, 0.90, 0.86, 0.80, 0.71, 0.61],
 ]
-const CD: number[][] = [
-  [0.050,0.048,0.046,0.060,0.074,0.069,0.063],
-  [0.025,0.023,0.022,0.031,0.039,0.037,0.034],
-  [0.018,0.018,0.018,0.025,0.032,0.028,0.025],
-  [0.026,0.026,0.028,0.037,0.043,0.039,0.035],
-  [0.050,0.052,0.054,0.066,0.078,0.073,0.065],
-  [0.097,0.099,0.102,0.116,0.131,0.123,0.110],
-  [0.175,0.177,0.179,0.204,0.225,0.212,0.192],
-  [0.280,0.282,0.286,0.322,0.352,0.322,0.292],
-  [0.402,0.404,0.412,0.462,0.502,0.462,0.422],
-]
+// Drag is built from the lift table (see dragModel.ts).
+const DRAG: AeroShape = {
+  cd0: 0.0200, peakRatio: 2.5, m2Ratio: 1.85, oswald: 0.80,
+  clMax: 1.7, alphaClMaxDeg: 30, cmScale: 0.6,
+}
 const Cm: number[][] = [
   [ 0.04, 0.04, 0.04, 0.05, 0.05, 0.04, 0.03],
   [ 0.02, 0.02, 0.02, 0.02, 0.02, 0.02, 0.01],
@@ -44,8 +39,7 @@ export const MIG29: AircraftSpec = {
   displayName: 'MiG-29A Fulcrum',
   nation: 'RUS',
   aero: {
-    alphaBreakpointsDeg: ALPHA, machBreakpoints: MACH,
-    CL, CD, Cm,
+    ...buildAeroTables({ alpha: ALPHA, mach: MACH, CL, Cm }, DRAG, 11.36, 38.06),
     CYbeta: -0.68, Clbeta: -0.07, Cnbeta: 0.11,
     Clp: -0.43, Cmq: -7.9, Cnr: -0.14,
   },
@@ -64,11 +58,12 @@ export const MIG29: AircraftSpec = {
     spoolTimeSec: 4.0,
     sfcDry: 2.0e-5, sfcWet: 4.4e-5,
     afterburnerThrottleMin: 0.75,
+    inletMaxMach: 2.2,
   },
   mass: {
     emptyMassKg: 10900, fuelCapacityKg: 3500,
     wingAreaM2: 38.06, wingspanM: 11.36, macM: 3.74,
-    IxxKgM2: 16000, IyyKgM2: 85000, IzzKgM2: 98000, IxzKgM2: 1100,
+    IxxKgM2: 23500, IyyKgM2: 123000, IzzKgM2: 152600, IxzKgM2: 2100,
   },
   hardpoints: MIG29_HARDPOINTS,
   maxAoADeg: 28, maxGPositive: 9.0, maxGNegative: -3.0,

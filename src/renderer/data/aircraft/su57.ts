@@ -1,11 +1,11 @@
 import type { AircraftSpec } from '../../types/aircraft'
+import { buildAeroTables, type AeroShape } from './dragModel'
 import { GSH301 } from '../weapons/gsh301'
 import { SU57_HARDPOINTS } from '../hardpoints/su57_hardpoints'
 
 // Su-57 Felon — 19.8 m length, 14.0 m span, ~78.8 m² wing area
-// 2× AL-41F1 (izdeliye 117): ~100 kN dry / ~150 kN AB each. Wet is pushed to the
-// planned izdeliye 30 figure (~176 kN each) for an arcade-fast top end; dry is
-// kept realistic so the afterburner is still a meaningful step. 3D TVC.
+// 2× AL-41F1 (izdeliye 117, the in-service engine): 88.3 kN dry / 147.1 kN AB
+// each. Limited supercruise (~M1.2) and ~M2.0 top speed. 3D TVC.
 const ALPHA = [-10, -5, 0, 5, 10, 15, 20, 25, 30]
 const MACH  = [0.0, 0.3, 0.6, 0.9, 1.2, 1.6, 2.0]
 
@@ -21,17 +21,11 @@ const CL: number[][] = [
   [ 1.07, 1.03, 1.01, 0.97, 0.91, 0.82, 0.71],
 ]
 
-const CD: number[][] = [
-  [0.043,0.041,0.039,0.052,0.065,0.060,0.055],
-  [0.021,0.019,0.018,0.026,0.033,0.031,0.028],
-  [0.015,0.015,0.015,0.020,0.026,0.023,0.020],
-  [0.023,0.023,0.025,0.033,0.039,0.035,0.031],
-  [0.046,0.048,0.049,0.059,0.071,0.066,0.059],
-  [0.090,0.092,0.095,0.109,0.123,0.115,0.103],
-  [0.162,0.164,0.168,0.190,0.208,0.195,0.176],
-  [0.260,0.262,0.266,0.302,0.332,0.302,0.272],
-  [0.378,0.380,0.388,0.438,0.478,0.438,0.398],
-]
+// Drag is built from the lift table (see dragModel.ts).
+const DRAG: AeroShape = {
+  cd0: 0.0160, peakRatio: 2.25, m2Ratio: 1.75, oswald: 0.82,
+  clMax: 1.85, alphaClMaxDeg: 30, cmScale: 0.5,
+}
 
 const Cm: number[][] = [
   [ 0.03, 0.03, 0.03, 0.04, 0.04, 0.03, 0.02],
@@ -50,8 +44,7 @@ export const SU57: AircraftSpec = {
   displayName: 'Su-57 Felon',
   nation: 'RUS',
   aero: {
-    alphaBreakpointsDeg: ALPHA, machBreakpoints: MACH,
-    CL, CD, Cm,
+    ...buildAeroTables({ alpha: ALPHA, mach: MACH, CL, Cm }, DRAG, 14.0, 78.8),
     CYbeta: -0.76, Clbeta: -0.08, Cnbeta: 0.13,
     Clp: -0.36, Cmq: -7.2, Cnr: -0.16,
   },
@@ -63,17 +56,18 @@ export const SU57: AircraftSpec = {
     CNdr: [-0.046,-0.044,-0.036,-0.028,-0.020],
   },
   engine: {
-    maxThrustDryN: 200000,
-    maxThrustWetN: 352000,
+    maxThrustDryN: 176600,
+    maxThrustWetN: 294200,
     idleThrustN: 9500,
     spoolTimeSec: 2.8,
     sfcDry: 1.72e-5, sfcWet: 3.85e-5,
     afterburnerThrottleMin: 0.72,
+    inletMaxMach: 2.0,
   },
   mass: {
     emptyMassKg: 18000, fuelCapacityKg: 10300,
     wingAreaM2: 78.8, wingspanM: 14.0, macM: 4.6,
-    IxxKgM2: 24500, IyyKgM2: 185000, IzzKgM2: 205000, IxzKgM2: 2000,
+    IxxKgM2: 65300, IyyKgM2: 303000, IzzKgM2: 383500, IxzKgM2: 5200,
   },
   hardpoints: SU57_HARDPOINTS,
   maxAoADeg: 30, maxGPositive: 9.0, maxGNegative: -3.0,

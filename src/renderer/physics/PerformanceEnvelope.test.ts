@@ -1,0 +1,132 @@
+/**
+ * Per-aircraft performance envelope against published figures.
+ *
+ * Static (trimmed, 1 G, clean, 50 % fuel) top speeds at sea level and 11 km in
+ * afterburner and on military power, plus a dynamic max-G pull through the real
+ * FCS. Bands are deliberately loose — this guards the *shape* of each jet's
+ * envelope (who supercruises, roughly how fast each one tops out, that the G
+ * limiter holds the placard) against regressions in the shared aero/engine code.
+ */
+import { describe, expect, it } from 'vitest'
+import { AIRCRAFT_ROSTER } from '../data/aircraft/catalog'
+import { computeAeroCoeffs } from './AeroCoefficients'
+import { computeControlDeltas } from './ControlEffectiveness'
+import { computeAtmosphere } from './Atmosphere'
+import { computeCommandedThrustN, computeDerivedState, pitchStickToElevator, stepRK4, thrustLapse } from './FlightModel'
+import { applyFCSLimits, createFCSMemory } from '../avionics/FCS'
+import { makeStateVec, quatFromEulerZYX } from '../utils/MathUtils'
+import { neutralControls } from '../input/neutralControls'
+import type { AircraftSpec, AircraftState } from '../types/aircraft'
+import type { FlightPenalties } from '../types/damage'
+
+const G0 = 9.80665
+const D2R = Math.PI / 180
+const MAX_ELEV = 28 * D2R
+const NO_DAMAGE: FlightPenalties = {
+  thrustMultiplier: 1, rollAuthorityMultiplier: 1, pitchAuthorityMultiplier: 1,
+  asymmetricDragCD: 0, fuelLeakMultiplier: 1,
+}
+
+/** Published clean top speed at altitude (Mach). */
+const PUBLISHED_VMAX_HIGH: Record<string, number> = {
+  f22: 2.25, f35a: 1.6, f16c: 2.05, f15c: 2.5, fa18c: 1.8,
+  fa18e: 1.6, mig29: 2.25, su57: 2.0, su27: 2.35, su35: 2.25,
+}
+/** Jets that genuinely supercruise (sustain > M1.15 without afterburner). */
+const SUPERCRUISERS = new Set(['f22', 'su57'])
+
+const halfFuelMass = (s: AircraftSpec) => s.mass.emptyMassKg + s.mass.fuelCapacityKg * 0.5
+
+/** 1 G trimmed drag (N) at Mach/altitude, or null if the jet can't hold 1 G there. */
+function trimmedDragN(s: AircraftSpec, mach: number, altM: number, massKg: number): number | null {
+  const a = computeAtmosphere(altM, 0)
+  const V = mach * a.speedOfSoundMS
+  const q = 0.5 * a.densityKgM3 * V * V
+  const S = s.mass.wingAreaM2
+  const clReq = massKg * G0 / (q * S)
+  const unitElev = computeControlDeltas(s.controlEffectiveness, mach, 1, 0, 0)
+  const at = (aDeg: number) => {
+    const c = computeAeroCoeffs(s.aero, aDeg, 0, mach, 0, 0, 0, s.mass.wingspanM, s.mass.macM, V)
+    const de = Math.max(-MAX_ELEV, Math.min(MAX_ELEV, -c.Cm / unitElev.dCm))
+    return { CL: c.CL + unitElev.dCL * de, CD: c.CD }
+  }
+  let lo = -5, hi = s.maxAoADeg
+  if (at(hi).CL < clReq) return null
+  for (let i = 0; i < 40; i++) {
+    const mid = (lo + hi) / 2
+    if (at(mid).CL < clReq) lo = mid; else hi = mid
+  }
+  return at(hi).CD * q * S
+}
+
+function vmax(s: AircraftSpec, altM: number, throttle: number): number {
+  const m = halfFuelMass(s)
+  const rho = computeAtmosphere(altM, 0).densityKgM3
+  const T0 = computeCommandedThrustN(s, throttle)
+  let best = 0
+  for (let M = 0.3; M <= 3.0; M += 0.01) {
+    const D = trimmedDragN(s, M, altM, m)
+    if (D !== null && T0 * thrustLapse(s, rho, M, T0) >= D) best = M
+  }
+  return best
+}
+
+/** Full-aft-stick pull through the real FCS; returns peak and settled G. */
+function maxPull(s: AircraftSpec, kias: number): { peak: number; settled: number } {
+  const m = halfFuelMass(s)
+  const dt = 1 / 120
+  const altM = 3048
+  const V = kias / 1.94384 / Math.sqrt(computeAtmosphere(altM, 0).densityKgM3 / 1.225)
+  let sv = makeStateVec([0, 0, -altM], [V, 0, 0], quatFromEulerZYX(0, 0, 0), [0, 0, 0])
+  const mem = createFCSMemory()
+  let last = neutralControls({ throttle: 1 })
+  let peak = 0
+  let g = 1
+  for (let i = 0; i < 300; i++) {
+    const d = computeDerivedState(sv, s, m, last)
+    const state = {
+      ...d, pitchDeg: d.pitch, rollDeg: d.roll,
+      velocityNED: [sv[3], sv[4], sv[5]], angularRateBody: [sv[10], sv[11], sv[12]],
+    } as unknown as AircraftState
+    last = applyFCSLimits(neutralControls({ pitch: 1, throttle: 1 }), state, s, mem, dt)
+    sv = stepRK4(sv, s, last, m, NO_DAMAGE, 0, dt, 0, 0, 0, s.mass.fuelCapacityKg * 0.5)
+    g = computeDerivedState(sv, s, m, last).gCurrent
+    peak = Math.max(peak, g)
+  }
+  return { peak, settled: g }
+}
+
+describe('performance envelope vs published figures', () => {
+  for (const s of AIRCRAFT_ROSTER) {
+    it(`${s.id}: top speed at 11 km within 0.15 M of published`, () => {
+      expect(Math.abs(vmax(s, 11000, 1) - PUBLISHED_VMAX_HIGH[s.id]!)).toBeLessThan(0.15)
+    })
+
+    it(`${s.id}: sea-level dash is transonic, not Mach 1.5`, () => {
+      const v = vmax(s, 0, 1)
+      expect(v).toBeGreaterThan(0.95)
+      expect(v).toBeLessThan(1.3)
+    })
+
+    it(`${s.id}: supercruise only where the real jet has it`, () => {
+      const mil = vmax(s, 11000, s.engine.afterburnerThrottleMin)
+      if (SUPERCRUISERS.has(s.id)) expect(mil).toBeGreaterThan(1.15)
+      else expect(mil).toBeLessThan(1.3)
+    })
+
+    it(`${s.id}: G limiter settles on the placard at 550 kt without big overshoot`, () => {
+      const { peak, settled } = maxPull(s, 550)
+      expect(settled).toBeGreaterThan(s.maxGPositive - 0.4)
+      expect(settled).toBeLessThan(s.maxGPositive + 0.3)
+      expect(peak).toBeLessThan(s.maxGPositive + 1.5)
+    })
+  }
+
+  it('pitch gearing is linear at small stick and full at full stick', () => {
+    for (const s of AIRCRAFT_ROSTER) {
+      expect(pitchStickToElevator(s, 1)).toBeCloseTo(1, 6)
+      expect(pitchStickToElevator(s, -1)).toBeCloseTo(-1, 6)
+      expect(pitchStickToElevator(s, 0)).toBe(0)
+    }
+  })
+})

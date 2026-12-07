@@ -1,4 +1,5 @@
 import type { AircraftSpec } from '../../types/aircraft'
+import { buildAeroTables, type AeroShape } from './dragModel'
 import { M61A1 } from '../weapons/m61a1'
 import { F15C_HARDPOINTS } from '../hardpoints/f15c_hardpoints'
 
@@ -16,17 +17,11 @@ const CL: number[][] = [
   [ 1.12, 1.08, 1.08, 1.02, 0.94, 0.83, 0.73],
   [ 0.92, 0.88, 0.86, 0.82, 0.76, 0.68, 0.58],
 ]
-const CD: number[][] = [
-  [0.045,0.043,0.042,0.055,0.070,0.065,0.060],
-  [0.022,0.021,0.020,0.028,0.036,0.034,0.031],
-  [0.016,0.016,0.016,0.022,0.028,0.026,0.022],
-  [0.024,0.024,0.025,0.033,0.038,0.035,0.031],
-  [0.047,0.049,0.050,0.061,0.073,0.068,0.060],
-  [0.092,0.094,0.097,0.112,0.126,0.118,0.105],
-  [0.165,0.167,0.170,0.194,0.213,0.200,0.180],
-  [0.265,0.268,0.272,0.310,0.340,0.310,0.280],
-  [0.380,0.382,0.390,0.440,0.480,0.440,0.400],
-]
+// Drag is built from the lift table (see dragModel.ts).
+const DRAG: AeroShape = {
+  cd0: 0.0210, peakRatio: 2.5, m2Ratio: 1.80, oswald: 0.78,
+  clMax: 1.45, alphaClMaxDeg: 30, cmScale: 0.65,
+}
 const Cm: number[][] = [
   [ 0.04, 0.04, 0.04, 0.05, 0.05, 0.04, 0.03],
   [ 0.02, 0.02, 0.02, 0.02, 0.02, 0.02, 0.01],
@@ -44,8 +39,7 @@ export const F15C: AircraftSpec = {
   displayName: 'F-15C Eagle',
   nation: 'USA',
   aero: {
-    alphaBreakpointsDeg: ALPHA, machBreakpoints: MACH,
-    CL, CD, Cm,
+    ...buildAeroTables({ alpha: ALPHA, mach: MACH, CL, Cm }, DRAG, 13.05, 56.5),
     CYbeta: -0.75, Clbeta: -0.06, Cnbeta: 0.14,
     Clp: -0.40, Cmq: -7.5, Cnr: -0.18,
   },
@@ -58,17 +52,18 @@ export const F15C: AircraftSpec = {
   },
   engine: {
     // 2× F100-PW-220E: 79.2 kN dry / 106.0 kN wet each → combined totals below
-    maxThrustDryN: 158400,
-    maxThrustWetN: 212000,
+    maxThrustDryN: 129400,
+    maxThrustWetN: 211400,
     idleThrustN: 14000,
     spoolTimeSec: 3.5,
     sfcDry: 1.9e-5, sfcWet: 4.2e-5,
     afterburnerThrottleMin: 0.75,
+    inletMaxMach: 2.45,
   },
   mass: {
     emptyMassKg: 12700, fuelCapacityKg: 6103,
     wingAreaM2: 56.5, wingspanM: 13.05, macM: 4.3,
-    IxxKgM2: 18300, IyyKgM2: 140000, IzzKgM2: 158000, IxzKgM2: 1500,
+    IxxKgM2: 38600, IyyKgM2: 192700, IzzKgM2: 240900, IxzKgM2: 3300,
   },
   hardpoints: F15C_HARDPOINTS,
   maxAoADeg: 28, maxGPositive: 9.0, maxGNegative: -3.0,

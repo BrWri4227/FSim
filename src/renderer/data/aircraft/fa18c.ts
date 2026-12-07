@@ -1,4 +1,5 @@
 import type { AircraftSpec } from '../../types/aircraft'
+import { buildAeroTables, type AeroShape } from './dragModel'
 import { M61A1 } from '../weapons/m61a1'
 import { FA18C_HARDPOINTS } from '../hardpoints/fa18c_hardpoints'
 
@@ -16,17 +17,11 @@ const CL: number[][] = [
   [ 1.20, 1.15, 1.15, 1.10, 1.01, 0.90, 0.80],
   [ 0.98, 0.94, 0.92, 0.88, 0.82, 0.73, 0.63],
 ]
-const CD: number[][] = [
-  [0.048,0.046,0.044,0.058,0.072,0.068,0.062],
-  [0.024,0.022,0.021,0.030,0.038,0.036,0.033],
-  [0.019,0.019,0.019,0.026,0.034,0.030,0.027],
-  [0.027,0.027,0.029,0.038,0.044,0.040,0.036],
-  [0.052,0.054,0.056,0.068,0.079,0.074,0.067],
-  [0.105,0.107,0.109,0.124,0.138,0.130,0.118],
-  [0.184,0.186,0.189,0.213,0.235,0.220,0.200],
-  [0.290,0.292,0.296,0.332,0.362,0.332,0.302],
-  [0.420,0.422,0.430,0.480,0.520,0.480,0.440],
-]
+// Drag is built from the lift table (see dragModel.ts).
+const DRAG: AeroShape = {
+  cd0: 0.0210, peakRatio: 2.6, m2Ratio: 2.00, oswald: 0.82,
+  clMax: 1.85, alphaClMaxDeg: 30, cmScale: 0.55,
+}
 const Cm: number[][] = [
   [ 0.05, 0.05, 0.05, 0.06, 0.06, 0.05, 0.04],
   [ 0.02, 0.02, 0.02, 0.03, 0.03, 0.02, 0.01],
@@ -44,8 +39,7 @@ export const FA18C: AircraftSpec = {
   displayName: 'F/A-18C Hornet',
   nation: 'USA',
   aero: {
-    alphaBreakpointsDeg: ALPHA, machBreakpoints: MACH,
-    CL, CD, Cm,
+    ...buildAeroTables({ alpha: ALPHA, mach: MACH, CL, Cm }, DRAG, 11.43, 37.16),
     CYbeta: -0.72, Clbeta: -0.09, Cnbeta: 0.13,
     Clp: -0.42, Cmq: -7.8, Cnr: -0.16,
   },
@@ -58,17 +52,18 @@ export const FA18C: AircraftSpec = {
   },
   engine: {
     // 2× GE F404-GE-402: 57.8 kN dry / 78.7 kN wet each → combined totals below
-    maxThrustDryN: 115600,
-    maxThrustWetN: 157400,
+    maxThrustDryN: 97900,
+    maxThrustWetN: 158400,
     idleThrustN: 12000,
     spoolTimeSec: 4.5,
     sfcDry: 2.1e-5, sfcWet: 4.8e-5,
     afterburnerThrottleMin: 0.75,
+    inletMaxMach: 1.75,
   },
   mass: {
     emptyMassKg: 10433, fuelCapacityKg: 4925,
     wingAreaM2: 37.16, wingspanM: 11.43, macM: 3.51,
-    IxxKgM2: 14000, IyyKgM2: 90000, IzzKgM2: 102000, IxzKgM2: 1200,
+    IxxKgM2: 24300, IyyKgM2: 121700, IzzKgM2: 152100, IxzKgM2: 2100,
   },
   hardpoints: FA18C_HARDPOINTS,
   maxAoADeg: 30, maxGPositive: 7.5, maxGNegative: -3.0,

@@ -1,9 +1,10 @@
 import type { AircraftSpec } from '../../types/aircraft'
+import { buildAeroTables, type AeroShape } from './dragModel'
 import { M61A1 } from '../weapons/m61a1'
 import { F22_HARDPOINTS } from '../hardpoints/f22_hardpoints'
 
 // F-22A Raptor — 18.92 m length, 13.56 m span, 78.04 m² wing area
-// 2× F119-PW-100: 104 kN dry / 156 kN AB each; supercruise ~M1.5+
+// 2× F119-PW-100: 116 kN dry / 156 kN AB each; supercruise ~M1.5+
 const ALPHA = [-10, -5, 0, 5, 10, 15, 20, 25, 30]
 const MACH  = [0.0, 0.3, 0.6, 0.9, 1.2, 1.6, 2.0]
 
@@ -20,17 +21,11 @@ const CL: number[][] = [
 ]
 
 // Lower supersonic drag than 4th gen — supercruise capability
-const CD: number[][] = [
-  [0.042,0.040,0.038,0.050,0.062,0.055,0.050],
-  [0.020,0.019,0.018,0.025,0.032,0.028,0.025],
-  [0.014,0.014,0.014,0.019,0.024,0.021,0.018],
-  [0.022,0.022,0.024,0.030,0.035,0.031,0.028],
-  [0.044,0.046,0.048,0.056,0.065,0.058,0.052],
-  [0.085,0.087,0.090,0.102,0.112,0.100,0.090],
-  [0.152,0.154,0.158,0.178,0.192,0.175,0.158],
-  [0.245,0.248,0.252,0.285,0.305,0.280,0.252],
-  [0.360,0.362,0.370,0.415,0.440,0.405,0.370],
-]
+// Drag is built from the lift table (see dragModel.ts).
+const DRAG: AeroShape = {
+  cd0: 0.0155, peakRatio: 2.2, m2Ratio: 1.75, oswald: 0.82,
+  clMax: 1.85, alphaClMaxDeg: 30, cmScale: 0.5,
+}
 
 const Cm: number[][] = [
   [ 0.03, 0.03, 0.03, 0.04, 0.04, 0.03, 0.02],
@@ -49,8 +44,7 @@ export const F22: AircraftSpec = {
   displayName: 'F-22A Raptor',
   nation: 'USA',
   aero: {
-    alphaBreakpointsDeg: ALPHA, machBreakpoints: MACH,
-    CL, CD, Cm,
+    ...buildAeroTables({ alpha: ALPHA, mach: MACH, CL, Cm }, DRAG, 13.56, 78.04),
     CYbeta: -0.72, Clbeta: -0.07, Cnbeta: 0.13,
     Clp: -0.42, Cmq: -8.5, Cnr: -0.16,
   },
@@ -62,17 +56,18 @@ export const F22: AircraftSpec = {
     CNdr: [-0.048,-0.046,-0.038,-0.030,-0.022],
   },
   engine: {
-    maxThrustDryN: 208000,
+    maxThrustDryN: 232000,
     maxThrustWetN: 312000,
     idleThrustN: 8000,
     spoolTimeSec: 3.0,
     sfcDry: 1.7e-5, sfcWet: 3.8e-5,
     afterburnerThrottleMin: 0.70,
+    inletMaxMach: 2.2,
   },
   mass: {
     emptyMassKg: 19700, fuelCapacityKg: 8200,
     wingAreaM2: 78.04, wingspanM: 13.56, macM: 4.5,
-    IxxKgM2: 28000, IyyKgM2: 175000, IzzKgM2: 195000, IxzKgM2: 1800,
+    IxxKgM2: 63000, IyyKgM2: 276000, IzzKgM2: 352900, IxzKgM2: 4700,
   },
   hardpoints: F22_HARDPOINTS,
   maxAoADeg: 26, maxGPositive: 9.0, maxGNegative: -3.0,
