@@ -4,7 +4,15 @@ import type { Vec3 } from '../types/common'
 import type { Aircraft } from '../entities/Aircraft'
 import type { GroundTarget } from '../entities/GroundTarget'
 import { computeDetectionRange, isInScanBeam } from './RadarDetection'
-import { v3dist } from '../utils/MathUtils'
+import { v3dist, v3sub, quatRotateVec, quatConjugate } from '../utils/MathUtils'
+
+/** How far off the nose (azimuth and elevation) the antenna can follow a locked target. */
+const STT_GIMBAL_LIMIT_DEG = 60
+/** A lock rides out this long outside the limits before it breaks. */
+const STT_MEMORY_SEC = 1
+/** Scope scales: 10 / 20 / 40 / 80 / 120 nm. */
+const RANGE_SCALES_M = [18520, 37040, 74080, 148160, 222240]
+const SEARCH_RANGE_SCALE_M = 74080
 
 function cloneVec3(v: Vec3): Vec3 {
   return [v[0], v[1], v[2]]
@@ -24,6 +32,9 @@ export class Radar {
   state: RadarState
   private spec: AircraftSpec
   private time = 0
+  /** Seconds the STT target has been somewhere the antenna cannot follow. */
+  private sttUnseenSec = 0
+  private ownState: AircraftState | null = null
   /** O(1) track lookup — kept in sync with state.tracks at all mutation points. */
   private trackById = new Map<string, RadarTrack>()
 
@@ -39,16 +50,23 @@ export class Radar {
       tracks: [],
       sttTargetId: null,
       selectedTrackId: null,
-      rangeModeM: 222240,  // 120nm default
+      rangeModeM: SEARCH_RANGE_SCALE_M,
       lastFullScanSec: 0,
     }
   }
 
   /**
    * @param skipBeamCheck — When true (AI prosecuting a priority bandit), any target in kinematic range
-   *   can be tracked without lying in the instantaneous scan beam. Player radar keeps default false.
+   *   can be tracked without lying in the instantaneous scan beam, and STT is not bound by the
+   *   antenna limits. Player radar keeps default false.
    */
   update(dt: number, ownState: AircraftState, enemies: Aircraft[], skipBeamCheck = false, groundTargets: GroundTarget[] = []): void {
+    this.ownState = ownState
+    this.scan(dt, ownState, enemies, skipBeamCheck, groundTargets)
+    this.updateRangeScale(ownState)
+  }
+
+  private scan(dt: number, ownState: AircraftState, enemies: Aircraft[], skipBeamCheck: boolean, groundTargets: GroundTarget[]): void {
     this.time += dt
 
     if (this.state.mode === 'OFF') return
@@ -77,6 +95,12 @@ export class Radar {
     if (this.state.mode === 'STT' && this.state.sttTargetId) {
       const target = liveTrackable.get(this.state.sttTargetId)
       if (target) {
+        const held = skipBeamCheck || this.canHoldLock(ownState, target.state.positionNED, this.getTargetRCS(target))
+        this.sttUnseenSec = held ? 0 : this.sttUnseenSec + dt
+        if (this.sttUnseenSec > STT_MEMORY_SEC) {
+          this.unlockSTT()
+          return
+        }
         this.updateTrack(target, ownState)
         this.refreshLiveTrackKinematics(liveTrackable)
       } else {
@@ -94,7 +118,6 @@ export class Radar {
     // Sweep detection
     for (const [, enemy] of liveTrackable) {
       const dist = v3dist(ownState.positionNED, enemy.state.positionNED)
-      if (dist > this.state.rangeModeM * 1.5) continue
 
       const rcs = this.getTargetRCS(enemy)
       const maxRange = computeDetectionRange(this.spec, rcs)
@@ -156,7 +179,36 @@ export class Radar {
       this.state.sttTargetId = this.state.selectedTrackId
       return
     }
+    const track = this.trackById.get(this.state.selectedTrackId)
+    // Refuse a stale track the antenna cannot point at, or it could be re-locked from astern.
+    if (track && this.ownState && !this.canHoldLock(this.ownState, track.positionNED, track.rcsM2)) return
     this.lockSTT(this.state.selectedTrackId)
+  }
+
+  private canHoldLock(ownState: AircraftState, targetPosNED: Vec3, rcsM2: number): boolean {
+    const body = quatRotateVec(quatConjugate(ownState.attitudeQuat), v3sub(targetPosNED, ownState.positionNED))
+    const range = Math.hypot(body[0], body[1], body[2])
+    if (range < 1) return true
+    if (range > computeDetectionRange(this.spec, rcsM2)) return false
+    const azDeg = Math.atan2(body[1], body[0]) * (180 / Math.PI)
+    const elDeg = Math.asin(-body[2] / range) * (180 / Math.PI)
+    return Math.abs(azDeg) <= STT_GIMBAL_LIMIT_DEG && Math.abs(elDeg) <= STT_GIMBAL_LIMIT_DEG
+  }
+
+  /** Fit the scope to the locked target, else to the farthest contact. */
+  private updateRangeScale(ownState: AircraftState): void {
+    const locked = this.state.sttTargetId ? this.trackById.get(this.state.sttTargetId) : undefined
+    const shown = locked ? [locked] : this.state.tracks
+    if (shown.length === 0) {
+      this.state.rangeModeM = SEARCH_RANGE_SCALE_M
+      return
+    }
+    const farthest = Math.max(...shown.map(t => v3dist(ownState.positionNED, t.positionNED)))
+    let i = Math.max(0, RANGE_SCALES_M.indexOf(this.state.rangeModeM))
+    // The gap between the two thresholds stops the scale flickering at a boundary.
+    while (i < RANGE_SCALES_M.length - 1 && farthest > RANGE_SCALES_M[i]! * 0.95) i++
+    while (i > 0 && farthest < RANGE_SCALES_M[i - 1]! * 0.85) i--
+    this.state.rangeModeM = RANGE_SCALES_M[i]!
   }
 
   unlockSTT(): void {
@@ -235,7 +287,6 @@ export class Radar {
 
     for (const [, gt] of live) {
       const dist = v3dist(ownState.positionNED, gt.state.positionNED)
-      if (dist > this.state.rangeModeM * 1.5) continue
       const maxRange = computeDetectionRange(this.spec, gt.spec.rcsM2)
       if (dist > maxRange) continue
       // GMTI uses an azimuth-only scan check — real GMTI radars sweep a wide elevation
@@ -318,14 +369,15 @@ export class Radar {
     return this.trackById.get(entityId)
   }
 
+  /** The hard-locked aircraft, or null. A TWS/RWS contact is not a lock. */
   getSttTargetId(): string | null {
-    if (this.state.mode !== 'STT') return this.state.tracks[0]?.entityId ?? null
-    return this.state.sttTargetId
+    return this.state.mode === 'STT' ? this.state.sttTargetId : null
   }
 
   lockSTT(entityId: string): void {
     this.state.mode = 'STT'
     this.state.sttTargetId = entityId
+    this.sttUnseenSec = 0
     const t = this.trackById.get(entityId)
     if (t) t.isSTT = true
   }

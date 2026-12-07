@@ -18,6 +18,7 @@ export function neutralControls(overrides: Partial<ControlInputs> = {}): Control
     fireGun: false,
     fireMissile: false,
     cycleMissile: false,
+    cyclePrevWeapon: false,
     dispenseFlare: false,
     dispenseChaff: false,
     toggleGear: false,

@@ -27,8 +27,8 @@ export const CONTROLS_REFERENCE: ControlGroup[] = [
     label: 'WEAPONS',
     bindings: [
       ['Space', 'Fire gun'],
-      ['F', 'Fire missile'],
-      ['C', 'Cycle missile'],
+      ['F', 'Fire missile / release bomb'],
+      ['C / Y', 'Next / previous weapon'],
     ],
   },
   {
@@ -41,7 +41,7 @@ export const CONTROLS_REFERENCE: ControlGroup[] = [
   {
     label: 'RADAR / AVIONICS',
     bindings: [
-      ['R', 'Radar air ⇄ ground search'],
+      ['R', 'Air ⇄ ground: radar and weapons'],
       ['T', 'Radar select next track'],
       ['L', 'Lock selected target (STT)'],
       ['U', 'Unlock STT'],
@@ -83,7 +83,7 @@ export const CONTROLS_REFERENCE: ControlGroup[] = [
       ['Left stick', 'Roll / pitch'],
       ['Right stick', 'Yaw (X) · throttle (push up / pull down)'],
       ['RT / LT', 'Fire gun / fire missile'],
-      ['RB / LB', 'Cycle missile / countermeasures'],
+      ['RB / LB', 'Next weapon / countermeasures'],
       ['A / B / X / Y', 'Gear / speed brake / flaps / wheel brakes'],
       ['D-pad', 'Radar air/ground · select · unlock · lock'],
       ['L3 / R3', 'TGP power / TGP lock'],

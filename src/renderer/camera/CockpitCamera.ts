@@ -125,9 +125,8 @@ export class CockpitCamera {
    * boresight ease. Padlock outranks look-back: if the pilot has designated a
    * bandit, that is the thing they are trying to keep in sight.
    *
-   * Sign conventions follow the mouse: dragging right decreases yaw, so
-   * negative yaw looks right; dragging down decreases pitch, so negative pitch
-   * looks down.
+   * Positive yaw looks right and positive pitch looks up, matching how the head
+   * quaternion is built in [update].
    */
   private resolveAssistedLook(): { yaw: number; pitch: number } | null {
     const dir = this.padlockDirBody
@@ -135,7 +134,7 @@ export class CockpitCamera {
       const [fwd, right, down] = dir
       const horizontal = Math.hypot(fwd, right)
       return {
-        yaw: clamp(-Math.atan2(right, fwd), -this.MAX_YAW_ASSISTED, this.MAX_YAW_ASSISTED),
+        yaw: clamp(Math.atan2(right, fwd), -this.MAX_YAW_ASSISTED, this.MAX_YAW_ASSISTED),
         pitch: clamp(-Math.atan2(down, horizontal), -this.MAX_PITCH_ASSISTED, this.MAX_PITCH_ASSISTED),
       }
     }

@@ -1173,6 +1173,8 @@ export class FlightSession {
     this.cameraManager.setPadlockTarget(this.resolvePadlockTargetNED(), playerState)
     this.cameraManager.update(this.player, this.frameDt)
     this.player.hms.setHeadDir(this.cameraManager.getHeadAzDeg(), this.cameraManager.getHeadElDeg())
+    // The helmet sight only works while we are looking out of the cockpit.
+    this.player.hms.state.enabled = cockpitView
 
     // Sync mesh transforms
     this.player.updateMesh()

@@ -39,11 +39,11 @@ import {
   computeLARInfo,
   computeMissileLeadSolution,
   computeMissileOptimalLaunchAngleDeg,
+  recommendedLoftDeg,
   getMissileSeekerLimitDeg,
   collectMissileTTI,
   type MissileTTIEntry,
 } from './HUDElements/TargetingComputer'
-import { solveGunLead } from '../physics/Ballistics'
 
 /**
  * HUD colour language (F/A-18/F-16 style):
@@ -331,6 +331,7 @@ export class HUD {
     // safety cues that have no natural home on glass.
     if (!this.isExternal) {
       this.drawCockpitSafetyNet(ctx, cx, edgePadY, headingBandH, fuelFrac, selectedWeapon, gunRounds)
+      if (camera) this.drawHelmetCue(ctx, camera, W, H)
       return
     }
 
@@ -542,7 +543,6 @@ export class HUD {
         this.sttAcquire = { id: radar.sttTargetId, startMs: performance.now() }
       }
       if (target) {
-        this.drawGunFunnel(ctx, camera, target, W, H)
         this.drawTargetDesignator(ctx, camera, target, W, H)
         this.drawMissileLeadIndicator(ctx, camera, target, W, H)
       }
@@ -550,6 +550,8 @@ export class HUD {
       this.sttAcquire = { id: null, startMs: 0 }
     }
 
+    // The gunsight does not need a radar lock.
+    if (camera) this.drawGunFunnel(ctx, camera, W, H)
     if (camera) this.drawSituationalMarkers(ctx, camera, W, H)
 
     // Landing aids — AoA indexer (gear down) + radar altitude (low)
@@ -717,44 +719,26 @@ export class HUD {
   private drawGunFunnel(
     ctx: CanvasRenderingContext2D,
     camera: THREE.PerspectiveCamera,
-    target: Aircraft,
     W: number,
     H: number
   ): void {
     const gunSpec = this.player.spec.gunSpec
-    if (!gunSpec || this.player.gun.getRoundsRemaining() <= 0) return
-
-    const ownPos = this.player.state.positionNED
-    const ownVel = this.player.state.velocityNED
-    const tgtPos = target.state.positionNED
-    const tgtVel = target.state.velocityNED
-
-    // Drag-aware lead solution: predicts the same trajectory the rounds fly
-    // (bullet slow-down + gravity), so tracking the pipper actually connects on a
-    // crossing target instead of falling aft.
-    const lead = solveGunLead({
-      ownPositionNED: ownPos,
-      ownVelocityNED: ownVel,
-      targetPositionNED: tgtPos,
-      targetVelocityNED: tgtVel,
-      muzzleVelocityMS: gunSpec.muzzleVelocityMS,
-      ballistics: gunSpec,
-    })
-    if (!lead) return
+    const lead = this.player.gunSight.solution
+    if (!gunSpec || !lead || this.player.gun.getRoundsRemaining() <= 0) {
+      // Snap to the next target rather than sweeping across from the last one.
+      this.gunFunnelState.initialized = false
+      this.gunFunnelState.prevTier = null
+      return
+    }
+    const target = lead.target
 
     const leadScreen = this.projectNEDToScreen(camera, lead.aimPointNED, W, H)
     if (!leadScreen) return
 
     const rangeM = lead.slantRangeM
     const tofSec = lead.timeOfFlightSec
-    const speedFrac = lead.impactSpeedMS / Math.max(1, gunSpec.muzzleVelocityMS)
-    // Three range tiers drive colour + animation:
-    //   FAR — out of a practical gun WEZ (amber, static)
-    //   IN  — inside the gun WEZ, a tracking shot will connect (green, soft pulse)
-    //   PK  — close, flat, fast: high probability of kill (green, hard pulse + SHOOT)
-    const inEffectiveRange = rangeM <= gunSpec.maxRangeM && tofSec <= 1.6 && speedFrac >= 0.45
-    const inHighPk = rangeM <= gunSpec.maxRangeM * 0.4 && tofSec <= 0.95 && speedFrac >= 0.6
-    const tier: 'FAR' | 'IN' | 'PK' = inHighPk ? 'PK' : inEffectiveRange ? 'IN' : 'FAR'
+    // Range tier drives colour + animation: amber, green pulse, then SHOOT.
+    const tier = lead.tier
     const wingspanM = Math.max(4, target.spec.mass.wingspanM)
     const horizontalFovRad = 2 * Math.atan(Math.tan(THREE.MathUtils.degToRad(camera.fov) * 0.5) * camera.aspect)
     const pxPerRad = W / horizontalFovRad
@@ -975,13 +959,7 @@ export class HUD {
     W: number,
     H: number,
   ): void {
-    const s = this.player.state
-    const nose = quatRotateVec(s.attitudeQuat, [1000, 0, 0])
-    const p = this.projectNEDToScreen(camera, [
-      s.positionNED[0] + nose[0],
-      s.positionNED[1] + nose[1],
-      s.positionNED[2] + nose[2],
-    ], W, H)
+    const p = this.projectNose(camera, this.player.gunSight.solution?.slantRangeM ?? 1000, W, H)
     if (!p) return
     ctx.save()
     ctx.strokeStyle = HUD_GREEN
@@ -999,6 +977,22 @@ export class HUD {
     ctx.textAlign = 'left'
     ctx.fillText('NOSE', p.x + 10, p.y - 8)
     ctx.restore()
+  }
+
+  /** Screen position of the point `rangeM` down our own nose. */
+  private projectNose(
+    camera: THREE.PerspectiveCamera,
+    rangeM: number,
+    W: number,
+    H: number,
+  ): { x: number; y: number } | null {
+    const s = this.player.state
+    const nose = quatRotateVec(s.attitudeQuat, [rangeM, 0, 0])
+    return this.projectNEDToScreen(camera, [
+      s.positionNED[0] + nose[0],
+      s.positionNED[1] + nose[1],
+      s.positionNED[2] + nose[2],
+    ], W, H)
   }
 
   /** Single consolidated caution/warning line — highest severity wins. */
@@ -1041,6 +1035,27 @@ export class HUD {
     ctx.fillStyle = top.warn ? HUD_RED : HUD_AMBER
     ctx.textAlign = 'center'
     ctx.fillText(top.text, cx, topY + 12)
+    ctx.restore()
+  }
+
+  /** Ring on the bandit the helmet sight has designated; it follows head look. */
+  private drawHelmetCue(ctx: CanvasRenderingContext2D, camera: THREE.PerspectiveCamera, W: number, H: number): void {
+    const id = this.player.hms.state.lockedEntityId
+    // A radar lock outranks the helmet, so do not mark a second target.
+    if (!id || this.player.radar.getSttTargetId() || !this.getSelectedMissileStore()) return
+    const target = this.entityManager.getHostiles().find(e => e.entityId === id)
+    const p = target && this.projectNEDToScreen(camera, target.state.positionNED, W, H)
+    if (!p) return
+    ctx.save()
+    ctx.strokeStyle = HUD_GREEN
+    ctx.fillStyle = HUD_GREEN
+    ctx.lineWidth = 1.5
+    ctx.beginPath()
+    ctx.arc(p.x, p.y, 16, 0, Math.PI * 2)
+    ctx.stroke()
+    ctx.font = '10px monospace'
+    ctx.textAlign = 'center'
+    ctx.fillText('HMS', p.x, p.y - 20)
     ctx.restore()
   }
 
@@ -1306,8 +1321,10 @@ export class HUD {
       2 * Math.atan(Math.tan(THREE.MathUtils.degToRad(camera.fov) * 0.5) * camera.aspect)
     )
     const pxPerDeg = W / Math.max(1, horizontalFovDeg)
-    const centerX = W * 0.5
-    const centerY = H * 0.5
+    // Steering is drawn from where the nose points, not from screen centre.
+    const noseScreen = this.projectNose(camera, solution.targetRangeM, W, H)
+    const centerX = noseScreen?.x ?? W * 0.5
+    const centerY = noseScreen?.y ?? H * 0.5
     const optRadiusPx = THREE.MathUtils.clamp(optimalLaunchDeg * pxPerDeg, 18, Math.min(W, H) * 0.18)
     const maxRadiusPx = THREE.MathUtils.clamp(hardLimitDeg * pxPerDeg, optRadiusPx + 8, Math.min(W, H) * 0.28)
 
@@ -1430,6 +1447,8 @@ export class HUD {
     const statusText = lar.inNoEscapeZone ? 'IN NEZ' : lar.inRange ? 'IN LAR' : lar.rangeM > lar.rMaxM ? 'OUT RNG' : 'TOO CLOSE'
     ctx.fillText(statusText, x - 45, y - 18)
     ctx.fillText(`${(lar.rangeM / 1000).toFixed(1)}km`, x - 45, y - 30)
+    const loftDeg = recommendedLoftDeg(missileSpec, lar.rangeM, lar.rMaxM)
+    if (loftDeg > 0) ctx.fillText(`LOFT ${loftDeg}°`, x - 45, y + barH + 25)
     ctx.restore()
   }
 

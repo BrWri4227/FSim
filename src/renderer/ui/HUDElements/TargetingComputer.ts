@@ -3,6 +3,7 @@ import type { MissileSpec, MissileState, LoadedStore } from '../../types/weapons
 import { computeAtmosphere } from '../../physics/Atmosphere'
 import { quatRotateVec, v3len, clamp, lerp, RAD2DEG } from '../../utils/MathUtils'
 import { MISSILE_SPECS } from '../../data/weapons/catalog'
+import { kinematicRangeM } from '../../weapons/MissileKinematics'
 
 /**
  * Render-free air-to-air targeting math shared by the 2D HUD overlay and the
@@ -88,18 +89,21 @@ export function computeLARInfo(spec: MissileSpec, own: OwnState, tgt: TargetStat
 
   const rangeRate = (rp[0] * rv[0] + rp[1] * rv[1] + rp[2] * rv[2]) / rangeM
   const closingMS = -rangeRate
-  const ownAltM = Math.max(0, -own.positionNED[2])
-  const altFactor = clamp(0.8 + ownAltM / 50000, 0.8, 1.2)
-  const closureFactor = clamp(0.55 + (closingMS + 120) / 520, 0.45, 1.15)
+  const meanAltM = Math.max(0, -(own.positionNED[2] + tgt.positionNED[2]) / 2)
+  const los: Vec3 = [rp[0] / rangeM, rp[1] / rangeM, rp[2] / rangeM]
+  const dotLos = (v: Vec3) => v[0] * los[0] + v[1] * los[1] + v[2] * los[2]
+  const ownAlongLos = dotLos(own.velocityNED)
+  const targetClosing = -dotLos(tgt.velocityNED)
 
-  let rMaxM = spec.maxRangeM * altFactor * closureFactor
+  let rMaxM = kinematicRangeM(spec, meanAltM, ownAlongLos, targetClosing)
   let rMinM = spec.category === 'ARH_MISSILE' ? 1800 : 500
   rMinM += Math.max(0, -closingMS) * 5
   rMinM = clamp(rMinM, 300, spec.maxRangeM * 0.5)
   rMaxM = Math.max(rMinM + 1000, rMaxM)
 
-  const nezSpan = spec.category === 'ARH_MISSILE' ? 0.62 : 0.52
-  const rNeM = clamp(rMinM + (rMaxM - rMinM) * nezSpan, rMinM + 300, rMaxM - 250)
+  // No-escape: still reaches even if the target turns away and runs.
+  const runSpeed = Math.max(300, v3len(tgt.velocityNED))
+  const rNeM = clamp(kinematicRangeM(spec, meanAltM, ownAlongLos, -runSpeed), rMinM + 300, rMaxM - 250)
   return {
     rangeM,
     rMinM,
@@ -122,6 +126,16 @@ export function computeMissileOptimalLaunchAngleDeg(spec: MissileSpec, rangeM: n
   const baseLimit = getMissileSeekerLimitDeg(spec)
   const optimalFraction = lerp(closeInFraction, longRangeFraction, rangeNorm)
   return clamp(baseLimit * optimalFraction, 4, Math.max(8, baseLimit * 0.85))
+}
+
+/**
+ * Nose-up angle above the target to launch at. Radar missiles fired long gain
+ * range from a loft (about 15% at 20°); inside half of Rmax it gains nothing.
+ */
+export function recommendedLoftDeg(spec: MissileSpec, rangeM: number, rMaxM: number): number {
+  if (spec.category !== 'ARH_MISSILE') return 0
+  const stretch = clamp((rangeM / Math.max(1, rMaxM) - 0.5) / 0.4, 0, 1)
+  return Math.round(stretch * 30 / 5) * 5
 }
 
 /** Closed-form projectile intercept time; falls back to straight-line ToF. */

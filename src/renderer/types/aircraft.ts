@@ -131,6 +131,7 @@ export interface ControlInputs {
   fireGun: boolean
   fireMissile: boolean
   cycleMissile: boolean
+  cyclePrevWeapon: boolean
   dispenseFlare: boolean
   dispenseChaff: boolean
   toggleGear: boolean
