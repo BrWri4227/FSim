@@ -35,8 +35,8 @@ export function drawThreatDisplay(
   rwr: RWRState,
   timeSec: number,
   displayState?: RWRDisplayState,
+  r = 60,
 ): void {
-  const r = 60
   const hasMissile = rwr.threats.some(t => t.type === 'MISSILE')
   const flash4Hz = Math.floor(timeSec * 4) % 2 === 0
 

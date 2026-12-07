@@ -301,14 +301,17 @@ export class HUD {
     const altimeterX = Math.min(W - edgePadX - 44, Math.round(cx + sideTapeOffset - 22))
     const gMeterX = airspeedX + 2
     const leftInfoX = airspeedX + 2
-    const radarW = Math.round(THREE.MathUtils.clamp(220 * uiScale, 185, 270))
-    const radarH = Math.round(THREE.MathUtils.clamp(170 * uiScale, 145, 210))
-    // Sensors live together in the bottom-right corner so the centre of the
-    // screen — where the aircraft sits in the chase view — stays clear.
-    const radarX = W - edgePadX - radarW
-    const radarY = H - edgePadY - radarH
-    const threatCx = radarX - Math.round(THREE.MathUtils.clamp(88 * uiScale, 78, 104))
-    const threatCy = radarY + radarH - Math.round(THREE.MathUtils.clamp(70 * uiScale, 64, 86))
+    const radarW = Math.round(THREE.MathUtils.clamp(230 * uiScale, 200, 290))
+    const radarH = Math.round(THREE.MathUtils.clamp(180 * uiScale, 160, 230))
+    // Sensors flank the aircraft, just below it: close enough to read without
+    // leaving the fight, while the chase-view airframe itself stays clear.
+    const sensorOffsetX = Math.round(THREE.MathUtils.clamp(250 * uiScale, 205, 330))
+    const sensorCy = Math.round(H * 0.77)
+    const radarX = Math.round(cx + sensorOffsetX - radarW / 2)
+    const radarY = Math.round(sensorCy - radarH / 2)
+    const threatR = Math.round(radarH / 2 - 6)
+    const threatCx = Math.round(cx - sensorOffsetX)
+    const threatCy = sensorCy
     const ttiPanelX = W - edgePadX - 146
     const ttiPanelY = edgePadY + headingBandH + 6
     const larX = THREE.MathUtils.clamp(
@@ -403,11 +406,20 @@ export class HUD {
     // Weapons status — bottom left
     drawWeaponsStatus(ctx, edgePadX, weaponsY, stores, selectedWeapon, gunRounds)
 
-    // Radar B-scope — bottom-right corner (with DLZ staple for the selected missile)
+    // Dim backing so both scopes read against a bright sky or terrain.
+    ctx.save()
+    ctx.fillStyle = 'rgba(0, 12, 4, 0.45)'
+    ctx.fillRect(radarX, radarY, radarW, radarH)
+    ctx.beginPath()
+    ctx.arc(threatCx, threatCy, threatR + 4, 0, Math.PI * 2)
+    ctx.fill()
+    ctx.restore()
+
+    // Radar B-scope — right of the aircraft (with DLZ staple for the selected missile)
     drawRadarScope(ctx, radarX, radarY, radarW, radarH, radar, state.positionNED, state.attitudeQuat, state.velocityNED, this.computeRadarDLZ())
 
-    // RWR threat ring — beside the radar, bottom right
-    drawThreatDisplay(ctx, threatCx, threatCy, rwr, performance.now() / 1000, this.rwrDisplayState)
+    // RWR threat ring — left of the aircraft
+    drawThreatDisplay(ctx, threatCx, threatCy, rwr, performance.now() / 1000, this.rwrDisplayState, threatR)
     this.drawMissileTTIPanel(ctx, ttiPanelX, ttiPanelY)
     this.drawLAR(ctx, larX, larY)
 
