@@ -20,7 +20,7 @@ export const CONTROLS_REFERENCE: ControlGroup[] = [
       ['G', 'Landing gear toggle'],
       ['V', 'Flaps cycle (UP → TO → LDG)'],
       ['B', 'Wheel brakes (hold)'],
-      ['X', 'Speed brake toggle'],
+      ['H', 'Speed brake toggle'],
     ],
   },
   {
@@ -35,7 +35,8 @@ export const CONTROLS_REFERENCE: ControlGroup[] = [
     label: 'COUNTERMEASURES',
     bindings: [
       ['Z', 'Flares — defeat an IR missile'],
-      ['H', 'Chaff — defeat a radar missile'],
+      ['X', 'Chaff — defeat a radar missile'],
+      ['Caps Lock', 'Flares + chaff — run the full program'],
       ['[', 'Next CMDS program (single / burst / long)'],
       [']', 'CMDS mode — MAN, or SEMI to auto-dispense on missile warning'],
     ],

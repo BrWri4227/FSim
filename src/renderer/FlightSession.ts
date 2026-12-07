@@ -1201,8 +1201,10 @@ export class FlightSession {
     this.cockpit.update(this.player, this.entityManager, this.awacs.picture, cockpitView)
 
     // Countermeasure visual effects — player + all AI aircraft
-    this.flareEffect.update([...this.player.cmds.getActiveFlares(), ...this.entityManager.getAllAIFlares()])
-    this.chaffEffect.update([...this.player.cmds.getActiveChaffClouds(), ...this.entityManager.getAllAIChaff()])
+    // Frozen while paused: render() still runs then, but frameDt is stale.
+    const fxDt = this.paused ? 0 : this.frameDt
+    this.flareEffect.update([...this.player.cmds.getActiveFlares(), ...this.entityManager.getAllAIFlares()], fxDt)
+    this.chaffEffect.update([...this.player.cmds.getActiveChaffClouds(), ...this.entityManager.getAllAIChaff()], fxDt)
 
     // Keep sky centred on camera and shadow frustum centred on player
     this.sceneManager.updateSky(this.sceneManager.camera)

@@ -162,9 +162,9 @@ Default keyboard bindings are defined in [`src/renderer/input/ControlMapping.ts`
 
 | Category | Keys |
 |----------|------|
-| **Flight** | W/S pitch, A/D roll, Q/E yaw, Shift/Ctrl throttle, G gear, V flaps, B brakes |
+| **Flight** | W/S pitch, A/D roll, Q/E yaw, Shift/Ctrl throttle, G gear, V flaps, B brakes, H speed brake |
 | **Weapons** | Space gun, F missile, C cycle missile |
-| **Countermeasures** | Z flares + chaff |
+| **Countermeasures** | Z flares, X chaff, Caps Lock both, [ program, ] MAN/SEMI mode |
 | **Radar** | R mode, T next track, L lock, U unlock |
 | **Misc** | Tab camera, F12 debug overlay, ` eject |
 | **Wingmen** | 1 engage, 2 cover, 3 RTB, 4 rejoin |
