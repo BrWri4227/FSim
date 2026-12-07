@@ -107,6 +107,13 @@ const HIT_DEALT_MIN_INTERVAL_MS = 70
 const BINGO_FUEL_FRACTION = 0.20
 const LOW_FUEL_FRACTION = 0.10
 const CALLOUT_COOLDOWN_SEC = 10
+/**
+ * A countermeasure release more than this long after the previous one of the
+ * same type starts a new burst and gets a callout. Longer than the slowest
+ * program interval (P3 flares, 0.6 s) so a held key or running program is one
+ * callout.
+ */
+const CM_CALLOUT_BURST_GAP_MS = 1000
 /** Stops "Shoot" repeating while the launch solution flickers at an envelope edge. */
 const SHOOT_COOLDOWN_MS = 4000
 /** Explosions further than this are inaudible. */
@@ -168,6 +175,10 @@ export class AudioManager {
   private countermeasureCalloutQueue: Array<'chaff' | 'flare'> = []
   private countermeasureCalloutTimer: ReturnType<typeof setTimeout> | null = null
   private countermeasureCalloutBusy = false
+  /** Type currently being announced, so it is not queued again behind itself. */
+  private countermeasureCalloutPlaying: 'chaff' | 'flare' | null = null
+  /** Wall-clock time (ms) of the last release of each decoy type. */
+  private lastCountermeasureReleaseMs = { chaff: -Infinity, flare: -Infinity }
 
   // ── IR seeker growl ─────────────────────────────────────────────────────
   private growlCarrier: OscillatorNode | null = null
@@ -402,17 +413,17 @@ export class AudioManager {
       if (!isFiring && this.gunFiring)  this.stopGun()
     }
 
-    // Countermeasures — combined Z-key dispense plays "Chaff" then "Flares"; queue prevents overlap.
+    // Countermeasures — one callout per dispense *burst*, not per release.
+    // Holding a key or running a program releases every 0.2-0.6 s, faster than
+    // the clip plays, so announcing each release built a queue that kept
+    // talking long after the key came up. A release only speaks when the
+    // previous one of its type was more than CM_CALLOUT_BURST_GAP_MS ago, and
+    // the queue holds at most one entry per type.
     const fc = player.cmds.flareCount, cc = player.cmds.chaffCount
-    const flareDropped = this.prevFlareCount >= 0 && fc < this.prevFlareCount
     const chaffDropped = this.prevChaffCount >= 0 && cc < this.prevChaffCount
-    if (flareDropped && chaffDropped) {
-      this.enqueueCountermeasureCallouts(['chaff', 'flare'])
-    } else if (chaffDropped) {
-      this.enqueueCountermeasureCallouts(['chaff'])
-    } else if (flareDropped) {
-      this.enqueueCountermeasureCallouts(['flare'])
-    }
+    const flareDropped = this.prevFlareCount >= 0 && fc < this.prevFlareCount
+    if (chaffDropped) this.noteCountermeasureRelease('chaff')
+    if (flareDropped) this.noteCountermeasureRelease('flare')
     this.prevFlareCount = fc
     this.prevChaffCount = cc
 
@@ -987,6 +998,7 @@ export class AudioManager {
     }
     this.countermeasureCalloutQueue.length = 0
     this.countermeasureCalloutBusy = false
+    this.countermeasureCalloutPlaying = null
     this.aircraftAudio.dispose()
     try { this.ctx.close() } catch { /* */ }
   }
@@ -1033,8 +1045,13 @@ export class AudioManager {
     if (this.radarLockSrc)  { try { this.radarLockSrc.stop()  } catch { /* */ }; this.radarLockSrc  = null }
   }
 
-  private enqueueCountermeasureCallouts(types: Array<'chaff' | 'flare'>): void {
-    this.countermeasureCalloutQueue.push(...types)
+  private noteCountermeasureRelease(type: 'chaff' | 'flare'): void {
+    const nowMs = performance.now()
+    const quietMs = nowMs - this.lastCountermeasureReleaseMs[type]
+    this.lastCountermeasureReleaseMs[type] = nowMs
+    if (quietMs < CM_CALLOUT_BURST_GAP_MS) return
+    if (this.countermeasureCalloutPlaying === type || this.countermeasureCalloutQueue.includes(type)) return
+    this.countermeasureCalloutQueue.push(type)
     this.pumpCountermeasureCalloutQueue()
   }
 
@@ -1043,12 +1060,14 @@ export class AudioManager {
 
     this.countermeasureCalloutBusy = true
     const type = this.countermeasureCalloutQueue.shift()!
+    this.countermeasureCalloutPlaying = type
     const durationSec = this.playCountermeasureCallout(type)
 
     if (this.countermeasureCalloutTimer !== null) clearTimeout(this.countermeasureCalloutTimer)
     this.countermeasureCalloutTimer = setTimeout(() => {
       this.countermeasureCalloutTimer = null
       this.countermeasureCalloutBusy = false
+      this.countermeasureCalloutPlaying = null
       this.pumpCountermeasureCalloutQueue()
     }, durationSec * 1000 + 80)
   }

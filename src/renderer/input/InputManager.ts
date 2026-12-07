@@ -175,9 +175,9 @@ export class InputManager {
     // The pad has no free button to separate them, so its one countermeasure
     // button still dispenses both. The keyboard treats them as distinct
     // decisions — see the note on DEFAULT_BINDINGS.chaff.
-    const padCM = this.padDown(gb.countermeasures)
-    const flare = this.keys.has(DEFAULT_BINDINGS.flare) || padCM
-    const chaff = this.keys.has(DEFAULT_BINDINGS.chaff) || padCM
+    const bothCM = this.padDown(gb.countermeasures) || this.keys.has(DEFAULT_BINDINGS.countermeasuresBoth)
+    const flare = this.keys.has(DEFAULT_BINDINGS.flare) || bothCM
+    const chaff = this.keys.has(DEFAULT_BINDINGS.chaff) || bothCM
     const gear        = this.keys.has(DEFAULT_BINDINGS.gear)            || this.padDown(gb.toggleGear)
     const flaps       = this.keys.has(DEFAULT_BINDINGS.flaps)           || this.padDown(gb.cycleFlaps)
     const radarAirGnd = this.keys.has(DEFAULT_BINDINGS.radarAirGround)  || this.padDown(gb.radarAirGround)

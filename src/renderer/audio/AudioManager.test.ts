@@ -92,6 +92,33 @@ describe('combat audio', () => {
   })
 })
 
+describe('countermeasure callouts', () => {
+  afterEach(() => vi.useRealTimers())
+
+  it('calls once per burst, not once per release', () => {
+    vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout', 'performance'] })
+    const audio = new AudioManager()
+    const quiet = { rwr: { state: { threats: [], hasMissileLaunch: false } } }
+    let flares = 60, chaff = 60
+    const frame = () => audio.update(player({ ...quiet, cmds: { flareCount: flares, chaffCount: chaff } }))
+    frame()
+    // Both keys held for 3 s: a release every 0.25 s, far faster than the clip.
+    for (let i = 0; i < 12; i++) {
+      flares -= 2; chaff -= 1
+      frame()
+      vi.advanceTimersByTime(250)
+    }
+    vi.advanceTimersByTime(3000)
+    expect(spoken).toEqual(['Chaff', 'Flares'])
+    // A fresh press after a pause is a new burst.
+    flares -= 2
+    frame()
+    vi.advanceTimersByTime(1000)
+    expect(spoken).toEqual(['Chaff', 'Flares', 'Flares'])
+    audio.dispose()
+  })
+})
+
 describe('explosion audio', () => {
   it('drops blasts beyond audible range and caps simultaneous voices', () => {
     const audio = new AudioManager()

@@ -15,6 +15,8 @@ export interface KeyBindings {
   cyclePrevWeapon: string
   flare:      string
   chaff:      string
+  /** Runs the selected CMDS program for flares and chaff together. */
+  countermeasuresBoth: string
   cmdsProgram: string
   cmdsMode:   string
   gear:       string
@@ -50,16 +52,19 @@ export const DEFAULT_BINDINGS: KeyBindings = {
   fireMissile:  'KeyF',
   cycleMissile: 'KeyC',
   cyclePrevWeapon: 'KeyY',
-  flare:        'KeyZ',
-  // Separate from flares on purpose: an IR shot and a radar shot want different
+  // Flares, chaff and both sit together under the left hand (Z / X / Caps
+  // Lock) so a defence never means reaching across the keyboard. Flares and
+  // chaff are separate on purpose: an IR shot and a radar shot want different
   // decoys, and sharing one key meant defending one always spent both.
-  chaff:        'KeyH',
+  flare:        'KeyZ',
+  chaff:        'KeyX',
+  countermeasuresBoth: 'CapsLock',
   cmdsProgram:  'BracketLeft',
   cmdsMode:     'BracketRight',
   gear:         'KeyG',
   flaps:        'KeyV',
   brake:        'KeyB',
-  speedBrake:   'KeyX',
+  speedBrake:   'KeyH',
   radarAirGround: 'KeyR',
   radarSelectNext: 'KeyT',
   radarLockTarget: 'KeyL',
