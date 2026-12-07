@@ -4,13 +4,13 @@ import type { EntityManager } from '../entities/EntityManager'
 import type { AircraftSpec } from '../types/aircraft'
 import type { DataLinkContact } from '../types/radar'
 import { createPlaceholderCockpit } from './PlaceholderCockpits'
-import { FA18Cockpit } from './FA18Cockpit'
 import { GlassHUD } from './GlassHUD'
 import { MFDRenderer } from './MFDRenderer'
 import { nedToThree, nedQuatToThree } from '../utils/MathUtils'
 import { COCKPIT_VIEW_LAYER } from '../camera/CameraLayers'
 import { F15CCockpit } from '../aircraftmodels/f15c/F15CCockpit'
 import { F16CCockpit } from '../aircraftmodels/f16c/F16CCockpit'
+import { HornetCockpit } from '../aircraftmodels/fa18/HornetCockpit'
 import { F22ARaptorCockpit } from '../aircraftmodels/f22a-raptor/F22ARaptorCockpit'
 import { F35ACockpit } from '../aircraftmodels/f35a/F35ACockpit'
 import { MiG29ACockpit } from '../aircraftmodels/mig29a/MiG29ACockpit'
@@ -21,7 +21,8 @@ import { prepareCockpitForSim, type AnimatedCockpit } from '../aircraftmodels/co
 
 /** Roster id → detailed animated cockpit factory. Ids not listed fall back to the placeholder. */
 const DETAILED_COCKPIT_FACTORIES: Record<string, () => AnimatedCockpit> = {
-  fa18e: () => new FA18Cockpit(),
+  fa18c: () => prepareCockpitForSim('fa18c', new HornetCockpit()),
+  fa18e: () => prepareCockpitForSim('fa18e', new HornetCockpit()),
   f15c: () => prepareCockpitForSim('f15c', new F15CCockpit()),
   f16c: () => prepareCockpitForSim('f16c', new F16CCockpit()),
   f22: () => prepareCockpitForSim('f22', new F22ARaptorCockpit()),
@@ -49,6 +50,14 @@ export class CockpitController {
   private _pilotEyeBody: [number, number, number]
   private _eyeOffset = new THREE.Vector3()
   private visible = true
+  /**
+   * Interior flood lighting. Lives directly in the scene (not under the
+   * cockpit group) and is dimmed to zero rather than hidden in the external
+   * view: toggling a light's visibility changes the scene's light count and
+   * forces every material to recompile, which hitches the Tab key.
+   */
+  private floodRig = new THREE.Group()
+  private floodLights: { light: THREE.PointLight; intensity: number }[] = []
 
   constructor(scene: THREE.Scene, spec: AircraftSpec) {
     this.scene = scene
@@ -80,6 +89,35 @@ export class CockpitController {
     })
 
     scene.add(this.cockpitGroup)
+    this.buildFloodLights()
+    scene.add(this.floodRig)
+  }
+
+  /**
+   * Short-range lamps, positioned relative to the pilot's eye (the cockpit
+   * group's origin): a warm overhead flood behind the head for the consoles and
+   * seat, and a pair of cool instrument floods low and outboard for the panel.
+   * Their range is clamped to the cockpit so they never light the world.
+   */
+  private buildFloodLights(): void {
+    const add = (color: number, intensity: number, distance: number, pos: [number, number, number]) => {
+      const light = new THREE.PointLight(color, 0, distance, 2)
+      light.position.set(...pos)
+      light.castShadow = false
+      this.floodRig.add(light)
+      this.floodLights.push({ light, intensity })
+    }
+    add(0xffe6c8, 4.5, 2.6, [0, 0.42, 0.3])     // overhead, behind the head
+    // Instrument floods sit low and off-centre so the panel is lit
+    // at a glancing angle; a lamp near the line of sight puts a specular
+    // hotspot on every glossy face that points back at the eye.
+    add(0xd6e8ff, 1.3, 1.4, [-0.3, -0.18, -0.6])
+    add(0xd6e8ff, 1.3, 1.4, [0.3, -0.18, -0.6])
+    this.floodRig.name = 'cockpit_flood_lights'
+  }
+
+  private setFloodLit(lit: boolean): void {
+    for (const { light, intensity } of this.floodLights) light.intensity = lit ? intensity : 0
   }
 
   cycleLeftMFD(): void { this.mfdLeft?.cycleForward() }
@@ -108,9 +146,12 @@ export class CockpitController {
     cockpitViewActive = true,
   ): void {
     this.cockpitGroup.visible = this.visible && cockpitViewActive
+    this.setFloodLit(this.cockpitGroup.visible)
     if (!this.cockpitGroup.visible) return
 
     this.syncTransform(player)
+    this.floodRig.position.copy(this.cockpitGroup.position)
+    this.floodRig.quaternion.copy(this.cockpitGroup.quaternion)
 
     const state = player.state
 
@@ -147,5 +188,7 @@ export class CockpitController {
     this.mfdLeft?.dispose()
     this.mfdRight?.dispose()
     this.scene.remove(this.cockpitGroup)
+    this.scene.remove(this.floodRig)
+    for (const { light } of this.floodLights) light.dispose()
   }
 }

@@ -1,4 +1,5 @@
 import type { ControlInputs } from '../types/aircraft'
+import { getMissileSpec } from '../data/weapons/catalog'
 
 export type AudioEvent =
   | 'RADAR_SEARCH'
@@ -11,6 +12,9 @@ export type AudioEvent =
   | 'MISSILE_LAUNCH_ARH'
   | 'PITBULL'
   | 'SHOOT'
+  | 'LOCK_ACQUIRED'
+  /** Weapon release refused: no lock or no seeker target. */
+  | 'LAUNCH_REFUSED'
   | 'GUN_FIRE_20MM'
   | 'GUN_FIRE_30MM'
   | 'PULL_UP'
@@ -99,6 +103,8 @@ const HIT_DEALT_MIN_INTERVAL_MS = 70
 const BINGO_FUEL_FRACTION = 0.20
 const LOW_FUEL_FRACTION = 0.10
 const CALLOUT_COOLDOWN_SEC = 10
+/** Stops "Shoot" repeating while the launch solution flickers at an envelope edge. */
+const SHOOT_COOLDOWN_MS = 4000
 
 export class AudioManager {
   private ctx: AudioContext
@@ -129,7 +135,9 @@ export class AudioManager {
   private radarToneInterval: ReturnType<typeof setInterval> | null = null
   private radarLockSrc:      AudioBufferSourceNode | null = null
   private activeRWRMode: 'TRACK' | 'LOCK' | 'INCOMING' | null = null
-  private prevHasMissile = false
+  private prevLockId: string | null = null
+  private prevInhibitSec = 0
+  private lastShootMs = -Infinity
   private seenSearchIds     = new Set<string>()
   private seenSearchIdsPrev = new Set<string>()  // swap buffer — avoids per-frame Set allocation
   private prevFlareCount = -1
@@ -365,51 +373,26 @@ export class AudioManager {
     this.prevFlareCount = fc
     this.prevChaffCount = cc
 
-    // IR seeker growl
+    // IR seeker growl: searching until the seeker has the target a launch would take.
     const selectedWeaponId = player.getSelectedWeaponName().toLowerCase()
-    const irStore = player.state.loadedStores.find(s =>
-      s.category === 'IR_MISSILE' &&
-      s.remainingRounds > 0 &&
-      s.weaponId === selectedWeaponId
-    )
-    if (irStore) {
-      // Baseline "searching" growl as soon as an IR missile is selected.
-      let acquired = true
-      let locked = false
-      let strength = 0.14
-
-      if (enemies.length > 0) {
-        const playerVel = player.state.velocityNED
-        const playerPos = player.state.positionNED
-        const fwdSpd = Math.sqrt(playerVel[0]**2 + playerVel[1]**2 + playerVel[2]**2) || 1
-
-        let bestD = Infinity, bestInFront = false
-        let bestDot = -1
-        for (const e of enemies) {
-          const d = dist3(e.state.positionNED as [number,number,number], playerPos as [number,number,number])
-          if (d < bestD) {
-            bestD = d
-            const dx = e.state.positionNED[0] - playerPos[0]
-            const dy = e.state.positionNED[1] - playerPos[1]
-            const dz = e.state.positionNED[2] - playerPos[2]
-            const dot = (dx * playerVel[0] + dy * playerVel[1] + dz * playerVel[2]) / Math.max(d * fwdSpd, 1)
-            bestDot = dot
-            bestInFront = dot > 0.64
-          }
-        }
-        locked   = bestD < 5000  && bestInFront
-        acquired = bestD < 15000 && bestDot > 0.35
-        const rangeStrength = clamp01((15000 - bestD) / 12000) // 0 at ~15 km, 1 by ~3 km
-        const aspectStrength = clamp01((bestDot - 0.35) / 0.65)
-        const strengthRaw = 0.6 * rangeStrength + 0.4 * aspectStrength
-        const lockStrength = locked ? Math.max(strengthRaw, 0.8) : strengthRaw
-        strength = acquired ? clamp01(lockStrength) : strength
-      }
-
-      this.setIRSeekerState(acquired, locked, strength)
+    const spec = getMissileSpec(selectedWeaponId)
+    if (spec?.category === 'IR_MISSILE') {
+      const target = player.seekerTarget(spec, enemies)
+      const rangeM = target
+        ? dist3(target.state.positionNED as [number,number,number], player.state.positionNED as [number,number,number])
+        : Infinity
+      const strength = target ? clamp01(1 - rangeM / spec.maxRangeM) : 0.14
+      this.setIRSeekerState(true, target !== null, strength)
     } else {
       this.setIRSeekerState(false, false, 0)
     }
+
+    // Our own radar lock, and a trigger pull that released nothing.
+    const lockId = player.radar.getSttTargetId()
+    if (lockId && lockId !== this.prevLockId) this.play('LOCK_ACQUIRED')
+    this.prevLockId = lockId
+    if (player.weaponInhibitRemainSec > this.prevInhibitSec) this.play('LAUNCH_REFUSED')
+    this.prevInhibitSec = player.weaponInhibitRemainSec
 
     // RWR tones — priority: MISSILE > STT LOCK > TRACK > SEARCH
     const rwrState = player.rwr.state
@@ -440,11 +423,8 @@ export class AudioManager {
       }
     }
 
-    // Voice callout on new missile detection
-    if (rwrState.hasMissileLaunch && !this.prevHasMissile) {
-      this.speak('Missile launch')
-    }
-    this.prevHasMissile = hasMissile
+    // Voice callout on every new inbound missile, not only the first.
+    if (rwrState.hasMissileLaunch) this.speakUrgent('Missile launch')
 
     if (hasMissile)    this.setRWRMode('INCOMING')
     else if (hasSTT)   this.setRWRMode('LOCK')
@@ -468,18 +448,29 @@ export class AudioManager {
         if (!this.playOnce('pitbull', 0.9)) this.speak('Pitbull')
         else this.speak('Pitbull')
         break
-      case 'SHOOT':
-        if (!this.playOnce('shoot', 0.95)) this.speak('Shoot')
-        else this.speak('Shoot')
+      case 'SHOOT': {
+        const now = performance.now()
+        if (now - this.lastShootMs < SHOOT_COOLDOWN_MS) break
+        this.lastShootMs = now
+        this.playOnce('shoot', 0.95)
+        this.speak('Shoot')
+        break
+      }
+      case 'LOCK_ACQUIRED':
+        this.playTone(990, 0.14, 0.07)
+        this.playTone(1320, 0.14, 0.16)
+        break
+      case 'LAUNCH_REFUSED':
+        this.playTone(160, 0.3, 0.25)
         break
       case 'PULL_UP':
-        if (!this.playOnce('pull_up', 0.9)) this.speak('Pull up, terrain')
+        if (!this.playOnce('pull_up', 0.9)) this.speakUrgent('Pull up, terrain')
         break
       case 'PULL_UP_URGENT':
-        if (!this.playOnce('pull_up_urgent', 1.0)) this.speak('Pull up, pull up')
+        if (!this.playOnce('pull_up_urgent', 1.0)) this.speakUrgent('Pull up, pull up')
         break
       case 'ENGINE_FLAMEOUT':
-        if (!this.playOnce('engine_flameout', 0.8)) this.speak('Engine flameout')
+        if (!this.playOnce('engine_flameout', 0.8)) this.speakUrgent('Engine flameout')
         this.fadeEngineOut(0.5)
         break
       case 'HIT':
@@ -577,7 +568,7 @@ export class AudioManager {
 
     if (damage.onFire && !this.engineFireCalled) {
       if (!this.playOnce('engine_fire_left', 0.9) && !this.playOnce('engine_fire_right', 0.9)) {
-        this.speak('Engine fire')
+        this.speakUrgent('Engine fire')
       }
       this.engineFireCalled = true
     } else if (!damage.onFire) {
@@ -990,6 +981,12 @@ export class AudioManager {
     utt.pitch  = 0.9
     utt.volume = this.masterVolumeValue
     speechSynthesis.speak(utt)
+  }
+
+  /** A warning cuts off whatever is being said instead of queueing behind it. */
+  private speakUrgent(text: string): void {
+    speechSynthesis.cancel()
+    this.speak(text)
   }
 
   /** Public AWACS-style callout — slightly slower / lower pitch than the in-cockpit speak(). */

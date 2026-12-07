@@ -2,8 +2,10 @@ import * as THREE from 'three'
 import { Aircraft } from './Aircraft'
 import { PLAYER_EXTERNAL_LAYER } from '../camera/CameraLayers'
 import type { AircraftSpec, ControlInputs } from '../types/aircraft'
-import type { LoadedStore, MissileState } from '../types/weapons'
+import type { LoadedStore, MissileState, MissileSpec } from '../types/weapons'
 import { GunSystem } from '../weapons/GunSystem'
+import { GunSight } from '../weapons/GunSight'
+import { irSeekerTarget } from '../weapons/SeekerCue'
 import { MissileSystem } from '../weapons/MissileSystem'
 import { BombSystem, BOMB_SPECS } from '../weapons/BombSystem'
 import { Radar } from '../avionics/Radar'
@@ -26,6 +28,7 @@ export class PlayerAircraft extends Aircraft {
   private static readonly FLARE_EJECTION_SPEED_MPS = 35
 
   readonly gun: GunSystem
+  readonly gunSight = new GunSight()
   readonly missiles: MissileSystem
   readonly bombs: BombSystem
   readonly radar: Radar
@@ -37,7 +40,8 @@ export class PlayerAircraft extends Aircraft {
   /** Physiological G-LOC model — time-dose oxygen debt, AGSM, incapacitation. */
   readonly gloc = new GLOCModel()
 
-  selectedWeaponIndex = 0
+  /** Selected weapon id, `'gun'`, or null before the first resolve. */
+  private selectedWeaponId: string | null = null
   autoRudderEnabled: boolean
   /**
    * Seconds remaining on the "launch refused" advisory. Set when the trigger is
@@ -112,7 +116,7 @@ export class PlayerAircraft extends Aircraft {
       return {
         ...controls,
         pitch: 0, roll: 0, yaw: 0,
-        fireGun: false, fireMissile: false, cycleMissile: false,
+        fireGun: false, fireMissile: false, cycleMissile: false, cyclePrevWeapon: false,
         dispenseFlare: false, dispenseChaff: false,
         ejectRequested: false,
       }
@@ -201,6 +205,7 @@ export class PlayerAircraft extends Aircraft {
 
     // Cycle missile
     if (controls.cycleMissile) this.cycleWeapon()
+    if (controls.cyclePrevWeapon) this.cycleWeapon(-1)
 
     // Countermeasures
     if (controls.dispenseFlare) {
@@ -270,8 +275,9 @@ export class PlayerAircraft extends Aircraft {
     if (controls.radarSelectNext) this.radar.selectNextTrack()
     if (controls.radarLockTarget) this.radar.lockSelectedTarget()
     if (controls.radarUnlock)     this.radar.unlockSTT()
+    this.gunSight.update(dt, this.state, enemies, this.spec.gunSpec, this.radar.getSttTargetId(), this.radar.state.selectedTrackId)
     this.rwr.update(enemies, this.state, ownNetId ?? 'player')
-    this.hms.update(this.state)
+    this.hms.update(this.state, enemies)
     this.gpws.update(this.state, dt, event => {
       this.onGPWSEvent?.(event)
     })
@@ -352,32 +358,32 @@ export class PlayerAircraft extends Aircraft {
         if (dot < 0.866) continue   // ~30° cone
         if (d2 < bestDist2) { bestDist2 = d2; best = gt }
       }
-      if (!best) return
+      if (!best) {
+        this.weaponInhibitRemainSec = 1.6
+        return
+      }
       targetId = best.entityId
       tgtPos = [...best.state.positionNED] as [number,number,number]
       tgtVel = [...best.state.velocityNED] as [number,number,number]
     } else {
       const sttTargetId = this.radar.getSttTargetId()
-      if (LAUNCHER_DATALINK_MISSILES.has(store.weaponId) && !sttTargetId) {
-        // AIM-120 launch requires a valid radar lock for midcourse support.
-        // Silently swallowing the trigger reads as a broken game, so flag it
-        // for the HUD to explain why nothing came off the rail.
+      let target: Aircraft | null = null
+      if (LAUNCHER_DATALINK_MISSILES.has(store.weaponId)) {
+        // Radar missiles require a hard (STT) lock for midcourse support.
+        target = enemies.find(e => e.entityId === sttTargetId) ?? null
+      } else {
+        const spec = getMissileSpec(store.weaponId)
+        if (spec) target = this.seekerTarget(spec, enemies)
+      }
+      // Silently swallowing the trigger reads as a broken game, so flag it
+      // for the HUD and audio to explain why nothing came off the rail.
+      if (!target) {
         this.weaponInhibitRemainSec = 1.6
         return
       }
-      targetId = sttTargetId ?? this.hms.state.lockedEntityId
-      if (!targetId && enemies.length > 0) {
-        const nearest = enemies.reduce((a, b) => {
-          const da = Math.hypot(...(a.state.positionNED.map((v,i) => v - this.state.positionNED[i]!) as [number,number,number]))
-          const db = Math.hypot(...(b.state.positionNED.map((v,i) => v - this.state.positionNED[i]!) as [number,number,number]))
-          return da < db ? a : b
-        })
-        targetId = nearest.entityId
-      }
-      if (!targetId) return
-      const tgtAircraft = enemies.find(e => e.entityId === targetId)
-      tgtPos = tgtAircraft?.state.positionNED as [number,number,number] | undefined
-      tgtVel = tgtAircraft?.state.velocityNED as [number,number,number] | undefined
+      targetId = target.entityId
+      tgtPos = target.state.positionNED as [number,number,number]
+      tgtVel = target.state.velocityNED as [number,number,number]
     }
 
     // Find the hardpoint definition to get the body-frame launch offset
@@ -391,38 +397,46 @@ export class PlayerAircraft extends Aircraft {
     }
   }
 
-  private getAvailableMissileWeaponIds(): string[] {
-    const ids: string[] = []
-    const seen = new Set<string>()
-    for (const store of this.state.loadedStores) {
-      const isFireable =
-        store.category === 'IR_MISSILE' ||
-        store.category === 'ARH_MISSILE' ||
-        store.category === 'AGM_MISSILE' ||
-        store.category === 'BOMB' ||
-        store.category === 'LGB'
-      if (!isFireable || store.remainingRounds <= 0 || seen.has(store.weaponId)) continue
-      seen.add(store.weaponId)
-      ids.push(store.weaponId)
-    }
-    return ids
+  /** What a heat-seeker fired now would guide on. Also drives the seeker tone. */
+  seekerTarget(spec: MissileSpec, enemies: Aircraft[]): Aircraft | null {
+    return irSeekerTarget(this.state, spec, enemies, {
+      lockedId: this.radar.getSttTargetId(),
+      helmetId: this.hms.state.lockedEntityId,
+      selectedId: this.radar.state.selectedTrackId,
+    })
   }
 
-  private getSelectedMissileWeaponId(): string | null {
-    const weaponIds = this.getAvailableMissileWeaponIds()
-    if (weaponIds.length === 0) return null
-    this.selectedWeaponIndex = ((this.selectedWeaponIndex % weaponIds.length) + weaponIds.length) % weaponIds.length
-    return weaponIds[this.selectedWeaponIndex] ?? null
+  /**
+   * Weapons offered by the current radar mode: air-to-air missiles and the gun
+   * in air search, ground stores in ground search.
+   */
+  private getSelectableWeaponIds(): string[] {
+    const air = new Set<string>()
+    const ground = new Set<string>()
+    for (const store of this.state.loadedStores) {
+      if (store.remainingRounds <= 0) continue
+      if (store.category === 'IR_MISSILE' || store.category === 'ARH_MISSILE') air.add(store.weaponId)
+      else if (store.category === 'AGM_MISSILE' || store.category === 'BOMB' || store.category === 'LGB') ground.add(store.weaponId)
+    }
+    const gun = this.spec.gunSpec ? ['gun'] : []
+    if (this.radar.state.mode === 'GMTI' && ground.size > 0) return [...ground]
+    // With no air-to-air missiles left there is nothing to keep separate.
+    if (air.size === 0) return [...gun, ...ground]
+    return [...air, ...gun]
+  }
+
+  private resolveSelectedWeaponId(): string | null {
+    const ids = this.getSelectableWeaponIds()
+    if (!this.selectedWeaponId || !ids.includes(this.selectedWeaponId)) {
+      this.selectedWeaponId = ids[0] ?? null
+    }
+    return this.selectedWeaponId
   }
 
   private getSelectedMissileStore(): LoadedStore | null {
-    const selectedWeaponId = this.getSelectedMissileWeaponId()
+    const selectedWeaponId = this.resolveSelectedWeaponId()
     if (!selectedWeaponId) return null
-    return this.state.loadedStores.find(s =>
-      s.weaponId === selectedWeaponId &&
-      (s.category === 'IR_MISSILE' || s.category === 'ARH_MISSILE' || s.category === 'AGM_MISSILE' || s.category === 'BOMB' || s.category === 'LGB') &&
-      s.remainingRounds > 0
-    ) ?? null
+    return this.state.loadedStores.find(s => s.weaponId === selectedWeaponId && s.remainingRounds > 0) ?? null
   }
 
   private emitMissileRadarModeTransitions(): void {
@@ -445,14 +459,14 @@ export class PlayerAircraft extends Aircraft {
   }
 
   getSelectedWeaponName(): string {
-    const selectedWeaponId = this.getSelectedMissileWeaponId()
-    if (!selectedWeaponId) return this.spec.gunSpec ? 'GUN' : 'NONE'
-    return selectedWeaponId.toUpperCase()
+    return this.resolveSelectedWeaponId()?.toUpperCase() ?? 'NONE'
   }
 
-  cycleWeapon(): void {
-    const count = this.getAvailableMissileWeaponIds().length
-    if (count > 0) this.selectedWeaponIndex = (this.selectedWeaponIndex + 1) % count
+  cycleWeapon(step: 1 | -1 = 1): void {
+    const ids = this.getSelectableWeaponIds()
+    const current = this.resolveSelectedWeaponId()
+    if (!current) return
+    this.selectedWeaponId = ids[(ids.indexOf(current) + step + ids.length) % ids.length]!
   }
 
   eject(voluntary = false): void {
@@ -534,7 +548,7 @@ export class PlayerAircraft extends Aircraft {
     this.radar.unlockSTT()
     this.missiles.clear()
     this.bombs.clear()
-    this.selectedWeaponIndex = 0
+    this.selectedWeaponId = null
     this.state.onGround = false
     this.state.gearDown = false
     this.state.speedBrake = false

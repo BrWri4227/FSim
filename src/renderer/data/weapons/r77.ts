@@ -7,6 +7,7 @@ export const R77: MissileSpec = {
   nation: 'RUS',
   massKg: 175,
   dragCd: 0.31,
+  flightDragFactor: 1.9,
   bodyDiameterM: 0.2,
   maxThrustN: 44000,
   burnTimeSec: 8.4,

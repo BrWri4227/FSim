@@ -39,11 +39,11 @@ import {
   computeLARInfo,
   computeMissileLeadSolution,
   computeMissileOptimalLaunchAngleDeg,
+  recommendedLoftDeg,
   getMissileSeekerLimitDeg,
   collectMissileTTI,
   type MissileTTIEntry,
 } from './HUDElements/TargetingComputer'
-import { solveGunLead } from '../physics/Ballistics'
 
 /**
  * HUD colour language (F/A-18/F-16 style):
@@ -301,21 +301,14 @@ export class HUD {
     const altimeterX = Math.min(W - edgePadX - 44, Math.round(cx + sideTapeOffset - 22))
     const gMeterX = airspeedX + 2
     const leftInfoX = airspeedX + 2
-    const lowerClusterY = Math.round(cy + THREE.MathUtils.clamp(H * 0.11, 74, 142))
     const radarW = Math.round(THREE.MathUtils.clamp(220 * uiScale, 185, 270))
     const radarH = Math.round(THREE.MathUtils.clamp(170 * uiScale, 145, 210))
-    const radarX = Math.round(cx - radarW / 2)
-    const radarY = Math.min(H - bottomInfoReserve - edgePadY - radarH, Math.round(lowerClusterY))
-    const threatCx = THREE.MathUtils.clamp(
-      Math.round(cx + radarW * 0.5 + 120 * uiScale),
-      Math.round(cx + radarW * 0.5 + 80),
-      W - edgePadX - 62
-    )
-    const threatCy = THREE.MathUtils.clamp(
-      Math.round(radarY + radarH * 0.55),
-      edgePadY + headingBandH + 66,
-      H - bottomInfoReserve - 62
-    )
+    // Sensors live together in the bottom-right corner so the centre of the
+    // screen — where the aircraft sits in the chase view — stays clear.
+    const radarX = W - edgePadX - radarW
+    const radarY = H - edgePadY - radarH
+    const threatCx = radarX - Math.round(THREE.MathUtils.clamp(88 * uiScale, 78, 104))
+    const threatCy = radarY + radarH - Math.round(THREE.MathUtils.clamp(70 * uiScale, 64, 86))
     const ttiPanelX = W - edgePadX - 146
     const ttiPanelY = edgePadY + headingBandH + 6
     const larX = THREE.MathUtils.clamp(
@@ -338,6 +331,7 @@ export class HUD {
     // safety cues that have no natural home on glass.
     if (!this.isExternal) {
       this.drawCockpitSafetyNet(ctx, cx, edgePadY, headingBandH, fuelFrac, selectedWeapon, gunRounds)
+      if (camera) this.drawHelmetCue(ctx, camera, W, H)
       return
     }
 
@@ -346,7 +340,9 @@ export class HUD {
     drawHeadingTape(ctx, cx, edgePadY, state.headingDeg)
 
     // Attitude indicator — center
-    drawAttitudeIndicator(ctx, cx, cy, state.pitchDeg, state.rollDeg)
+    // Windowed so only the rungs near the nose show; a full-height ladder
+    // reads as a lattice painted over the aircraft in the chase view.
+    drawAttitudeIndicator(ctx, cx, cy, state.pitchDeg, state.rollDeg, 6, { windowDeg: 16 })
 
     // IAS tape — left (iasKts → convert to m/s for drawAirspeed which shows knots internally)
     drawAirspeed(ctx, airspeedX, cy, state.iasKts * 0.51444)
@@ -361,21 +357,24 @@ export class HUD {
       incapacitated: player.gloc.state.incapacitated,
     })
 
-    // Throttle bar — lower left, right of G-meter
+    // Engine column — throttle and fuel bars stand just outboard of the
+    // airspeed tape, out of the centre of the screen.
+    const engineBarH = Math.round(80 * uiScale)
+    const engineY = Math.round(cy - engineBarH / 2)
+    const throttleX = Math.max(edgePadX + 4, airspeedX - 58)
     drawThrottleBar(
       ctx,
-      gMeterX + 80,
-      cy + 50 * uiScale,
+      throttleX,
+      engineY,
       state.throttle,
       player.spec.engine.afterburnerThrottleMin,
       uiScale,
     )
 
-    // Fuel gauge — lower left, right of throttle bar
     drawFuelGauge(
       ctx,
-      gMeterX + 106,
-      cy + 50 * uiScale,
+      throttleX + 28,
+      engineY,
       state.fuelKg,
       player.spec.mass.fuelCapacityKg,
       uiScale,
@@ -404,10 +403,10 @@ export class HUD {
     // Weapons status — bottom left
     drawWeaponsStatus(ctx, edgePadX, weaponsY, stores, selectedWeapon, gunRounds)
 
-    // Radar B-scope — bottom center (with DLZ staple for the selected missile)
+    // Radar B-scope — bottom-right corner (with DLZ staple for the selected missile)
     drawRadarScope(ctx, radarX, radarY, radarW, radarH, radar, state.positionNED, state.attitudeQuat, state.velocityNED, this.computeRadarDLZ())
 
-    // RWR threat ring — bottom right
+    // RWR threat ring — beside the radar, bottom right
     drawThreatDisplay(ctx, threatCx, threatCy, rwr, performance.now() / 1000, this.rwrDisplayState)
     this.drawMissileTTIPanel(ctx, ttiPanelX, ttiPanelY)
     this.drawLAR(ctx, larX, larY)
@@ -432,77 +431,40 @@ export class HUD {
     }
 
     // ── Bottom-center status strip (gear / flaps / brakes) ──────────────────
+    // Dark-cockpit rule: an item only appears when it is out of its clean
+    // cruise state. Gear up, flaps up, brakes off is the normal fighting
+    // configuration and earns no ink.
     {
-    ctx.font = '11px monospace'
-    const stripY = H - Math.max(10, edgePadY - 2)
-    const stripCX = cx
-
-    // Gear indicator: solid box when down
-    const gearLabel = 'GEAR'
-    const gearW = 44, gearH = 16
-    const gearX = stripCX - 108
-    if (state.gearDown) {
-      ctx.fillStyle = '#00ff44'
-      ctx.fillRect(gearX, stripY - gearH + 2, gearW, gearH)
-      ctx.fillStyle = '#000'
-      ctx.fillText(gearLabel, gearX + 5, stripY - 1)
-    } else {
-      ctx.strokeStyle = '#226644'
-      ctx.strokeRect(gearX, stripY - gearH + 2, gearW, gearH)
-      ctx.fillStyle = '#226644'
-      ctx.fillText(gearLabel, gearX + 5, stripY - 1)
-    }
-
-    // Flap position indicator: three segments [UP][TO][LDG]
-    const flapLabels = ['UP', 'TO', 'LDG']
-    const flapSegW = [28, 24, 32]
-    let flapX = stripCX - 52
-    // Amber when the selected position is past its placard speed and blowing back.
-    const flapBlownBack = state.flaps > 0 && state.iasKts > FLAP_PLACARD_KTS[state.flaps]
-    for (let i = 0; i < 3; i++) {
-      const active = state.flaps === i
-      const segW = flapSegW[i]!
-      if (active) {
-        ctx.fillStyle = i === 0 ? '#226644' : flapBlownBack ? '#ffaa00' : '#00ff44'
-        ctx.fillRect(flapX, stripY - gearH + 2, segW, gearH)
-        ctx.fillStyle = i === 0 ? '#88bb88' : '#000'
-      } else {
-        ctx.strokeStyle = '#226644'
-        ctx.strokeRect(flapX, stripY - gearH + 2, segW, gearH)
-        ctx.fillStyle = '#226644'
+      const items: { label: string; color: string }[] = []
+      if (state.gearDown) items.push({ label: 'GEAR', color: '#00ff44' })
+      if (state.flaps > 0) {
+        const blownBack = state.iasKts > FLAP_PLACARD_KTS[state.flaps]
+        items.push({ label: state.flaps === 1 ? 'FLAP TO' : 'FLAP LDG', color: blownBack ? '#ffaa00' : '#00ff44' })
       }
-      ctx.fillText(flapLabels[i]!, flapX + 3, stripY - 1)
-      flapX += segW + 2
-    }
+      if (state.speedBrake) items.push({ label: 'SB', color: '#00ff44' })
+      if (state.brakeHeld) items.push({ label: 'BRK', color: '#00ff44' })
 
-    // Speed brake indicator
-    const sbW = 28, sbX = flapX + 4
-    if (state.speedBrake) {
-      ctx.fillStyle = '#00ff44'
-      ctx.fillRect(sbX, stripY - gearH + 2, sbW, gearH)
-      ctx.fillStyle = '#000'
-      ctx.fillText('SB', sbX + 5, stripY - 1)
-    } else {
-      ctx.strokeStyle = '#226644'
-      ctx.strokeRect(sbX, stripY - gearH + 2, sbW, gearH)
-      ctx.fillStyle = '#226644'
-      ctx.fillText('SB', sbX + 5, stripY - 1)
+      if (items.length > 0) {
+        ctx.save()
+        ctx.font = '11px monospace'
+        ctx.textBaseline = 'alphabetic'
+        ctx.textAlign = 'left'
+        const boxH = 16, padX = 5, gap = 4
+        const widths = items.map(it => Math.ceil(ctx.measureText(it.label).width) + padX * 2)
+        const total = widths.reduce((sum, w) => sum + w, 0) + gap * (items.length - 1)
+        const stripY = H - Math.max(10, edgePadY - 2)
+        let x = Math.round(cx - total / 2)
+        items.forEach((it, i) => {
+          const w = widths[i]!
+          ctx.fillStyle = it.color
+          ctx.fillRect(x, stripY - boxH + 2, w, boxH)
+          ctx.fillStyle = '#000'
+          ctx.fillText(it.label, x + padX, stripY - 1)
+          x += w + gap
+        })
+        ctx.restore()
+      }
     }
-
-    // Wheel brake indicator
-    const brkW = 32, brkX = sbX + sbW + 4
-    if (state.brakeHeld) {
-      ctx.fillStyle = '#00ff44'
-      ctx.fillRect(brkX, stripY - gearH + 2, brkW, gearH)
-      ctx.fillStyle = '#000'
-      ctx.fillText('BRK', brkX + 4, stripY - 1)
-    } else {
-      ctx.strokeStyle = '#226644'
-      ctx.strokeRect(brkX, stripY - gearH + 2, brkW, gearH)
-      ctx.fillStyle = '#226644'
-      ctx.fillText('BRK', brkX + 4, stripY - 1)
-    }
-    } // end status strip
 
     // ── CMDS counters (lower left, above weapons panel) ───────────────────────
     ctx.font = '11px monospace'
@@ -581,7 +543,6 @@ export class HUD {
         this.sttAcquire = { id: radar.sttTargetId, startMs: performance.now() }
       }
       if (target) {
-        this.drawGunFunnel(ctx, camera, target, W, H)
         this.drawTargetDesignator(ctx, camera, target, W, H)
         this.drawMissileLeadIndicator(ctx, camera, target, W, H)
       }
@@ -589,6 +550,8 @@ export class HUD {
       this.sttAcquire = { id: null, startMs: 0 }
     }
 
+    // The gunsight does not need a radar lock.
+    if (camera) this.drawGunFunnel(ctx, camera, W, H)
     if (camera) this.drawSituationalMarkers(ctx, camera, W, H)
 
     // Landing aids — AoA indexer (gear down) + radar altitude (low)
@@ -609,7 +572,8 @@ export class HUD {
     }
 
     if (this.linkRttMs !== null) {
-      this.drawLinkQuality(ctx, edgePadX, H - edgePadY, uiScale)
+      // Above the CMDS counters; the bottom line belongs to the weapons readout.
+      this.drawLinkQuality(ctx, edgePadX, cmdsY - Math.round(18 * uiScale), uiScale)
     }
 
     if (this.scoreboardHeld) {
@@ -755,44 +719,26 @@ export class HUD {
   private drawGunFunnel(
     ctx: CanvasRenderingContext2D,
     camera: THREE.PerspectiveCamera,
-    target: Aircraft,
     W: number,
     H: number
   ): void {
     const gunSpec = this.player.spec.gunSpec
-    if (!gunSpec || this.player.gun.getRoundsRemaining() <= 0) return
-
-    const ownPos = this.player.state.positionNED
-    const ownVel = this.player.state.velocityNED
-    const tgtPos = target.state.positionNED
-    const tgtVel = target.state.velocityNED
-
-    // Drag-aware lead solution: predicts the same trajectory the rounds fly
-    // (bullet slow-down + gravity), so tracking the pipper actually connects on a
-    // crossing target instead of falling aft.
-    const lead = solveGunLead({
-      ownPositionNED: ownPos,
-      ownVelocityNED: ownVel,
-      targetPositionNED: tgtPos,
-      targetVelocityNED: tgtVel,
-      muzzleVelocityMS: gunSpec.muzzleVelocityMS,
-      ballistics: gunSpec,
-    })
-    if (!lead) return
+    const lead = this.player.gunSight.solution
+    if (!gunSpec || !lead || this.player.gun.getRoundsRemaining() <= 0) {
+      // Snap to the next target rather than sweeping across from the last one.
+      this.gunFunnelState.initialized = false
+      this.gunFunnelState.prevTier = null
+      return
+    }
+    const target = lead.target
 
     const leadScreen = this.projectNEDToScreen(camera, lead.aimPointNED, W, H)
     if (!leadScreen) return
 
     const rangeM = lead.slantRangeM
     const tofSec = lead.timeOfFlightSec
-    const speedFrac = lead.impactSpeedMS / Math.max(1, gunSpec.muzzleVelocityMS)
-    // Three range tiers drive colour + animation:
-    //   FAR — out of a practical gun WEZ (amber, static)
-    //   IN  — inside the gun WEZ, a tracking shot will connect (green, soft pulse)
-    //   PK  — close, flat, fast: high probability of kill (green, hard pulse + SHOOT)
-    const inEffectiveRange = rangeM <= gunSpec.maxRangeM && tofSec <= 1.6 && speedFrac >= 0.45
-    const inHighPk = rangeM <= gunSpec.maxRangeM * 0.4 && tofSec <= 0.95 && speedFrac >= 0.6
-    const tier: 'FAR' | 'IN' | 'PK' = inHighPk ? 'PK' : inEffectiveRange ? 'IN' : 'FAR'
+    // Range tier drives colour + animation: amber, green pulse, then SHOOT.
+    const tier = lead.tier
     const wingspanM = Math.max(4, target.spec.mass.wingspanM)
     const horizontalFovRad = 2 * Math.atan(Math.tan(THREE.MathUtils.degToRad(camera.fov) * 0.5) * camera.aspect)
     const pxPerRad = W / horizontalFovRad
@@ -1013,13 +959,7 @@ export class HUD {
     W: number,
     H: number,
   ): void {
-    const s = this.player.state
-    const nose = quatRotateVec(s.attitudeQuat, [1000, 0, 0])
-    const p = this.projectNEDToScreen(camera, [
-      s.positionNED[0] + nose[0],
-      s.positionNED[1] + nose[1],
-      s.positionNED[2] + nose[2],
-    ], W, H)
+    const p = this.projectNose(camera, this.player.gunSight.solution?.slantRangeM ?? 1000, W, H)
     if (!p) return
     ctx.save()
     ctx.strokeStyle = HUD_GREEN
@@ -1037,6 +977,22 @@ export class HUD {
     ctx.textAlign = 'left'
     ctx.fillText('NOSE', p.x + 10, p.y - 8)
     ctx.restore()
+  }
+
+  /** Screen position of the point `rangeM` down our own nose. */
+  private projectNose(
+    camera: THREE.PerspectiveCamera,
+    rangeM: number,
+    W: number,
+    H: number,
+  ): { x: number; y: number } | null {
+    const s = this.player.state
+    const nose = quatRotateVec(s.attitudeQuat, [rangeM, 0, 0])
+    return this.projectNEDToScreen(camera, [
+      s.positionNED[0] + nose[0],
+      s.positionNED[1] + nose[1],
+      s.positionNED[2] + nose[2],
+    ], W, H)
   }
 
   /** Single consolidated caution/warning line — highest severity wins. */
@@ -1079,6 +1035,27 @@ export class HUD {
     ctx.fillStyle = top.warn ? HUD_RED : HUD_AMBER
     ctx.textAlign = 'center'
     ctx.fillText(top.text, cx, topY + 12)
+    ctx.restore()
+  }
+
+  /** Ring on the bandit the helmet sight has designated; it follows head look. */
+  private drawHelmetCue(ctx: CanvasRenderingContext2D, camera: THREE.PerspectiveCamera, W: number, H: number): void {
+    const id = this.player.hms.state.lockedEntityId
+    // A radar lock outranks the helmet, so do not mark a second target.
+    if (!id || this.player.radar.getSttTargetId() || !this.getSelectedMissileStore()) return
+    const target = this.entityManager.getHostiles().find(e => e.entityId === id)
+    const p = target && this.projectNEDToScreen(camera, target.state.positionNED, W, H)
+    if (!p) return
+    ctx.save()
+    ctx.strokeStyle = HUD_GREEN
+    ctx.fillStyle = HUD_GREEN
+    ctx.lineWidth = 1.5
+    ctx.beginPath()
+    ctx.arc(p.x, p.y, 16, 0, Math.PI * 2)
+    ctx.stroke()
+    ctx.font = '10px monospace'
+    ctx.textAlign = 'center'
+    ctx.fillText('HMS', p.x, p.y - 20)
     ctx.restore()
   }
 
@@ -1344,8 +1321,10 @@ export class HUD {
       2 * Math.atan(Math.tan(THREE.MathUtils.degToRad(camera.fov) * 0.5) * camera.aspect)
     )
     const pxPerDeg = W / Math.max(1, horizontalFovDeg)
-    const centerX = W * 0.5
-    const centerY = H * 0.5
+    // Steering is drawn from where the nose points, not from screen centre.
+    const noseScreen = this.projectNose(camera, solution.targetRangeM, W, H)
+    const centerX = noseScreen?.x ?? W * 0.5
+    const centerY = noseScreen?.y ?? H * 0.5
     const optRadiusPx = THREE.MathUtils.clamp(optimalLaunchDeg * pxPerDeg, 18, Math.min(W, H) * 0.18)
     const maxRadiusPx = THREE.MathUtils.clamp(hardLimitDeg * pxPerDeg, optRadiusPx + 8, Math.min(W, H) * 0.28)
 
@@ -1468,6 +1447,8 @@ export class HUD {
     const statusText = lar.inNoEscapeZone ? 'IN NEZ' : lar.inRange ? 'IN LAR' : lar.rangeM > lar.rMaxM ? 'OUT RNG' : 'TOO CLOSE'
     ctx.fillText(statusText, x - 45, y - 18)
     ctx.fillText(`${(lar.rangeM / 1000).toFixed(1)}km`, x - 45, y - 30)
+    const loftDeg = recommendedLoftDeg(missileSpec, lar.rangeM, lar.rMaxM)
+    if (loftDeg > 0) ctx.fillText(`LOFT ${loftDeg}°`, x - 45, y + barH + 25)
     ctx.restore()
   }
 

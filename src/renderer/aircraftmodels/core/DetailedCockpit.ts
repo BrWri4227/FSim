@@ -39,11 +39,11 @@ export type DetailedCockpitConfig = {
 
 export class DetailedCockpit extends THREE.Group {
   protected readonly materials = {
-    cockpit: new THREE.MeshStandardMaterial({ color: 0x25282a, roughness: 0.82, metalness: 0.08 }),
-    panel: new THREE.MeshStandardMaterial({ color: 0x111315, roughness: 0.9, metalness: 0.05 }),
-    screen: new THREE.MeshStandardMaterial({ color: 0x07130d, emissive: 0x34ff8a, emissiveIntensity: 0.22, roughness: 0.25 }),
-    screenBlue: new THREE.MeshStandardMaterial({ color: 0x071018, emissive: 0x3aa8ff, emissiveIntensity: 0.16, roughness: 0.25 }),
-    screenFrame: new THREE.MeshStandardMaterial({ color: 0x171a1c, roughness: 0.72, metalness: 0.15 }),
+    cockpit: new THREE.MeshStandardMaterial({ color: 0x4a4f52, roughness: 0.82, metalness: 0.08 }),
+    panel: new THREE.MeshStandardMaterial({ color: 0x2a2e31, roughness: 0.9, metalness: 0.05 }),
+    screen: new THREE.MeshStandardMaterial({ color: 0x07130d, emissive: 0x1f9e55, emissiveIntensity: 0.16, roughness: 0.7 }),
+    screenBlue: new THREE.MeshStandardMaterial({ color: 0x071018, emissive: 0x2a78b8, emissiveIntensity: 0.16, roughness: 0.7 }),
+    screenFrame: new THREE.MeshStandardMaterial({ color: 0x24282b, roughness: 0.72, metalness: 0.15 }),
     button: new THREE.MeshStandardMaterial({ color: 0x3a3d3e, roughness: 0.8 }),
     redButton: new THREE.MeshStandardMaterial({ color: 0x8c1717, roughness: 0.65 }),
     greenButton: new THREE.MeshStandardMaterial({ color: 0x175c2b, roughness: 0.65 }),
@@ -53,6 +53,7 @@ export class DetailedCockpit extends THREE.Group {
     glass: new THREE.MeshPhysicalMaterial({ color: 0x91d6d8, transparent: true, opacity: 0.19, roughness: 0.08, metalness: 0, transmission: 0.55, depthWrite: false, side: THREE.DoubleSide }),
     goldGlass: new THREE.MeshPhysicalMaterial({ color: 0xb78e52, transparent: true, opacity: 0.27, roughness: 0.08, metalness: 0.06, transmission: 0.42, depthWrite: false, side: THREE.DoubleSide }),
     hudGlass: new THREE.MeshPhysicalMaterial({ color: 0x64ffab, transparent: true, opacity: 0.24, roughness: 0.04, transmission: 0.4, depthWrite: false, side: THREE.DoubleSide }),
+    gaugeFace: new THREE.MeshStandardMaterial({ color: 0x0b0d0e, emissive: 0xd8e6d0, emissiveIntensity: 0.12, roughness: 0.6 }),
     warning: new THREE.MeshStandardMaterial({ color: 0xffb300, emissive: 0xff6a00, emissiveIntensity: 0.35, roughness: 0.55 }),
   };
 
@@ -91,6 +92,25 @@ export class DetailedCockpit extends THREE.Group {
     const mesh=new THREE.Mesh(new THREE.CylinderGeometry(rt,rb,h,segments),material);
     mesh.name=name; mesh.position.copy(position); mesh.rotation.copy(rotation); mesh.castShadow=true; mesh.receiveShadow=true; this.add(mesh); return mesh;
   }
+  /** Half the instrument panel's depth (its box is 0.11 m deep). */
+  private static readonly PANEL_HALF_DEPTH = 0.055;
+  /**
+   * Centre position for an item `depth` deep mounted flush on the
+   * pilot-facing (+Z) side of the main instrument panel at height `y`.
+   *
+   * The aircraft configs give display positions that sit behind the panel's
+   * front face, which hid every MFD in first person. Snapping to the face keeps
+   * each config's x/y layout and fixes the depth for all of them at once.
+   */
+  protected panelMount(x:number,y:number,depth:number):THREE.Vector3 {
+    const [,py,pz]=this.config.panelPosition, t=this.config.panelRotationX, h=DetailedCockpit.PANEL_HALF_DEPTH;
+    const sin=Math.sin(t), cos=Math.cos(t);
+    const ly=(y-py+h*sin)/cos;
+    const faceY=py+ly*cos-h*sin, faceZ=pz+ly*sin+h*cos;
+    // Out along the panel normal (0, -sin, cos) by half the item's depth, plus 2 mm clearance.
+    const off=depth/2+.002;
+    return new THREE.Vector3(x,faceY-sin*off,faceZ+cos*off);
+  }
   private createCockpitTub():void {
     const w=this.config.tubWidth, l=this.config.tubLength;
     this.box("CockpitFloor",new THREE.Vector3(w,.1,l),new THREE.Vector3(0,.05,.1),this.materials.cockpit);
@@ -123,28 +143,29 @@ export class DetailedCockpit extends THREE.Group {
     this.createMasterArmPanel();
   }
   private createMFD(spec:DisplaySpec):void {
-    const group=new THREE.Group(); group.name=spec.name; group.position.set(...spec.position); group.rotation.x=spec.rotationX??this.config.panelRotationX;
+    const group=new THREE.Group(); group.name=spec.name; group.position.copy(this.panelMount(spec.position[0],spec.position[1],.065)); group.rotation.x=spec.rotationX??this.config.panelRotationX;
     const [w,h]=spec.size;
     const frame=new THREE.Mesh(new THREE.BoxGeometry(w+.09,h+.09,.065),this.materials.screenFrame);
-    const screen=new THREE.Mesh(new THREE.PlaneGeometry(w,h),this.config.russianStyle?this.materials.screenBlue:this.materials.screen); screen.position.z=-.036; screen.rotation.y=Math.PI;
+    // Screen and bezel keys face the pilot (+Z).
+    const screen=new THREE.Mesh(new THREE.PlaneGeometry(w,h),this.config.russianStyle?this.materials.screenBlue:this.materials.screen); screen.position.z=.036;
     group.add(frame,screen);
     if(spec.buttons!==false){ const sx=5,sy=4,bs=.028; for(let i=0;i<sx;i++){const ox=-w/2+i/(sx-1)*w;group.add(this.makeMFDButton(ox,h/2+.055,bs),this.makeMFDButton(ox,-h/2-.055,bs));} for(let i=0;i<sy;i++){const oy=-h/2+i/(sy-1)*h;group.add(this.makeMFDButton(-w/2-.055,oy,bs),this.makeMFDButton(w/2+.055,oy,bs));}}
     this.add(group);
   }
   private createPanoramicDisplay():void {
-    const g=new THREE.Group(); g.name="PanoramicCockpitDisplay"; g.position.set(0,1.04,-.98); g.rotation.x=-.1;
-    const frame=new THREE.Mesh(new THREE.BoxGeometry(1.03,.46,.07),this.materials.screenFrame); const screen=new THREE.Mesh(new THREE.PlaneGeometry(.94,.38),this.materials.screenBlue); screen.position.z=-.041; screen.rotation.y=Math.PI; g.add(frame,screen);
-    for(let i=0;i<7;i++){const divider=new THREE.Mesh(new THREE.BoxGeometry(.008,.36,.012),this.materials.panel);divider.position.set(-.39+i*.13,0,-.048);g.add(divider);} this.add(g);
+    const g=new THREE.Group(); g.name="PanoramicCockpitDisplay"; g.position.copy(this.panelMount(0,1.04,.07)); g.rotation.x=this.config.panelRotationX;
+    const frame=new THREE.Mesh(new THREE.BoxGeometry(1.03,.46,.07),this.materials.screenFrame); const screen=new THREE.Mesh(new THREE.PlaneGeometry(.94,.38),this.materials.screenBlue); screen.position.z=.041; g.add(frame,screen);
+    for(let i=0;i<7;i++){const divider=new THREE.Mesh(new THREE.BoxGeometry(.008,.36,.012),this.materials.panel);divider.position.set(-.39+i*.13,0,.048);g.add(divider);} this.add(g);
   }
-  private makeMFDButton(x:number,y:number,size:number):THREE.Mesh { const b=new THREE.Mesh(new THREE.BoxGeometry(size,size,.025),this.materials.button); b.position.set(x,y,-.045); b.castShadow=true; return b; }
+  private makeMFDButton(x:number,y:number,size:number):THREE.Mesh { const b=new THREE.Mesh(new THREE.BoxGeometry(size,size,.025),this.materials.button); b.position.set(x,y,.045); b.castShadow=true; return b; }
   private createUFC():void {
-    const group=new THREE.Group(); group.name="UpFrontController"; group.position.set(0,1.39,-.96); group.rotation.x=-.1;
-    group.add(new THREE.Mesh(new THREE.BoxGeometry(.5,.2,.08),this.materials.panel));
-    const display=new THREE.Mesh(new THREE.PlaneGeometry(.25,.055),this.materials.screen); display.position.set(0,.04,-.045); display.rotation.y=Math.PI; group.add(display);
-    for(let r=0;r<2;r++) for(let c=0;c<5;c++){const b=new THREE.Mesh(new THREE.BoxGeometry(.04,.035,.025),this.materials.button);b.position.set(-.12+c*.06,-.03-r*.052,-.05);group.add(b);} this.add(group);
+    const group=new THREE.Group(); group.name="UpFrontController"; group.position.copy(this.panelMount(0,1.29,.08)); group.rotation.x=this.config.panelRotationX;
+    group.add(new THREE.Mesh(new THREE.BoxGeometry(.34,.2,.08),this.materials.panel));
+    const display=new THREE.Mesh(new THREE.PlaneGeometry(.25,.055),this.materials.screen); display.position.set(0,.04,.045); group.add(display);
+    for(let r=0;r<2;r++) for(let c=0;c<5;c++){const b=new THREE.Mesh(new THREE.BoxGeometry(.04,.035,.025),this.materials.button);b.position.set(-.12+c*.06,-.03-r*.052,.05);group.add(b);} this.add(group);
   }
-  private createGauge(spec:GaugeSpec):void { const [x,y,z]=spec.position,r=spec.radius??.05; this.cylinder("AnalogGaugeBezel",r,r,.025,new THREE.Vector3(x,y,z),this.materials.metal,new THREE.Euler(Math.PI/2-this.config.panelRotationX,0,0),24); const face=new THREE.Mesh(new THREE.CircleGeometry(r*.78,24),this.materials.panel);face.position.set(x,y,z-.017);face.rotation.set(this.config.panelRotationX,Math.PI,0);this.add(face); }
-  private createMasterArmPanel():void { this.box("MasterArmPanel",new THREE.Vector3(.18,.13,.05),new THREE.Vector3(.49,1.39,-1.01),this.materials.panel,new THREE.Euler(-.1,0,0)); this.box("MasterArmSwitch",new THREE.Vector3(.025,.07,.025),new THREE.Vector3(.49,1.4,-1.05),this.materials.redButton,new THREE.Euler(-.1,0,.25)); }
+  private createGauge(spec:GaugeSpec):void { const [x,y]=spec.position,r=spec.radius??.05; const at=this.panelMount(x,y,.025); this.cylinder("AnalogGaugeBezel",r,r,.025,at,this.materials.metal,new THREE.Euler(Math.PI/2+this.config.panelRotationX,0,0),24); const n=new THREE.Vector3(0,-Math.sin(this.config.panelRotationX),Math.cos(this.config.panelRotationX)); const face=new THREE.Mesh(new THREE.CircleGeometry(r*.78,24),this.materials.gaugeFace);face.position.copy(at).addScaledVector(n,.014);face.rotation.set(this.config.panelRotationX,0,0);this.add(face); }
+  private createMasterArmPanel():void { const t=this.config.panelRotationX, at=this.panelMount(.45,1.345,.05), n=new THREE.Vector3(0,-Math.sin(t),Math.cos(t)); this.box("MasterArmPanel",new THREE.Vector3(.16,.12,.05),at,this.materials.panel,new THREE.Euler(t,0,0)); this.box("MasterArmSwitch",new THREE.Vector3(.025,.07,.025),at.clone().addScaledVector(n,.035),this.materials.redButton,new THREE.Euler(t,0,.25)); }
   private createSideConsoles():void { this.createConsole(-1); this.createConsole(1); }
   private createConsole(side:-1|1):void {
     const x=side*(this.config.tubWidth*.415);
@@ -165,7 +186,18 @@ export class DetailedCockpit extends THREE.Group {
     for(const dx of this.config.dualThrottle?[-.035,.035]:[0]){this.box("ThrottleLever",new THREE.Vector3(.045,.32,.045),new THREE.Vector3(-.53+dx,.87,.03),this.materials.metal,new THREE.Euler(-.18,0,0));const grip=new THREE.Mesh(new THREE.CapsuleGeometry(.045,.12,5,10),this.materials.panel);grip.name="ThrottleGrip";grip.position.set(-.53+dx,1.02,-.02);grip.rotation.z=Math.PI/2;grip.castShadow=true;this.add(grip);}
   }
   private createRudderPedals():void { for(const side of [-1,1]){this.box("RudderPedalArm",new THREE.Vector3(.045,.045,.48),new THREE.Vector3(side*.22,.23,-.75),this.materials.metal,new THREE.Euler(-.2,0,0));this.box("RudderPedal",new THREE.Vector3(.24,.08,.17),new THREE.Vector3(side*.22,.33,-1),this.materials.metal,new THREE.Euler(-.38,0,0));} }
-  private createHUD():void { this.box("HUDBase",new THREE.Vector3(.42,.12,.23),new THREE.Vector3(0,1.53,-.92),this.materials.panel);this.box("HUDLeftSupport",new THREE.Vector3(.035,.34,.035),new THREE.Vector3(-.19,1.73,-.94),this.materials.metal,new THREE.Euler(-.08,0,0));this.box("HUDRightSupport",new THREE.Vector3(.035,.34,.035),new THREE.Vector3(.19,1.73,-.94),this.materials.metal,new THREE.Euler(-.08,0,0));const glass=new THREE.Mesh(new THREE.PlaneGeometry(.39,.3),this.materials.hudGlass);glass.name="HUDCombinerGlass";glass.position.set(0,1.78,-.95);glass.rotation.set(-.08,Math.PI,0);glass.renderOrder=3;this.add(glass); }
+  /**
+   * HUD frame: base on the glareshield and two posts with a top bar framing
+   * the combiner. Kept entirely below the pilot's sight line (sim eye y≈1.45)
+   * except the thin posts, so the forward view through the HUD is clear.
+   */
+  private createHUD():void {
+    this.box("HUDBase",new THREE.Vector3(.7,.12,.23),new THREE.Vector3(0,1.34,-1.0),this.materials.panel);
+    this.box("HUDLeftSupport",new THREE.Vector3(.03,.3,.03),new THREE.Vector3(-.33,1.55,-.96),this.materials.metal,new THREE.Euler(-.08,0,0));
+    this.box("HUDRightSupport",new THREE.Vector3(.03,.3,.03),new THREE.Vector3(.33,1.55,-.96),this.materials.metal,new THREE.Euler(-.08,0,0));
+    this.box("HUDTopBar",new THREE.Vector3(.69,.018,.03),new THREE.Vector3(0,1.70,-.95),this.materials.metal);
+    const glass=new THREE.Mesh(new THREE.PlaneGeometry(.64,.3),this.materials.hudGlass);glass.name="HUDCombinerGlass";glass.position.set(0,1.55,-.95);glass.rotation.set(-.08,Math.PI,0);glass.renderOrder=3;this.add(glass);
+  }
   private createCanopyFrame():void {
     const h=this.config.canopyHeight,l=this.config.canopyLength,w=this.config.tubWidth*.52;
     const left=new THREE.CatmullRomCurve3([new THREE.Vector3(-w,.88,-l*.43),new THREE.Vector3(-w*.94,1.58,-l*.2),new THREE.Vector3(-w*.7,1.02+h,0),new THREE.Vector3(-w*.62,.96+h,l*.34),new THREE.Vector3(-w*.8,1.5,l*.5)]);

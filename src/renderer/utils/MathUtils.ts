@@ -48,6 +48,15 @@ export function v3cross(a: Vec3, b: Vec3): Vec3 {
   ]
 }
 
+/** Angle between two direction vectors (deg). */
+export function offAxisDeg(a: readonly [number, number, number], b: readonly [number, number, number]): number {
+  const la = Math.hypot(a[0], a[1], a[2])
+  const lb = Math.hypot(b[0], b[1], b[2])
+  if (la < 1e-9 || lb < 1e-9) return 0
+  const cos = (a[0] * b[0] + a[1] * b[1] + a[2] * b[2]) / (la * lb)
+  return Math.acos(Math.max(-1, Math.min(1, cos))) * (180 / Math.PI)
+}
+
 export function v3len(a: Vec3): number {
   return Math.sqrt(a[0] * a[0] + a[1] * a[1] + a[2] * a[2])
 }

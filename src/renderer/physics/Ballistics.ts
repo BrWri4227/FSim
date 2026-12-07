@@ -57,6 +57,8 @@ export interface GunLeadInput {
   ownVelocityNED: Vec3
   targetPositionNED: Vec3
   targetVelocityNED: Vec3
+  /** Present target acceleration, so a turning target is led around its turn. */
+  targetAccelNED?: Vec3
   muzzleVelocityMS: number
   ballistics: ProjectileBallistics
 }
@@ -90,6 +92,7 @@ export function solveGunLead(input: GunLeadInput): GunLeadSolution | null {
   const ownVel = input.ownVelocityNED
   const tgtPos = input.targetPositionNED
   const tgtVel = input.targetVelocityNED
+  const tgtAcc = input.targetAccelNED ?? [0, 0, 0]
   const Vm = input.muzzleVelocityMS
 
   const rp: Vec3 = [tgtPos[0] - ownPos[0], tgtPos[1] - ownPos[1], tgtPos[2] - ownPos[2]]
@@ -105,9 +108,9 @@ export function solveGunLead(input: GunLeadInput): GunLeadSolution | null {
 
   for (let iter = 0; iter < 8; iter++) {
     const predTgt: Vec3 = [
-      tgtPos[0] + tgtVel[0] * tof,
-      tgtPos[1] + tgtVel[1] * tof,
-      tgtPos[2] + tgtVel[2] * tof,
+      tgtPos[0] + tgtVel[0] * tof + 0.5 * tgtAcc[0] * tof * tof,
+      tgtPos[1] + tgtVel[1] * tof + 0.5 * tgtAcc[1] * tof * tof,
+      tgtPos[2] + tgtVel[2] * tof + 0.5 * tgtAcc[2] * tof * tof,
     ]
     const losPred: Vec3 = [predTgt[0] - ownPos[0], predTgt[1] - ownPos[1], predTgt[2] - ownPos[2]]
     const predRangeM = v3len(losPred)

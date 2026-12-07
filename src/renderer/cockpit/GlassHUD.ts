@@ -21,13 +21,21 @@ import {
   getMissileSeekerLimitDeg,
   collectMissileTTI,
   selectedAAMissileSpec,
+  recommendedLoftDeg,
 } from '../ui/HUDElements/TargetingComputer'
 
 const HUD_W = 512
 const HUD_H = 256
+/**
+ * Backing-store multiplier. Symbology is laid out in HUD_W × HUD_H units but
+ * rasterised at twice that so 13 px text stays legible on the combiner.
+ */
+const HUD_DPR = 2
 /** Angular extent of the visible combiner glass. */
 const FOV_H_DEG = 13
 const FOV_V_DEG = 9
+/** Eye → combiner-plane distance. Only needs to be nearer than the HUD frame. */
+const HUD_PLANE_DIST_M = 0.6
 
 const GREEN = '#00ff44'
 const AMBER = '#ffb000'
@@ -46,8 +54,8 @@ export class GlassHUD {
 
   constructor() {
     this.canvas = document.createElement('canvas')
-    this.canvas.width  = HUD_W
-    this.canvas.height = HUD_H
+    this.canvas.width  = HUD_W * HUD_DPR
+    this.canvas.height = HUD_H * HUD_DPR
     this.ctx2d = this.canvas.getContext('2d')!
     this.texture = new THREE.CanvasTexture(this.canvas)
 
@@ -58,10 +66,17 @@ export class GlassHUD {
       blending: THREE.AdditiveBlending,
       side: THREE.DoubleSide,
     })
-    this.mesh = new THREE.Mesh(new THREE.PlaneGeometry(0.34, 0.2), mat)
+    // Conformal placement: centred on the boresight (the eye is the cockpit
+    // group's origin) and sized so the glass subtends exactly ±FOV_H × ±FOV_V.
+    // Symbology drawn at a given az/el then overlays that direction in the
+    // world. The plane sits closer than any cockpit hardware so it is never
+    // depth-occluded by the HUD frame.
+    const d = HUD_PLANE_DIST_M
+    const planeW = 2 * d * Math.tan(THREE.MathUtils.degToRad(FOV_H_DEG))
+    const planeH = 2 * d * Math.tan(THREE.MathUtils.degToRad(FOV_V_DEG))
+    this.mesh = new THREE.Mesh(new THREE.PlaneGeometry(planeW, planeH), mat)
     this.mesh.name = 'glass_hud'
-    this.mesh.position.set(0, -0.14, -0.58)
-    this.mesh.rotation.set(THREE.MathUtils.degToRad(26), 0, 0)
+    this.mesh.position.set(0, 0, -d)
   }
 
   update(player: PlayerAircraft, entityManager: EntityManager): void {
@@ -71,6 +86,7 @@ export class GlassHUD {
     const rwr = player.rwr.state
     const P = this.proj
 
+    c.setTransform(HUD_DPR, 0, 0, HUD_DPR, 0, 0)
     c.clearRect(0, 0, HUD_W, HUD_H)
     c.strokeStyle = GREEN
     c.fillStyle = GREEN
@@ -112,8 +128,8 @@ export class GlassHUD {
     // ── Flight path marker ─────────────────────────────────────────────────
     this.drawFpm(c, s)
 
-    // Fixed boresight / gun cross, 1.5° above the datum.
-    const gcY = P.cy - 1.5 * P.pxPerDegV
+    // Fixed gun cross on the boresight — rounds leave along the nose.
+    const gcY = P.cy
     c.beginPath()
     c.moveTo(P.cx - 8, gcY); c.lineTo(P.cx - 2, gcY)
     c.moveTo(P.cx + 2, gcY); c.lineTo(P.cx + 8, gcY)
@@ -129,6 +145,7 @@ export class GlassHUD {
       this.sttLockStartMs = performance.now()
     }
     if (target) this.drawTargetDesignator(c, player, target)
+    this.drawGunSight(c, player)
 
     // ── DLZ column (right inner edge) ──────────────────────────────────────
     this.drawDLZ(c, player, entityManager)
@@ -194,6 +211,58 @@ export class GlassHUD {
         c.arc(e.x, e.y, 4, 0, Math.PI * 2)
         c.stroke()
       }
+    }
+    c.restore()
+  }
+
+  /** Lead pipper with wingspan funnel: fly the gun cross onto the pipper. */
+  private drawGunSight(c: CanvasRenderingContext2D, player: PlayerAircraft): void {
+    const lead = player.gunSight.solution
+    const gun = player.spec.gunSpec
+    if (!lead || !gun || player.gun.getRoundsRemaining() <= 0) return
+
+    const s = player.state
+    const P = this.proj
+    const a = boresightAngles(s.positionNED, s.attitudeQuat, lead.aimPointNED)
+    if (!a.ahead) return
+    const inView = P.inFov(a.azDeg, a.elDeg, 0.5)
+    const { x, y } = inView ? P.toPx(a.azDeg, a.elDeg) : P.clampToEdge(a.azDeg, a.elDeg)
+
+    c.save()
+    c.strokeStyle = c.fillStyle = lead.tier === 'FAR' ? AMBER : GREEN
+    c.lineWidth = lead.tier === 'PK' ? 2.5 : 1.5
+    c.beginPath()
+    c.arc(x, y, 9, 0, Math.PI * 2)
+    c.stroke()
+    c.beginPath()
+    c.arc(x, y, 1.8, 0, Math.PI * 2)
+    c.fill()
+
+    if (inView) {
+      // Rails are one target wingspan apart at each range: fill them to range by eye.
+      const span = Math.max(4, lead.target.spec.mass.wingspanM)
+      const halfPx = (rangeM: number) => Math.atan2(span / 2, rangeM) * (180 / Math.PI) * P.pxPerDegH
+      c.globalAlpha = 0.6
+      for (const side of [-1, 1]) {
+        c.beginPath()
+        for (const [i, rangeM] of [1200, 900, 600, 400, 250].entries()) {
+          const px = x + side * halfPx(rangeM)
+          const py = y + 10 + i * 11
+          if (i === 0) c.moveTo(px, py)
+          else c.lineTo(px, py)
+        }
+        c.stroke()
+      }
+      c.globalAlpha = 1
+    }
+
+    c.font = '10px monospace'
+    c.textAlign = 'left'
+    c.fillText(`${Math.round(lead.slantRangeM)}`, x + 13, y - 6)
+    if (lead.tier === 'PK' && (Math.floor(performance.now() / 125) & 1) === 0) {
+      c.font = 'bold 12px monospace'
+      c.textAlign = 'center'
+      c.fillText('SHOOT', x, y - 16)
     }
     c.restore()
   }
@@ -311,6 +380,13 @@ export class GlassHUD {
     c.beginPath()
     c.moveTo(x + 2, yr); c.lineTo(x + 8, yr - 3); c.lineTo(x + 8, yr + 3)
     c.closePath(); c.fill()
+    const loftDeg = recommendedLoftDeg(spec, lar.rangeM, lar.rMaxM)
+    if (loftDeg > 0) {
+      c.font = '10px monospace'
+      c.textAlign = 'center'
+      c.fillStyle = GREEN
+      c.fillText(`LOFT ${loftDeg}`, x, y0 + h + 12)
+    }
     c.restore()
   }
 

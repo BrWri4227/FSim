@@ -7,6 +7,7 @@ export const AIM120B: MissileSpec = {
   nation: 'USA',
   massKg: 152,
   dragCd: 0.29,
+  flightDragFactor: 2.6,
   bodyDiameterM: 0.178,
   maxThrustN: 39000,
   burnTimeSec: 6.8,

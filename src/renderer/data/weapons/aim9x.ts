@@ -7,6 +7,7 @@ export const AIM9X: MissileSpec = {
   nation: 'USA',
   massKg: 85.3,
   dragCd: 0.30,
+  flightDragFactor: 3.5,
   bodyDiameterM: 0.127,
   maxThrustN: 27500,
   burnTimeSec: 5.0,

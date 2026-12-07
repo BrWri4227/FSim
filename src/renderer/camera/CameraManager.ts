@@ -57,7 +57,7 @@ export class CameraManager {
     if (this.mode === 'COCKPIT') {
       this.cockpit.update(this.camera, player, dt)
     } else {
-      this.external.update(this.camera, player)
+      this.external.update(this.camera, player, dt)
     }
   }
 

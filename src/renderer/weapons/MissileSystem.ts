@@ -8,12 +8,12 @@ import { guideMissile, guideMissileCoast, checkIRSeekerLock } from './MissileGui
 import { checkARHLock, targetRadialSpeedMS } from './ActiveRadarSeeker'
 import { evaluateFlareSeduction, selectBestFlare, computeHeatSignatureKW } from './IRSeeker'
 import { checkProximityFuse, computeLethality, hitZoneFromMissileApproach } from './Warhead'
-import { v3add, v3scale, v3norm, v3sub, v3dist, nedToThree, v3len, quatRotateVec } from '../utils/MathUtils'
+import { v3add, v3scale, v3norm, v3sub, v3dist, nedToThree, v3len, v3dot, quatRotateVec } from '../utils/MathUtils'
 import type { MissileSpec } from '../types/weapons'
 import { MISSILE_SPECS, LAUNCHER_DATALINK_MISSILES } from '../data/weapons/catalog'
 import { ExplosionManager } from '../scene/ExplosionEffect'
 import { ThrusterEffect, RocketTrail } from '../scene/ThrusterEffect'
-import { computeAtmosphere } from '../physics/Atmosphere'
+import { missileDragAccel, LAUNCH_IMPULSE_MS, MIN_CONTROL_SPEED_MS, INDUCED_DRAG_FRACTION } from './MissileKinematics'
 import { getTerrainHeightAtNED } from '../scene/Terrain'
 
 // Reusable temporaries for mesh orientation — avoids per-frame Vector3 allocations
@@ -193,7 +193,7 @@ export class MissileSystem {
     // Initial velocity: shooter velocity + muzzle impulse along body axis
     const bodyForward: [number,number,number] = [1, 0, 0]
     const forwardNED = quatRotateVec(shooterState.attitudeQuat, bodyForward)
-    const initVel = v3add(shooterState.velocityNED, v3scale(forwardNED, 120))
+    const initVel = v3add(shooterState.velocityNED, v3scale(forwardNED, LAUNCH_IMPULSE_MS))
 
     // Launch position: aircraft centre + hardpoint offset rotated into NED frame.
     // Without this all missiles appear to spawn from the fuselage centreline.
@@ -531,9 +531,11 @@ export class MissileSystem {
       // ── Physics integration (Euler) ────────────────────────────────────────
       const speed = v3len(m.velocityNED)
       const altM = Math.max(0, -m.positionNED[2])
-      const rho = computeAtmosphere(altM, speed).densityKgM3
-      const A = Math.PI * (m.spec.bodyDiameterM / 2) ** 2
-      const dragAccel = (0.5 * rho * m.spec.dragCd * A * speed * speed) / m.spec.massKg
+      // Turning costs energy: the sideways part of the guidance command adds drag.
+      const velUnit = speed > 0.1 ? v3norm(m.velocityNED) : [0, 0, 0] as [number,number,number]
+      const along = v3dot(guidanceAccel, velUnit)
+      const lateral = Math.sqrt(Math.max(0, v3dot(guidanceAccel, guidanceAccel) - along * along))
+      const dragAccel = missileDragAccel(m.spec, altM, speed) + lateral * INDUCED_DRAG_FRACTION
       const dragDir: [number,number,number] = speed > 0.1
         ? v3scale(v3norm(m.velocityNED), -dragAccel) as [number,number,number]
         : [0, 0, 0]
@@ -591,9 +593,11 @@ export class MissileSystem {
         continue
       }
 
-      // Expire when seeker battery is depleted or on terrain impact.
+      // Expire when the battery is depleted, the energy is spent, or on terrain impact.
       const terrainElev = getTerrainHeightAtNED(m.positionNED)
-      if (m.ageSec > m.spec.batteryLifeSec || -m.positionNED[2] < terrainElev + 1) {
+      const outOfEnergy = m.spec.category !== 'AGM_MISSILE' && !m.burnActive &&
+        v3len(m.velocityNED) < MIN_CONTROL_SPEED_MS
+      if (outOfEnergy || m.ageSec > m.spec.batteryLifeSec || -m.positionNED[2] < terrainElev + 1) {
         this.explode(i, m)
         continue
       }

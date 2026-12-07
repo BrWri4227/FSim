@@ -36,6 +36,7 @@ export class InputManager {
 
   private fireMissilePrev = false
   private cycleMissilePrev = false
+  private cyclePrevWeaponPrev = false
   private gearPrev = false
   private flapsPrev = false
   private radarAirGroundPrev = false
@@ -168,6 +169,7 @@ export class InputManager {
     const fireGun      = this.keys.has(DEFAULT_BINDINGS.fireGun)      || this.padDown(gb.fireGun)
     const fireMissile  = this.keys.has(DEFAULT_BINDINGS.fireMissile)  || this.padDown(gb.fireMissile)
     const cycleMissile = this.keys.has(DEFAULT_BINDINGS.cycleMissile) || this.padDown(gb.cycleMissile)
+    const cyclePrev = this.keys.has(DEFAULT_BINDINGS.cyclePrevWeapon)
     // The pad has no free button to separate them, so its one countermeasure
     // button still dispenses both. The keyboard treats them as distinct
     // decisions — see the note on DEFAULT_BINDINGS.chaff.
@@ -212,6 +214,8 @@ export class InputManager {
     const wmRejoinEdge = wmRejoin && !this.wmRejoinPrev
 
     this.fireMissilePrev = fireMissile
+    const cyclePrevEdge = cyclePrev && !this.cyclePrevWeaponPrev
+    this.cyclePrevWeaponPrev = cyclePrev
     this.cycleMissilePrev = cycleMissile
     this.gearPrev = gear
     this.flapsPrev = flaps
@@ -237,6 +241,7 @@ export class InputManager {
       fireGun,
       fireMissile: fireMissileEdge,
       cycleMissile: cycleMissileEdge,
+      cyclePrevWeapon: cyclePrevEdge,
       dispenseFlare: flare,
       dispenseChaff: chaff,
       toggleGear: gearEdge,

@@ -465,8 +465,8 @@ export class EntityManager {
       wm.simCulled = distM > AI_SIM_CULL_RANGE_M
       if (wm.simCulled) continue
 
-      // Wingman's bandit is whatever the player has locked, else the first enemy.
-      const sttId = player.radar.getSttTargetId()
+      // Wingman's bandit is the player's locked or selected contact, else the first enemy.
+      const sttId = player.radar.getSttTargetId() ?? player.radar.state.selectedTrackId
       const lockedEnemy = sttId ? this.enemies.find(e => e.entityId === sttId) : null
       const bandit = lockedEnemy ?? this.enemies[0] ?? null
 

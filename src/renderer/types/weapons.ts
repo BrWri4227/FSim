@@ -37,6 +37,11 @@ export interface MissileSpec {
   nation: 'USA' | 'RUS'
   massKg: number
   dragCd: number
+  /**
+   * In-flight drag relative to `dragCd`, which also sets the drag of the carried
+   * store. Tunes how far the missile flies without changing aircraft handling.
+   */
+  flightDragFactor?: number
   bodyDiameterM: number
   maxThrustN: number
   burnTimeSec: number

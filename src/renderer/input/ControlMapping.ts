@@ -12,6 +12,7 @@ export interface KeyBindings {
   fireGun:    string
   fireMissile: string
   cycleMissile: string
+  cyclePrevWeapon: string
   flare:      string
   chaff:      string
   gear:       string
@@ -46,6 +47,7 @@ export const DEFAULT_BINDINGS: KeyBindings = {
   fireGun:      'Space',
   fireMissile:  'KeyF',
   cycleMissile: 'KeyC',
+  cyclePrevWeapon: 'KeyY',
   flare:        'KeyZ',
   // Separate from flares on purpose: an IR shot and a radar shot want different
   // decoys, and sharing one key meant defending one always spent both.

@@ -1,13 +1,12 @@
 import * as THREE from 'three'
 import type { PlayerAircraft } from '../entities/PlayerAircraft'
-import { nedToThree } from '../utils/MathUtils'
+import { nedToThree, quatRotateVec } from '../utils/MathUtils'
+import { ChaseFrame } from './ChaseFrame'
 import { clamp } from '../utils/MathUtils'
 
 export class ExternalCamera {
   private distance = 30
-  // azimuth=0 → offset is in +Z direction (Three.js South), which is behind an
-  // aircraft heading North (-Z). camera.lookAt() then faces the tail. π would
-  // place the camera in front of the aircraft (head-on view).
+  // Orbit angles are relative to the aircraft: azimuth=0 is dead astern, π head-on.
   private azimuth = 0
   private elevation = 0.3
   private isDragging = false
@@ -16,6 +15,7 @@ export class ExternalCamera {
   /** World position of the padlocked bandit, or null when nothing is designated. */
   private padlockTarget: THREE.Vector3 | null = null
   private lookBack = false
+  private frame = new ChaseFrame()
 
   /** Keep this world point in frame with our own aircraft. Null releases it. */
   setPadlockTarget(worldPos: THREE.Vector3 | null): void {
@@ -53,8 +53,9 @@ export class ExternalCamera {
     this.distance = clamp(this.distance + e.deltaY * 0.05, 8, 200)
   }
 
-  update(camera: THREE.PerspectiveCamera, player: PlayerAircraft): void {
+  update(camera: THREE.PerspectiveCamera, player: PlayerAircraft, dt = 0.016): void {
     const target = nedToThree(player.state.positionNED)
+    this.frame.update(nedToThree(quatRotateVec(player.state.attitudeQuat, [1, 0, 0])), dt)
 
     // Padlock: sit on the far side of our own aircraft from the bandit, so both
     // are in frame with the bandit beyond the nose. This is the answer to "I
@@ -67,6 +68,7 @@ export class ExternalCamera {
           .copy(target)
           .addScaledVector(toBandit, -this.distance)
           .addScaledVector(new THREE.Vector3(0, 1, 0), this.distance * 0.22)
+        camera.up.set(0, 1, 0)
         camera.lookAt(target)
         camera.near = 0.5
         camera.fov = 60
@@ -78,13 +80,8 @@ export class ExternalCamera {
     // Look-back swings the orbit round the nose without disturbing the pilot's
     // chosen azimuth, so releasing the key puts the view back where it was.
     const azimuth = this.lookBack ? this.azimuth + Math.PI : this.azimuth
-    const offset = new THREE.Vector3(
-      Math.sin(azimuth) * Math.cos(this.elevation),
-      Math.sin(this.elevation),
-      Math.cos(azimuth) * Math.cos(this.elevation)
-    ).multiplyScalar(this.distance)
-
-    camera.position.copy(target).add(offset)
+    camera.position.copy(target).add(this.frame.offset(azimuth, this.elevation, this.distance))
+    camera.up.copy(this.frame.up)
     camera.lookAt(target)
     camera.near = 0.5
     camera.fov = 60

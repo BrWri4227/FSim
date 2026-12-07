@@ -770,6 +770,67 @@ Two clients against a local `npm run server`, in this order:
 5. A mid-session join lands correctly and sees existing standings
 6. Alt-F4 on one client removes the aircraft cleanly on the other
 
+
+### Stage 6 — Presentation polish (added 2026-12-06, in progress)
+
+Two new release items. Both were started in this pass; the open sub-items are listed under each.
+
+**6-A. First-person cockpit: models, lighting, visibility**
+
+Done:
+- **MFDs were invisible.** Every panel display, the UFC and the master-arm panel were modelled ~10 cm
+  *behind* the instrument panel's front face. `DetailedCockpit.panelMount()` now flush-mounts them
+  on the pilot side of the panel for all 8 `DetailedCockpit` aircraft.
+- **MFD pages rendered black.** The bound screen kept its `0x001a0d` placeholder tint, which a
+  basic material multiplies into the map. `MFDRenderer` now resets it to white.
+- **Interior lighting.** The cockpit had no light of its own and went black at dusk/night.
+  `CockpitController` adds a warm overhead flood and two cool instrument floods. The lamps are
+  short-range, live in the scene, and are dimmed to zero in the external view instead of hidden,
+  so pressing Tab does not change the light count and recompile shaders. Interior materials
+  lightened from near-black to dark grey.
+- **Forward view.** The HUD base and UFC sat at or above eye height, right on the boresight. Both
+  are lowered below the sight line. The HUD frame is now two posts and a top bar around the
+  combiner.
+- **Conformal glass HUD.** The combiner plane sat 13° below the nose and was ~2.5× larger than
+  the field of view its projection assumes. It is now centred on the boresight and sized to
+  exactly ±13° × ±9°, so the FPM, ladder and target boxes overlay the world. Rendered at 2×
+  resolution.
+
+Still open:
+- [x] Check all cockpits in daylight (2026-12-06, Free Flight / DAY). Found and fixed:
+      the **F/A-18C** used the placeholder cockpit, whose canopy arches ran nose-to-tail
+      through the line of sight. The **F/A-18E** used an older copy of the cockpit with the same
+      buried MFDs, plus canopy glass that the flood lights glared on. Both Hornets now use
+      `aircraftmodels/fa18/HornetCockpit.ts` on `DetailedCockpit`, and `cockpit/FA18Cockpit.ts`
+      is deleted. The **F-15C / MiG-29A / Su-27** second MFD was placed behind the panel face;
+      it is now an `AuxDisplay` panel display right of the radar. F-16C, F-22, F-35A, Su-35S
+      and Su-57 were fine.
+- [ ] Glass HUD washes out to pale cyan against a daylight sky (additive blending in
+      `GlassHUD`). Try normal blending or a dark halo behind the symbology.
+- [ ] Night pass on all cockpits.
+- [ ] Unbound screens (e.g. F-22 `CenterDisplay`, UFC) only glow; give them a static page or
+      bind them to a third MFD.
+- [ ] Glass HUD symbology is small at 1080p; consider larger fonts or a brightness control.
+- [ ] Scale flood-light intensity with time of day (currently constant).
+
+**6-B. Third-person HUD: declutter**
+
+Done:
+- Pitch ladder windowed to ±16° around the nose and fading out (`drawAttitudeIndicator`
+  `windowDeg`); it used to be a full-height lattice painted over the aircraft.
+- Radar B-scope and RWR ring moved from the screen centre to a bottom-right sensor corner.
+- Throttle and fuel bars moved outboard of the airspeed tape.
+- Gear/flaps/SB/BRK strip follows a dark-cockpit rule: only out-of-cruise items are drawn.
+- Weapons line: the selected store is an inverted chip. The second "SEL:" line that was clipped
+  off the bottom of the screen is gone. The MP link-quality readout moved off the weapons line.
+
+Still open:
+- [ ] Remaining ladder rungs and FPM still cross the aircraft at chase distance; consider
+      offsetting the chase camera or the symbology centre.
+- [ ] Group the remaining text readouts (Mach, VVI, LAR, AIM-9 "NO TGT") into consistent
+      boxes and dim secondary info.
+- [ ] Check at 1280×720 and ultrawide, and with the FLIR + kill feed + scoreboard all showing.
+
 ---
 
 # Stage 5 — Pre-flight

@@ -3,8 +3,7 @@ import * as THREE from 'three'
 const clamp = (v: number, lo: number, hi: number): number => Math.min(hi, Math.max(lo, v))
 
 /**
- * Pilot eye — floor-origin coordinates, shared by every DetailedCockpit and the
- * FA18Cockpit (identical instrument-panel geometry). Y sits just above the
+ * Pilot eye — floor-origin coordinates, shared by every DetailedCockpit. Y sits just above the
  * glareshield (MainInstrumentPanel top ≈ 1.40) so the forward view clears the
  * coaming and the HUD symbology / reticle instead of looking into the panel.
  */
@@ -22,12 +21,14 @@ const MFD_FACE_Z = 0.036
 
 /** Display group names inside DetailedCockpit → bindable MFD faces. */
 const MFD_BIND: Record<string, [string, string]> = {
-  f15c: ['RadarScope', '__aux_right__'],
+  f15c: ['RadarScope', 'AuxDisplay'],
   f16c: ['LeftMFD', 'RightMFD'],
+  fa18c: ['LeftMFD', 'RightMFD'],
+  fa18e: ['LeftMFD', 'RightMFD'],
   f22: ['LeftMFD', 'RightMFD'],
   f35a: ['__panoramic__', '__panoramic__'],
-  mig29: ['RadarDisplay', '__aux_right__'],
-  su27: ['RadarDisplay', '__aux_right__'],
+  mig29: ['RadarDisplay', 'AuxDisplay'],
+  su27: ['RadarDisplay', 'AuxDisplay'],
   su35: ['LeftMFD', 'RightMFD'],
   su57: ['LeftLargeDisplay', 'RightLargeDisplay'],
 }
@@ -172,13 +173,7 @@ function bindMfdScreens(cockpit: THREE.Group, aircraftId: string): void {
     return
   }
 
-  const leftMesh = bindDisplayGroup(cockpit, leftKey, 'mfd_left')
-
-  if (rightKey === '__aux_right__') {
-    addAuxRightMfd(cockpit, leftMesh)
-    return
-  }
-
+  bindDisplayGroup(cockpit, leftKey, 'mfd_left')
   bindDisplayGroup(cockpit, rightKey, 'mfd_right')
 }
 
@@ -251,18 +246,4 @@ function splitPanoramicMfd(cockpit: THREE.Group): void {
   right.name = 'mfd_right'
   right.position.set(w * 0.255, 0, MFD_FACE_Z)
   group.add(right)
-}
-
-function addAuxRightMfd(cockpit: THREE.Group, leftMesh: THREE.Mesh | null): void {
-  const mfdGroup = leftMesh?.parent as THREE.Group | null
-  const rotX = mfdGroup?.rotation.x ?? -0.11
-
-  const right = new THREE.Mesh(
-    new THREE.PlaneGeometry(0.26, 0.22),
-    new THREE.MeshBasicMaterial({ color: 0x001a0d, side: THREE.DoubleSide }),
-  )
-  right.name = 'mfd_right'
-  right.position.set(0.32, 0.75, -1.02)
-  right.rotation.x = rotX
-  cockpit.add(right)
 }

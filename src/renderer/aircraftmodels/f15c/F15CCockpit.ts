@@ -7,6 +7,7 @@ export class F15CCockpit extends DetailedCockpit {
 
       displays: [
         { name: "RadarScope", position: [0, 0.98, -1.0], size: [0.39, 0.34] },
+        { name: "AuxDisplay", position: [0.41, 0.93, -1.0], size: [0.18, 0.17], buttons: false },
       ], gauges: [
         { position: [-0.48, 1.18, -1.0] }, { position: [-0.36, 1.18, -1.0] },
         { position: [0.36, 1.18, -1.0] }, { position: [0.48, 1.18, -1.0] },

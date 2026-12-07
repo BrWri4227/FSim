@@ -12,6 +12,7 @@ export const AIM260: MissileSpec = {
   nation: 'USA',
   massKg: 160,
   dragCd: 0.27,
+  flightDragFactor: 2.4,
   bodyDiameterM: 0.178,
   maxThrustN: 41000,
   burnTimeSec: 9.5,
