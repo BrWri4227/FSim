@@ -491,8 +491,16 @@ export class MissileSystem {
                 // which is ~1000 m/s in any real engagement — the factor was
                 // pinned at its 0.25 floor even during a perfect beam, so
                 // notching never made chaff any more convincing.
+                //
+                // There is no floor: a target flying straight at or away from
+                // the seeker sits a full closure-speed away from the near-
+                // stationary cloud in Doppler, and the seeker separates them
+                // cleanly. The old 0.25 floor went unnoticed while seekers only
+                // went active in the last ~2 km; once they track from their
+                // real activation range it let chaff alone save a straight-
+                // flying jet a third of the time.
                 const targetRadial = Math.abs(targetRadialSpeedMS(m.positionNED, target.state))
-                const beamFactor = Math.max(0.25, 1.0 - Math.min(1, targetRadial / 250))
+                const beamFactor = 1.0 - Math.min(1, targetRadial / 250)
                 const eccmResist = m.spec.eccmResistance ?? 0
                 const seductionP = Math.min(1, dt * 3.2) * beamFactor * (1 - eccmResist)
                 if (Math.random() < seductionP) {

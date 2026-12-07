@@ -38,7 +38,25 @@ export function targetRcsM2(spec: AircraftSpec, missilePos: import('../types/com
 }
 
 /**
- * Compute received SNR (linear, not dB) using a simplified radar equation.
+ * Coherent integration gain of a pulse-Doppler seeker, dB.
+ *
+ * The seeker does not decide on one pulse: it integrates the pulse train over
+ * a dwell (on the order of a thousand pulses) in its Doppler filter bank,
+ * which is where most of its sensitivity comes from. Leaving this out scored a
+ * single pulse against the full noise bandwidth, and every active seeker in
+ * the game could only see an F-16 head-on from ~2 km — far inside its own
+ * terminal-activation range, so missiles flew their last 8–12 km on dead
+ * reckoning and the beam and chaff only mattered in the final seconds.
+ *
+ * 30 dB puts the AIM-120B's head-on lock on an F-16 (1.2 m²) near 10 km and
+ * the R-77's near 14 km — each seeker's activation range — and a 5 m² target
+ * a few kilometres further out.
+ */
+export const DEFAULT_INTEGRATION_GAIN_DB = 30
+
+/**
+ * Compute received SNR (linear, not dB) using a simplified radar equation,
+ * after coherent integration over the seeker's dwell.
  */
 export function computeSeekerSNR(
   seeker: ActiveRadarSeekerSpec,
@@ -47,11 +65,22 @@ export function computeSeekerSNR(
 ): number {
   const lambda = C / (seeker.frequencyGHz * 1e9)
   const gainLin = Math.pow(10, seeker.antennaGainDB / 10)
+  const integrationLin = Math.pow(10, (seeker.integrationGainDB ?? DEFAULT_INTEGRATION_GAIN_DB) / 10)
   const r4 = Math.max(rangeM, 100) ** 4
   const noiseW = BOLTZMANN * 290 * 1e6 * 100  // ~100 MHz BW, 290 K
   const pr = (seeker.peakPowerW * gainLin * gainLin * lambda * lambda * targetRcsM2) /
     ((4 * Math.PI) ** 3 * r4)
-  return pr / noiseW
+  return (pr / noiseW) * integrationLin
+}
+
+/**
+ * Range at which `seeker` reaches its lock threshold against `rcsM2` — the
+ * radar equation solved for R. Useful for tuning and for tests.
+ */
+export function seekerLockRangeM(seeker: ActiveRadarSeekerSpec, rcsM2: number): number {
+  const threshold = seeker.snrThreshold ?? 8
+  const snrAt1km = computeSeekerSNR(seeker, 1000, rcsM2)
+  return 1000 * Math.pow(snrAt1km / threshold, 1 / 4)
 }
 
 /**

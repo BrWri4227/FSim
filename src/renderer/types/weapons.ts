@@ -28,6 +28,8 @@ export interface ActiveRadarSeekerSpec {
   fovDeg?: number
   /** Minimum linear SNR for a valid lock. Defaults to 8. */
   snrThreshold?: number
+  /** Coherent pulse-integration gain, dB. Defaults to DEFAULT_INTEGRATION_GAIN_DB (30). */
+  integrationGainDB?: number
 }
 
 export interface MissileSpec {
