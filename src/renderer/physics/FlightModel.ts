@@ -1,7 +1,7 @@
 import type { AircraftSpec, ControlInputs } from '../types/aircraft'
 import type { StateVec } from '../types/common'
 import type { FlightPenalties } from '../types/damage'
-import { thrustLapseFactor, thrustLapseFromDensity } from './Atmosphere'
+import { computeAtmosphere, thrustLapseFromDensity } from './Atmosphere'
 import { computeAeroCoeffs } from './AeroCoefficients'
 import { computeControlDeltas } from './ControlEffectiveness'
 import { computeMassProperties, type InertiaMatrix, type MassProperties } from './MassProperties'
@@ -42,6 +42,12 @@ function weightedRK4SumInto(
   }
 }
 
+/** Pitch stick → elevator fraction: linear + cubic blend (see AeroTable.pitchGearingLinear). */
+export function pitchStickToElevator(spec: AircraftSpec, stick: number): number {
+  const lin = spec.aero.pitchGearingLinear ?? 1
+  return lin * stick + (1 - lin) * stick * stick * stick
+}
+
 // ─── Core derivative (writes into pre-allocated out buffer) ──────────────────
 
 function computeDerivativeInto(
@@ -72,7 +78,9 @@ function computeDerivativeInto(
   // ~25–28° aileron travel typical for fighters; caps peak roll rate closer to published limits
   const maxRollRad  = 27 * DEG2RAD
   const maxYawRad   = 24 * DEG2RAD
-  const pitchRadCmd = -controls.pitch * maxPitchRad * penalties.pitchAuthorityMultiplier
+  const pitchRadCmd = -pitchStickToElevator(spec, controls.pitch) * maxPitchRad * penalties.pitchAuthorityMultiplier
+  // Raw stick (before gearing) drives the FBW pitch assist and thrust vectoring.
+  const pitchStickFrac = -controls.pitch * penalties.pitchAuthorityMultiplier
   const rollRadCmd  =  controls.roll  * maxRollRad  * penalties.rollAuthorityMultiplier
   const yawRadCmd   =  controls.yaw   * maxYawRad
 
@@ -126,7 +134,7 @@ function computeDerivativeInto(
 
   // Thrust — lagged engine output; zero when fuel exhausted (flame-out)
   const thrustN = fuelKg <= 0 ? 0 :
-    actualThrustN * thrustLapseFromDensity(atm.densityKgM3) * penalties.thrustMultiplier
+    actualThrustN * thrustLapse(spec, atm.densityKgM3, mach, actualThrustN) * penalties.thrustMultiplier
 
   const Fx_total = Fx_aero + thrustN
 
@@ -184,13 +192,13 @@ function computeDerivativeInto(
   // (cobra, high-AoA snap). Gated on a firm pull (>0.55 command) so ordinary
   // maneuvering is untouched, faded out by ~250 kt so the sustained-turn /
   // structural-G regime is untouched, and suppressed while on the wheels.
-  const cmdFrac = Math.abs(pitchRadCmd) / maxPitchRad
+  const cmdFrac = Math.abs(pitchStickFrac)
   const pitchAssistEnv =
     clamp(1 - qBar / 11000, 0, 1) *
     clamp((cmdFrac - 0.55) / 0.35, 0, 1) *
     (1 - 0.85 * wow)
   if (pitchAssistEnv > 0) {
-    M += (-pitchRadCmd / maxPitchRad) * inertia.Iyy * 2.4 * pitchAssistEnv
+    M += (-pitchStickFrac) * inertia.Iyy * 2.4 * pitchAssistEnv
   }
 
   // ─── Thrust vectoring ───────────────────────────────────────────────────────
@@ -201,7 +209,7 @@ function computeDerivativeInto(
     const tvcAuth = clamp(1 - qBar / 8000, 0, 1)
     const armM = spec.mass.macM * 1.6
     const maxDeflRad = 17 * DEG2RAD
-    const pitchDefl = clamp(pitchRadCmd / maxPitchRad, -1, 1) * maxDeflRad
+    const pitchDefl = clamp(pitchStickFrac, -1, 1) * maxDeflRad
     M += -Math.sin(pitchDefl) * thrustN * armM * tvcAuth * 0.55
     if (spec.thrustVectoring === '3d') {
       const yawDefl = clamp(yawRadCmd / maxYawRad, -1, 1) * maxDeflRad
@@ -310,6 +318,31 @@ export function stepRK4(
 // ─── Engine helpers ──────────────────────────────────────────────────────────
 
 /**
+ * Installed-thrust lapse vs. sea-level static: density lapse × ram recovery ×
+ * inlet recovery.
+ *
+ * - Density: ~σ^0.78 (see {@link thrustLapseFromDensity}).
+ * - Ram: forward speed packs air into the inlet. An afterburning engine gains
+ *   far more from it than a dry one (≈ +50 %·M² wet vs +6 %·M² dry), which is
+ *   why fighters accelerate harder at M1.5 than at M0.9 high up. Low down the
+ *   engine hits its temperature/pressure limits first, so most of the gain is
+ *   lost at sea level (that, not drag alone, caps low-level dash speed).
+ * - Inlet: past the inlet's design Mach, shock losses collapse pressure recovery
+ *   and thrust drops off steeply. This sets each jet's real top speed.
+ */
+export function thrustLapse(spec: AircraftSpec, densityKgM3: number, mach: number, thrustN: number): number {
+  const sigma = Math.min(densityKgM3 / 1.225, 1)
+  const { maxThrustDryN: dry, maxThrustWetN: wet } = spec.engine
+  const abFrac = clamp((thrustN - dry) / Math.max(wet - dry, 1), 0, 1)
+  const inletMax = spec.engine.inletMaxMach ?? 2.0
+  const mRam = Math.min(Math.max(mach, 0), inletMax)
+  const kRam = 0.06 + (0.50 - 0.06) * abFrac
+  const ram = 1 + kRam * mRam * mRam * (1 - 0.8 * sigma)
+  const inletLoss = Math.max(0.2, 1 - 3.5 * Math.max(0, mach - inletMax))
+  return thrustLapseFromDensity(densityKgM3) * ram * inletLoss
+}
+
+/**
  * Instantaneous commanded thrust (N) at sea level, before spool lag or altitude lapse.
  *
  * Two linear segments so both endpoints are reachable:
@@ -360,7 +393,12 @@ export function updateEngineDynamics(
     commanded = Math.max(commanded, wetHold * (engine.abLightOffSec / 0.35))
   }
 
-  const tau = Math.max(0.05, spec.engine.spoolTimeSec)
+  // spoolTimeSec is the idle → full-military time; a first-order lag reaches
+  // ~95 % of a step in 3τ. Spooling up from low RPM is slower (compressor
+  // acceleration is limited near idle), spool-down is quicker.
+  const spooling = commanded > engine.thrustN
+  const lowRpm = engine.thrustN < dryMax * 0.5
+  const tau = Math.max(0.05, spec.engine.spoolTimeSec / 3) * (spooling ? (lowRpm ? 1.6 : 1.0) : 0.8)
   const alpha = 1 - Math.exp(-dt / tau)
   engine.thrustN += (commanded - engine.thrustN) * alpha
   return engine.thrustN
@@ -377,10 +415,12 @@ export function computeActualThrustN(
   thrustMultiplier = 1,
   fuelKg = 1,
   engineThrustN?: number,
+  mach = 0,
 ): number {
   if (fuelKg <= 0) return 0
   const base = engineThrustN ?? computeCommandedThrustN(spec, throttle)
-  return base * thrustLapseFactor(altM) * thrustMultiplier
+  const rho = computeAtmosphere(altM, 0).densityKgM3
+  return base * thrustLapse(spec, rho, mach, base) * thrustMultiplier
 }
 
 // ─── Derived flight state (HUD / instruments) ────────────────────────────────
@@ -421,7 +461,7 @@ export function computeDerivedState(
   let totalCL = aeroCoeffs.CL
   if (controls) {
     const maxPitchRad = 28 * DEG2RAD
-    const pitchRad = clamp(-controls.pitch * maxPitchRad, -maxPitchRad, maxPitchRad)
+    const pitchRad = clamp(-pitchStickToElevator(spec, controls.pitch) * maxPitchRad, -maxPitchRad, maxPitchRad)
     const ctrlDeltas = computeControlDeltas(spec.controlEffectiveness, mach, pitchRad, 0, 0)
     totalCL += ctrlDeltas.dCL + flapCL
   }

@@ -1170,6 +1170,7 @@ export class FlightSession {
     const playerState = this.player.state
     const cockpitView = this.cameraManager.getMode() === 'COCKPIT'
     this.player.setCockpitViewActive(cockpitView)
+    this.audioManager.setCockpitView(cockpitView)
     this.cameraManager.setPadlockTarget(this.resolvePadlockTargetNED(), playerState)
     this.cameraManager.update(this.player, this.frameDt)
     this.player.hms.setHeadDir(this.cameraManager.getHeadAzDeg(), this.cameraManager.getHeadElDeg())

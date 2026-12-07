@@ -1,4 +1,5 @@
 import type { AircraftSpec } from '../../types/aircraft'
+import { buildAeroTables, type AeroShape } from './dragModel'
 import { M61A1 } from '../weapons/m61a1'
 import { F16C_HARDPOINTS } from '../hardpoints/f16c_hardpoints'
 
@@ -20,18 +21,11 @@ const CL: number[][] = [
   [ 0.95,  0.90,  0.88,  0.85,  0.78,  0.70,  0.60], // 30°
 ]
 
-// CD[alpha_idx][mach_idx]
-const CD: number[][] = [
-  [0.050, 0.048, 0.046, 0.060, 0.075, 0.070, 0.065],
-  [0.025, 0.024, 0.023, 0.032, 0.040, 0.038, 0.035],
-  [0.018, 0.018, 0.018, 0.025, 0.032, 0.028, 0.025],
-  [0.026, 0.026, 0.028, 0.036, 0.042, 0.038, 0.034],
-  [0.050, 0.052, 0.054, 0.066, 0.078, 0.072, 0.065],
-  [0.097, 0.099, 0.102, 0.116, 0.131, 0.122, 0.110],
-  [0.175, 0.177, 0.179, 0.204, 0.223, 0.210, 0.190],
-  [0.280, 0.282, 0.285, 0.320, 0.350, 0.320, 0.290],
-  [0.400, 0.402, 0.410, 0.460, 0.500, 0.460, 0.420],
-]
+// Drag is built from the lift table (see dragModel.ts).
+const DRAG: AeroShape = {
+  cd0: 0.0185, peakRatio: 2.6, m2Ratio: 1.95, oswald: 0.80,
+  clMax: 1.6, alphaClMaxDeg: 30, cmScale: 0.5,
+}
 
 // Cm[alpha_idx][mach_idx] — pitch moment (positive = nose-up)
 const Cm: number[][] = [
@@ -51,9 +45,7 @@ export const F16C: AircraftSpec = {
   displayName: 'F-16C Fighting Falcon',
   nation: 'USA',
   aero: {
-    alphaBreakpointsDeg: ALPHA,
-    machBreakpoints: MACH,
-    CL, CD, Cm,
+    ...buildAeroTables({ alpha: ALPHA, mach: MACH, CL, Cm }, DRAG, 9.45, 27.87),
     CYbeta: -0.70,
     Clbeta: -0.08,
     Cnbeta:  0.12,
@@ -76,6 +68,7 @@ export const F16C: AircraftSpec = {
     sfcDry: 2.0e-5,
     sfcWet: 4.5e-5,
     afterburnerThrottleMin: 0.75,
+    inletMaxMach: 2.0,
   },
   mass: {
     emptyMassKg: 8570,
@@ -83,10 +76,7 @@ export const F16C: AircraftSpec = {
     wingAreaM2: 27.87,
     wingspanM: 9.45,
     macM: 3.05,
-    IxxKgM2: 9496,
-    IyyKgM2: 55814,
-    IzzKgM2: 63100,
-    IxzKgM2: 982,
+    IxxKgM2: 13100, IyyKgM2: 74600, IzzKgM2: 91400, IxzKgM2: 1300,
   },
   hardpoints: F16C_HARDPOINTS,
   maxAoADeg: 27,

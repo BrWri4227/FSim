@@ -15,6 +15,13 @@ export interface AeroTable {
   Clp: number     // roll damping (per rad/s)
   Cmq: number     // pitch damping (per rad/s)
   Cnr: number     // yaw damping (per rad/s)
+  /**
+   * Linear share of the pitch stick → elevator gearing (rest is cubic). Jets
+   * with relaxed static stability get a softer stick centre so small inputs
+   * give the same response as a stable airframe while full stick still reaches
+   * the AoA limit. 1 (default) = linear.
+   */
+  pitchGearingLinear?: number
 }
 
 export interface ControlEffectivenessTable {
@@ -33,6 +40,13 @@ export interface EngineSpec {
   sfcDry: number          // specific fuel consumption kg/(N·s)
   sfcWet: number
   afterburnerThrottleMin: number  // throttle position where AB kicks in (0-1)
+  /**
+   * Mach the inlet is designed for. Past it pressure recovery collapses and net
+   * thrust falls away quickly, which is what sets each jet's published top speed
+   * (fixed-geometry inlets like the F-35's DSI stop well short of variable-ramp
+   * ones). Default 2.0.
+   */
+  inletMaxMach?: number
 }
 
 export interface MassSpec {

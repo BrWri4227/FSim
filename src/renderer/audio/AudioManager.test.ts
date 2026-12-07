@@ -3,9 +3,14 @@ import { AudioManager } from './AudioManager'
 
 /** Enough of Web Audio for AudioManager to run with no files loaded. */
 function fakeNode(): unknown {
-  const param = { value: 0, setTargetAtTime: () => {}, setValueAtTime: () => {} }
+  const param = () => ({
+    value: 0, setTargetAtTime: () => {}, setValueAtTime: () => {},
+    exponentialRampToValueAtTime: () => {}, linearRampToValueAtTime: () => {},
+  })
   return {
-    gain: { ...param }, frequency: { ...param }, Q: { ...param }, type: '',
+    gain: param(), frequency: param(), Q: param(), playbackRate: param(), pan: param(),
+    threshold: param(), knee: param(), ratio: param(), attack: param(), release: param(),
+    type: '', loop: false, buffer: null,
     connect: () => {}, start: () => {}, stop: () => {},
   }
 }
@@ -22,7 +27,12 @@ beforeEach(() => {
     destination = {}
     createGain = fakeNode
     createOscillator = fakeNode
+    sampleRate = 8000
     createBiquadFilter = fakeNode
+    createBufferSource = fakeNode
+    createDynamicsCompressor = fakeNode
+    createStereoPanner = fakeNode
+    createBuffer = (_c: number, n: number) => ({ duration: n / 8000, getChannelData: () => new Float32Array(n) })
   })
   vi.stubGlobal('SpeechSynthesisUtterance', class { constructor(public text: string) {} })
   vi.stubGlobal('speechSynthesis', {
@@ -34,9 +44,16 @@ afterEach(() => vi.unstubAllGlobals())
 
 function player(over: Record<string, unknown> = {}) {
   return {
-    state: { throttle: 0.5, mach: 0.8, fuelKg: 3000, alphaDeg: 2, gCurrent: 1, altitudeM: 5000, vviMps: 0, onGround: false },
+    state: {
+      throttle: 0.5, mach: 0.8, fuelKg: 3000, alphaDeg: 2, gCurrent: 1, altitudeM: 5000, vviMps: 0,
+      onGround: false, iasKts: 400, gearDown: false, speedBrake: false, ejected: false,
+    },
     damage: { engineFailed: false, onFire: false },
-    spec: { mass: { fuelCapacityKg: 3000 }, maxAoADeg: 25, maxGPositive: 9, gunSpec: null },
+    spec: {
+      id: 'f16c', mass: { fuelCapacityKg: 3000 }, maxAoADeg: 25, maxGPositive: 9, gunSpec: null,
+      engine: { idleThrustN: 5000, maxThrustDryN: 76300, maxThrustWetN: 129000 },
+    },
+    getEngineThrustN: () => 40000,
     gun: { getRoundsRemaining: () => 0 },
     cmds: { flareCount: 30, chaffCount: 30 },
     radar: { getSttTargetId: () => null },
@@ -72,5 +89,16 @@ describe('combat audio', () => {
     audio.play('SHOOT')
     audio.play('SHOOT')
     expect(spoken).toEqual(['Shoot'])
+  })
+})
+
+describe('explosion audio', () => {
+  it('drops blasts beyond audible range and caps simultaneous voices', () => {
+    const audio = new AudioManager()
+    const thumps = vi.spyOn(audio as unknown as { subThump: (g: number, d: number) => void }, 'subThump')
+    audio.playExplosionAt(20000)
+    expect(thumps).not.toHaveBeenCalled()
+    for (let i = 0; i < 10; i++) audio.playExplosionAt(100)
+    expect(thumps).toHaveBeenCalledTimes(6)
   })
 })

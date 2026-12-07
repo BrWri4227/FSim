@@ -7,8 +7,11 @@ synthesized placeholders. Any missing file silently falls back to synthesis.
 
 | Filename              | What it plays                                              |
 |-----------------------|------------------------------------------------------------|
-| `engine_idle.wav`     | Jet engine at idle — looped, pitch-shifted by throttle     |
-| `engine_ab.wav`       | Afterburner roar (optional, reserved for future use)       |
+| `engine_idle.wav`     | Jet engine core — looped, pitch follows spooled RPM        |
+| `engine_ab.wav`       | Afterburner roar — looped layer, faded in with AB thrust   |
+| `engine_whine.wav`    | Turbine whine — looped, pitched per aircraft and by RPM    |
+| `explosion.wav`       | Close detonation one-shot                                  |
+| `explosion_far.wav`   | Distant detonation boom — crossfaded in past ~500 m        |
 | `engine_flameout.wav` | Engine wind-down / compressor stall one-shot               |
 | `gun_20mm.wav`        | M61A1 Vulcan burst — looped while firing (script-generated)|
 | `gun_30mm.wav`        | GSh-30 burst — looped while firing (script-generated)      |
@@ -26,9 +29,11 @@ synthesized placeholders. Any missing file silently falls back to synthesis.
 
 ## Regenerating the synthesized sounds
 
-`node scripts/generate-sounds.cjs` synthesizes any missing WAV. The four cannon
-files (`gun_20mm.wav`, `gun_30mm.wav`, `gun_20mm_tail.wav`, `gun_30mm_tail.wav`)
-are listed in that script's `REGENERATE` set, so they are rebuilt every run —
+Real recordings and their sources are listed in `CREDITS.md`.
+
+`node scripts/generate-sounds.cjs` synthesizes any missing WAV. The 30 mm cannon
+files (`gun_30mm.wav`, `gun_30mm_tail.wav`) are listed in that script's
+`REGENERATE` set, so they are rebuilt every run —
 retune via the `GUN_20MM` / `GUN_30MM` preset objects (`tailSec` / `dwellRounds`
 control the spin-down). Drop a real recording in with the same name and remove it
 from `REGENERATE` to make the recording canonical instead.
@@ -55,5 +60,10 @@ from `REGENERATE` to make the recording canonical instead.
 - WAV files at 44.1 kHz or 48 kHz work best; the Web Audio API resamples automatically.
 - Looped sounds (engine, growl, gun, rwr_lock) should loop cleanly — trim silence at start/end.
 - Mono is fine for all sounds; stereo is supported but not required.
-- The engine sound is pitch-shifted via `playbackRate` (0.85 at idle → 1.25 at afterburner),
-  so record/use the engine at a neutral mid-throttle pitch for best results.
+- The engine follows the flight model's spooled thrust, not the throttle lever, and each
+  aircraft has a profile in `src/renderer/audio/AircraftAudio.ts` (`ENGINE_SOUND_PROFILES`):
+  pitch, single/twin, turbine whine and afterburner weight. Retune per type there.
+- Core loop `playbackRate` is `pitch × (0.8 idle → 1.2 military)`, so record/use the engine
+  at a neutral mid-throttle pitch for best results. Twin-engine types play two detuned copies.
+- Wind rush, high-alpha buffet and the afterburner light-off thump are synthesized; no files needed.
+- Explosions are attenuated, low-passed and delayed (speed of sound, capped at 2.5 s) by distance.

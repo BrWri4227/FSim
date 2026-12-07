@@ -1,4 +1,5 @@
 import type { AircraftSpec } from '../../types/aircraft'
+import { buildAeroTables, type AeroShape } from './dragModel'
 import { GSH301 } from '../weapons/gsh301'
 import { SU27_HARDPOINTS } from '../hardpoints/su27_hardpoints'
 
@@ -16,17 +17,11 @@ const CL: number[][] = [
   [ 1.26, 1.21, 1.21, 1.16, 1.07, 0.95, 0.84],
   [ 1.04, 1.00, 0.98, 0.94, 0.88, 0.79, 0.68],
 ]
-const CD: number[][] = [
-  [0.046,0.044,0.042,0.056,0.070,0.065,0.060],
-  [0.022,0.020,0.019,0.027,0.035,0.033,0.030],
-  [0.016,0.016,0.016,0.022,0.028,0.025,0.022],
-  [0.024,0.024,0.026,0.035,0.041,0.037,0.033],
-  [0.049,0.050,0.052,0.063,0.075,0.070,0.062],
-  [0.094,0.096,0.099,0.113,0.128,0.120,0.107],
-  [0.170,0.172,0.175,0.199,0.218,0.205,0.185],
-  [0.272,0.274,0.278,0.316,0.346,0.316,0.286],
-  [0.392,0.394,0.402,0.452,0.492,0.452,0.412],
-]
+// Drag is built from the lift table (see dragModel.ts).
+const DRAG: AeroShape = {
+  cd0: 0.0190, peakRatio: 2.5, m2Ratio: 1.80, oswald: 0.82,
+  clMax: 1.75, alphaClMaxDeg: 30, cmScale: 0.5,
+}
 const Cm: number[][] = [
   [ 0.03, 0.03, 0.03, 0.04, 0.04, 0.03, 0.02],
   [ 0.01, 0.01, 0.01, 0.02, 0.02, 0.01, 0.01],
@@ -44,8 +39,7 @@ export const SU27: AircraftSpec = {
   displayName: 'Su-27 Flanker-B',
   nation: 'RUS',
   aero: {
-    alphaBreakpointsDeg: ALPHA, machBreakpoints: MACH,
-    CL, CD, Cm,
+    ...buildAeroTables({ alpha: ALPHA, mach: MACH, CL, Cm }, DRAG, 14.7, 62.0),
     CYbeta: -0.76, Clbeta: -0.07, Cnbeta: 0.13,
     Clp: -0.38, Cmq: -7.2, Cnr: -0.16,
   },
@@ -64,11 +58,12 @@ export const SU27: AircraftSpec = {
     spoolTimeSec: 3.5,
     sfcDry: 1.85e-5, sfcWet: 4.0e-5,
     afterburnerThrottleMin: 0.75,
+    inletMaxMach: 2.3,
   },
   mass: {
     emptyMassKg: 16380, fuelCapacityKg: 9400,
     wingAreaM2: 62.0, wingspanM: 14.7, macM: 4.7,
-    IxxKgM2: 24000, IyyKgM2: 180000, IzzKgM2: 200000, IxzKgM2: 2000,
+    IxxKgM2: 65600, IyyKgM2: 328800, IzzKgM2: 410800, IxzKgM2: 5600,
   },
   hardpoints: SU27_HARDPOINTS,
   maxAoADeg: 30, maxGPositive: 9.0, maxGNegative: -3.0,

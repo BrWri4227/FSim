@@ -13,7 +13,7 @@ import { nedToThree, nedQuatToThree, makeStateVec, quatFromEulerZYX, clamp, MESH
 import { applyHit, computeFlightPenalties, overallDamage } from '../systems/DamageModel'
 import { ThrusterEffect } from '../scene/ThrusterEffect'
 import { ContrailEffect } from '../scene/ContrailEffect'
-import { applyFCSLimits } from '../avionics/FCS'
+import { applyFCSLimits, createFCSMemory } from '../avionics/FCS'
 import { terrainGradient, terrainImpactSpeedMS, isLethalGroundContact } from '../physics/GroundImpact'
 
 /** Water-clamped surface elevation by north/east, for the contact gradient. */
@@ -52,7 +52,14 @@ export class Aircraft {
   private storeMeshes = new Map<string, THREE.Group>()  // hardpointId → store mesh
   private gearAnimT = 0   // 0 = retracted, 1 = deployed
   private shapedAxes = { pitch: 0, roll: 0, yaw: 0 }
+  /** G-limiter integrator state (see FCSMemory). */
+  private readonly fcsMemory = createFCSMemory()
   private engine: EngineDynamicsState = { thrustN: 5000, abLightOffSec: 0 }
+
+  /** Spooled engine thrust (N, before altitude lapse) — what the engine is actually doing, for audio. */
+  getEngineThrustN(): number {
+    return this.engine.thrustN
+  }
 
   constructor(spec: AircraftSpec, stores: LoadedStore[], scene: THREE.Scene, entityId?: string) {
     this.entityId = entityId ?? `aircraft_${++_entityCounter}`
@@ -132,7 +139,7 @@ export class Aircraft {
     const speedBrakeDrag = this.state.speedBrake ? 0.12 : 0
     // Flap lift / drag / pitching-moment increments, with airspeed blow-back.
     const { flapCL, flapCD, flapCm } = computeFlapAero(this.state.flaps, this.state.iasKts)
-    const limitedControls = applyFCSLimits(controls, this.state, this.spec)
+    const limitedControls = applyFCSLimits(controls, this.state, this.spec, this.fcsMemory, dt)
     const fcsControls = this.shapeFlightControls(limitedControls, dt)
     const groundClearM = getGroundClearance(this.spec.id, this.state.gearDown)
     const terrainElevM = getTerrainHeightAtNED(this.state.positionNED)
@@ -274,7 +281,7 @@ export class Aircraft {
     const sfc  = isAB ? this.spec.engine.sfcWet : this.spec.engine.sfcDry
     const actualThrustN = computeActualThrustN(
       this.spec, controls.throttle, this.state.altitudeM, penalties.thrustMultiplier,
-      this.state.fuelKg, commandedThrust,
+      this.state.fuelKg, commandedThrust, this.state.mach,
     )
     const burn = sfc * actualThrustN * dt * penalties.fuelLeakMultiplier
     this.state.fuelKg = Math.max(0, this.state.fuelKg - burn)

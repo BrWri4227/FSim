@@ -530,8 +530,10 @@ const GENERATORS = {
 
 // Files whose canonical source is this script — always regenerated, even if a
 // WAV already exists. (The default behaviour keeps hand-dropped recordings.)
+// gun_20mm / gun_20mm_tail are now field recordings (see public/sounds/CREDITS.md),
+// so they are no longer rebuilt here.
 const REGENERATE = new Set([
-  'gun_20mm.wav', 'gun_30mm.wav', 'gun_20mm_tail.wav', 'gun_30mm_tail.wav',
+  'gun_30mm.wav', 'gun_30mm_tail.wav',
 ])
 
 console.log('\nFSim sound generator')

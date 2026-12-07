@@ -1,5 +1,5 @@
 import type { ControlInputs, AircraftSpec, AircraftState } from '../types/aircraft'
-import { clamp, lerp } from '../utils/MathUtils'
+import { clamp, lerp, DEG2RAD } from '../utils/MathUtils'
 
 /**
  * Flight Control System — "carefree handling" AoA/G limiter.
@@ -12,10 +12,34 @@ import { clamp, lerp } from '../utils/MathUtils'
  * Pitch authority is never fully zeroed — the stick always does something — with
  * a hard backstop only far past the gate to keep departures recoverable.
  */
+const G_LEAD_WEIGHT = 0.25
+/** Stateless fallback ramp width (G) when no limiter memory is supplied. */
+const G_SOFT_BAND = 1.5
+/** Integral limiter rate: d(ln scale)/dt per G of error (τ ≈ 1/(rate·G) ≈ 0.06 s at 9 G). */
+const G_LIMIT_RATE = 2.0
+/** Instant backstop above the limit: stick cut by 1 per this many G of predicted overshoot. */
+const G_OVERSHOOT_BAND = 1.0
+
+/**
+ * Per-aircraft limiter memory. With it the G limiter is an integral loop that
+ * settles exactly on the placard G; a purely proportional limiter either stops a
+ * couple of G short or, with a narrow band, hunts ±1 G at high q-bar where a
+ * few percent of stick is worth several G.
+ */
+export interface FCSMemory {
+  gScale: number
+}
+
+export function createFCSMemory(): FCSMemory {
+  return { gScale: 1 }
+}
+
 export function applyFCSLimits(
   controls: ControlInputs,
   state: AircraftState,
   spec: AircraftSpec,
+  memory?: FCSMemory,
+  dt = 0,
 ): ControlInputs {
   let pitch = controls.pitch
   let roll = controls.roll
@@ -43,12 +67,36 @@ export function applyFCSLimits(
     if (alphaAbs > aoaCeilingDeg + 15) pitch *= 0.05
   }
 
-  // G limiter: soft ramp over a 2.5 G margin, floored so it never fully cuts.
-  const gUpperMargin = spec.maxGPositive - state.gCurrent
-  if (gUpperMargin < 2.5 && controls.pitch > 0) {
-    pitch *= clamp(gUpperMargin / 2.5, 0.1, 1.0)
+  // G limiter (positive side): integral loop when limiter memory is supplied,
+  // otherwise a soft ramp over a 1.5 G margin, floored so it never fully cuts.
+  // Real G-command laws limit the G the jet is *heading toward*, not the G it is
+  // at: pitch rate leads load factor, and in a steady pull n ≈ V·q/g. Limiting on
+  // that lead stops a hard pull at high q-bar overshooting to 11–12 G before the
+  // limiter catches up, so the soft band can be narrower and the jet gets close
+  // to its placard G instead of settling a couple of G short.
+  const [vn, ve, vd] = state.velocityNED
+  const speedMS = Math.sqrt(vn * vn + ve * ve + vd * vd)
+  const gravityN = Math.cos(state.pitchDeg * DEG2RAD) * Math.cos(state.rollDeg * DEG2RAD)
+  const gLead = speedMS * state.angularRateBody[1] / 9.80665 + gravityN
+  // Partial lead only: in a long pull the AoA keeps creeping up as speed bleeds,
+  // so V·q/g reads ~0.5–1 G high and a full lead would stop the jet short.
+  const gPred = state.gCurrent + G_LEAD_WEIGHT * (gLead - state.gCurrent)
+  const gUpperMargin = spec.maxGPositive - Math.max(state.gCurrent, gPred)
+  if (memory && dt > 0) {
+    if (controls.pitch > 0) {
+      memory.gScale = clamp(memory.gScale * Math.exp(G_LIMIT_RATE * gUpperMargin * dt), 0.03, 1)
+      // Fast backstop for the first instants of a yank, before the integrator
+      // has wound down: only bites on predicted overshoot, so it doesn't fight
+      // the integrator at equilibrium.
+      const overshootCut = clamp(1 + gUpperMargin / G_OVERSHOOT_BAND, 0.1, 1)
+      pitch *= memory.gScale * overshootCut
+    } else {
+      memory.gScale = 1
+    }
+  } else if (gUpperMargin < G_SOFT_BAND && controls.pitch > 0) {
+    pitch *= clamp(gUpperMargin / G_SOFT_BAND, 0.1, 1.0)
   }
-  const gLowerMargin = state.gCurrent - spec.maxGNegative
+  const gLowerMargin = Math.min(state.gCurrent, gPred) - spec.maxGNegative
   if (gLowerMargin < 2.0 && controls.pitch < 0) {
     pitch *= clamp(gLowerMargin / 2.0, 0.1, 1.0)
   }

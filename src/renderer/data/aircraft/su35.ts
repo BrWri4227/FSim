@@ -1,4 +1,5 @@
 import type { AircraftSpec } from '../../types/aircraft'
+import { buildAeroTables, type AeroShape } from './dragModel'
 import { GSH301 } from '../weapons/gsh301'
 import { SU35_HARDPOINTS } from '../hardpoints/su35_hardpoints'
 
@@ -16,17 +17,11 @@ const CL: number[][] = [
   [ 1.28, 1.23, 1.23, 1.18, 1.09, 0.97, 0.86],
   [ 1.06, 1.02, 1.00, 0.96, 0.90, 0.81, 0.70],
 ]
-const CD: number[][] = [
-  [0.044,0.042,0.040,0.054,0.068,0.063,0.058],
-  [0.021,0.019,0.018,0.026,0.034,0.032,0.029],
-  [0.015,0.015,0.015,0.021,0.027,0.024,0.021],
-  [0.023,0.023,0.025,0.034,0.040,0.036,0.032],
-  [0.047,0.049,0.050,0.061,0.073,0.068,0.060],
-  [0.092,0.094,0.097,0.112,0.126,0.118,0.105],
-  [0.167,0.169,0.173,0.196,0.215,0.202,0.182],
-  [0.268,0.270,0.274,0.312,0.342,0.312,0.282],
-  [0.388,0.390,0.398,0.448,0.488,0.448,0.408],
-]
+// Drag is built from the lift table (see dragModel.ts).
+const DRAG: AeroShape = {
+  cd0: 0.0190, peakRatio: 2.6, m2Ratio: 1.80, oswald: 0.82,
+  clMax: 1.75, alphaClMaxDeg: 30, cmScale: 0.5,
+}
 const Cm: number[][] = [
   [ 0.03, 0.03, 0.03, 0.04, 0.04, 0.03, 0.02],
   [ 0.01, 0.01, 0.01, 0.02, 0.02, 0.01, 0.01],
@@ -44,8 +39,7 @@ export const SU35: AircraftSpec = {
   displayName: 'Su-35S Flanker-E',
   nation: 'RUS',
   aero: {
-    alphaBreakpointsDeg: ALPHA, machBreakpoints: MACH,
-    CL, CD, Cm,
+    ...buildAeroTables({ alpha: ALPHA, mach: MACH, CL, Cm }, DRAG, 14.75, 62.0),
     CYbeta: -0.78, Clbeta: -0.08, Cnbeta: 0.14,
     Clp: -0.37, Cmq: -7.0, Cnr: -0.17,
   },
@@ -64,11 +58,12 @@ export const SU35: AircraftSpec = {
     spoolTimeSec: 3.0,
     sfcDry: 1.75e-5, sfcWet: 3.9e-5,
     afterburnerThrottleMin: 0.75,
+    inletMaxMach: 2.2,
   },
   mass: {
     emptyMassKg: 18400, fuelCapacityKg: 11500,
     wingAreaM2: 62.0, wingspanM: 14.75, macM: 4.7,
-    IxxKgM2: 25000, IyyKgM2: 190000, IzzKgM2: 212000, IxzKgM2: 2100,
+    IxxKgM2: 75700, IyyKgM2: 375300, IzzKgM2: 469700, IxzKgM2: 6400,
   },
   hardpoints: SU35_HARDPOINTS,
   maxAoADeg: 30, maxGPositive: 9.0, maxGNegative: -3.0,
