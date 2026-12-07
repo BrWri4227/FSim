@@ -101,6 +101,12 @@ export interface MissileState {
    */
   decoy?: MissileDecoy
   decoyRemainSec?: number
+  /**
+   * Flares this seeker has already rolled against, so each one gets a single
+   * chance. Keyed by object identity: a remote player's flares are re-created
+   * on each countermeasure snapshot, so they can earn a fresh roll then.
+   */
+  rolledFlares?: WeakSet<object>
 }
 
 export interface MissileDecoy {

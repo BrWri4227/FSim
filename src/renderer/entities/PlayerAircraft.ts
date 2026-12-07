@@ -10,7 +10,7 @@ import { MissileSystem } from '../weapons/MissileSystem'
 import { BombSystem, BOMB_SPECS } from '../weapons/BombSystem'
 import { Radar } from '../avionics/Radar'
 import { RWR } from '../avionics/RWR'
-import { CMDS } from '../avionics/CMDS'
+import { CMDS, flarePairSpawns } from '../avionics/CMDS'
 import { CMDSProgrammer } from '../avionics/CMDSProgrammer'
 import { HMS } from '../avionics/HMS'
 import { GPWS } from '../avionics/GPWS'
@@ -18,16 +18,11 @@ import { TargetingPod } from '../avionics/TargetingPod'
 import { GLOCModel } from '../physics/GLOCModel'
 import type { RWRState } from '../types/radar'
 import type { HMSState } from '../types/ir'
-import type { Vec3 } from '../types/common'
 import { defaultDamageState, type DamageZone } from '../types/damage'
 import { getMissileSpec, getStoreDragPenalty, LAUNCHER_DATALINK_MISSILES } from '../data/weapons/catalog'
 import { quatRotateVec, clamp } from '../utils/MathUtils'
 
 export class PlayerAircraft extends Aircraft {
-  private static readonly FLARE_DISPENSER_BODY_X_M = -2.8
-  private static readonly FLARE_DISPENSER_BODY_Z_M = 0.85
-  private static readonly FLARE_PAIR_SPACING_M = 0.7
-  private static readonly FLARE_EJECTION_SPEED_MPS = 35
 
   readonly gun: GunSystem
   readonly gunSight = new GunSight()
@@ -217,7 +212,7 @@ export class PlayerAircraft extends Aircraft {
     if (controls.cmdsCycleProgram) this.cmdsProgrammer.cycleProgram()
     if (controls.cmdsCycleMode) this.cmdsProgrammer.cycleMode()
     const release = this.cmdsProgrammer.update(dt, { flare: controls.dispenseFlare, chaff: controls.dispenseChaff })
-    if (release.flare && !this.cmds.releaseFlarePair(this.flarePairSpawns())) this.cmdsProgrammer.stopFlares()
+    if (release.flare && !this.cmds.releaseFlarePair(flarePairSpawns(this.state))) this.cmdsProgrammer.stopFlares()
     if (release.chaff && !this.cmds.releaseChaff(this.state.positionNED, this.state.velocityNED)) {
       this.cmdsProgrammer.stopChaff()
     }
@@ -449,34 +444,6 @@ export class PlayerAircraft extends Aircraft {
     this.gun.refill()
     this.cmds.reloadCountermeasures()
     this.cmdsProgrammer.reset()
-  }
-
-  /**
-   * Spawn points and velocities for one flare pair: one from each side of the
-   * rear fuselage, ejected 120° apart so the pair separates from the jet.
-   */
-  private flarePairSpawns(): { positionNED: Vec3; velocityNED: Vec3 }[] {
-    const halfSpacing = PlayerAircraft.FLARE_PAIR_SPACING_M * 0.5
-    const q = this.state.attitudeQuat
-    const pos = this.state.positionNED
-    const vel = this.state.velocityNED
-    const ejectSpeed = PlayerAircraft.FLARE_EJECTION_SPEED_MPS
-    return [-1, 1].map(side => {
-      const offset = quatRotateVec(q, [
-        PlayerAircraft.FLARE_DISPENSER_BODY_X_M,
-        side * halfSpacing,
-        PlayerAircraft.FLARE_DISPENSER_BODY_Z_M,
-      ])
-      const eject = quatRotateVec(q, [-0.5, side * 0.8660254, 0])
-      return {
-        positionNED: [pos[0] + offset[0], pos[1] + offset[1], pos[2] + offset[2]] as Vec3,
-        velocityNED: [
-          vel[0] + eject[0] * ejectSpeed,
-          vel[1] + eject[1] * ejectSpeed,
-          vel[2] + eject[2] * ejectSpeed,
-        ] as Vec3,
-      }
-    })
   }
 
   /** Debug helper: append AGM-65 ×2 and Mk-82 ×4 to the loadout on A/G-capable hardpoints. */

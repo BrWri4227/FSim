@@ -5,7 +5,7 @@ import type { DamageZone } from '../types/damage'
 import type { Aircraft } from '../entities/Aircraft'
 import type { GroundTarget } from '../entities/GroundTarget'
 import { guideMissile, guideMissileCoast, checkIRSeekerLock } from './MissileGuidance'
-import { checkARHLock, targetRadialSpeedMS } from './ActiveRadarSeeker'
+import { checkARHLock, targetRadialSpeedMS, targetRcsM2 } from './ActiveRadarSeeker'
 import { evaluateFlareSeduction, selectBestFlare, computeHeatSignatureKW, irradiance, flareAspectEffectiveness } from './IRSeeker'
 import { advanceFlare, advanceChaff } from '../avionics/CMDS'
 import { checkProximityFuse, computeLethality, hitZoneFromMissileApproach } from './Warhead'
@@ -33,6 +33,14 @@ const G0 = 9.80665
  */
 const FLARE_SEDUCTION_HOLD_SEC = 1.8
 const CHAFF_SEDUCTION_HOLD_SEC = 2.5
+
+/**
+ * How close a chaff cloud must be to the target for a radar seeker to confuse
+ * the two — roughly one range/angle resolution cell at terminal range. A cloud
+ * dispensed at the jet's speed stays inside this for ~1.5 s before the
+ * aircraft outruns it, which is why chaff has to be dispensed in rhythm.
+ */
+export const CHAFF_RESOLUTION_CELL_M = 200
 
 interface CountermeasureProvider {
   cmds?: {
@@ -348,7 +356,13 @@ export class MissileSystem {
             // gimbal cone — rewards the player for dragging a flare into the FOV.
             const missileVelUnit = v3norm(m.velocityNED) as [number, number, number]
             const bestFlare = selectBestFlare(m.positionNED, missileVelUnit, seeker.gimbalLimitDeg, flares)
-            if (bestFlare && Math.random() < Math.min(1, dt * 4)) {
+            // One roll per flare per missile, so `flareRejectionCapability`
+            // is the chance a single flare fails. It used to be re-rolled about
+            // four times a second for as long as any flare was in view, which
+            // compounded an AIM-9X's 0.82 into ~55% seduced per second.
+            const rolled = (m.rolledFlares ??= new WeakSet<object>())
+            const seekerFree = (m.decoyRemainSec ?? 0) <= 0
+            if (bestFlare && seekerFree && !rolled.has(bestFlare)) {
               // Use instantaneous aspect-aware heat so tail-on / AB state matters
               const seekerToTarget: [number, number, number] = [
                 tPos[0] - m.positionNED[0],
@@ -360,8 +374,13 @@ export class MissileSystem {
               const targetIrr = irradiance(Math.max(1, instantHeatKW), m.positionNED, tPos)
               const flareIrr = irradiance(bestFlare.heatSignatureKW, m.positionNED, bestFlare.positionNED)
               const aspectEff = flareAspectEffectiveness(target.state, seekerToTarget)
-              if (evaluateFlareSeduction(seeker, targetIrr, flareIrr, aspectEff)) {
-                this.commitToDecoy(m, 'FLARE', bestFlare, FLARE_SEDUCTION_HOLD_SEC)
+              // A flare not yet outshining the target is not spent: it may
+              // still fall back into a brighter position against a tail chase.
+              if (flareIrr >= targetIrr) {
+                rolled.add(bestFlare)
+                if (evaluateFlareSeduction(seeker, targetIrr, flareIrr, aspectEff)) {
+                  this.commitToDecoy(m, 'FLARE', bestFlare, FLARE_SEDUCTION_HOLD_SEC)
+                }
               }
             }
           }
@@ -445,17 +464,24 @@ export class MissileSystem {
           if (m.guidanceMode === 'ACTIVE') {
             const chaffClouds = targetWithCMDS?.cmds?.getActiveChaffClouds?.() ?? []
             if (chaffClouds.length > 0) {
-              // Use squared distance to find nearest chaff cloud — avoids sqrt per comparison
+              // Only a cloud still inside the seeker's resolution cell around
+              // the target can be mistaken for it. This used to take the cloud
+              // nearest the *missile* at any distance, so a stale cloud a
+              // kilometre behind the jet could still pull the shot off.
               let nearestChaff: (typeof chaffClouds[number]) | null = null
-              let nearestChaffDist2 = Infinity
+              let nearestChaffDist2 = CHAFF_RESOLUTION_CELL_M * CHAFF_RESOLUTION_CELL_M
               for (const chaff of chaffClouds) {
-                const dx = m.positionNED[0] - chaff.positionNED[0]
-                const dy = m.positionNED[1] - chaff.positionNED[1]
-                const dz = m.positionNED[2] - chaff.positionNED[2]
+                const dx = tPos[0] - chaff.positionNED[0]
+                const dy = tPos[1] - chaff.positionNED[1]
+                const dz = tPos[2] - chaff.positionNED[2]
                 const d2 = dx*dx + dy*dy + dz*dz
                 if (d2 < nearestChaffDist2) { nearestChaffDist2 = d2; nearestChaff = chaff }
               }
-              if (nearestChaff && nearestChaff.rcsM2 > 2.0) {
+              // The cloud has to out-return the target as the seeker sees it,
+              // so a fresh bundle beats a fighter but a dispersing one does
+              // not, and a large-RCS jet needs fresher chaff than a stealthy one.
+              const targetRcs = targetRcsM2(target.spec, m.positionNED, target.state)
+              if (nearestChaff && nearestChaff.rcsM2 > targetRcs) {
                 // Beam-aspect factor: the notch manoeuvre drives the target's own
                 // radial velocity toward zero, at which point its return sits in
                 // the same Doppler bin as the chaff and the seeker cannot tell

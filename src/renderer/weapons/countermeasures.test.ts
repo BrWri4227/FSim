@@ -1,6 +1,8 @@
-import { describe, expect, it } from 'vitest'
+import { afterEach, describe, expect, it, vi } from 'vitest'
 import * as THREE from 'three'
-import { MissileSystem } from './MissileSystem'
+import { MissileSystem, CHAFF_RESOLUTION_CELL_M } from './MissileSystem'
+import { AIAircraft } from '../ai/AIAircraft'
+import { neutralControls } from '../input/neutralControls'
 import { PlayerAircraft } from '../entities/PlayerAircraft'
 import { F16C } from '../data/aircraft/f16c'
 import { overallDamage } from '../systems/DamageModel'
@@ -140,26 +142,102 @@ describe('countermeasure effectiveness', () => {
 
   it('defeats an IR missile with flares alone', () => {
     // Flares are the primary IR defence; they must work without also requiring
-    // a perfect manoeuvre. From behind they are at their best (~0.5 measured).
-    expect(hitRate('r73', 'flares', WVR_TAIL_M, 60, true)).toBeLessThan(0.7)
-    expect(hitRate('aim9x', 'flares', WVR_TAIL_M, 60, true)).toBeLessThan(0.75)
+    // a perfect manoeuvre. From behind they are at their best: ~0.46 measured
+    // against an R-73 and ~0.72 against the far more flare-resistant AIM-9X.
+    expect(hitRate('r73', 'flares', WVR_TAIL_M, 80, true)).toBeLessThan(0.65)
+    expect(hitRate('aim9x', 'flares', WVR_TAIL_M, 80, true)).toBeLessThan(0.87)
   })
 
   it('still lets flares help against a head-on IR shot', () => {
     // Head-on the flares separate from the target too fast to hold the seeker
-    // (see flareAspectEffectiveness), so they help less — ~0.6–0.7 measured
-    // against 1.0 undefended — but they must not become worthless.
-    expect(hitRate('r73', 'flares', WVR_M, 60)).toBeLessThan(0.88)
-    expect(hitRate('aim9x', 'flares', WVR_M, 60)).toBeLessThan(0.9)
+    // (see flareAspectEffectiveness), so they help less — ~0.73 measured for
+    // an R-73 against 1.0 undefended — but they must not become worthless.
+    expect(hitRate('r73', 'flares', WVR_M, 80)).toBeLessThan(0.9)
   })
 
   it('makes a better seeker harder to decoy', () => {
-    // AIM-9X flare rejection is 0.82 against the R-73's 0.74, and the AIM-120B
-    // resists ECCM at 0.55 against the R-77's 0.40. Those numbers should show up
-    // as a survivability difference rather than being inert data.
-    const r73 = hitRate('r73', 'flares', WVR_M, 80)
-    const aim9x = hitRate('aim9x', 'flares', WVR_M, 80)
-    expect(aim9x).toBeGreaterThan(r73 - 0.15)
+    // AIM-9X flare rejection is 0.82 against the R-73's 0.74. With one roll
+    // per flare that gap shows up as a real survivability difference (~0.72
+    // vs ~0.46 hit rate from behind). It used to be swamped by re-rolling the
+    // same flares four times a second, which fooled both seekers alike.
+    const r73 = hitRate('r73', 'flares', WVR_TAIL_M, 80, true)
+    const aim9x = hitRate('aim9x', 'flares', WVR_TAIL_M, 80, true)
+    expect(aim9x).toBeGreaterThan(r73)
+  })
+})
+
+describe('countermeasure balance', () => {
+  /** A head-on shot from `rangeM`, stepped until the missile is clear of launch. */
+  function setup(weaponId: string, rangeM: number): { sys: MissileSystem; target: PlayerAircraft; shooter: AircraftState; step: () => void } {
+    const scene = new THREE.Scene()
+    const target = new PlayerAircraft(F16C, [], scene, true, false)
+    target.state.positionNED = [0, 0, -6000]
+    target.state.velocityNED = [250, 0, 0]
+    target.state.attitudeQuat = [1, 0, 0, 0]
+    const sys = new MissileSystem(scene)
+    const shooter: AircraftState = { ...target.state, positionNED: [rangeM, 0, -6000], velocityNED: [-250, 0, 0], attitudeQuat: [0, 0, 0, 1] }
+    sys.launch(weaponId, shooter, 'player', 'bandit',
+      [...target.state.positionNED] as [number, number, number],
+      [...target.state.velocityNED] as [number, number, number])
+    const step = (): void => {
+      target.state.positionNED = [target.state.positionNED[0] + 250 / 60, 0, -6000]
+      sys.update(1 / 60, shooter, [], target as never,
+        [...target.state.positionNED] as [number, number, number],
+        [...target.state.velocityNED] as [number, number, number], [], 'player')
+    }
+    for (let i = 0; i < 30; i++) step()
+    return { sys, target, shooter, step }
+  }
+
+  afterEach(() => vi.restoreAllMocks())
+
+  it('gives each flare one roll per missile', () => {
+    const { sys, target, step } = setup('r73', 4000)
+    // A bright flare right on the target, seen by a seeker that never rejects
+    // when the dice say so — first roll fails, every later roll would succeed.
+    target.cmds.flares.push({
+      positionNED: [...target.state.positionNED] as [number, number, number],
+      velocityNED: [...target.state.velocityNED] as [number, number, number],
+      heatSignatureKW: FLARE_PEAK_HEAT_KW, ageSec: 0,
+    })
+    const rnd = vi.spyOn(Math, 'random').mockReturnValue(0.999)
+    step()
+    rnd.mockReturnValue(0)
+    for (let i = 0; i < 30; i++) step()
+    const m = sys.getMissiles()[0]!
+    expect(m.rolledFlares?.has(target.cmds.flares[0]!)).toBe(true)
+    expect(m.decoy).toBeUndefined()
+  })
+
+  it('ignores chaff that has fallen outside the resolution cell around the target', () => {
+    const near = setup('r77', 2500)
+    const far = setup('r77', 2500)
+    vi.spyOn(Math, 'random').mockReturnValue(0)
+    const cloud = (offsetM: number) => ({
+      positionNED: [near.target.state.positionNED[0] - offsetM, 0, -6000] as [number, number, number],
+      velocityNED: [0, 0, 0] as [number, number, number],
+      rcsM2: 25, ageSec: 0,
+    })
+    near.target.cmds.chaffClouds.push(cloud(50))
+    far.target.cmds.chaffClouds.push(cloud(CHAFF_RESOLUTION_CELL_M + 800))
+    let nearSeduced = false, farSeduced = false
+    for (let i = 0; i < 60; i++) {
+      near.step(); far.step()
+      if (near.sys.getMissiles()[0]?.decoy?.kind === 'CHAFF') nearSeduced = true
+      if (far.sys.getMissiles()[0]?.decoy) farSeduced = true
+    }
+    expect(nearSeduced).toBe(true)
+    expect(farSeduced).toBe(false)
+  })
+
+  it('lets the AI dispense ejected flare pairs like the player', () => {
+    const ai = new AIAircraft(F16C, [], new THREE.Scene(), 'FOLLOW_BEHIND', [0, 0, -6000], [250, 0, 0])
+    const start = ai.cmds.flareCount
+    ai.update(neutralControls({ dispenseFlare: true, throttle: 1 }), 1 / 60)
+    expect(start - ai.cmds.flareCount).toBe(2)
+    const [a, b] = ai.cmds.flares
+    // The pair separates sideways, not stacked at one point.
+    expect(Math.abs(a!.velocityNED[1] - b!.velocityNED[1])).toBeGreaterThan(40)
   })
 })
 
