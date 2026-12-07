@@ -28,11 +28,17 @@ const G_OVERSHOOT_BAND = 1.0
  */
 export interface FCSMemory {
   gScale: number
+  /** Last tick's AoA (deg) and filtered AoA rate (deg/s) for the limiter's lead. */
+  prevAlphaDeg: number | null
+  alphaRateDegS: number
 }
 
 export function createFCSMemory(): FCSMemory {
-  return { gScale: 1 }
+  return { gScale: 1, prevAlphaDeg: null, alphaRateDegS: 0 }
 }
+
+/** AoA limiter lead time (s): limit on where AoA will be, not where it is. */
+const AOA_LEAD_SEC = 0.18
 
 export function applyFCSLimits(
   controls: ControlInputs,
@@ -56,9 +62,22 @@ export function applyFCSLimits(
   const postStallGateDeg = Math.min(72, spec.maxAoADeg * 2.3)
   const aoaCeilingDeg = lerp(spec.maxAoADeg, postStallGateDeg, lowSpeedFrac)
 
+  // AoA rate, low-passed. Limiting on current AoA alone let the jet overshoot
+  // the ceiling, the stick got cut, AoA fell back and the stick returned — a
+  // visible pitch bob in every hard pull. A short lead brakes the pull early.
+  let alphaLead = 0
+  if (memory && dt > 0) {
+    if (memory.prevAlphaDeg !== null) {
+      const raw = (state.alphaDeg - memory.prevAlphaDeg) / dt
+      memory.alphaRateDegS += (raw - memory.alphaRateDegS) * (1 - Math.exp(-dt / 0.05))
+    }
+    memory.prevAlphaDeg = state.alphaDeg
+    alphaLead = Math.max(0, memory.alphaRateDegS * alphaSign) * AOA_LEAD_SEC
+  }
+
   if (alphaIncreasing) {
     const softBandDeg = 6.0
-    const margin = aoaCeilingDeg - alphaAbs
+    const margin = aoaCeilingDeg - (alphaAbs + alphaLead)
     if (margin < softBandDeg) {
       // Floor at 0.15 — never a dead stick.
       pitch *= clamp(margin / softBandDeg, 0.15, 1)

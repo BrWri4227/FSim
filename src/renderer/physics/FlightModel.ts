@@ -48,6 +48,35 @@ export function pitchStickToElevator(spec: AircraftSpec, stick: number): number 
   return lin * stick + (1 - lin) * stick * stick * stick
 }
 
+/**
+ * Fly-by-wire stability augmentation evaluated inside the derivative, so the
+ * feedback sees the state at every RK4 stage and adds no frame of lag (a
+ * per-frame controller with lag is what made the old auto-rudder hunt).
+ */
+export interface ControlLaws {
+  /** Yaw damper: rudder opposes yaw rate in excess of the coordinated rate. */
+  yawDamper: boolean
+  /** Turn coordinator gain 0..1: rudder drives sideslip to zero. */
+  turnCoordination: number
+  /** Short-period damper: elevator opposes alpha rate (not steady pitch rate). */
+  pitchDamper: boolean
+  /**
+   * Roll-rate hold: with the roll stick centred the ailerons stop the roll, so
+   * the bank stays where the pilot left it instead of coasting on.
+   */
+  rollDamper?: boolean
+}
+
+/** Roll damper gain, non-dimensional: aileron rad per unit p̂ (= p·b/2V). */
+const ROLL_DAMPER_GAIN = 6
+
+/** Yaw damper gain, non-dimensional: rudder rad per unit r̂ (= r·b/2V) of error. */
+const YAW_DAMPER_GAIN = 60
+/** Turn coordinator gain: rudder rad per rad of sideslip. */
+const TURN_COORD_GAIN = 1.1
+/** Pitch damper gain, non-dimensional: elevator rad per unit q̂ (= q·c/2V) of alpha-rate. */
+const PITCH_DAMPER_GAIN = 28
+
 // ─── Core derivative (writes into pre-allocated out buffer) ──────────────────
 
 function computeDerivativeInto(
@@ -65,7 +94,8 @@ function computeDerivativeInto(
   actualThrustN: number,
   fuelKg: number,
   minAltM: number,
-  out: number[]
+  out: number[],
+  laws?: ControlLaws,
 ): void {
   const kin = computeFlightKinematics(sv)
   const { vx, vy, vz, qw, qx, qy, qz, atm, mach, vt, alphaDeg, betaDeg } = kin
@@ -82,35 +112,76 @@ function computeDerivativeInto(
   // Raw stick (before gearing) drives the FBW pitch assist and thrust vectoring.
   const pitchStickFrac = -controls.pitch * penalties.pitchAuthorityMultiplier
   const rollRadCmd  =  controls.roll  * maxRollRad  * penalties.rollAuthorityMultiplier
-  const yawRadCmd   =  controls.yaw   * maxYawRad
+  // Rudder sign: CNdr < 0 (standard convention, +δr = trailing edge left = nose
+  // left), so right pedal (+yaw) is a negative deflection.
+  const yawRadCmd   = -controls.yaw   * maxYawRad
 
-  // Beta stabilization: suppress dutch-roll in straight-and-level flight.
-  // Gated by lateral stick input AND bank angle so it does not fight maneuvering turns.
-  const betaRad = betaDeg * DEG2RAD
-  const lateralInput = Math.max(Math.abs(controls.roll), Math.abs(controls.yaw))
-  const bankRad = Math.atan2(2*(qw*qx + qy*qz), 1 - 2*(qx*qx + qy*qy))
-  const bankFrac = clamp(Math.abs(bankRad) / (25 * DEG2RAD), 0, 1)
-  const stabilityAssist = (1 - clamp(lateralInput / 0.55, 0, 1)) * (1 - bankFrac)
+  // Gravity in body frame — specialized conjugate-rotate for gNED=[0,0,G0] (no allocations)
+  const gBody_x = 2 * G0 * (qz * qx - qw * qy)
+  const gBody_y = 2 * G0 * (qw * qx + qz * qy)
+  const gBody_z =     G0 * (1 - 2 * (qx * qx + qy * qy))
 
-  // No explicit rate feedback here — physical damping derivatives (Cmq, Clp, Cnr)
-  // in computeAeroCoeffs handle rate damping correctly without fighting pilot inputs.
-  const pitchDamped = clamp(pitchRadCmd, -maxPitchRad, maxPitchRad)
-  const rollDamped = clamp(
-    rollRadCmd - (0.05 * betaRad * stabilityAssist),
-    -maxRollRad,
-    maxRollRad
-  )
-  const yawDamped = clamp(
-    yawRadCmd - (0.26 * betaRad * stabilityAssist),
-    -maxYawRad,
-    maxYawRad
-  )
-
-  // Aerodynamic coefficients and control increments
+  // Aerodynamic coefficients (before control increments)
   const aeroCoeffs = computeAeroCoeffs(
     spec.aero, alphaDeg, betaDeg, mach,
     p, qr, r, spec.mass.wingspanM, spec.mass.macM, vt
   )
+
+  const betaRad = betaDeg * DEG2RAD
+  const bSpan = spec.mass.wingspanM
+  const cMac = spec.mass.macM
+  const vRef = Math.max(vt, 30)
+  let pitchDamped: number
+  let rollDamped: number
+  let yawDamped: number
+  if (laws) {
+    // Pedal input fades the lateral augmentation out so deliberate rudder
+    // (slips, knife-edge, snap rolls) is never fought.
+    const assist = 1 - clamp(Math.abs(controls.yaw) / 0.3, 0, 1)
+    // Coordinated yaw rate: the r that keeps sideslip constant, from
+    // v̇ = a_y − r·u + p·w = 0. Covers both the steady turn (g·sinφcosθ/u) and
+    // rolling about the velocity vector at AoA (p·tanα). The damper acts only on
+    // yaw rate beyond this, so it never resists a turn — it only kills the wag.
+    const uBody = Math.max(kin.u, 30)
+    const rCoord = (gBody_y + kin.w * p) / uBody
+    let rudder = yawRadCmd
+    if (laws.yawDamper) {
+      const rErrHat = (r - rCoord) * bSpan / (2 * vRef)
+      rudder += clamp(YAW_DAMPER_GAIN * rErrHat, -0.6 * maxYawRad, 0.6 * maxYawRad) * assist
+    }
+    rudder -= TURN_COORD_GAIN * laws.turnCoordination * betaRad * assist
+    yawDamped = clamp(rudder, -maxYawRad, maxYawRad)
+    let aileron = rollRadCmd
+    if (laws.rollDamper) {
+      const rollNeutral = 1 - clamp(Math.abs(controls.roll) / 0.15, 0, 1)
+      const pHat = p * bSpan / (2 * vRef)
+      aileron -= clamp(ROLL_DAMPER_GAIN * pHat, -0.6 * maxRollRad, 0.6 * maxRollRad) * rollNeutral
+    }
+    rollDamped = clamp(aileron, -maxRollRad, maxRollRad)
+
+    let elevator = pitchRadCmd
+    if (laws.pitchDamper) {
+      // Alpha rate: pitch rate minus the rate at which the velocity vector is
+      // already turning (from ẇ = a_z + q·u − p·v = 0). Damping only this part
+      // removes the short-period overshoot without reducing steady pull G.
+      const CLnoCtl = aeroCoeffs.CL + flapCL
+      const alphaR = alphaDeg * DEG2RAD
+      const FzLift = (-aeroCoeffs.CD * Math.sin(alphaR) - CLnoCtl * Math.cos(alphaR)) * atm.dynamicPressurePa * spec.mass.wingAreaM2
+      const qSteady = (-(FzLift / massKg + gBody_z) + p * kin.v_b) / uBody
+      const qErrHat = (qr - qSteady) * cMac / (2 * vRef)
+      elevator += clamp(PITCH_DAMPER_GAIN * qErrHat, -0.4 * maxPitchRad, 0.4 * maxPitchRad)
+    }
+    pitchDamped = clamp(elevator, -maxPitchRad, maxPitchRad)
+  } else {
+    // Legacy beta stabilization (raw stepRK4 callers): wings-level only.
+    const lateralInput = Math.max(Math.abs(controls.roll), Math.abs(controls.yaw))
+    const bankRad = Math.atan2(2*(qw*qx + qy*qz), 1 - 2*(qx*qx + qy*qy))
+    const bankFrac = clamp(Math.abs(bankRad) / (25 * DEG2RAD), 0, 1)
+    const stabilityAssist = (1 - clamp(lateralInput / 0.55, 0, 1)) * (1 - bankFrac)
+    pitchDamped = clamp(pitchRadCmd, -maxPitchRad, maxPitchRad)
+    rollDamped = clamp(rollRadCmd - (0.05 * betaRad * stabilityAssist), -maxRollRad, maxRollRad)
+    yawDamped = clamp(yawRadCmd - (0.26 * betaRad * stabilityAssist), -maxYawRad, maxYawRad)
+  }
   const ctrlDeltas = computeControlDeltas(spec.controlEffectiveness, mach, pitchDamped, rollDamped, yawDamped)
 
   const CL = aeroCoeffs.CL + ctrlDeltas.dCL + flapCL
@@ -137,11 +208,6 @@ function computeDerivativeInto(
     actualThrustN * thrustLapse(spec, atm.densityKgM3, mach, actualThrustN) * penalties.thrustMultiplier
 
   const Fx_total = Fx_aero + thrustN
-
-  // Gravity in body frame — specialized conjugate-rotate for gNED=[0,0,G0] (no allocations)
-  const gBody_x = 2 * G0 * (qz * qx - qw * qy)
-  const gBody_y = 2 * G0 * (qw * qx + qz * qy)
-  const gBody_z =     G0 * (1 - 2 * (qx * qx + qy * qy))
 
   // Total body forces → body accelerations
   const ax_b = (Fx_total + massKg * gBody_x) / massKg
@@ -212,7 +278,8 @@ function computeDerivativeInto(
     const pitchDefl = clamp(pitchStickFrac, -1, 1) * maxDeflRad
     M += -Math.sin(pitchDefl) * thrustN * armM * tvcAuth * 0.55
     if (spec.thrustVectoring === '3d') {
-      const yawDefl = clamp(yawRadCmd / maxYawRad, -1, 1) * maxDeflRad
+      // Positive N = nose right; the nozzle follows the (augmented) rudder.
+      const yawDefl = clamp(-yawDamped / maxYawRad, -1, 1) * maxDeflRad
       N += Math.sin(yawDefl) * thrustN * armM * tvcAuth * 0.4
     }
   }
@@ -254,20 +321,21 @@ export function stepRK4(
   massProps?: MassProperties,
   actualThrustN?: number,
   flapCm = 0,
+  laws?: ControlLaws,
 ): StateVec {
   const mp = massProps ?? computeMassProperties(spec, fuelKg, [])
   const thrustN = actualThrustN ?? computeCommandedThrustN(spec, controls.throttle)
 
-  computeDerivativeInto(sv, spec, controls, massKg, penalties, storeDragCD, flapCL, flapCD, flapCm, mp, mp.cgBodyM, thrustN, fuelKg, minAltM, _k1)
+  computeDerivativeInto(sv, spec, controls, massKg, penalties, storeDragCD, flapCL, flapCD, flapCm, mp, mp.cgBodyM, thrustN, fuelKg, minAltM, _k1, laws)
   addScaledSVInto(sv, _k1, dt * 0.5, _svT)
 
-  computeDerivativeInto(_svT, spec, controls, massKg, penalties, storeDragCD, flapCL, flapCD, flapCm, mp, mp.cgBodyM, thrustN, fuelKg, minAltM, _k2)
+  computeDerivativeInto(_svT, spec, controls, massKg, penalties, storeDragCD, flapCL, flapCD, flapCm, mp, mp.cgBodyM, thrustN, fuelKg, minAltM, _k2, laws)
   addScaledSVInto(sv, _k2, dt * 0.5, _svT)
 
-  computeDerivativeInto(_svT, spec, controls, massKg, penalties, storeDragCD, flapCL, flapCD, flapCm, mp, mp.cgBodyM, thrustN, fuelKg, minAltM, _k3)
+  computeDerivativeInto(_svT, spec, controls, massKg, penalties, storeDragCD, flapCL, flapCD, flapCm, mp, mp.cgBodyM, thrustN, fuelKg, minAltM, _k3, laws)
   addScaledSVInto(sv, _k3, dt, _svT)
 
-  computeDerivativeInto(_svT, spec, controls, massKg, penalties, storeDragCD, flapCL, flapCD, flapCm, mp, mp.cgBodyM, thrustN, fuelKg, minAltM, _k4)
+  computeDerivativeInto(_svT, spec, controls, massKg, penalties, storeDragCD, flapCL, flapCD, flapCm, mp, mp.cgBodyM, thrustN, fuelKg, minAltM, _k4, laws)
 
   // Allocate exactly one new array for the result that callers store in state.sv
   const result = new Array(13) as StateVec
