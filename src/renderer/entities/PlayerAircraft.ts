@@ -41,7 +41,6 @@ export class PlayerAircraft extends Aircraft {
 
   /** Selected weapon id, `'gun'`, or null before the first resolve. */
   private selectedWeaponId: string | null = null
-  autoRudderEnabled: boolean
   /**
    * Seconds remaining on the "launch refused" advisory. Set when the trigger is
    * pulled but the weapon cannot be released, so the HUD can say why instead of
@@ -65,7 +64,8 @@ export class PlayerAircraft extends Aircraft {
 
   constructor(spec: AircraftSpec, stores: LoadedStore[], scene: THREE.Scene, autoRudder = true, glocEnabled = true) {
     super(spec, stores, scene, 'player')
-    this.autoRudderEnabled = autoRudder
+    this.controlLaws = { yawDamper: true, turnCoordination: autoRudder ? 1 : 0, pitchDamper: true, rollDamper: true }
+    this.autoTrimEnabled = true
     this.gloc.setEnabled(glocEnabled)
     // Keep the external placeholder on a dedicated layer so the cockpit camera never renders it.
     this.setExternalMeshLayer(PLAYER_EXTERNAL_LAYER)
@@ -86,19 +86,18 @@ export class PlayerAircraft extends Aircraft {
   }
 
   /**
-   * Turn coordinator: add a yaw command proportional to sideslip angle so the
-   * aircraft stays coordinated without the pilot having to use the rudder keys.
-   * Fades out gracefully when the pilot applies manual yaw so it never fights
-   * deliberate rudder inputs (e.g. snap rolls, slips, knife-edge).
+   * Auto rudder (turn coordinator): sideslip → rudder, run inside the
+   * integrator (see ControlLaws in FlightModel) so it has no frame lag. It fades
+   * out under pedal input so deliberate slips and knife-edge are never fought.
+   * The yaw damper stays on either way; turning this off only removes the
+   * sideslip feedback, leaving coordination to the pilot.
    */
-  private applyAutoRudder(controls: ControlInputs): ControlInputs {
-    const betaDeg = this.state.betaDeg
-    // Proportional rudder to zero sideslip.  0.04 per degree → 40% rudder at 10° beta.
-    const autoYaw = clamp(betaDeg * 0.04, -1, 1)
-    // Blend to zero as pilot applies manual yaw (full override at |yaw| ≥ 0.3).
-    const manualFrac = clamp(Math.abs(controls.yaw) / 0.3, 0, 1)
-    const blendedYaw = clamp(controls.yaw + autoYaw * (1 - manualFrac), -1, 1)
-    return { ...controls, yaw: blendedYaw }
+  get autoRudderEnabled(): boolean {
+    return this.controlLaws.turnCoordination > 0
+  }
+
+  set autoRudderEnabled(on: boolean) {
+    this.controlLaws = { ...this.controlLaws, turnCoordination: on ? 1 : 0 }
   }
 
   /**
@@ -175,7 +174,7 @@ export class PlayerAircraft extends Aircraft {
     if (controls.ejectRequested && !this.ejectKeyPrev) this.eject(true)
     this.ejectKeyPrev = controls.ejectRequested
 
-    this.integrate(this.autoRudderEnabled ? this.applyAutoRudder(controls) : controls, dt)
+    this.integrate(controls, dt)
 
     if (this.weaponInhibitRemainSec > 0)
       this.weaponInhibitRemainSec = Math.max(0, this.weaponInhibitRemainSec - dt)

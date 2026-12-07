@@ -4,7 +4,7 @@ import type { LoadedStore } from '../types/weapons'
 import type { DamageState, DamageZone } from '../types/damage'
 import type { Radar } from '../avionics/Radar'
 import { defaultDamageState } from '../types/damage'
-import { stepRK4, computeDerivedState, computeActualThrustN, updateEngineDynamics, type EngineDynamicsState } from '../physics/FlightModel'
+import { stepRK4, computeDerivedState, computeActualThrustN, updateEngineDynamics, type EngineDynamicsState, type ControlLaws } from '../physics/FlightModel'
 import { computeFlapAero } from '../physics/FlapModel'
 import { computeMassProperties, computeTotalMass, computeStoreDrag } from '../physics/MassProperties'
 import { getTerrainHeightAtNED } from '../scene/Terrain'
@@ -25,6 +25,11 @@ export let _lodCamera: THREE.Camera | null = null
 export function setLODCamera(cam: THREE.Camera): void { _lodCamera = cam }
 
 let _entityCounter = 0
+
+/** Pitch-hold integral gain: stick units per radian of pitch-attitude error (at ~19.5 kPa q̄). */
+const AUTO_TRIM_RATE = 2.5
+/** Pitch-hold rate gain: stick units per rad/s of pitch-rate error (at ~19.5 kPa q̄). */
+const AUTO_TRIM_PGAIN = 1.5
 
 export class Aircraft {
   readonly type = 'AIRCRAFT' as const
@@ -54,6 +59,18 @@ export class Aircraft {
   private shapedAxes = { pitch: 0, roll: 0, yaw: 0 }
   /** G-limiter integrator state (see FCSMemory). */
   private readonly fcsMemory = createFCSMemory()
+  /**
+   * Stability augmentation run inside the integrator. Every jet gets the yaw
+   * damper and turn coordinator (the AI never uses the rudder, so this is what
+   * keeps it coordinated); the player also gets the pitch damper.
+   */
+  protected controlLaws: ControlLaws = { yawDamper: true, turnCoordination: 1, pitchDamper: false }
+  /** Neutral-stick auto-trim (FBW 1 G hold). Off for AI, whose autopilot trims itself. */
+  protected autoTrimEnabled = false
+  /** Auto-trim, in stick units (+ = nose up). */
+  private pitchTrim = 0
+  /** How long the pitch stick has been neutral (s); trim engages after a short delay. */
+  private trimNeutralSec = 0
   private engine: EngineDynamicsState = { thrustN: 5000, abLightOffSec: 0 }
 
   /** Spooled engine thrust (N, before altitude lapse) — what the engine is actually doing, for audio. */
@@ -139,8 +156,10 @@ export class Aircraft {
     const speedBrakeDrag = this.state.speedBrake ? 0.12 : 0
     // Flap lift / drag / pitching-moment increments, with airspeed blow-back.
     const { flapCL, flapCD, flapCm } = computeFlapAero(this.state.flaps, this.state.iasKts)
-    const limitedControls = applyFCSLimits(controls, this.state, this.spec, this.fcsMemory, dt)
-    const fcsControls = this.shapeFlightControls(limitedControls, dt)
+    const trim = this.updateAutoTrim(controls.pitch, dt)
+    const trimmed = trim !== 0 ? { ...controls, pitch: clamp(controls.pitch + trim, -1, 1) } : controls
+    const limitedControls = applyFCSLimits(trimmed, this.state, this.spec, this.fcsMemory, dt)
+    const fcsControls = this.shapeFlightControls(limitedControls, dt, controls)
     const groundClearM = getGroundClearance(this.spec.id, this.state.gearDown)
     const terrainElevM = getTerrainHeightAtNED(this.state.positionNED)
     const minAltM = terrainElevM + groundClearM
@@ -151,7 +170,7 @@ export class Aircraft {
     const newSV = stepRK4(
       this.state.sv, this.spec, fcsControls, massKg, penalties,
       storeDrag + gearDrag + speedBrakeDrag + penalties.asymmetricDragCD, dt, flapCL, flapCD, minAltM,
-      this.state.fuelKg, massProps, commandedThrust, flapCm,
+      this.state.fuelKg, massProps, commandedThrust, flapCm, this.controlLaws,
     )
 
     // Update state from SV
@@ -288,23 +307,70 @@ export class Aircraft {
     if (this.state.fuelKg <= 0) this.damage.engineFailed = true
   }
 
-  private shapeFlightControls(controls: ControlInputs, dt: number): ControlInputs {
+  /**
+   * Neutral-stick pitch hold (rate-command / attitude-hold FBW law). With the
+   * stick centred the FCS stops the nose rotating and holds pitch attitude —
+   * with bank compensation, so a moderate bank doesn't drop the nose — instead
+   * of letting the jet sag toward whatever AoA zero elevator gives. Releasing a
+   * hard pull therefore stops the nose where it is and G bleeds back smoothly.
+   * Feedback is on pitch-attitude rate, which leads G, so unlike a G loop it
+   * doesn't chase the lag and overshoot. Returns the stick to add to the pilot's.
+   */
+  private updateAutoTrim(pilotPitch: number, dt: number): number {
+    if (!this.autoTrimEnabled) return 0
+    const s = this.state
+    if (s.onGround || s.iasKts < 110) {
+      this.pitchTrim *= Math.exp(-dt / 0.5)
+      this.trimNeutralSec = 0
+      return this.pitchTrim
+    }
+    // Stick out of neutral (or inverted / near the AoA limit): the pilot flies
+    // the jet; hold the trim where it was.
+    const nearLimit = Math.abs(s.alphaDeg) > 0.8 * this.spec.maxAoADeg
+    if (Math.abs(pilotPitch) > 0.02 || Math.abs(s.rollDeg) > 75 || nearLimit) {
+      this.trimNeutralSec = 0
+      return this.pitchTrim
+    }
+    this.trimNeutralSec += dt
+
+    // Body pitch rate that holds pitch attitude in a coordinated bank:
+    // θ̇ = q·cosφ − r·sinφ = 0 with r = g·sinφ·cosθ/V → q = g·cosθ·(1/cosφ − cosφ)/V.
+    const [vn, ve, vd] = s.velocityNED
+    const speed = Math.max(Math.hypot(vn, ve, vd), 30)
+    const phi = clamp(s.rollDeg, -60, 60) * Math.PI / 180
+    const cosTheta = Math.cos(s.pitchDeg * Math.PI / 180)
+    const qHold = 9.80665 * cosTheta * (1 / Math.cos(phi) - Math.cos(phi)) / speed
+    const qErr = s.angularRateBody[1] - qHold
+
+    // Elevator per unit response scales with 1/q̄.
+    const iasMS = s.iasKts / 1.94384
+    const qBar = 0.5 * 1.225 * iasMS * iasMS
+    const qScale = clamp(19500 / Math.max(qBar, 1), 0.3, 3)
+    this.pitchTrim = clamp(this.pitchTrim - AUTO_TRIM_RATE * qErr * qScale * dt, -0.35, 0.6)
+    // Rate feedback fades in so a released key doesn't snap to a push.
+    const fadeIn = clamp(this.trimNeutralSec / 0.15, 0, 1)
+    return clamp(this.pitchTrim - AUTO_TRIM_PGAIN * qErr * qScale * fadeIn, -0.6, 0.7)
+  }
+
+  private shapeFlightControls(controls: ControlInputs, dt: number, raw: ControlInputs): ControlInputs {
     const dtSafe = Math.max(dt, 1 / 240)
     const aoaFrac = clamp(Math.abs(this.state.alphaDeg) / Math.max(this.spec.maxAoADeg, 1), 0, 1)
     const dampingBoost = 1 + 0.15 * aoaFrac
 
-    // Keyboard produces clean binary ±1/0 signals — use a short time constant
-    // so turns respond in 2-3 frames rather than 8+.  Gamepad/stick axes are
-    // analog and keep the longer smoothing to prevent jitter.
+    // Keyboard produces binary ±1/0 signals (judged on the raw input, before
+    // trim and FCS scaling make them fractional). Slew those at a fixed rate:
+    // fast enough that a held key is at full deflection in ~0.1–0.2 s, slow
+    // enough that a tap gives a partial input rather than a full-stick yank —
+    // which is what made keyboard pitch corrections porpoise. Analog axes keep
+    // a light low-pass to remove jitter.
     const isBinary = (v: number) => v === 0 || Math.abs(v) === 1
-    const pitchTau = isBinary(controls.pitch) ? 0.008 : 0.05 * dampingBoost
-    const rollTau  = isBinary(controls.roll)  ? 0.008 : 0.035 * dampingBoost
-    const yawTau   = isBinary(controls.yaw)   ? 0.008 : 0.04 * dampingBoost
-    // Rate caps are relaxed for binary inputs (effectively removed) because the
-    // short τ already bounds how fast the axis moves per frame.
-    const pitchRate = isBinary(controls.pitch) ? 50.0 : 9.0
-    const rollRate  = isBinary(controls.roll)  ? 50.0 : 12.0
-    const yawRate   = isBinary(controls.yaw)   ? 50.0 : 10.0
+    const kbPitch = isBinary(raw.pitch), kbRoll = isBinary(raw.roll), kbYaw = isBinary(raw.yaw)
+    const pitchTau = kbPitch ? 0.02 : 0.05 * dampingBoost
+    const rollTau  = kbRoll  ? 0.02 : 0.035 * dampingBoost
+    const yawTau   = kbYaw   ? 0.02 : 0.04 * dampingBoost
+    const pitchRate = kbPitch ? 5.0 : 9.0
+    const rollRate  = kbRoll  ? 8.0 : 12.0
+    const yawRate   = kbYaw   ? 5.0 : 10.0
 
     this.shapedAxes.pitch = this.rateLimitedAxis(this.shapedAxes.pitch, controls.pitch, dtSafe, pitchTau, pitchRate)
     this.shapedAxes.roll = this.rateLimitedAxis(this.shapedAxes.roll, controls.roll, dtSafe, rollTau, rollRate)
@@ -329,6 +395,8 @@ export class Aircraft {
     this.shapedAxes.pitch = 0
     this.shapedAxes.roll = 0
     this.shapedAxes.yaw = 0
+    this.pitchTrim = 0
+    this.trimNeutralSec = 0
   }
 
   /**
