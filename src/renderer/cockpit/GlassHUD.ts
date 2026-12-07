@@ -25,9 +25,16 @@ import {
 
 const HUD_W = 512
 const HUD_H = 256
+/**
+ * Backing-store multiplier. Symbology is laid out in HUD_W × HUD_H units but
+ * rasterised at twice that so 13 px text stays legible on the combiner.
+ */
+const HUD_DPR = 2
 /** Angular extent of the visible combiner glass. */
 const FOV_H_DEG = 13
 const FOV_V_DEG = 9
+/** Eye → combiner-plane distance. Only needs to be nearer than the HUD frame. */
+const HUD_PLANE_DIST_M = 0.6
 
 const GREEN = '#00ff44'
 const AMBER = '#ffb000'
@@ -46,8 +53,8 @@ export class GlassHUD {
 
   constructor() {
     this.canvas = document.createElement('canvas')
-    this.canvas.width  = HUD_W
-    this.canvas.height = HUD_H
+    this.canvas.width  = HUD_W * HUD_DPR
+    this.canvas.height = HUD_H * HUD_DPR
     this.ctx2d = this.canvas.getContext('2d')!
     this.texture = new THREE.CanvasTexture(this.canvas)
 
@@ -58,10 +65,17 @@ export class GlassHUD {
       blending: THREE.AdditiveBlending,
       side: THREE.DoubleSide,
     })
-    this.mesh = new THREE.Mesh(new THREE.PlaneGeometry(0.34, 0.2), mat)
+    // Conformal placement: centred on the boresight (the eye is the cockpit
+    // group's origin) and sized so the glass subtends exactly ±FOV_H × ±FOV_V.
+    // Symbology drawn at a given az/el then overlays that direction in the
+    // world. The plane sits closer than any cockpit hardware so it is never
+    // depth-occluded by the HUD frame.
+    const d = HUD_PLANE_DIST_M
+    const planeW = 2 * d * Math.tan(THREE.MathUtils.degToRad(FOV_H_DEG))
+    const planeH = 2 * d * Math.tan(THREE.MathUtils.degToRad(FOV_V_DEG))
+    this.mesh = new THREE.Mesh(new THREE.PlaneGeometry(planeW, planeH), mat)
     this.mesh.name = 'glass_hud'
-    this.mesh.position.set(0, -0.14, -0.58)
-    this.mesh.rotation.set(THREE.MathUtils.degToRad(26), 0, 0)
+    this.mesh.position.set(0, 0, -d)
   }
 
   update(player: PlayerAircraft, entityManager: EntityManager): void {
@@ -71,6 +85,7 @@ export class GlassHUD {
     const rwr = player.rwr.state
     const P = this.proj
 
+    c.setTransform(HUD_DPR, 0, 0, HUD_DPR, 0, 0)
     c.clearRect(0, 0, HUD_W, HUD_H)
     c.strokeStyle = GREEN
     c.fillStyle = GREEN

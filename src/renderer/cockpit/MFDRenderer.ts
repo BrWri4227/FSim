@@ -36,6 +36,9 @@ export class MFDRenderer {
 
     const mat = quadMesh.material as THREE.MeshBasicMaterial
     mat.map = this.texture
+    // The placeholder face is tinted near-black; a basic material multiplies
+    // its map by `color`, so leaving the tint in place blacks out the page.
+    mat.color.set(0xffffff)
     mat.needsUpdate = true
   }
 
