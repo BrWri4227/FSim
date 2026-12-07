@@ -6,7 +6,8 @@ import type { Aircraft } from '../entities/Aircraft'
 import type { GroundTarget } from '../entities/GroundTarget'
 import { guideMissile, guideMissileCoast, checkIRSeekerLock } from './MissileGuidance'
 import { checkARHLock, targetRadialSpeedMS } from './ActiveRadarSeeker'
-import { evaluateFlareSeduction, selectBestFlare, computeHeatSignatureKW } from './IRSeeker'
+import { evaluateFlareSeduction, selectBestFlare, computeHeatSignatureKW, irradiance, flareAspectEffectiveness } from './IRSeeker'
+import { advanceFlare, advanceChaff } from '../avionics/CMDS'
 import { checkProximityFuse, computeLethality, hitZoneFromMissileApproach } from './Warhead'
 import { v3add, v3scale, v3norm, v3sub, v3dist, nedToThree, v3len, v3dot, quatRotateVec } from '../utils/MathUtils'
 import type { MissileSpec } from '../types/weapons'
@@ -35,7 +36,7 @@ const CHAFF_SEDUCTION_HOLD_SEC = 2.5
 
 interface CountermeasureProvider {
   cmds?: {
-    getActiveFlares?: () => ReadonlyArray<{ positionNED: [number, number, number]; heatSignatureKW: number; ageSec: number }>
+    getActiveFlares?: () => ReadonlyArray<{ positionNED: [number, number, number]; velocityNED?: [number, number, number]; heatSignatureKW: number; ageSec: number }>
     getActiveChaffClouds?: () => ReadonlyArray<{ positionNED: [number, number, number]; velocityNED: [number, number, number]; rcsM2: number; ageSec: number }>
   }
 }
@@ -132,7 +133,7 @@ export class MissileSystem {
   private scene: THREE.Scene
   private explosions: ExplosionManager
   private onTargetHit: ((target: Aircraft, zone: DamageZone, severity: number) => void) | null = null
-  private onDecoySuccess: ((type: 'FLARE' | 'CHAFF') => void) | null = null
+  private onDecoySuccess: ((type: 'FLARE' | 'CHAFF', defendedEntityId: string) => void) | null = null
 
   private bodyMat: THREE.MeshStandardMaterial
   private finMat: THREE.MeshStandardMaterial
@@ -152,7 +153,8 @@ export class MissileSystem {
     this.onTargetHit = cb
   }
 
-  setOnDecoySuccess(cb: ((type: 'FLARE' | 'CHAFF') => void) | null): void {
+  /** Fires when a missile from this system commits to a decoy; `defendedEntityId` is its target. */
+  setOnDecoySuccess(cb: ((type: 'FLARE' | 'CHAFF', defendedEntityId: string) => void) | null): void {
     this.onDecoySuccess = cb
   }
 
@@ -168,14 +170,31 @@ export class MissileSystem {
    */
   private commitToDecoy(
     m: MissileState,
-    posNED: readonly [number, number, number],
-    velNED: readonly [number, number, number],
+    kind: 'FLARE' | 'CHAFF',
+    source: {
+      positionNED: readonly [number, number, number]
+      velocityNED?: readonly [number, number, number]
+      ageSec: number
+      heatSignatureKW?: number
+      rcsM2?: number
+    },
     holdSec: number,
   ): void {
     if ((m.decoyRemainSec ?? 0) > 0) return
-    m.decoyTargetPos = [posNED[0], posNED[1], posNED[2]]
-    m.decoyTargetVel = [velNED[0], velNED[1], velNED[2]]
+    const vel = source.velocityNED ?? [0, 0, 0]
+    m.decoy = {
+      kind,
+      positionNED: [source.positionNED[0], source.positionNED[1], source.positionNED[2]],
+      velocityNED: [vel[0], vel[1], vel[2]],
+      ageSec: source.ageSec,
+      heatSignatureKW: source.heatSignatureKW ?? 0,
+      rcsM2: source.rcsM2 ?? 0,
+    }
     m.decoyRemainSec = holdSec
+    // Only report a decoy against a missile aimed at someone: the callback says
+    // which entity was defended, so the listener can tell "my flare worked"
+    // from "my shot got spoofed".
+    this.onDecoySuccess?.(kind, m.targetEntityId)
   }
 
   launch(
@@ -337,14 +356,12 @@ export class MissileSystem {
                 tPos[2] - m.positionNED[2],
               ]
               const instantHeatKW = computeHeatSignatureKW(target.spec, target.state, seekerToTarget)
-              if (evaluateFlareSeduction(seeker, Math.max(1, instantHeatKW), bestFlare.heatSignatureKW)) {
-                this.commitToDecoy(
-                  m,
-                  bestFlare.positionNED,
-                  bestFlare.velocityNED ?? [0, 0, 0],
-                  FLARE_SEDUCTION_HOLD_SEC,
-                )
-                this.onDecoySuccess?.('FLARE')
+              // Compare what the seeker actually sees: radiated power over range².
+              const targetIrr = irradiance(Math.max(1, instantHeatKW), m.positionNED, tPos)
+              const flareIrr = irradiance(bestFlare.heatSignatureKW, m.positionNED, bestFlare.positionNED)
+              const aspectEff = flareAspectEffectiveness(target.state, seekerToTarget)
+              if (evaluateFlareSeduction(seeker, targetIrr, flareIrr, aspectEff)) {
+                this.commitToDecoy(m, 'FLARE', bestFlare, FLARE_SEDUCTION_HOLD_SEC)
               }
             }
           }
@@ -453,13 +470,7 @@ export class MissileSystem {
                 const eccmResist = m.spec.eccmResistance ?? 0
                 const seductionP = Math.min(1, dt * 3.2) * beamFactor * (1 - eccmResist)
                 if (Math.random() < seductionP) {
-                  this.commitToDecoy(
-                    m,
-                    nearestChaff.positionNED,
-                    nearestChaff.velocityNED,
-                    CHAFF_SEDUCTION_HOLD_SEC,
-                  )
-                  this.onDecoySuccess?.('CHAFF')
+                  this.commitToDecoy(m, 'CHAFF', nearestChaff, CHAFF_SEDUCTION_HOLD_SEC)
                 }
               }
             }
@@ -478,19 +489,15 @@ export class MissileSystem {
       // expires. The decoy is carried forward on its own velocity so the missile
       // follows a falling flare or a drifting chaff cloud away from the target
       // rather than sitting on a fixed point the aircraft is still next to.
-      if ((m.decoyRemainSec ?? 0) > 0 && m.decoyTargetPos && m.decoyTargetVel) {
+      if ((m.decoyRemainSec ?? 0) > 0 && m.decoy) {
         m.decoyRemainSec = Math.max(0, (m.decoyRemainSec ?? 0) - dt)
-        m.decoyTargetPos = [
-          m.decoyTargetPos[0] + m.decoyTargetVel[0] * dt,
-          m.decoyTargetPos[1] + m.decoyTargetVel[1] * dt,
-          m.decoyTargetPos[2] + m.decoyTargetVel[2] * dt,
-        ]
-        guidanceTargetPos = [...m.decoyTargetPos] as [number, number, number]
-        guidanceTargetVel = [...m.decoyTargetVel] as [number, number, number]
-        if (m.decoyRemainSec === 0) {
-          m.decoyTargetPos = undefined
-          m.decoyTargetVel = undefined
-        }
+        const d = m.decoy
+        // A flare that burns out mid-hold leaves the seeker nothing to chase.
+        const alive = d.kind === 'FLARE' ? advanceFlare(d, dt) : advanceChaff(d, dt)
+        guidanceTargetPos = [...d.positionNED] as [number, number, number]
+        guidanceTargetVel = [...d.velocityNED] as [number, number, number]
+        if (!alive) m.decoyRemainSec = 0
+        if (m.decoyRemainSec === 0) m.decoy = undefined
       }
 
       // ── Compute guidance acceleration ──────────────────────────────────────

@@ -38,6 +38,18 @@ const KILL_CREDIT_WINDOW_SEC = 10
 /** Shooter id the player's own weapons report hits under. */
 export const LOCAL_PLAYER_SOURCE_ID = 'player'
 
+/**
+ * An active missile closing on a watched entity. Locally simulated missiles
+ * carry their `spec`, so the seeker type is known; replicated remote missiles
+ * do not.
+ */
+export interface InboundMissile {
+  id: string
+  positionNED: [number, number, number]
+  velocityNED: [number, number, number]
+  spec?: { category: string }
+}
+
 /** Missiles still flying after the aircraft that launched them was destroyed. */
 interface OrphanMissiles {
   system: MissileSystem
@@ -93,6 +105,10 @@ export class EntityManager {
     this.player = player
     this.debugMissiles = new MissileSystem(scene)
     this.samMissiles = new MissileSystem(scene)
+    // SAM and debug shots at the player count as decoyed incoming missiles too.
+    for (const sys of [this.debugMissiles, this.samMissiles]) {
+      sys.setOnDecoySuccess((type, defendedId) => this.onAIMissileDecoyed?.(type, defendedId))
+    }
   }
 
   spawnEnemy(spec: AircraftSpec, stores: LoadedStore[], behavior: AIBehavior, spawnPos: Vec3, spawnVel: Vec3): AIAircraft {
@@ -152,7 +168,16 @@ export class EntityManager {
       }
     ai.gun.setOnTargetHit(report('GUN'))
     ai.missiles.setOnTargetHit(report('MISSILE'))
+    ai.missiles.setOnDecoySuccess((type, defendedId) => this.onAIMissileDecoyed?.(type, defendedId))
   }
+
+  /**
+   * Told when an AI's missile is seduced by a decoy; `defendedId` is the entity
+   * whose flare or chaff did it. This is how the player learns their own
+   * countermeasures worked — the player's own MissileSystem only ever sees its
+   * shots being spoofed by someone else.
+   */
+  onAIMissileDecoyed: ((type: 'FLARE' | 'CHAFF', defendedId: string) => void) | null = null
 
   /** Every AI this client is simulating, hostile and friendly alike. */
   getSimulatedAI(): AIAircraft[] {
@@ -691,9 +716,9 @@ export class EntityManager {
   }
 
   /** Returns all active missiles targeting any of the given IDs. */
-  getInboundMissiles(targetIds: string[]): Array<{ id: string; positionNED: [number, number, number]; velocityNED: [number, number, number] }> {
+  getInboundMissiles(targetIds: string[]): InboundMissile[] {
     const idSet = new Set(targetIds)
-    const out: Array<{ id: string; positionNED: [number, number, number]; velocityNED: [number, number, number] }> = []
+    const out: InboundMissile[] = []
 
     for (const m of this.debugMissiles.getMissiles()) {
       if (m.active && idSet.has(m.targetEntityId) && this.isInboundToPlayer(m.positionNED, m.velocityNED)) out.push(m)

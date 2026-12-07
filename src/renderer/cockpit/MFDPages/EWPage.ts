@@ -11,6 +11,7 @@ export function drawEWPage(
   flareCount: number,
   chaffCount: number,
   timeSec = 0,
+  cmdsStatus: { program: string; mode: string } | null = null,
 ): void {
   ctx.fillStyle = '#110000'
   ctx.fillRect(0, 0, w, h)
@@ -26,4 +27,11 @@ export function drawEWPage(
   ctx.font = '11px monospace'
   ctx.fillText(`FLR: ${flareCount}`, 4, h - 16)
   ctx.fillText(`CHF: ${chaffCount}`, 4, h - 4)
+  if (cmdsStatus) {
+    ctx.textAlign = 'right'
+    ctx.fillText(cmdsStatus.program, w - 4, h - 16)
+    ctx.fillStyle = cmdsStatus.mode === 'SEMI' ? '#ffaa00' : '#ff4444'
+    ctx.fillText(cmdsStatus.mode, w - 4, h - 4)
+    ctx.textAlign = 'left'
+  }
 }

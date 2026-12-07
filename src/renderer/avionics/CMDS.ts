@@ -25,6 +25,56 @@ export const FLARE_PEAK_HEAT_KW = 400
 /** Seconds a flare burns before it is no longer competitive with the target. */
 export const FLARE_BURN_SEC = 4.0
 
+/** Radar cross-section of a freshly bloomed chaff cloud, m². */
+export const CHAFF_PEAK_RCS_M2 = 25
+/** Seconds a chaff cloud persists before it disperses. */
+export const CHAFF_LIFE_SEC = 6.0
+
+/**
+ * Advance one flare by `dt`: high-drag deceleration, a slow fall, and burn-down.
+ *
+ * Shared by the local CMDS, remote players' replicated flares and a missile
+ * chasing a flare it was seduced by, so all three see the same decoy. Remote
+ * flares used to carry their own copy of this with a peak heat of 60 against
+ * the local 400, which made a human opponent's flares nearly useless.
+ *
+ * Returns false once the flare has burned out and should be dropped.
+ */
+export function advanceFlare(f: FlareContact, dt: number): boolean {
+  f.ageSec += dt
+  const drag = Math.max(0, 1 - dt * 1.8)
+  f.velocityNED = [
+    f.velocityNED[0] * drag,
+    f.velocityNED[1] * drag,
+    f.velocityNED[2] + dt * 3.5,
+  ]
+  f.positionNED = [
+    f.positionNED[0] + f.velocityNED[0] * dt,
+    f.positionNED[1] + f.velocityNED[1] * dt,
+    f.positionNED[2] + f.velocityNED[2] * dt,
+  ]
+  f.heatSignatureKW = Math.max(0, FLARE_PEAK_HEAT_KW * (1 - f.ageSec / FLARE_BURN_SEC))
+  return f.ageSec <= FLARE_BURN_SEC
+}
+
+/** Advance one chaff cloud by `dt`. Returns false once it has dispersed. */
+export function advanceChaff(c: ChaffCloud, dt: number): boolean {
+  c.ageSec += dt
+  // Chaff cloud slows down and settles while dispersing.
+  c.velocityNED = [
+    c.velocityNED[0] * (1 - dt * 0.9),
+    c.velocityNED[1] * (1 - dt * 0.9),
+    c.velocityNED[2] + dt * 2.0,
+  ]
+  c.positionNED = [
+    c.positionNED[0] + c.velocityNED[0] * dt,
+    c.positionNED[1] + c.velocityNED[1] * dt,
+    c.positionNED[2] + c.velocityNED[2] * dt,
+  ]
+  c.rcsM2 = Math.max(0.5, CHAFF_PEAK_RCS_M2 * (1 - c.ageSec / CHAFF_LIFE_SEC))
+  return c.ageSec <= CHAFF_LIFE_SEC
+}
+
 export class CMDS {
   private readonly MAX_FLARES: number
   private readonly MAX_CHAFF: number
@@ -68,14 +118,39 @@ export class CMDS {
     this.emitFlare(spawns[1]!.positionNED, spawns[1]!.velocityNED)
   }
 
+  /**
+   * Release a flare pair on a program's schedule. Unlike `dispenseFlarePair`
+   * this ignores the manual cooldown — the program's own interval is the
+   * spacing — and only checks stock. Returns false when the dispenser is empty.
+   */
+  releaseFlarePair(spawns: readonly { positionNED: Vec3; velocityNED: Vec3 }[]): boolean {
+    if (this.flareCount < 2 || spawns.length < 2) return false
+    this.flareCount -= 2
+    this.emitFlare(spawns[0]!.positionNED, spawns[0]!.velocityNED)
+    this.emitFlare(spawns[1]!.positionNED, spawns[1]!.velocityNED)
+    return true
+  }
+
+  /** Programmed chaff release; see `releaseFlarePair`. Returns false when empty. */
+  releaseChaff(posNED: Vec3, velocityNED: Vec3 = [0, 0, 0]): boolean {
+    if (this.chaffCount <= 0) return false
+    this.chaffCount--
+    this.emitChaff(posNED, velocityNED)
+    return true
+  }
+
   dispenseChaff(posNED: Vec3, velocityNED: Vec3 = [0, 0, 0]): void {
     if (this.chaffCount <= 0 || this.chaffTimer > 0) return
     this.chaffCount--
     this.chaffTimer = this.CHAFF_COOLDOWN
+    this.emitChaff(posNED, velocityNED)
+  }
+
+  private emitChaff(posNED: Vec3, velocityNED: Vec3): void {
     this.chaffClouds.push({
       positionNED: [...posNED] as Vec3,
       velocityNED: [...velocityNED] as Vec3,
-      rcsM2: 25, // Dense dipole cloud appears as a very large radar return.
+      rcsM2: CHAFF_PEAK_RCS_M2, // Dense dipole cloud appears as a very large radar return.
       ageSec: 0,
     })
   }
@@ -84,38 +159,10 @@ export class CMDS {
     if (this.flareTimer > 0) this.flareTimer -= dt
     if (this.chaffTimer > 0) this.chaffTimer -= dt
     for (let i = this.flares.length - 1; i >= 0; i--) {
-      const f = this.flares[i]!
-      f.ageSec += dt
-      const drag = Math.max(0, 1 - dt * 1.8)
-      f.velocityNED = [
-        f.velocityNED[0] * drag,
-        f.velocityNED[1] * drag,
-        f.velocityNED[2] + dt * 3.5,
-      ]
-      f.positionNED = [
-        f.positionNED[0] + f.velocityNED[0] * dt,
-        f.positionNED[1] + f.velocityNED[1] * dt,
-        f.positionNED[2] + f.velocityNED[2] * dt,
-      ]
-      f.heatSignatureKW = Math.max(0, FLARE_PEAK_HEAT_KW * (1 - f.ageSec / FLARE_BURN_SEC))
-      if (f.ageSec > FLARE_BURN_SEC) this.flares.splice(i, 1)
+      if (!advanceFlare(this.flares[i]!, dt)) this.flares.splice(i, 1)
     }
     for (let i = this.chaffClouds.length - 1; i >= 0; i--) {
-      const c = this.chaffClouds[i]!
-      c.ageSec += dt
-      // Chaff cloud slows down and settles while dispersing.
-      c.velocityNED = [
-        c.velocityNED[0] * (1 - dt * 0.9),
-        c.velocityNED[1] * (1 - dt * 0.9),
-        c.velocityNED[2] + dt * 2.0,
-      ]
-      c.positionNED = [
-        c.positionNED[0] + c.velocityNED[0] * dt,
-        c.positionNED[1] + c.velocityNED[1] * dt,
-        c.positionNED[2] + c.velocityNED[2] * dt,
-      ]
-      c.rcsM2 = Math.max(0.5, 25 * (1 - c.ageSec / 6.0))
-      if (c.ageSec > 6.0) this.chaffClouds.splice(i, 1)
+      if (!advanceChaff(this.chaffClouds[i]!, dt)) this.chaffClouds.splice(i, 1)
     }
   }
 

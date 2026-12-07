@@ -92,10 +92,24 @@ export interface MissileState {
    * missile for 1/60 s and it snapped straight back onto the real target. The
    * net effect on the trajectory was indistinguishable from noise. Breaking lock
    * has to *stick* for the decoy to be worth carrying.
+   *
+   * The decoy is a private copy stepped with the same physics as the real one
+   * (`advanceFlare` / `advanceChaff`), so a seduced missile follows a flare that
+   * decelerates and falls away behind the aircraft. It used to be extrapolated
+   * at its release velocity — roughly the aircraft's own — so the missile chased
+   * a point flying in formation with its target.
    */
-  decoyTargetPos?: Vec3
-  decoyTargetVel?: Vec3
+  decoy?: MissileDecoy
   decoyRemainSec?: number
+}
+
+export interface MissileDecoy {
+  kind: 'FLARE' | 'CHAFF'
+  positionNED: Vec3
+  velocityNED: Vec3
+  ageSec: number
+  heatSignatureKW: number
+  rcsM2: number
 }
 
 export interface GunRoundState {

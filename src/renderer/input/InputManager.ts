@@ -52,6 +52,8 @@ export class InputManager {
   private wmCoverPrev = false
   private wmRtbPrev = false
   private wmRejoinPrev = false
+  private cmdsProgramPrev = false
+  private cmdsModePrev = false
 
   private cameraTogglePrev = false
   private pausePrev = false
@@ -232,6 +234,12 @@ export class InputManager {
     this.wmCoverPrev = wmCover
     this.wmRtbPrev = wmRtb
     this.wmRejoinPrev = wmRejoin
+    const cmdsProgram = this.keys.has(DEFAULT_BINDINGS.cmdsProgram)
+    const cmdsMode = this.keys.has(DEFAULT_BINDINGS.cmdsMode)
+    const cmdsProgramEdge = cmdsProgram && !this.cmdsProgramPrev
+    const cmdsModeEdge = cmdsMode && !this.cmdsModePrev
+    this.cmdsProgramPrev = cmdsProgram
+    this.cmdsModePrev = cmdsMode
 
     return {
       pitch,
@@ -244,6 +252,8 @@ export class InputManager {
       cyclePrevWeapon: cyclePrevEdge,
       dispenseFlare: flare,
       dispenseChaff: chaff,
+      cmdsCycleProgram: cmdsProgramEdge,
+      cmdsCycleMode: cmdsModeEdge,
       toggleGear: gearEdge,
       cycleFlaps: flapsEdge,
       brakeHeld,

@@ -58,6 +58,7 @@ export class MFDRenderer {
     pod: TargetingPodState | null = null,
     groundTargets: GroundTarget[] = [],
     enemies: Aircraft[] = [],
+    cmdsStatus: { program: string; mode: string } | null = null,
   ): void {
     const page = PAGES[this.pageIdx]!
     const w = MFD_SIZE, h = MFD_SIZE
@@ -78,7 +79,7 @@ export class MFDRenderer {
         )
         break
       case 'EW':
-        drawEWPage(this.ctx, w, h, rwr, flareCount, chaffCount, performance.now() / 1000)
+        drawEWPage(this.ctx, w, h, rwr, flareCount, chaffCount, performance.now() / 1000, cmdsStatus)
         break
       case 'STORES':
         drawStoresPage(this.ctx, w, h, stores, gunRounds, selectedWeapon, lar)
