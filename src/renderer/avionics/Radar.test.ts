@@ -116,3 +116,51 @@ describe('radar search coverage', () => {
     expect(radar.state.tracks).toHaveLength(0)
   })
 })
+
+describe('multi-target datalink', () => {
+  function contact(id: string, north: number, east: number): Aircraft {
+    const a = bandit(north)
+    ;(a as { entityId: string }).entityId = id
+    a.state.positionNED = [north, east, -5000]
+    return a
+  }
+  const a = contact('a', 15_000, -2_000)
+  const b = contact('b', 20_000, 3_000)
+
+  it('supports every firm TWS track at once', () => {
+    const radar = new Radar(F16C)
+    radar.update(DT, own, [a, b], true)
+    expect(radar.state.mode).toBe('TWS')
+    expect(radar.getDatalinkTrack('a')).toBeDefined()
+    expect(radar.getDatalinkTrack('b')).toBeDefined()
+  })
+
+  it('offers each TWS track in turn as the launch target', () => {
+    const radar = new Radar(F16C)
+    radar.update(DT, own, [a, b], true)
+    const first = radar.getLaunchTrackId()
+    radar.selectNextTrack()
+    const second = radar.getLaunchTrackId()
+    expect(new Set([first, second])).toEqual(new Set(['a', 'b']))
+  })
+
+  it('supports only the locked target in STT', () => {
+    const radar = new Radar(F16C)
+    radar.update(DT, own, [a, b], true)
+    radar.lockSTT('a')
+    radar.update(DT, own, [a, b], true)
+    expect(radar.getDatalinkTrack('a')).toBeDefined()
+    expect(radar.getDatalinkTrack('b')).toBeUndefined()
+    expect(radar.getLaunchTrackId()).toBe('a')
+  })
+
+  it('drops support for a TWS track the scan has not revisited', () => {
+    const radar = new Radar(F16C)
+    radar.update(DT, own, [a, b], true)
+    // Keep both alive but stop the beam hitting them (no skipBeamCheck, both outside every bar).
+    const high = contact('a', 15_000, -2_000)
+    high.state.positionNED = [3_000, 0, -12_000]   // ~67° up: above the top bar
+    for (let i = 0; i < 9 / 0.25; i++) radar.update(0.25, own, [high, b])
+    expect(radar.getDatalinkTrack('a')).toBeUndefined()
+  })
+})

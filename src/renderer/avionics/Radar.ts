@@ -22,6 +22,12 @@ const SCAN_AZ_LIMIT_DEG = 60
 const SCAN_BARS_EL_DEG = [18, 6, -6, -18]
 /** 80°/s × 120° sweep × 4 bars ≈ 6 s per full frame (track memory is ~9.5 s). */
 const SCAN_RATE_DEG_S = 80
+/**
+ * A TWS track supports missiles in flight while its last beam hit is this recent. One full
+ * scan frame is ~6 s, so a firm track is revisited inside it; a contact the scan has lost
+ * (outside the bars, notching, out of range) stops feeding datalink after one missed frame.
+ */
+const TWS_DATALINK_MAX_AGE_SEC = 8
 
 function cloneVec3(v: Vec3): Vec3 {
   return [v[0], v[1], v[2]]
@@ -381,6 +387,33 @@ export class Radar {
   /** O(1) track lookup — preferred over iterating state.tracks when only one track is needed. */
   getTrack(entityId: string): RadarTrack | undefined {
     return this.trackById.get(entityId)
+  }
+
+  /**
+   * Track that can feed midcourse datalink to a missile on `entityId`. STT puts all its
+   * energy on one target, so it supports that target only; TWS supports every firm track,
+   * which is how several missiles at several bandits are guided at once.
+   */
+  getDatalinkTrack(entityId: string): RadarTrack | undefined {
+    const t = this.trackById.get(entityId)
+    if (!t) return undefined
+    if (this.state.mode === 'STT') return entityId === this.state.sttTargetId ? t : undefined
+    if (this.state.mode === 'TWS') return this.time - t.lastUpdateSec <= TWS_DATALINK_MAX_AGE_SEC ? t : undefined
+    return undefined
+  }
+
+  /**
+   * Track a radar-guided missile fired now would go at: the STT lock, else the TWS
+   * system (selected) target when it is firm and inside the antenna limits. Lets the
+   * pilot step the cursor through TWS tracks and put a missile on each.
+   */
+  getLaunchTrackId(): string | null {
+    if (this.state.mode === 'STT') return this.state.sttTargetId
+    const id = this.state.selectedTrackId
+    if (this.state.mode !== 'TWS' || !id) return null
+    const t = this.getDatalinkTrack(id)
+    if (!t || !this.ownState || !this.canHoldLock(this.ownState, t.positionNED, t.rcsM2)) return null
+    return id
   }
 
   /** The hard-locked aircraft, or null. A TWS/RWS contact is not a lock. */
