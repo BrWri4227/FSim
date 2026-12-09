@@ -4,6 +4,7 @@ import type { FlightPenalties } from '../types/damage'
 import { computeAtmosphere, thrustLapseFromDensity } from './Atmosphere'
 import { computeAeroCoeffs } from './AeroCoefficients'
 import { computeControlDeltas } from './ControlEffectiveness'
+import { interp1D } from '../utils/TableLookup'
 import { computeMassProperties, type InertiaMatrix, type MassProperties } from './MassProperties'
 import { getWeather, turbulenceAmplitudeRadS } from './WeatherState'
 import { computeFlightKinematics, eulerFromQuat } from './FlightKinematics'
@@ -150,6 +151,22 @@ function computeDerivativeInto(
       rudder += clamp(YAW_DAMPER_GAIN * rErrHat, -0.6 * maxYawRad, 0.6 * maxYawRad) * assist
     }
     rudder -= TURN_COORD_GAIN * laws.turnCoordination * betaRad * assist
+
+    // Inertial roll-coupling cancellation. A fast roll spins the airframe's
+    // mass about the body x-axis, and the product of inertia (Ixz) plus the
+    // Ixx/Iyy/Izz mismatch turn that into pitch and yaw moments: roughly
+    // −Ixz·p² in pitch, which drives the nose down every revolution, and the
+    // resulting q feeds back into yaw. Uncompensated, a held aileron roll cones
+    // into a corkscrewing barrel roll. Fly-by-wire jets feed these terms forward
+    // to the stabilator and rudder so the jet rolls about its own axis.
+    const qBarS = Math.max(atm.dynamicPressurePa, 1) * spec.mass.wingAreaM2
+    const cmDe = interp1D(spec.controlEffectiveness.machBreakpoints, spec.controlEffectiveness.CMde, mach)
+    const cnDr = interp1D(spec.controlEffectiveness.machBreakpoints, spec.controlEffectiveness.CNdr, mach)
+    const pitchCouple = (inertia.Ixx - inertia.Izz) * p * r + inertia.Ixz * (p * p - r * r)
+    const yawCouple = -((inertia.Ixx - inertia.Iyy) * p * qr - inertia.Ixz * qr * r)
+    const couplingElevator = Math.abs(cmDe) > 1e-6 ? pitchCouple / (qBarS * cMac * cmDe) : 0
+    const couplingRudder = Math.abs(cnDr) > 1e-6 ? yawCouple / (qBarS * bSpan * cnDr) : 0
+    rudder += clamp(couplingRudder, -0.5 * maxYawRad, 0.5 * maxYawRad)
     yawDamped = clamp(rudder, -maxYawRad, maxYawRad)
     let aileron = rollRadCmd
     if (laws.rollDamper) {
@@ -159,7 +176,7 @@ function computeDerivativeInto(
     }
     rollDamped = clamp(aileron, -maxRollRad, maxRollRad)
 
-    let elevator = pitchRadCmd
+    let elevator = pitchRadCmd + clamp(couplingElevator, -0.5 * maxPitchRad, 0.5 * maxPitchRad)
     if (laws.pitchDamper) {
       // Alpha rate: pitch rate minus the rate at which the velocity vector is
       // already turning (from ẇ = a_z + q·u − p·v = 0). Damping only this part
