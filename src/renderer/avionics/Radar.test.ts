@@ -83,3 +83,36 @@ describe('radar scope range', () => {
     expect(radar.state.rangeModeM).toBe(74080)
   })
 })
+
+describe('radar search coverage', () => {
+  /** Bandit at the given body azimuth/elevation (level own-ship, nose north), 15 km out. */
+  function banditAt(azDeg: number, elDeg: number): Aircraft {
+    const r = 15_000, az = azDeg * Math.PI / 180, el = elDeg * Math.PI / 180
+    const b = bandit(0)
+    b.state.positionNED = [r * Math.cos(el) * Math.cos(az), r * Math.cos(el) * Math.sin(az), -5000 - r * Math.sin(el)]
+    return b
+  }
+  /** One full search frame plus margin. */
+  const FRAME_SEC = 8
+
+  it.each([
+    [40, 20], [-50, -20], [55, 0], [0, 22], [-30, -12],
+  ])('finds a bandit off-boresight at az %i°, el %i°', (az, el) => {
+    const radar = new Radar(F16C)
+    run(radar, banditAt(az, el), FRAME_SEC)
+    expect(radar.state.tracks.map(t => t.entityId)).toContain('bandit')
+  })
+
+  it('does not jump over a contact at a low frame rate', () => {
+    const radar = new Radar(F16C)
+    const target = banditAt(25, 0)
+    for (let i = 0; i < FRAME_SEC / 0.25; i++) radar.update(0.25, own, [target])
+    expect(radar.state.tracks).toHaveLength(1)
+  })
+
+  it('still cannot see behind the beam limits', () => {
+    const radar = new Radar(F16C)
+    run(radar, banditAt(90, 0), FRAME_SEC)
+    expect(radar.state.tracks).toHaveLength(0)
+  })
+})

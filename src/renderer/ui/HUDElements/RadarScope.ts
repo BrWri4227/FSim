@@ -118,7 +118,9 @@ export function drawRadarScope(
     ctx.globalAlpha = 1
 
     // Left-gutter elevation strobe: rides up/down with the active bar.
-    const elNorm = (6 - radar.elevationBarDeg) / 12 // +6° at top, -6° at bottom
+    const bars = radar.scanBarsElDeg
+    const elTop = Math.max(...bars), elBot = Math.min(...bars)
+    const elNorm = elTop > elBot ? (elTop - radar.elevationBarDeg) / (elTop - elBot) : 0.5 // top bar at top
     const strobeY = y + 4 + Math.max(0, Math.min(1, elNorm)) * (h - 8)
     ctx.fillStyle = '#00ff44'
     ctx.fillRect(x - 4, strobeY - 4, 3, 8)
