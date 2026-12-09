@@ -13,6 +13,15 @@ const STT_MEMORY_SEC = 1
 /** Scope scales: 10 / 20 / 40 / 80 / 120 nm. */
 const RANGE_SCALES_M = [18520, 37040, 74080, 148160, 222240]
 const SEARCH_RANGE_SCALE_M = 74080
+/** Search azimuth limit, ± degrees off the nose. */
+const SCAN_AZ_LIMIT_DEG = 60
+/**
+ * Search elevation bars, top to bottom. With ±6° per bar they tile -24°..+24° off the nose —
+ * the old ±10° cone lost any bandit a few thousand feet above or below at mid range.
+ */
+const SCAN_BARS_EL_DEG = [18, 6, -6, -18]
+/** 80°/s × 120° sweep × 4 bars ≈ 6 s per full frame (track memory is ~9.5 s). */
+const SCAN_RATE_DEG_S = 80
 
 function cloneVec3(v: Vec3): Vec3 {
   return [v[0], v[1], v[2]]
@@ -42,11 +51,11 @@ export class Radar {
     this.spec = spec
     this.state = {
       mode: 'RWS',
-      azimuthDeg: -60,
-      elevationBarDeg: 6,
+      azimuthDeg: -SCAN_AZ_LIMIT_DEG,
+      elevationBarDeg: SCAN_BARS_EL_DEG[0]!,
       barIndex: 0,
-      scanBarsElDeg: [6, 2, -2, -6],
-      scanRateDegs: 60,
+      scanBarsElDeg: [...SCAN_BARS_EL_DEG],
+      scanRateDegs: SCAN_RATE_DEG_S,
       tracks: [],
       sttTargetId: null,
       selectedTrackId: null,
@@ -83,12 +92,16 @@ export class Radar {
       if (this.isRadarTrackable(e)) liveTrackable.set(e.entityId, e)
     }
 
-    // Advance scan bar
-    this.state.azimuthDeg += this.state.scanRateDegs * dt
-    if (this.state.azimuthDeg > 60) {
-      this.state.azimuthDeg = -60
+    // Advance scan bar. The beam covers prevAz → azimuthDeg this frame (clamped at the edge,
+    // so the last slice of a bar is still searched before stepping to the next one).
+    const prevAz = this.state.azimuthDeg
+    const barEl = this.state.elevationBarDeg
+    this.state.azimuthDeg = Math.min(SCAN_AZ_LIMIT_DEG, prevAz + this.state.scanRateDegs * dt)
+    const sweepEndAz = this.state.azimuthDeg
+    if (prevAz >= SCAN_AZ_LIMIT_DEG) {
+      this.state.azimuthDeg = -SCAN_AZ_LIMIT_DEG
       this.state.barIndex = (this.state.barIndex + 1) % this.state.scanBarsElDeg.length
-      this.state.elevationBarDeg = this.state.scanBarsElDeg[this.state.barIndex] ?? 6
+      this.state.elevationBarDeg = this.state.scanBarsElDeg[this.state.barIndex] ?? 0
     }
 
     // STT: full energy on one target
@@ -123,7 +136,8 @@ export class Radar {
       const maxRange = computeDetectionRange(this.spec, rcs)
       if (dist > maxRange) continue
 
-      if (skipBeamCheck || isInScanBeam(this.state, ownState, enemy.state)) {
+      const beam = { ...this.state, azimuthDeg: sweepEndAz, elevationBarDeg: barEl }
+      if (skipBeamCheck || isInScanBeam(beam, ownState, enemy.state, prevAz)) {
         this.updateTrack(enemy, ownState)
       }
     }

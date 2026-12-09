@@ -22,10 +22,22 @@ export function computeDetectionRange(spec: AircraftSpec, targetRcsM2: number): 
   return Math.pow(numerator / denominator, 0.25)
 }
 
+/** Half-width of the azimuth beam, degrees. */
+export const SCAN_BEAM_HALF_AZ_DEG = 3
+/** Half-height of each elevation bar, degrees. Bars are spaced 2× this so they tile without gaps. */
+export const SCAN_BAR_HALF_EL_DEG = 6
+
+/**
+ * True when the target lies inside the beam during this frame's sweep.
+ *
+ * The beam moves from `prevAzDeg` to `radarState.azimuthDeg` within one frame, so the whole
+ * swept arc counts — otherwise a slow frame (azimuth step > beam width) jumps over targets.
+ */
 export function isInScanBeam(
   radarState: RadarState,
   ownState: AircraftState,
-  targetState: AircraftState
+  targetState: AircraftState,
+  prevAzDeg: number = radarState.azimuthDeg
 ): boolean {
   const toTarget = v3sub(targetState.positionNED, ownState.positionNED)
   const toTargetBody = quatRotateVec(quatConjugate(ownState.attitudeQuat), toTarget)
@@ -36,9 +48,10 @@ export function isInScanBeam(
   const azDeg = Math.atan2(toTargetBody[1], toTargetBody[0]) * (180/Math.PI)
   const elDeg = Math.asin(-toTargetBody[2] / range) * (180/Math.PI)
 
-  const beamWidthDeg = 3  // beam azimuth width
-  const azInBeam = Math.abs(azDeg - radarState.azimuthDeg) < beamWidthDeg
-  const elInBeam = Math.abs(elDeg - radarState.elevationBarDeg) < 4  // 4° elevation coverage
+  const lo = Math.min(prevAzDeg, radarState.azimuthDeg) - SCAN_BEAM_HALF_AZ_DEG
+  const hi = Math.max(prevAzDeg, radarState.azimuthDeg) + SCAN_BEAM_HALF_AZ_DEG
+  const azInBeam = azDeg >= lo && azDeg <= hi
+  const elInBeam = Math.abs(elDeg - radarState.elevationBarDeg) <= SCAN_BAR_HALF_EL_DEG
 
   return azInBeam && elInBeam
 }
