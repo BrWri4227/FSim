@@ -1,6 +1,7 @@
 import * as THREE from 'three'
 import { getWeather, type CloudCover } from '../physics/WeatherState'
 import type { TimeOfDayConfig } from './TimeOfDay'
+import { HEIGHT_FOG_GLSL, HAZE_FULL_RANGE_M } from './HeightFog'
 
 const SUN_DIR = new THREE.Vector3(50000, 80000, -20000).normalize()
 
@@ -18,6 +19,7 @@ export class Sky {
   private readonly startMs = (typeof performance !== 'undefined' ? performance.now() : 0)
   private readonly stars: THREE.Points
   private readonly starMat: THREE.PointsMaterial
+  private baseStarOpacity = 0
 
   constructor(scene: THREE.Scene) {
     this.scene = scene
@@ -38,6 +40,10 @@ export class Sky {
         uTime:        { value: 0 },
         exponent:     { value: 0.55 },
         horizonBlend: { value: 0.045 },
+        hazeColor:    { value: new THREE.Color(0xb4c2c6) },
+        hazeDensity:  { value: 0.0 },
+        hazeScaleH:   { value: 2200 },
+        hazeGrey:     { value: 0.0 },
       },
       vertexShader: /* glsl */`
         varying vec3 vWorldDir;
@@ -60,7 +66,12 @@ export class Sky {
         uniform float uTime;
         uniform float exponent;
         uniform float horizonBlend;
+        uniform vec3  hazeColor;
+        uniform float hazeDensity;
+        uniform float hazeScaleH;
+        uniform float hazeGrey;
         varying vec3  vWorldDir;
+        ${HEIGHT_FOG_GLSL}
 
         float hash(vec2 p) {
           p = fract(p * vec2(123.34, 345.45));
@@ -102,7 +113,9 @@ export class Sky {
           // Warm the sky toward the sun azimuth near the horizon
           float sunAz = max(0.0, dot(normalize(vec3(sunDir.x, 0.0, sunDir.z)),
                                      normalize(vec3(d.x, 0.0, d.z))));
-          vec3 warm = mix(horizonColor, vec3(1.0, 0.72, 0.46), sunAz * 0.4);
+          // Tinted by the preset's own halo colour: a fixed orange here painted
+          // a sunset glow on the horizon at night.
+          vec3 warm = mix(horizonColor, sunHaloColor, sunAz * 0.4);
           skyCol = mix(warm, skyCol, clamp(h * 3.5 + 0.28, 0.0, 1.0));
 
           // Procedural cloud sheet, projected onto a virtual layer
@@ -115,7 +128,8 @@ export class Sky {
           cloudMask *= smoothstep(0.03, 0.22, d.y);          // fade into the haze
           float shade = 0.55 + 0.45 * fbm(cuv * 2.1 + 5.0);  // puffy internal shading
           vec3 lit = mix(cloudColor * 0.72, cloudColor, shade);
-          lit = mix(lit, sunHaloColor, sunAz * 0.25);
+          lit = mix(lit, sunHaloColor, sunAz * 0.25 * (1.0 - hazeGrey));
+          lit *= 1.0 - 0.3 * hazeGrey;  // thick decks have dark undersides
           skyCol = mix(skyCol, lit, cloudMask * clamp(cloudAmount * 1.3, 0.0, 1.0));
 
           // Sun halo and disc
@@ -129,6 +143,20 @@ export class Sky {
           float t = smoothstep(-horizonBlend, horizonBlend, h);
           vec3 hazyGround = mix(groundColor, horizonColor, 0.35);
           vec3 col = mix(hazyGround, skyCol, t);
+
+          // Cloud cover greys the whole dome, not only the cloud sheet.
+          float lum = dot(col, vec3(0.2126, 0.7152, 0.0722));
+          col = mix(col, vec3(lum), hazeGrey * 0.6);
+
+          // Same haze integral as the terrain fog, out to the range where the
+          // terrain is fully hazed, so the horizon meets the ground seamlessly.
+          float yc = cameraPosition.y;
+          float L = ${HAZE_FULL_RANGE_M.toFixed(1)};
+          float tau = heightFogDepth(hazeDensity, hazeScaleH, yc, yc + d.y * L, L);
+          float haze = 1.0 - exp(-tau);
+          haze = max(haze, 1.0 - smoothstep(-0.004, 0.05, h) * 0.85);
+          haze = max(haze, 1.0 - smoothstep(-0.02, -0.004, h));
+          col = mix(col, hazeColor, haze);
 
           gl_FragColor = vec4(col, 1.0);
         }
@@ -186,6 +214,18 @@ export class Sky {
     this.mat.uniforms.cloudAmount!.value = CLOUD_AMOUNT[getWeather().cloudCover]
   }
 
+  /** Haze that the sky must share with the terrain fog (see HeightFog). */
+  setHaze(color: THREE.Color, density: number, scaleHeightM: number, grey: number): void {
+    const u = this.mat.uniforms
+    ;(u.hazeColor!.value as THREE.Color).copy(color)
+    u.hazeDensity!.value = density
+    u.hazeScaleH!.value = scaleHeightM
+    u.hazeGrey!.value = grey
+    // Stars do not shine through an overcast.
+    this.starMat.opacity = this.baseStarOpacity * (1 - Math.min(1, grey * 1.6))
+    this.stars.visible = this.starMat.opacity > 0.001
+  }
+
   /** Apply a time-of-day lighting preset to the sky gradient, sun and stars. */
   applyTimeOfDay(cfg: TimeOfDayConfig): void {
     const u = this.mat.uniforms
@@ -199,6 +239,10 @@ export class Sky {
     ;(u.sunDir!.value as THREE.Vector3)
       .set(cfg.sunDirThree[0], cfg.sunDirThree[1], cfg.sunDirThree[2])
       .normalize()
+    // Clouds take their light from the sky: white by day, warm at the ends of
+    // the day, dim blue-grey at night instead of glowing white.
+    ;(u.cloudColor!.value as THREE.Color).copy(cloudTint(cfg))
+    this.baseStarOpacity = cfg.starOpacity
     this.starMat.opacity = cfg.starOpacity
     this.stars.visible = cfg.starOpacity > 0.001
   }
@@ -211,4 +255,14 @@ export class Sky {
     this.stars.geometry.dispose()
     this.starMat.dispose()
   }
+}
+
+/** Lit colour of cloud tops for a time of day, in linear space. */
+export function cloudTint(cfg: TimeOfDayConfig): THREE.Color {
+  // Falls off faster than linear so moonlit cloud stays dim against the terrain.
+  const light = Math.min(1, 0.06 + 0.94 * Math.pow(cfg.sunIntensity / 3.0, 1.3))
+  return new THREE.Color(cfg.sky.horizon)
+    .lerp(new THREE.Color(cfg.sunColor), 0.35)
+    .lerp(new THREE.Color(0xffffff), 0.45)
+    .multiplyScalar(light)
 }

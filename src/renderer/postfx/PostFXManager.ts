@@ -2,6 +2,7 @@ import * as THREE from 'three'
 import { EffectComposer } from 'three/examples/jsm/postprocessing/EffectComposer.js'
 import { RenderPass } from 'three/examples/jsm/postprocessing/RenderPass.js'
 import { UnrealBloomPass } from 'three/examples/jsm/postprocessing/UnrealBloomPass.js'
+import { OutputPass } from 'three/examples/jsm/postprocessing/OutputPass.js'
 import { GEffectPass, type GEffectInputs } from './GEffectPass'
 
 export type PostFXQuality = 'HIGH' | 'MEDIUM' | 'LOW'
@@ -55,6 +56,13 @@ export class PostFXManager {
 
     this.gPass = new GEffectPass()
     this.composer.addPass(this.gPass)
+
+    // The composer renders into linear HDR targets, and three.js skips tone
+    // mapping and sRGB encoding for anything not drawn straight to the screen.
+    // Without this pass the frame reached the display as raw linear values:
+    // shadows and night scenes crushed to black, highlights clipped, and the
+    // per-time-of-day exposure had no effect at all.
+    this.composer.addPass(new OutputPass())
 
     this.setQuality(quality)
   }
