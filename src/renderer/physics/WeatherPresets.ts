@@ -19,14 +19,14 @@ export const WEATHER_PRESET_CONFIG: Record<WeatherPreset, Partial<WeatherConfig>
   CLEAR: {
     cloudCover: 'CLEAR',
     turbulence: 'CALM',
-    visibilityM: 60000,
+    visibilityM: 90000,
     surfaceWindMS: 0,
     upperWindMS: 0,
   },
   SCATTERED: {
     cloudCover: 'SCATTERED',
     turbulence: 'LIGHT',
-    visibilityM: 42000,
+    visibilityM: 55000,
     surfaceWindFromDeg: 250,
     surfaceWindMS: 4,
     upperWindFromDeg: 260,
@@ -35,7 +35,7 @@ export const WEATHER_PRESET_CONFIG: Record<WeatherPreset, Partial<WeatherConfig>
   BROKEN: {
     cloudCover: 'BROKEN',
     turbulence: 'MODERATE',
-    visibilityM: 20000,
+    visibilityM: 25000,
     surfaceWindFromDeg: 220,
     surfaceWindMS: 8,
     upperWindFromDeg: 240,
@@ -44,7 +44,7 @@ export const WEATHER_PRESET_CONFIG: Record<WeatherPreset, Partial<WeatherConfig>
   OVERCAST: {
     cloudCover: 'OVERCAST',
     turbulence: 'MODERATE',
-    visibilityM: 11000,
+    visibilityM: 12000,
     surfaceWindFromDeg: 200,
     surfaceWindMS: 10,
     upperWindFromDeg: 230,

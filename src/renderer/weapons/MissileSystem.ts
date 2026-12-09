@@ -132,6 +132,12 @@ export function getSharedMissileMaterials(): [THREE.MeshStandardMaterial, THREE.
   return [sharedMissileBodyMat!, sharedMissileFinMat!]
 }
 
+/** Launcher radar track supporting a missile on `entityId`, or undefined when there is none. */
+export type DatalinkTrackLookup = (entityId: string) => {
+  positionNED: readonly number[]
+  velocityNED: readonly number[]
+} | undefined
+
 export class MissileSystem {
   private missiles: MissileState[] = []
   private meshes: THREE.Group[] = []
@@ -282,18 +288,17 @@ export class MissileSystem {
     this.trails.push(new PathEmitter())
   }
 
-  // radarTargetPos/Vel/Id: the launcher's current radar track (for ARH datalink).
-  // A missile only takes datalink updates from a track on its own target, so a
-  // pilot who re-locks a second bandit does not drag the first shot onto it.
+  // datalink: the launcher radar's midcourse support, asked per missile by its
+  // own target id. A TWS radar answers for every firm track, so several shots
+  // at several bandits are all guided at once; a missile never takes updates
+  // from a track on some other aircraft.
   update(
     dt: number,
     shooterState: AircraftState,
     enemies: Aircraft[],
     playerAircraft?: Aircraft,
-    radarTargetPos?: [number,number,number],
-    radarTargetVel?: [number,number,number],
+    datalink?: DatalinkTrackLookup,
     groundTargets: GroundTarget[] = [],
-    radarTargetId?: string,
   ): void {
     // Explosion particle pool is shared per-scene across every MissileSystem/BombSystem —
     // it is stepped exactly once per tick from FlightSession.tick(), not here (see
@@ -414,9 +419,7 @@ export class MissileSystem {
           // shots at the player never got datalink and flew to the launch-time
           // point until the seeker went active — while the player's own shots
           // were guided all the way. Matching the track's id is the real rule.
-          const hasDatalinkTrack = Boolean(
-            radarTargetVel && radarTargetPos && radarTargetId === m.targetEntityId
-          )
+          const dlTrack = datalink?.(m.targetEntityId)
 
           if (m.guidanceMode === 'ACTIVE') {
             const arSeeker = m.spec.arSeeker
@@ -440,11 +443,11 @@ export class MissileSystem {
               m.guidanceMode = 'COAST'
             }
           } else if (usesLauncherDatalink) {
-            if (hasDatalinkTrack && radarTargetPos && radarTargetVel) {
+            if (dlTrack) {
               m.guidanceMode = 'DATALINK'
               m.locked = true
-              m.lastKnownTargetPos = [...radarTargetPos] as [number,number,number]
-              m.lastKnownTargetVel = [...radarTargetVel] as [number,number,number]
+              m.lastKnownTargetPos = [...dlTrack.positionNED] as [number,number,number]
+              m.lastKnownTargetVel = [...dlTrack.velocityNED] as [number,number,number]
             } else {
               m.guidanceMode = 'INERTIAL'
               m.locked = false
@@ -457,9 +460,9 @@ export class MissileSystem {
             guidanceTargetVel = [...tVel] as [number,number,number]
             m.lastKnownTargetPos = [...tPos] as [number,number,number]
             m.lastKnownTargetVel = [...tVel] as [number,number,number]
-            if (hasDatalinkTrack && radarTargetPos && radarTargetVel) {
-              m.lastKnownTargetPos = [...radarTargetPos] as [number,number,number]
-              m.lastKnownTargetVel = [...radarTargetVel] as [number,number,number]
+            if (dlTrack) {
+              m.lastKnownTargetPos = [...dlTrack.positionNED] as [number,number,number]
+              m.lastKnownTargetVel = [...dlTrack.velocityNED] as [number,number,number]
             }
           }
 

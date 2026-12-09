@@ -1,12 +1,31 @@
 import * as THREE from 'three'
 import { Terrain } from './Terrain'
-import { Sky } from './Sky'
+import { Sky, cloudTint } from './Sky'
 import { Scenery } from './Scenery'
 import { WeatherVisuals } from './WeatherVisuals'
-import { getWeather } from '../physics/WeatherState'
+import { getWeather, type CloudCover } from '../physics/WeatherState'
 import { getTimeOfDayConfig, type TimeOfDayPreset } from './TimeOfDay'
 import { setTrailLighting } from './TrailSmoke'
+import { HeightFog, densityForVisibility } from './HeightFog'
 import { RENDER_QUALITY, type PostFXQuality } from '../postfx/PostFXManager'
+
+/**
+ * How cloud cover changes the light. Haze reaches higher under a deck, the sun
+ * is partly blocked, skylight fills in, and the haze itself goes grey.
+ */
+const CLOUD_LIGHTING: Record<CloudCover, {
+  /** Haze scale height, m. */
+  hazeScaleHeightM: number
+  sunScale: number
+  fillScale: number
+  /** 0 = time-of-day fog colour, 1 = fully neutral grey of the same luminance. */
+  greyFog: number
+}> = {
+  CLEAR:     { hazeScaleHeightM: 1800, sunScale: 1.0,  fillScale: 1.0,  greyFog: 0.0 },
+  SCATTERED: { hazeScaleHeightM: 2200, sunScale: 0.95, fillScale: 1.05, greyFog: 0.1 },
+  BROKEN:    { hazeScaleHeightM: 2600, sunScale: 0.8,  fillScale: 1.15, greyFog: 0.3 },
+  OVERCAST:  { hazeScaleHeightM: 3000, sunScale: 0.55, fillScale: 1.3,  greyFog: 0.6 },
+}
 
 export class SceneManager {
   readonly scene: THREE.Scene
@@ -22,7 +41,7 @@ export class SceneManager {
   private hemi: THREE.HemisphereLight
   private readonly sunDir = new THREE.Vector3(50000, 80000, -20000).normalize()
   private timeOfDay: TimeOfDayPreset = 'DAY'
-  private fogColor = 0x9fd0e6
+  private readonly fog = new HeightFog(0x9fd0e6, densityForVisibility(60000), 2200)
 
   constructor(
     canvas: HTMLCanvasElement,
@@ -30,6 +49,7 @@ export class SceneManager {
     quality: PostFXQuality = 'HIGH',
   ) {
     this.scene = new THREE.Scene()
+    this.scene.fog = this.fog
     const rq = RENDER_QUALITY[quality]
 
     this.renderer = new THREE.WebGLRenderer({
@@ -90,16 +110,13 @@ export class SceneManager {
 
     this.sunDir.set(cfg.sunDirThree[0], cfg.sunDirThree[1], cfg.sunDirThree[2]).normalize()
     this.sun.color.setHex(cfg.sunColor)
-    this.sun.intensity = cfg.sunIntensity
     this.ambient.color.setHex(cfg.ambientColor)
-    this.ambient.intensity = cfg.ambientIntensity
     this.hemi.color.setHex(cfg.hemiSky)
     this.hemi.groundColor.setHex(cfg.hemiGround)
-    this.hemi.intensity = cfg.hemiIntensity
     this.renderer.toneMappingExposure = cfg.exposure
-    this.fogColor = cfg.fogColor
 
     this.sky.applyTimeOfDay(cfg)
+    this.weatherVisuals.setCloudTint(cloudTint(cfg))
     this.applyWeatherFog()
     // Unlit smoke particles take their brightness from the sky instead.
     setTrailLighting(this.scene, cfg.sunIntensity / 3 * 0.8 + cfg.ambientIntensity * 0.4, this.sun.color)
@@ -134,11 +151,29 @@ export class SceneManager {
     this.weatherVisuals.update(camera.position, 1 / 60)
   }
 
-  /** Sync fog density with WeatherState visibility. */
+  /**
+   * Sync haze and light with WeatherState: visibility sets haze density,
+   * cloud cover sets how deep the haze layer is, how grey it looks and how much
+   * of the sun gets through. Sky and terrain share one set of values so the
+   * horizon has no seam.
+   */
   applyWeatherFog(): void {
-    const visM = getWeather().visibilityM
-    const density = Math.max(0.000001, 3.5 / Math.max(visM, 500))
-    this.scene.fog = new THREE.FogExp2(this.fogColor, density)
+    const weather = getWeather()
+    const cfg = getTimeOfDayConfig(this.timeOfDay)
+    const cloud = CLOUD_LIGHTING[weather.cloudCover] ?? CLOUD_LIGHTING.CLEAR
+
+    this.sun.intensity = cfg.sunIntensity * cloud.sunScale
+    this.ambient.intensity = cfg.ambientIntensity * cloud.fillScale
+    this.hemi.intensity = cfg.hemiIntensity * cloud.fillScale
+
+    const color = new THREE.Color(cfg.fogColor)
+    const lum = color.r * 0.2126 + color.g * 0.7152 + color.b * 0.0722
+    color.lerp(new THREE.Color(lum, lum, lum), cloud.greyFog)
+
+    this.fog.color.copy(color)
+    this.fog.density = densityForVisibility(weather.visibilityM)
+    this.fog.scaleHeight = cloud.hazeScaleHeightM
+    this.sky.setHaze(color, this.fog.density, this.fog.scaleHeight, cloud.greyFog)
   }
 
   refreshWeatherVisuals(): void {

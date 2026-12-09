@@ -184,12 +184,9 @@ export class PlayerAircraft extends Aircraft {
 
     if (controls.fireMissile && !this.weaponsSafe) this.fireMissile(enemies, groundTargets)
 
-    // AMRAAM midcourse support should come only from an active STT lock.
-    const sttId = this.radar.getSttTargetId()
-    const sttTrack = sttId ? this.radar.getTrack(sttId) : null
-    const radarTgtPos = sttTrack?.positionNED as [number,number,number] | undefined
-    const radarTgtVel = sttTrack?.velocityNED as [number,number,number] | undefined
-    this.missiles.update(dt, this.state, enemies, undefined, radarTgtPos, radarTgtVel, groundTargets, sttId ?? undefined)
+    // Midcourse support for every missile whose target the radar still holds:
+    // the STT lock, or each firm TWS track.
+    this.missiles.update(dt, this.state, enemies, undefined, id => this.radar.getDatalinkTrack(id), groundTargets)
     this.bombs.update(dt, groundTargets)
 
     // Targeting pod controls
@@ -327,11 +324,12 @@ export class PlayerAircraft extends Aircraft {
       tgtPos = [...best.state.positionNED] as [number,number,number]
       tgtVel = [...best.state.velocityNED] as [number,number,number]
     } else {
-      const sttTargetId = this.radar.getSttTargetId()
       let target: Aircraft | null = null
       if (LAUNCHER_DATALINK_MISSILES.has(store.weaponId)) {
-        // Radar missiles require a hard (STT) lock for midcourse support.
-        target = enemies.find(e => e.entityId === sttTargetId) ?? null
+        // Radar missiles need a track that can support them: the STT lock, or the
+        // TWS system target (step it with select-next to engage several bandits).
+        const launchId = this.radar.getLaunchTrackId()
+        target = launchId ? enemies.find(e => e.entityId === launchId) ?? null : null
       } else {
         const spec = getMissileSpec(store.weaponId)
         if (spec) target = this.seekerTarget(spec, enemies)

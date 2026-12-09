@@ -78,3 +78,18 @@ describe('Settings — session address', () => {
     expect(loaded.lastSessionPort).toBe(45460)
   })
 })
+
+describe('Settings — helmet display', () => {
+  beforeEach(() => setStorageBackend(createMemoryBackend()))
+
+  it('defaults the HMD on and remembers turning it off', () => {
+    expect(loadSettings().hmdEnabled).toBe(true)
+    saveSettings({ hmdEnabled: false })
+    expect(loadSettings().hmdEnabled).toBe(false)
+  })
+
+  it('falls back to on when the stored value is not a boolean', () => {
+    writeJSON('settings', { hmdEnabled: 'no' })
+    expect(loadSettings().hmdEnabled).toBe(true)
+  })
+})
