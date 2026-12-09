@@ -44,6 +44,7 @@ import {
   collectMissileTTI,
   type MissileTTIEntry,
 } from './HUDElements/TargetingComputer'
+import { HelmetDisplay } from './HelmetDisplay'
 
 /**
  * HUD colour language (F/A-18/F-16 style):
@@ -107,6 +108,8 @@ export class HUD {
   private forceRedraw = true
   /** True while the active camera is the external/chase view. */
   private isExternal = false
+  /** First-person helmet-mounted display; toggled with I. */
+  private readonly hmd = new HelmetDisplay()
   /** Tracks the current STT lock so the acquisition animation plays once. */
   private sttAcquire: { id: string | null; startMs: number } = { id: null, startMs: 0 }
   private rwrDisplayState: RWRDisplayState = createRWRDisplayState()
@@ -147,6 +150,11 @@ export class HUD {
   }
 
   private onScoreboardKey = (e: KeyboardEvent): void => {
+    if (e.code === 'KeyI' && e.type === 'keydown' && !e.repeat) {
+      this.hmd.toggle()
+      this.forceRedraw = true
+      return
+    }
     if (e.code !== 'KeyN' || e.repeat) return
     this.scoreboardHeld = e.type === 'keydown'
     this.forceRedraw = true
@@ -334,7 +342,18 @@ export class HUD {
     // safety cues that have no natural home on glass.
     if (!this.isExternal) {
       this.drawCockpitSafetyNet(ctx, cx, edgePadY, headingBandH, fuelFrac, selectedWeapon, gunRounds)
-      if (camera) this.drawHelmetCue(ctx, camera, W, H)
+      if (camera) {
+        if (this.hmd.enabled) {
+          this.hmd.draw({
+            ctx, camera, W, H,
+            player,
+            entityManager: this.entityManager,
+            localNetworkId: this.localNetworkId,
+          })
+        } else {
+          this.drawHelmetCue(ctx, camera, W, H)
+        }
+      }
       return
     }
 
