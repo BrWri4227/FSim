@@ -83,6 +83,15 @@ describe.each([F16C, SU35])('control laws — $id', (spec) => {
     expect(rollSpan).toBeLessThan(3)
   })
 
+  it('a held aileron roll rolls about its own axis instead of coning into a barrel roll', () => {
+    // Uncancelled inertial coupling (−Ixz·p² in pitch) drove the nose down every
+    // revolution: sideslip built to 5–15°, G went negative and the path corkscrewed.
+    const s = fly(spec, () => ({ roll: 1 }), 6)
+    const rolling = after(s, 0.5)
+    expect(Math.max(...rolling.map(x => Math.abs(x.beta)))).toBeLessThan(2.5)
+    expect(Math.min(...rolling.map(x => x.g))).toBeGreaterThan(0)
+  })
+
   it('AoA limiter does not bob the stick in a sustained full pull', () => {
     const s = fly(spec, t => ({ pitch: t < 5 ? 1 : 0 }), 5)
     const pull = after(s, 1.5)
