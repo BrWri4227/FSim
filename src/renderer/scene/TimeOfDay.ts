@@ -121,14 +121,18 @@ export const TIME_OF_DAY: Record<TimeOfDayPreset, TimeOfDayConfig> = {
     label: 'Night',
     sunDirThree: [0.28, 0.86, -0.42],
     sunColor: 0x9fb4e0,
-    sunIntensity: 0.35,
+    // Bright moonlight: dark enough to read as night, light enough that terrain
+    // relief and other aircraft show against it.
+    sunIntensity: 0.7,
     ambientColor: 0x2a3050,
-    ambientIntensity: 0.3,
-    hemiSky: 0x1a2540,
-    hemiGround: 0x10140f,
-    hemiIntensity: 0.34,
-    fogColor: 0x0a1526,
-    exposure: 0.9,
+    ambientIntensity: 0.45,
+    hemiSky: 0x2a3a60,
+    hemiGround: 0x141a14,
+    hemiIntensity: 0.55,
+    // Matches the sky's horizon so distant ground fades into it instead of
+    // ending in a hard black line under a lit band.
+    fogColor: 0x1c2b45,
+    exposure: 1.0,
     bloomStrength: 0.8,
     starOpacity: 1.0,
     sky: {
