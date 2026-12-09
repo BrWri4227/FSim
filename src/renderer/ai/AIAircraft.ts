@@ -7,7 +7,7 @@ import { CMDS, flarePairSpawns } from '../avionics/CMDS'
 import { CMDSProgrammer } from '../avionics/CMDSProgrammer'
 import { GunSystem } from '../weapons/GunSystem'
 import { MissileSystem } from '../weapons/MissileSystem'
-import { getMissileSpec, getStoreDragPenalty } from '../data/weapons/catalog'
+import { getMissileSpec, getStoreDragPenalty, LAUNCHER_DATALINK_MISSILES } from '../data/weapons/catalog'
 import { makeStateVec, quatFromEulerZYX } from '../utils/MathUtils'
 import type * as THREE from 'three'
 import { SPAWN_FIRE_DELAY_SEC } from '../mission/spawnRules'
@@ -206,11 +206,16 @@ export class AIAircraft extends Aircraft {
     playerAircraft?: Aircraft,
     groundTargets: import('../entities/GroundTarget').GroundTarget[] = [],
   ): void {
-    const trackId = this.radar.getSttTargetId() ?? this.radar.state.selectedTrackId
-    const track = trackId ? this.radar.getTrack(trackId) : undefined
-    const radarTgtPos = track?.positionNED as [number, number, number] | undefined
-    const radarTgtVel = track?.velocityNED as [number, number, number] | undefined
-    this.missiles.update(dt, this.state, targets, playerAircraft, radarTgtPos, radarTgtVel, groundTargets, track?.entityId)
+    this.missiles.update(dt, this.state, targets, playerAircraft, id => this.radar.getDatalinkTrack(id), groundTargets)
+  }
+
+  /** Targets of this jet's radar missiles still waiting on launcher datalink (not yet pitbull). */
+  private datalinkMissileTargetIds(): Set<string> {
+    const ids = new Set<string>()
+    for (const m of this.missiles.getMissiles()) {
+      if (m.active && m.guidanceMode !== 'ACTIVE' && LAUNCHER_DATALINK_MISSILES.has(m.spec.id)) ids.add(m.targetEntityId)
+    }
+    return ids
   }
 
   override dispose(): void {
@@ -233,13 +238,27 @@ export class AIAircraft extends Aircraft {
     return this.missiles
   }
 
-  /** Hostile radar vs the player: range-based track + STT when supported (debug-spawn AI). */
-  updateRadarVsBandit(dt: number, bandit: Aircraft): void {
+  /**
+   * Hostile radar vs its bandit: range-based track + STT. While missiles it fired at
+   * other aircraft still need midcourse updates, it stays in TWS on the bandit and
+   * those earlier targets instead, so switching targets does not orphan its shots.
+   *
+   * @param others — aircraft its earlier missiles may be aimed at (candidates only;
+   *   just the ones a datalink missile is actually on are tracked).
+   */
+  updateRadarVsBandit(dt: number, bandit: Aircraft, others: Aircraft[] = []): void {
     if (this.state.ejected) return
-    this.radar.update(dt, this.state, [bandit], true)
     const bid = bandit.entityId
+    const supported = this.datalinkMissileTargetIds()
+    supported.delete(bid)
+    const tracked = [bandit, ...others.filter(o => supported.has(o.entityId))]
+    const multiTarget = tracked.length > 1
+    // STT ignores every other contact, so drop it before the scan when other shots need support.
+    if (multiTarget && this.radar.state.mode === 'STT') this.radar.unlockSTT()
+    this.radar.update(dt, this.state, tracked, true)
     if (!this.radar.getTrack(bid)) return
     this.radar.state.selectedTrackId = bid
+    if (multiTarget) return
     // Re-lock on a target switch too, or a bandit that turned onto a new pilot
     // kept its STT (and its missiles' datalink) on the old one.
     if (this.radar.state.mode !== 'STT' || this.radar.state.sttTargetId !== bid) this.radar.lockSTT(bid)

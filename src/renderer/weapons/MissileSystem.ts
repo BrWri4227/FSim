@@ -13,7 +13,8 @@ import { v3add, v3scale, v3norm, v3sub, v3dist, nedToThree, v3len, v3dot, quatRo
 import type { MissileSpec } from '../types/weapons'
 import { MISSILE_SPECS, LAUNCHER_DATALINK_MISSILES } from '../data/weapons/catalog'
 import { ExplosionManager } from '../scene/ExplosionEffect'
-import { ThrusterEffect, RocketTrail } from '../scene/ThrusterEffect'
+import { ThrusterEffect } from '../scene/ThrusterEffect'
+import { getTrailFields, layMissileSmoke, PathEmitter, trailObjects, type TrailFields } from '../scene/TrailSmoke'
 import { missileDragAccel, LAUNCH_IMPULSE_MS, MIN_CONTROL_SPEED_MS, INDUCED_DRAG_FRACTION } from './MissileKinematics'
 import { getTerrainHeightAtNED } from '../scene/Terrain'
 
@@ -109,12 +110,10 @@ export function warmupMissileVisuals(
   rearMount.position.set(0, 0, -1.35)
   mesh.add(rearMount)
   new ThrusterEffect(rearMount, 1.4)
-  const trail = new RocketTrail(scene, 80, 1.4)
   scene.add(root)
   renderer.compile(root, camera)
-  renderer.compile(trail.getPointsObject(), camera)
+  for (const obj of trailObjects(scene)) renderer.compile(obj, camera)
   scene.remove(root)
-  trail.dispose()
 }
 
 let sharedMissileBodyMat: THREE.MeshStandardMaterial | undefined
@@ -133,11 +132,18 @@ export function getSharedMissileMaterials(): [THREE.MeshStandardMaterial, THREE.
   return [sharedMissileBodyMat!, sharedMissileFinMat!]
 }
 
+/** Launcher radar track supporting a missile on `entityId`, or undefined when there is none. */
+export type DatalinkTrackLookup = (entityId: string) => {
+  positionNED: readonly number[]
+  velocityNED: readonly number[]
+} | undefined
+
 export class MissileSystem {
   private missiles: MissileState[] = []
   private meshes: THREE.Group[] = []
   private thrusters: ThrusterEffect[] = []
-  private trails: RocketTrail[] = []
+  private trails: PathEmitter[] = []
+  private readonly trailFields: TrailFields
   private scene: THREE.Scene
   private explosions: ExplosionManager
   private onTargetHit: ((target: Aircraft, zone: DamageZone, severity: number) => void) | null = null
@@ -149,6 +155,7 @@ export class MissileSystem {
   constructor(scene: THREE.Scene) {
     this.scene = scene
     this.explosions = new ExplosionManager(scene)
+    this.trailFields = getTrailFields(scene)
     ;[this.bodyMat, this.finMat] = getSharedMissileMaterials()
   }
 
@@ -276,22 +283,22 @@ export class MissileSystem {
     mesh.add(rearMount)
     this.thrusters.push(new ThrusterEffect(rearMount, 1.4))
 
-    // Smoke trail — longer lifetime and more points for better visual
-    this.trails.push(new RocketTrail(this.scene, 80, 1.4))
+    // Smoke trail — laid into the shared scene field, so it hangs in the air
+    // after the missile is gone.
+    this.trails.push(new PathEmitter())
   }
 
-  // radarTargetPos/Vel/Id: the launcher's current radar track (for ARH datalink).
-  // A missile only takes datalink updates from a track on its own target, so a
-  // pilot who re-locks a second bandit does not drag the first shot onto it.
+  // datalink: the launcher radar's midcourse support, asked per missile by its
+  // own target id. A TWS radar answers for every firm track, so several shots
+  // at several bandits are all guided at once; a missile never takes updates
+  // from a track on some other aircraft.
   update(
     dt: number,
     shooterState: AircraftState,
     enemies: Aircraft[],
     playerAircraft?: Aircraft,
-    radarTargetPos?: [number,number,number],
-    radarTargetVel?: [number,number,number],
+    datalink?: DatalinkTrackLookup,
     groundTargets: GroundTarget[] = [],
-    radarTargetId?: string,
   ): void {
     // Explosion particle pool is shared per-scene across every MissileSystem/BombSystem —
     // it is stepped exactly once per tick from FlightSession.tick(), not here (see
@@ -412,9 +419,7 @@ export class MissileSystem {
           // shots at the player never got datalink and flew to the launch-time
           // point until the seeker went active — while the player's own shots
           // were guided all the way. Matching the track's id is the real rule.
-          const hasDatalinkTrack = Boolean(
-            radarTargetVel && radarTargetPos && radarTargetId === m.targetEntityId
-          )
+          const dlTrack = datalink?.(m.targetEntityId)
 
           if (m.guidanceMode === 'ACTIVE') {
             const arSeeker = m.spec.arSeeker
@@ -438,11 +443,11 @@ export class MissileSystem {
               m.guidanceMode = 'COAST'
             }
           } else if (usesLauncherDatalink) {
-            if (hasDatalinkTrack && radarTargetPos && radarTargetVel) {
+            if (dlTrack) {
               m.guidanceMode = 'DATALINK'
               m.locked = true
-              m.lastKnownTargetPos = [...radarTargetPos] as [number,number,number]
-              m.lastKnownTargetVel = [...radarTargetVel] as [number,number,number]
+              m.lastKnownTargetPos = [...dlTrack.positionNED] as [number,number,number]
+              m.lastKnownTargetVel = [...dlTrack.velocityNED] as [number,number,number]
             } else {
               m.guidanceMode = 'INERTIAL'
               m.locked = false
@@ -455,9 +460,9 @@ export class MissileSystem {
             guidanceTargetVel = [...tVel] as [number,number,number]
             m.lastKnownTargetPos = [...tPos] as [number,number,number]
             m.lastKnownTargetVel = [...tVel] as [number,number,number]
-            if (hasDatalinkTrack && radarTargetPos && radarTargetVel) {
-              m.lastKnownTargetPos = [...radarTargetPos] as [number,number,number]
-              m.lastKnownTargetVel = [...radarTargetVel] as [number,number,number]
+            if (dlTrack) {
+              m.lastKnownTargetPos = [...dlTrack.positionNED] as [number,number,number]
+              m.lastKnownTargetVel = [...dlTrack.velocityNED] as [number,number,number]
             }
           }
 
@@ -654,11 +659,23 @@ export class MissileSystem {
         mesh.lookAt(_missileLookAt)
       }
 
-      // Thruster glow fades out after burnout; trail only during burn
+      // Thruster glow fades out after burnout; smoke only during burn
       const thrusterIntensity = m.burnActive ? 1.0 : Math.max(0, 1 - (m.ageSec - m.spec.burnTimeSec) * 2)
       this.thrusters[i]?.update(thrusterIntensity, false, dt)
-      if (m.burnActive) this.trails[i]?.addPoint(worldPos)
-      this.trails[i]?.update(dt)
+      const trail = this.trails[i]
+      if (trail) {
+        if (m.burnActive && speed > 1) {
+          // Smoke starts at the nozzle, ~1.4 m behind the missile's centre.
+          const back = 1.4 / speed
+          layMissileSmoke(this.trailFields, trail,
+            worldPos.x - m.velocityNED[1] * back,
+            worldPos.y + m.velocityNED[2] * back,
+            worldPos.z + m.velocityNED[0] * back,
+            m.velocityNED[1], -m.velocityNED[2], -m.velocityNED[0])
+        } else {
+          trail.reset()
+        }
+      }
     }
   }
 
@@ -666,7 +683,6 @@ export class MissileSystem {
     this.explosions.spawn(nedToThree(m.positionNED))
     this.scene.remove(this.meshes[i]!)
     this.thrusters[i]?.dispose()
-    this.trails[i]?.dispose()
     this.missiles.splice(i, 1)
     this.meshes.splice(i, 1)
     this.thrusters.splice(i, 1)
@@ -683,7 +699,6 @@ export class MissileSystem {
   clear(): void {
     for (const m of this.meshes) this.scene.remove(m)
     for (const t of this.thrusters) t.dispose()
-    for (const t of this.trails) t.dispose()
     this.missiles.length = 0
     this.meshes.length = 0
     this.thrusters.length = 0

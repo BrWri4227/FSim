@@ -1,6 +1,7 @@
 import * as THREE from 'three'
 import { buildMissileMesh, getSharedMissileMaterials } from './MissileSystem'
-import { ThrusterEffect, RocketTrail } from '../scene/ThrusterEffect'
+import { ThrusterEffect } from '../scene/ThrusterEffect'
+import { getTrailFields, layMissileSmoke, PathEmitter, type TrailFields } from '../scene/TrailSmoke'
 import type { ExplosionManager } from '../scene/ExplosionEffect'
 import { nedToThree } from '../utils/MathUtils'
 
@@ -26,7 +27,8 @@ export class RemoteMissileVisual {
   private readonly group: THREE.Group
   private readonly rearMount: THREE.Object3D
   private readonly thruster: ThrusterEffect
-  private readonly trail: RocketTrail
+  private readonly trail = new PathEmitter()
+  private readonly trailFields: TrailFields
   private readonly scene: THREE.Scene
 
   private netPosNED: [number, number, number]
@@ -49,7 +51,7 @@ export class RemoteMissileVisual {
     this.group.add(this.rearMount)
     this.thruster = new ThrusterEffect(this.rearMount, 1.4)
 
-    this.trail = new RocketTrail(scene, 80, 1.4)
+    this.trailFields = getTrailFields(scene)
   }
 
   /** Fresh network sample for this missile. */
@@ -82,8 +84,18 @@ export class RemoteMissileVisual {
 
     const burnIntensity = Math.max(0, 1 - this.ageSec / ASSUMED_BURN_SEC)
     this.thruster.update(burnIntensity, false, dtSec)
-    if (burnIntensity > 0.05) this.trail.addPoint(this.group.position)
-    this.trail.update(dtSec)
+    if (burnIntensity > 0.05 && speed > 1) {
+      // Nozzle sits ~1.4 m behind the centre, along -velocity.
+      const back = 1.4 / speed
+      layMissileSmoke(this.trailFields, this.trail,
+        _pos.x - this.netVelNED[1] * back,
+        _pos.y + this.netVelNED[2] * back,
+        _pos.z + this.netVelNED[0] * back,
+        this.netVelNED[1], -this.netVelNED[2], -this.netVelNED[0],
+        Math.min(1, burnIntensity * 2))
+    } else {
+      this.trail.reset()
+    }
   }
 
   /** Detonation flash at the missile's current position. */
@@ -94,6 +106,5 @@ export class RemoteMissileVisual {
   dispose(): void {
     this.scene.remove(this.group)
     this.thruster.dispose()
-    this.trail.dispose()
   }
 }

@@ -97,12 +97,7 @@ function intercepted(weaponId: string, defence: Defence, launchRangeM: number, f
     ]
     // The launcher holds a radar track on the target for the whole flight, as
     // an AI bandit does in game, so ARH rounds get midcourse datalink.
-    sys.update(
-      dt, shooter, [], target as never,
-      [...target.state.positionNED] as [number, number, number],
-      [...target.state.velocityNED] as [number, number, number],
-      [], 'player',
-    )
+    sys.update(dt, shooter, [], target as never, id => id === 'player' ? target.state : undefined)
     if (overallDamage(target.damage) > 0 || target.state.ejected) return true
   }
   return false
@@ -181,9 +176,7 @@ describe('countermeasure balance', () => {
       [...target.state.velocityNED] as [number, number, number])
     const step = (): void => {
       target.state.positionNED = [target.state.positionNED[0] + 250 / 60, 0, -6000]
-      sys.update(1 / 60, shooter, [], target as never,
-        [...target.state.positionNED] as [number, number, number],
-        [...target.state.velocityNED] as [number, number, number], [], 'player')
+      sys.update(1 / 60, shooter, [], target as never, id => id === 'player' ? target.state : undefined)
     }
     for (let i = 0; i < 30; i++) step()
     return { sys, target, shooter, step }
@@ -297,7 +290,7 @@ describe('countermeasure fixes', () => {
         target.cmds.dispenseFlare([...target.state.positionNED], [...target.state.velocityNED])
         target.cmds.update(1 / 60)
         target.state.positionNED = [target.state.positionNED[0] + 250 / 60, 0, -6000]
-        sys.update(1 / 60, shooter, [], target as never, undefined, undefined, [], 'player')
+        sys.update(1 / 60, shooter, [], target as never)
         // Half a second into a hold the flare has shed most of its speed.
         if (m.decoy && (m.decoyRemainSec ?? 0) < 1.3) { decoySpeed = Math.hypot(...m.decoy.velocityNED); break }
       }

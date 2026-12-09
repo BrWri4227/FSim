@@ -6,6 +6,7 @@ import * as THREE from 'three'
 import { MissileSystem } from './MissileSystem'
 import { MISSILE_SPECS, LAUNCHER_DATALINK_MISSILES, canCarryWeapon, getStoreDragPenalty } from '../data/weapons/catalog'
 import { PlayerAircraft } from '../entities/PlayerAircraft'
+import { Aircraft } from '../entities/Aircraft'
 import { MIG29 } from '../data/aircraft/mig29'
 import { neutralControls } from '../input/neutralControls'
 import type { AircraftState } from '../types/aircraft'
@@ -50,10 +51,7 @@ describe('ARH datalink', () => {
     ms.launch('aim120b', shooter, 'player', 'ai_1',
       [...target.state.positionNED] as [number, number, number],
       [...target.state.velocityNED] as [number, number, number])
-    ms.update(DT, shooter, [], target,
-      [...target.state.positionNED] as [number, number, number],
-      [...target.state.velocityNED] as [number, number, number],
-      [], radarTargetId)
+    ms.update(DT, shooter, [], target, id => id === radarTargetId ? target.state : undefined)
     return ms.getMissiles()[0]!.guidanceMode
   }
 
@@ -76,5 +74,30 @@ describe('nation-locked stores', () => {
     expect(canCarryWeapon('RUS', 'r77')).toBe(true)
     expect(canCarryWeapon('RUS', 'aim260')).toBe(false)
     expect(canCarryWeapon('RUS', 'not_a_weapon')).toBe(false)
+  })
+})
+
+describe('ARH datalink on several targets', () => {
+  it('guides missiles at two different bandits from one TWS radar', () => {
+    const scene = new THREE.Scene()
+    const shooter = {
+      positionNED: [0, 0, -5000],
+      velocityNED: [250, 0, 0],
+      attitudeQuat: [1, 0, 0, 0],
+    } as unknown as AircraftState
+    const a = new Aircraft(MIG29, [], scene, 'a')
+    const b = new Aircraft(MIG29, [], scene, 'b')
+    a.state.positionNED = [40_000, -3_000, -5000]
+    b.state.positionNED = [45_000, 4_000, -6000]
+    for (const t of [a, b]) t.state.velocityNED = [-250, 0, 0]
+    const byId: Record<string, Aircraft> = { a, b }
+    const ms = new MissileSystem(scene)
+    for (const t of [a, b]) {
+      ms.launch('aim120b', shooter, t.entityId, 'player',
+        [...t.state.positionNED] as [number, number, number], [...t.state.velocityNED] as [number, number, number])
+    }
+    ms.update(DT, shooter, [a, b], undefined, id => byId[id]?.state)
+    expect(ms.getMissiles().map(m => m.guidanceMode)).toEqual(['DATALINK', 'DATALINK'])
+    expect(ms.getMissiles().map(m => m.lastKnownTargetPos[1])).toEqual([-3_000, 4_000])
   })
 })

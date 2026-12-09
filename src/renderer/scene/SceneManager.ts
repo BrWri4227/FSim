@@ -5,6 +5,7 @@ import { Scenery } from './Scenery'
 import { WeatherVisuals } from './WeatherVisuals'
 import { getWeather, type CloudCover } from '../physics/WeatherState'
 import { getTimeOfDayConfig, type TimeOfDayPreset } from './TimeOfDay'
+import { setTrailLighting } from './TrailSmoke'
 import { HeightFog, densityForVisibility } from './HeightFog'
 import { RENDER_QUALITY, type PostFXQuality } from '../postfx/PostFXManager'
 
@@ -117,6 +118,8 @@ export class SceneManager {
     this.sky.applyTimeOfDay(cfg)
     this.weatherVisuals.setCloudTint(cloudTint(cfg))
     this.applyWeatherFog()
+    // Unlit smoke particles take their brightness from the sky instead.
+    setTrailLighting(this.scene, cfg.sunIntensity / 3 * 0.8 + cfg.ambientIntensity * 0.4, this.sun.color)
   }
 
   /** UnrealBloom strength — driven by the time-of-day preset. */

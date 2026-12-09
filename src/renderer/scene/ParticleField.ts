@@ -18,6 +18,12 @@ export interface ParticleSpawn {
   rise?: number
   /** 0 = steady, 1 = full glint (dipoles catching the sun). */
   twinkle?: number
+  /**
+   * Seconds to fade in from nothing. Defaults to a tenth of `life`, which is
+   * right for short puffs but leaves a visible gap behind a fast emitter when
+   * the particle lives for many seconds.
+   */
+  fadeIn?: number
 }
 
 export interface ParticleFieldOptions {
@@ -64,6 +70,7 @@ const FRAG = /* glsl */ `
   #include <common>
   #include <logdepthbuf_pars_fragment>
   uniform float uFalloff;
+  uniform vec3 uTint;
   varying vec3 vColor;
   varying float vAlpha;
   void main() {
@@ -72,7 +79,7 @@ const FRAG = /* glsl */ `
     float d2 = dot(c, c) * 4.0;
     if (d2 > 1.0) discard;
     float a = exp(-d2 * uFalloff) * (1.0 - d2) * vAlpha;
-    gl_FragColor = vec4(vColor, a);
+    gl_FragColor = vec4(vColor * uTint, a);
   }
 `
 
@@ -102,6 +109,7 @@ export class ParticleField {
   private readonly rise: Float32Array
   private readonly seed: Float32Array
   private readonly twinkle: Float32Array
+  private readonly fadeIn: Float32Array
 
   // GPU buffers: live particles first, then this frame's transients.
   private readonly gPos: Float32Array
@@ -131,6 +139,7 @@ export class ParticleField {
     this.rise = new Float32Array(capacity)
     this.seed = new Float32Array(capacity)
     this.twinkle = new Float32Array(capacity)
+    this.fadeIn = new Float32Array(capacity)
 
     this.gPos = new Float32Array(total * 3)
     this.gSize = new Float32Array(total)
@@ -161,6 +170,7 @@ export class ParticleField {
         uMinPx: { value: opts.minPixels ?? 0 },
         uTime: { value: 0 },
         uFalloff: { value: opts.falloff ?? 2.0 },
+        uTint: { value: new THREE.Color(1, 1, 1) },
       },
       transparent: true,
       depthWrite: false,
@@ -183,6 +193,14 @@ export class ParticleField {
 
   get liveCount(): number { return this.count }
 
+  /** The drawable, e.g. for shader warm-up with `renderer.compile`. */
+  get object(): THREE.Points { return this.points }
+
+  /** Scene-lighting multiplier on every particle's colour (smoke darkens at night). */
+  setTint(r: number, g: number, b: number): void {
+    ;(this.mat.uniforms.uTint!.value as THREE.Color).setRGB(r, g, b)
+  }
+
   spawn(p: ParticleSpawn): void {
     if (this.count >= this.cap) return
     const i = this.count++
@@ -199,6 +217,7 @@ export class ParticleField {
     this.rise[i] = p.rise ?? 0
     this.seed[i] = Math.random()
     this.twinkle[i] = p.twinkle ?? 0
+    this.fadeIn[i] = Math.max(1e-3, p.fadeIn ?? this.life[i]! * 0.1)
   }
 
   /** A point drawn this frame only, at a fixed size and opacity. */
@@ -235,7 +254,7 @@ export class ParticleField {
 
       const t = this.age[i]! / this.life[i]!
       // Quick fade-in so nothing pops, then a long ease-out.
-      const fadeIn = Math.min(1, t * 10)
+      const fadeIn = Math.min(1, this.age[i]! / this.fadeIn[i]!)
       const fadeOut = (1 - t) * (1 - t)
       this.gPos[i3] = this.pos[i3]!
       this.gPos[i3 + 1] = this.pos[i3 + 1]!
@@ -294,6 +313,7 @@ export class ParticleField {
     this.rise[i] = this.rise[last]!
     this.seed[i] = this.seed[last]!
     this.twinkle[i] = this.twinkle[last]!
+    this.fadeIn[i] = this.fadeIn[last]!
   }
 
   dispose(): void {
