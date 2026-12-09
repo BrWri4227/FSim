@@ -12,7 +12,7 @@ import { createPlaceholderAircraftMesh, buildDistantAircraftMesh, buildStoreMesh
 import { nedToThree, nedQuatToThree, makeStateVec, quatFromEulerZYX, clamp, MESH_BIAS_QUAT, RAD2DEG } from '../utils/MathUtils'
 import { applyHit, computeFlightPenalties, overallDamage } from '../systems/DamageModel'
 import { ThrusterEffect } from '../scene/ThrusterEffect'
-import { ContrailEffect } from '../scene/ContrailEffect'
+import { getTrailFields, PathEmitter, layContrail, layDamageSmoke, layWingtipVapor, spawnRidingVapor, type TrailFields } from '../scene/TrailSmoke'
 import { applyFCSLimits, createFCSMemory } from '../avionics/FCS'
 import { terrainGradient, terrainImpactSpeedMS, isLethalGroundContact } from '../physics/GroundImpact'
 
@@ -25,6 +25,19 @@ export let _lodCamera: THREE.Camera | null = null
 export function setLODCamera(cam: THREE.Camera): void { _lodCamera = cam }
 
 let _entityCounter = 0
+
+// Scratch for trail emission — no per-frame allocation.
+const _fwd = new THREE.Vector3()
+const _right = new THREE.Vector3()
+const _up = new THREE.Vector3()
+const _radial = new THREE.Vector3()
+const _p = new THREE.Vector3()
+const _meshQ = new THREE.Quaternion()
+
+function smoothstep(lo: number, hi: number, x: number): number {
+  const t = clamp((x - lo) / (hi - lo), 0, 1)
+  return t * t * (3 - 2 * t)
+}
 
 /** Pitch-hold integral gain: stick units per radian of pitch-attitude error (at ~19.5 kPa q̄). */
 const AUTO_TRIM_RATE = 2.5
@@ -53,7 +66,16 @@ export class Aircraft {
   /** When true the external mesh is hidden (first-person cockpit view). */
   private hideForCockpitView = false
   private thrusterEffects: ThrusterEffect[] = []
-  private contrailEffect: ContrailEffect
+  /** Shared scene trail particles (contrails, vapour, damage smoke). */
+  private readonly trails: TrailFields
+  /** Engine nozzle positions in the external mesh's local frame. */
+  private readonly nozzleLocal: THREE.Vector3[] = []
+  private readonly contrailEmitters: PathEmitter[] = []
+  private readonly damageSmokeEmitters: PathEmitter[] = []
+  private readonly wingtipEmitters = [new PathEmitter(), new PathEmitter()]
+  /** Fractional riding-vapour puffs carried between frames. */
+  private wingFogDebt = 0
+  private vaporConeDebt = 0
   private storeMeshes = new Map<string, THREE.Group>()  // hardpointId → store mesh
   private gearAnimT = 0   // 0 = retracted, 1 = deployed
   private shapedAxes = { pitch: 0, roll: 0, yaw: 0 }
@@ -123,7 +145,14 @@ export class Aircraft {
     for (let i = 0; i < nozzles.length; i++) {
       this.thrusterEffects.push(new ThrusterEffect(nozzles[i]!, thrusterScale, i * 1.7))
     }
-    this.contrailEffect = new ContrailEffect(scene, 80)
+    this.mesh.updateMatrixWorld(true)
+    for (const nozzle of nozzles) {
+      const local = nozzle === this.mesh ? new THREE.Vector3() : this.mesh.worldToLocal(nozzle.getWorldPosition(new THREE.Vector3()))
+      this.nozzleLocal.push(local)
+      this.contrailEmitters.push(new PathEmitter())
+      this.damageSmokeEmitters.push(new PathEmitter())
+    }
+    this.trails = getTrailFields(scene)
   }
 
   private attachStoreMeshes(stores: LoadedStore[]): void {
@@ -453,16 +482,21 @@ export class Aircraft {
     if (this.state.ejected) {
       this.mesh.visible = false
       this.lodMesh.visible = false
-      return
-    }
-
-    if (this.hideForCockpitView) {
-      this.setExternalMeshesVisible(false)
+      this.resetTrailEmitters()
       return
     }
 
     const pos  = nedToThree(this.state.positionNED)
     const quat = nedQuatToThree(this.state.attitudeQuat)
+
+    // Trails are laid even from the cockpit, so the player can see their own
+    // contrail and vapour when looking back or out at the wings.
+    this.emitTrails(pos, quat, dt)
+
+    if (this.hideForCockpitView) {
+      this.setExternalMeshesVisible(false)
+      return
+    }
 
     // LOD: switch to simplified mesh beyond 5 km from camera
     const LOD_DIST = 5000
@@ -495,10 +529,6 @@ export class Aircraft {
       thruster.update(thrThrottle, isAfterburner, dt)
     }
 
-    // Contrails at high altitude (throttle independent — formed by engine heat)
-    const isContrailing = !this.state.ejected && this.state.altitudeM > 7500
-    this.contrailEffect.update(pos, this.state.altitudeM, isContrailing, dt)
-
     // Visual damage: tint mesh based on accumulated damage
     applyDamageTint(this.mesh, overallDamage(this.damage), this.damage.onFire)
 
@@ -526,6 +556,112 @@ export class Aircraft {
     }
   }
 
+  private resetTrailEmitters(): void {
+    for (const e of this.contrailEmitters) e.reset()
+    for (const e of this.damageSmokeEmitters) e.reset()
+    for (const e of this.wingtipEmitters) e.reset()
+  }
+
+  /**
+   * Lay this frame's trails: engine contrails in the cold upper air, smoke
+   * from a damaged or burning engine, wingtip vortices and wing fog under
+   * load, and the transonic vapour cone.
+   */
+  private emitTrails(pos: THREE.Vector3, quat: THREE.Quaternion, dt: number): void {
+    const f = this.trails
+    const st = this.state
+    if (f.frozen) return
+    if (st.onGround && st.iasKts < 40) {
+      this.resetTrailEmitters()
+      return
+    }
+
+    // Three.js body axes: at identity attitude the jet faces -Z with +X to its right.
+    _fwd.set(0, 0, -1).applyQuaternion(quat)
+    _right.set(1, 0, 0).applyQuaternion(quat)
+    _up.set(0, 1, 0).applyQuaternion(quat)
+    _meshQ.copy(quat).multiply(MESH_BIAS_QUAT)
+    const v = st.velocityNED
+    const vx = v[1], vy = -v[2], vz = -v[0]
+    const alt = st.altitudeM
+
+    // ── Engine: contrails and damage smoke ──────────────────────────────────
+    const dmg = this.damage
+    const engineOut = dmg.engineFailed || st.fuelKg <= 0
+    // Persistent contrails need the cold (below about -40 °C) air of the upper troposphere.
+    const contrail = engineOut ? 0 : smoothstep(7800, 8800, alt)
+    const burning = dmg.onFire || dmg.structuralFailure
+    const engDmg = dmg.zones.ENGINE
+    const smokeLevel = burning ? 1
+      : dmg.engineFailed ? 0.7
+      : engDmg > 0.35 ? 0.2 + 0.8 * (engDmg - 0.35) / 0.65
+      : 0
+    for (let i = 0; i < this.nozzleLocal.length; i++) {
+      _p.copy(this.nozzleLocal[i]!).applyQuaternion(_meshQ).add(pos)
+      if (contrail > 0.01) layContrail(f, this.contrailEmitters[i]!, _p.x, _p.y, _p.z, contrail)
+      else this.contrailEmitters[i]!.reset()
+      if (smokeLevel > 0) layDamageSmoke(f, this.damageSmokeEmitters[i]!, _p.x, _p.y, _p.z, vx, vy, vz, smokeLevel, burning)
+      else this.damageSmokeEmitters[i]!.reset()
+    }
+
+    // ── Condensation under load: wingtip vortices and wing fog ──────────────
+    const span = this.spec.mass.wingspanM
+    // Humid low air condenses readily; the dry upper air much less.
+    const humid = 1 - 0.75 * smoothstep(3000, 9000, alt)
+    const load = Math.max(
+      clamp((Math.abs(st.gCurrent) - 4) / 3.5, 0, 1),
+      clamp((st.alphaDeg - 12) / 10, 0, 1),
+    )
+    const vapor = st.iasKts < 150 ? 0 : load * humid
+    if (vapor > 0.05) {
+      const half = span * 0.48
+      const aft = span * 0.15
+      for (let side = 0; side < 2; side++) {
+        const s = side === 0 ? -1 : 1
+        _p.copy(pos).addScaledVector(_right, s * half).addScaledVector(_fwd, -aft)
+        layWingtipVapor(f, this.wingtipEmitters[side]!, _p.x, _p.y, _p.z, vapor)
+      }
+    } else {
+      for (const e of this.wingtipEmitters) e.reset()
+    }
+
+    // Fog sheet over the wings, sliding aft along the airframe.
+    if (vapor > 0.3) {
+      this.wingFogDebt += 90 * (vapor - 0.2) * dt
+      while (this.wingFogDebt >= 1) {
+        this.wingFogDebt -= 1
+        _p.copy(pos)
+          .addScaledVector(_right, (Math.random() - 0.5) * 0.85 * span)
+          .addScaledVector(_up, 0.5 + Math.random() * 0.6)
+          .addScaledVector(_fwd, -2.5 + Math.random() * 3.5)
+        spawnRidingVapor(f, _p.x, _p.y, _p.z, vx * 0.9, vy * 0.9, vz * 0.9,
+          0.15 + Math.random() * 0.15, 1.2 + Math.random() * 0.8, 3.5, 0.22 * vapor)
+      }
+    } else {
+      this.wingFogDebt = 0
+    }
+
+    // ── Transonic vapour cone (Prandtl–Glauert condensation), low and humid ─
+    const cone = Math.max(0, 1 - Math.abs(st.mach - 1) / 0.05) * (1 - smoothstep(1500, 5000, alt))
+    if (cone > 0.02) {
+      this.vaporConeDebt += 600 * cone * dt
+      while (this.vaporConeDebt >= 1) {
+        this.vaporConeDebt -= 1
+        const ang = Math.random() * Math.PI * 2
+        const along = Math.random()
+        const r = span * (0.2 + 0.22 * along) * (0.85 + Math.random() * 0.2)
+        const c = Math.cos(ang), sn = Math.sin(ang)
+        _radial.copy(_right).multiplyScalar(c).addScaledVector(_up, sn * 0.85)
+        _p.copy(pos).addScaledVector(_fwd, -0.5 - along * 4).addScaledVector(_radial, r)
+        spawnRidingVapor(f, _p.x, _p.y, _p.z,
+          vx + _radial.x * 2, vy + _radial.y * 2, vz + _radial.z * 2,
+          0.08 + Math.random() * 0.08, 1.8, 2.8, 0.3 * cone)
+      }
+    } else {
+      this.vaporConeDebt = 0
+    }
+  }
+
   /** Returns the minimal radar info the RWR needs. Overridden by NetworkAircraft. */
   getRadarInfo(): { mode: string; sttTargetId: string | null; tracksPlayer: (id: string) => boolean } | null {
     const rs = this.radar?.state
@@ -539,7 +675,7 @@ export class Aircraft {
 
   dispose(): void {
     for (const thruster of this.thrusterEffects) thruster.dispose()
-    this.contrailEffect.dispose()
+    // Trails live in the shared scene fields and fade out on their own.
     this.scene.remove(this.mesh)
     this.scene.remove(this.lodMesh)
   }

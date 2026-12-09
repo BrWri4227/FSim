@@ -23,6 +23,7 @@ import { MissionTracker } from './mission/MissionTracker'
 import { applyPlayerSpawn, spawnScenario } from './mission/ScenarioSpawner'
 import { FlareEffect } from './scene/FlareEffect'
 import { ChaffEffect } from './scene/ChaffEffect'
+import { stepTrailFields, disposeTrailFields } from './scene/TrailSmoke'
 import { setLODCamera } from './entities/Aircraft'
 import { warmupMissileVisuals } from './weapons/MissileSystem'
 import { warmupExplosionVisuals, stepExplosionPool, setExplosionAudioHook } from './scene/ExplosionEffect'
@@ -1205,6 +1206,8 @@ export class FlightSession {
     const fxDt = this.paused ? 0 : this.frameDt
     this.flareEffect.update([...this.player.cmds.getActiveFlares(), ...this.entityManager.getAllAIFlares()], fxDt)
     this.chaffEffect.update([...this.player.cmds.getActiveChaffClouds(), ...this.entityManager.getAllAIChaff()], fxDt)
+    // Contrails, missile smoke, vapour and damage smoke — one shared pool, stepped once per frame.
+    stepTrailFields(this.sceneManager.scene, fxDt)
 
     // Keep sky centred on camera and shadow frustum centred on player
     this.sceneManager.updateSky(this.sceneManager.camera)
@@ -1260,6 +1263,7 @@ export class FlightSession {
     this.debugVisuals.dispose()
     this.flareEffect.dispose()
     this.chaffEffect.dispose()
+    disposeTrailFields(this.sceneManager.scene)
     this.cockpit.dispose()
     this.postFX.dispose()
     this.sceneManager.dispose()

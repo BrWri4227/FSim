@@ -65,24 +65,6 @@ function ensureMissileThrusterAssets(): void {
   missileDiamondGeo = new THREE.OctahedronGeometry(MISSILE_THRUSTER_SCALE * 0.22, 0)
 }
 
-let sharedTrailMat: THREE.PointsMaterial | undefined
-
-function getSharedTrailMat(): THREE.PointsMaterial {
-  if (!sharedTrailMat) {
-    sharedTrailMat = new THREE.PointsMaterial({
-      size: 6,
-      vertexColors: false,
-      color: 0xffaa44,
-      transparent: true,
-      opacity: 0.55,
-      blending: THREE.AdditiveBlending,
-      depthWrite: false,
-      sizeAttenuation: true,
-    })
-  }
-  return sharedTrailMat
-}
-
 /**
  * Glow-sprite + point-light thruster effect.
  * Attach to any Object3D (e.g. nozzle or a rear-mount group on a missile).
@@ -232,68 +214,5 @@ export class ThrusterEffect {
     this.plume.geometry.dispose()
     ;(this.abDiamond.material as THREE.MeshBasicMaterial).dispose()
     this.abDiamond.geometry.dispose()
-  }
-}
-
-/**
- * Rolling-buffer rocket trail.  Each frame (while burning) call addPoint()
- * with the missile's world position.  Points fade from tip to tail.
- */
-export class RocketTrail {
-  private scene: THREE.Scene
-  private pts: THREE.Points
-  private geo: THREE.BufferGeometry
-  private buf: Float32Array       // ring buffer: world positions
-  private ages: Float32Array      // age of each slot in seconds
-  private head = 0
-  private readonly maxPts: number
-  private readonly lifetime: number
-  private readonly usesSharedMat: boolean
-
-  constructor(scene: THREE.Scene, maxPts = 48, lifetime = 0.8) {
-    this.scene = scene
-    this.maxPts = maxPts
-    this.lifetime = lifetime
-    this.buf = new Float32Array(maxPts * 3)
-    this.ages = new Float32Array(maxPts).fill(lifetime) // start all expired
-
-    this.geo = new THREE.BufferGeometry()
-    this.geo.setAttribute('position', new THREE.BufferAttribute(this.buf, 3))
-    this.usesSharedMat = true
-    this.pts = new THREE.Points(this.geo, getSharedTrailMat())
-    this.pts.frustumCulled = false
-    scene.add(this.pts)
-  }
-
-  addPoint(worldPos: THREE.Vector3): void {
-    const i = (this.head % this.maxPts)
-    this.buf[i * 3]     = worldPos.x
-    this.buf[i * 3 + 1] = worldPos.y
-    this.buf[i * 3 + 2] = worldPos.z
-    this.ages[i] = 0
-    this.head++
-    this.geo.attributes['position']!.needsUpdate = true
-  }
-
-  update(dt: number): void {
-    for (let i = 0; i < this.maxPts; i++) {
-      this.ages[i] = Math.min(this.ages[i]! + dt, this.lifetime)
-    }
-    // Compute mean opacity from active (non-expired) points
-    let active = 0
-    for (let i = 0; i < this.maxPts; i++) if (this.ages[i]! < this.lifetime) active++
-    this.pts.visible = active > 0
-  }
-
-  getPointsObject(): THREE.Points {
-    return this.pts
-  }
-
-  dispose(): void {
-    this.scene.remove(this.pts)
-    this.geo.dispose()
-    if (!this.usesSharedMat) {
-      ;(this.pts.material as THREE.PointsMaterial).dispose()
-    }
   }
 }
