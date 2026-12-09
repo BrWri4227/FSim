@@ -36,6 +36,8 @@ export interface PilotSettings {
   glocEnabled: boolean
   autoRudder: boolean
   invertPitch: boolean
+  /** Helmet-mounted display in the cockpit view, toggled in flight with I. */
+  hmdEnabled: boolean
   masterVolume: number
   postFXQuality: PostFXQuality
   lastTimeOfDay: TimeOfDayPreset
@@ -63,6 +65,7 @@ export const DEFAULT_SETTINGS: PilotSettings = {
   glocEnabled: false,
   autoRudder: true,
   invertPitch: false,
+  hmdEnabled: true,
   // Leaves headroom over the voice chat the group will be on.
   masterVolume: 0.8,
   postFXQuality: 'HIGH',
@@ -83,6 +86,7 @@ export function loadSettings(): PilotSettings {
     ...DEFAULT_SETTINGS,
     ...stored,
     loadoutByAircraft: { ...(stored.loadoutByAircraft ?? {}) },
+    hmdEnabled: typeof stored.hmdEnabled === 'boolean' ? stored.hmdEnabled : DEFAULT_SETTINGS.hmdEnabled,
     // Rebuilt rather than passed through: callers mutate the array they get
     // back, and a reference into DEFAULT_SETTINGS would leak that edit into
     // every later load.

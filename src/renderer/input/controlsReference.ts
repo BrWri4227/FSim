@@ -73,6 +73,7 @@ export const CONTROLS_REFERENCE: ControlGroup[] = [
     label: 'MISC',
     bindings: [
       ['N (hold)', 'Scoreboard'],
+      ['I', 'Toggle helmet display (HMD, cockpit view)'],
       ['F1 / F2', 'Cycle left / right MFD page'],
       ['F11', 'Toggle fullscreen'],
       ['F12', 'Toggle debug overlay'],

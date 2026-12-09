@@ -4,7 +4,7 @@ import type { Aircraft } from '../entities/Aircraft'
 import { v3sub, v3len, quatRotateVec, offAxisDeg } from '../utils/MathUtils'
 
 /** The helmet takes the bandit nearest the line of sight, inside this cone and range. */
-const HMS_CONE_DEG = 10
+export const HMS_CONE_DEG = 10
 const HMS_RANGE_M = 12_000
 
 export class HMS {
