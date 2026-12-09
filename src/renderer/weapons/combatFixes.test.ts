@@ -122,7 +122,7 @@ describe('missile ranges', () => {
     ms.launch(id, own, 'bandit', 'player', pos(), [...target.state.velocityNED] as Vec3)
     while (ms.getMissiles().length > 0) {
       target.state.positionNED = [target.state.positionNED[0] + targetNorthMS * DT, 0, -5000]
-      ms.update(DT, own, [target], undefined, pos(), [...target.state.velocityNED] as Vec3, [], 'bandit')
+      ms.update(DT, own, [target], undefined, id => id === 'bandit' ? target.state : undefined)
     }
     return hit
   }

@@ -416,7 +416,7 @@ export class HUD {
     ctx.restore()
 
     // Radar B-scope — right of the aircraft (with DLZ staple for the selected missile)
-    drawRadarScope(ctx, radarX, radarY, radarW, radarH, radar, state.positionNED, state.attitudeQuat, state.velocityNED, this.computeRadarDLZ())
+    drawRadarScope(ctx, radarX, radarY, radarW, radarH, radar, state.positionNED, state.attitudeQuat, state.velocityNED, this.computeRadarDLZ(), this.datalinkGuidedTrackIds())
 
     // RWR threat ring — left of the aircraft
     drawThreatDisplay(ctx, threatCx, threatCy, rwr, performance.now() / 1000, this.rwrDisplayState, threatR)
@@ -1280,6 +1280,15 @@ export class HUD {
   }
 
   /** DLZ (Rmin/Rne/Rmax + current range) for the selected missile vs the current target. */
+  /** Tracks with one of our radar missiles in flight on them that the radar is still guiding. */
+  private datalinkGuidedTrackIds(): Set<string> {
+    const ids = new Set<string>()
+    for (const m of this.player.missiles.getMissiles()) {
+      if (m.active && m.guidanceMode === 'DATALINK') ids.add(m.targetEntityId)
+    }
+    return ids
+  }
+
   private computeRadarDLZ(): RadarDLZ | undefined {
     const store = this.getSelectedMissileStore()
     const target = this.getCurrentTargetForLAR()
@@ -1395,11 +1404,11 @@ export class HUD {
     ctx.restore()
   }
 
-  /** True while a valid launch solution exists on the STT target (drives the SHOOT callout). */
+  /** True while a valid launch solution exists on the STT or TWS launch target (drives the SHOOT callout). */
   isRadarShootCueActive(): boolean {
-    const radar = this.player.radar.state
-    if (radar.mode !== 'STT' || !radar.sttTargetId) return false
-    const target = this.entityManager.getHostiles().find(e => e.entityId === radar.sttTargetId)
+    const launchId = this.player.radar.getLaunchTrackId()
+    if (!launchId) return false
+    const target = this.entityManager.getHostiles().find(e => e.entityId === launchId)
     if (!target) return false
     return isShootCue(this.computeShootCue(target))
   }
@@ -1492,9 +1501,10 @@ export class HUD {
   }
 
   private getCurrentTargetForLAR(): Aircraft | null {
-    const sttTargetId = this.player.radar.state.sttTargetId
+    // STT lock, else the TWS system target a radar missile would go at, else the helmet.
+    const radarTargetId = this.player.radar.getLaunchTrackId()
     const hmsTargetId = this.player.hms.state.lockedEntityId
-    const targetId = sttTargetId ?? hmsTargetId
+    const targetId = radarTargetId ?? hmsTargetId
     if (!targetId) return null
     return this.entityManager.getHostiles().find(e => e.entityId === targetId) ?? null
   }

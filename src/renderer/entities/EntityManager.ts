@@ -432,7 +432,7 @@ export class EntityManager {
   update(dt: number, player: PlayerAircraft): void {
     this.simTimeSec += dt
     // Update debug missiles — pass player aircraft so 'player' target resolves correctly
-    this.debugMissiles.update(dt, player.state, this.getHostiles(), player as unknown as Aircraft, undefined, undefined, this.groundTargets)
+    this.debugMissiles.update(dt, player.state, this.getHostiles(), player as unknown as Aircraft, undefined, this.groundTargets)
 
     // Pre-compute missile target lists for AI weapon systems.
     const playerAsAircraft = player as unknown as Aircraft
@@ -471,7 +471,7 @@ export class EntityManager {
       this.handleAIFireRequest(ai, target, controls)
 
       ai.update(controls, dt, banditTargets)
-      ai.updateRadarVsBandit(dt, target)
+      ai.updateRadarVsBandit(dt, target, enemyMissileTargets)
       ai.updateMissiles(dt, enemyMissileTargets, playerAsAircraft, this.groundTargets)
     }
 
@@ -509,7 +509,7 @@ export class EntityManager {
       wm.update(controls, dt, wingmanGunTargets)
       // Radar stays on the bandit in any formation, so an ENGAGE call has a
       // track to shoot from the moment it is given.
-      if (bandit) wm.updateRadarVsBandit(dt, bandit)
+      if (bandit) wm.updateRadarVsBandit(dt, bandit, this.enemies)
       wm.updateMissiles(dt, this.enemies, playerAsAircraft, this.groundTargets)
     }
 
@@ -518,7 +518,7 @@ export class EntityManager {
     for (let i = this.orphanMissiles.length - 1; i >= 0; i--) {
       const o = this.orphanMissiles[i]!
       const targets = o.side === 'WINGMAN' ? this.enemies : enemyMissileTargets
-      o.system.update(dt, o.lastState, targets, playerAsAircraft, undefined, undefined, this.groundTargets)
+      o.system.update(dt, o.lastState, targets, playerAsAircraft, undefined, this.groundTargets)
       if (o.system.getMissiles().length === 0) this.orphanMissiles.splice(i, 1)
     }
 
@@ -580,10 +580,8 @@ export class EntityManager {
     const samTracking = samEmitters.length > 0
     this.samMissiles.update(
       dt, player.state, [], player as unknown as Aircraft,
-      samTracking ? [...player.state.positionNED] as [number, number, number] : undefined,
-      samTracking ? [...player.state.velocityNED] as [number, number, number] : undefined,
+      samTracking ? id => (id === player.entityId ? player.state : undefined) : undefined,
       this.groundTargets,
-      samTracking ? player.entityId : undefined,
     )
 
     // Push SAM emitters onto player RWR

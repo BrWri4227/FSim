@@ -48,6 +48,8 @@ export function drawRadarScope(
   ownAttitudeQuat?: Quat,
   ownVelNED?: Vec3,
   dlz?: RadarDLZ,
+  /** Tracks a missile in flight is taking datalink from — tagged "M" so the pilot sees which are supported. */
+  guidedIds?: ReadonlySet<string>,
 ): void {
   const isGMTI = radar.mode === 'GMTI'
   ctx.save()
@@ -244,6 +246,7 @@ export function drawRadarScope(
     ctx.font = '9px monospace'
     ctx.fillText(`${Math.round(mToNm(rangeM))}`, tx + 6, ty - 2)
     if (!isGMTI) ctx.fillText(`${altK}`, tx + 6, ty + 9)
+    if (guidedIds?.has(t.entityId)) ctx.fillText('M', tx - 12, ty + 3)
 
     ctx.globalAlpha = 1
   }
