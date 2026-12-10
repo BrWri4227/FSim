@@ -69,7 +69,7 @@ export const F35A: AircraftSpec = {
     IxxKgM2: 28600, IyyKgM2: 138000, IzzKgM2: 173500, IxzKgM2: 2300,
   },
   hardpoints: F35A_HARDPOINTS,
-  maxAoADeg: 25, maxGPositive: 9.0, maxGNegative: -3.0,
+  maxAoADeg: 25, approachAoADeg: 13, maxGPositive: 9.0, maxGNegative: -3.0,
   gunSpec: M61A1,
   // GAU-22/A in the starboard over-wing fairing, just aft of the canopy.
   gunMuzzleBodyM: [1.6, 0.75, -0.55],

@@ -22,7 +22,7 @@ import { groundEffectDeltas, groundEffectFraction } from './GroundEffect'
 const DT = 1 / 60
 const GLIDE_RAD = -3 * Math.PI / 180
 
-interface FlareResult { floatSec: number; sinkMS: number; maxAoA: number; crashed: boolean }
+interface FlareResult { approachAoA: number; floatSec: number; sinkMS: number; maxAoA: number; crashed: boolean }
 
 /**
  * Fly a 3° gear-down, landing-flap approach from 200 ft at `kts`, then at 40 ft
@@ -48,7 +48,7 @@ function flare(kts: number, pullSec: number): FlareResult {
   p.state.fuelKg = F16C.mass.fuelCapacityKg * 0.3
 
   const tgtSink = v * Math.sin(-GLIDE_RAD)
-  let iThr = 15, t = 0, flareT = -1, maxAoA = 0
+  let iThr = 15, t = 0, flareT = -1, maxAoA = 0, approachAoA = 0
   for (let i = 0; i < 60 * 90; i++) {
     const s = p.state
     const h = getAGLM(s.positionNED) - 1.2
@@ -58,7 +58,7 @@ function flare(kts: number, pullSec: number): FlareResult {
       iThr += (v - spd) * DT
       throttle = Math.max(0, Math.min(0.74, 0.05 * (v - spd) + 0.01 * iThr))
       pitch = Math.max(-1, Math.min(1, 0.15 * (s.velocityNED[2] - tgtSink)))
-      if (h < 12) flareT = t
+      if (h < 12) { flareT = t; approachAoA = s.alphaDeg }
     } else {
       pitch = t - flareT < pullSec ? 1 : 0
       maxAoA = Math.max(maxAoA, s.alphaDeg)
@@ -66,7 +66,7 @@ function flare(kts: number, pullSec: number): FlareResult {
     p.update(DT, neutralControls({ throttle, pitch }), [])
     t += DT
     if (flareT >= 0 && p.state.onGround) {
-      return { floatSec: t - flareT, sinkMS: p.state.lastTouchdownSinkMS ?? 0, maxAoA, crashed: p.damage.structuralFailure }
+      return { approachAoA, floatSec: t - flareT, sinkMS: p.state.lastTouchdownSinkMS ?? 0, maxAoA, crashed: p.damage.structuralFailure }
     }
   }
   throw new Error('never touched down')
@@ -87,16 +87,24 @@ describe('ground effect', () => {
 })
 
 describe('landing flare', () => {
-  it.each([115, 125, 135])('a raise-the-nose-and-release flare at %i kt floats and lands softly', (kts) => {
+  it('landing flaps put a ~130 kt approach near the published on-speed AoA', () => {
+    // F-16 on-speed is 13°; a fighter approach is flown at ~8–13°, not the
+    // near-zero AoA that oversized flap lift used to give.
+    const r = flare(130, 0.7)
+    expect(r.approachAoA).toBeGreaterThan(9)
+    expect(r.approachAoA).toBeLessThan(14)
+  })
+
+  it.each([130, 135, 145])('a raise-the-nose-and-release flare at %i kt floats and lands softly', (kts) => {
     const r = flare(kts, 0.7)
     expect(r.crashed).toBe(false)
     expect(r.floatSec).toBeGreaterThan(3)
-    expect(r.sinkMS).toBeLessThan(2.5)
-    expect(r.maxAoA).toBeLessThan(15)
+    expect(r.sinkMS).toBeLessThan(3)
+    expect(r.maxAoA).toBeLessThan(16)
   })
 
   it('a long full-aft pull with the gear down stays near the placard AoA', () => {
-    const r = flare(115, 3)
+    const r = flare(130, 3)
     expect(r.maxAoA).toBeLessThan(F16C.maxAoADeg + 2)
   })
 })

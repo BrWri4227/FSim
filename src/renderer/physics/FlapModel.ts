@@ -15,6 +15,13 @@ import { clamp } from '../utils/MathUtils'
  * small residual. Selecting flaps fast is draggy and pitchy but not
  * catastrophic, and it buys almost no lift — which is the real trade-off.
  *
+ * Sized for fighter trailing-edge flaps/flaperons on a low-aspect-ratio
+ * wing: landing flaps take ~3° off the approach AoA (F-16 ~13°, Hornet ~8°)
+ * rather than letting the jet fly the approach at 0–4° like a light aircraft.
+ * Flap lift is still lift, so it pays induced drag like the rest of the wing
+ * ({@link flapInducedDragCD}); without that the flapped jet barely
+ * decelerated at idle and floated down the runway.
+ *
  * Simplification: the lift increment is added uniformly to CL rather than
  * reshaping the lift curve, so this model raises usable CL_max without also
  * lowering the stall AoA. That is consistent with the rest of the
@@ -23,11 +30,13 @@ import { clamp } from '../utils/MathUtils'
  */
 
 /** ΔCL at each flap position, at full effectiveness. */
-const FLAP_CL = [0, 0.40, 0.85] as const
-/** ΔCD at each flap position, at full effectiveness. */
-const FLAP_CD = [0, 0.018, 0.065] as const
+const FLAP_CL = [0, 0.15, 0.28] as const
+/** ΔCD (profile drag only) at each flap position, at full effectiveness. */
+const FLAP_CD = [0, 0.010, 0.030] as const
 /** ΔCm at each flap position (nose-down, negative), at full effectiveness. */
-const FLAP_CM = [0, -0.006, -0.014] as const
+const FLAP_CM = [0, -0.003, -0.006] as const
+/** Oswald efficiency for the flap lift's induced drag (fighter planform). */
+const FLAP_OSWALD = 0.8
 
 /** Placard speed (KIAS); above it the position begins to blow back. */
 export const FLAP_PLACARD_KTS = [Infinity, 250, 210] as const
@@ -60,4 +69,16 @@ export function computeFlapAero(flaps: 0 | 1 | 2, iasKts: number): FlapAero {
     flapCm: FLAP_CM[flaps] * eff,
     blownBack: overspeed > 0,
   }
+}
+
+/**
+ * Induced drag of the flap lift: K·((CL + ΔCL)² − CL²), the extra drag from
+ * carrying `flapCL` on top of the wing's own `clWing`. The table CD already
+ * covers the wing's own induced drag.
+ */
+export function flapInducedDragCD(clWing: number, flapCL: number, spanM: number, wingAreaM2: number): number {
+  if (flapCL === 0) return 0
+  const AR = (spanM * spanM) / wingAreaM2
+  const K = 1 / (Math.PI * FLAP_OSWALD * AR)
+  return Math.max(0, K * (2 * clWing * flapCL + flapCL * flapCL))
 }

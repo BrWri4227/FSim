@@ -1,12 +1,11 @@
-import type { AircraftState } from '../../types/aircraft'
+import { DEFAULT_APPROACH_AOA_DEG, type AircraftState } from '../../types/aircraft'
 import { mToFt } from '../../utils/Units'
 
 const HUD_GREEN = '#00ff44'
 const HUD_AMBER = '#ffb000'
 
-/** Approach on-speed angle of attack (deg) and the half-width of the on-speed band. */
-const ONSPEED_DEG = 9
-const ONSPEED_BAND_DEG = 2
+/** Half-width (deg) of the on-speed band around the jet's approach AoA. */
+const ONSPEED_BAND_DEG = 1.5
 
 /**
  * Landing aids: an AoA indexer (shown gear-down) and a radar-altitude readout
@@ -19,11 +18,12 @@ export function drawLandingAids(
   uiScale: number,
   state: AircraftState,
   aglM: number,
+  approachAoADeg = DEFAULT_APPROACH_AOA_DEG,
 ): void {
   ctx.save()
 
   if (state.gearDown) {
-    drawAoAIndexer(ctx, cx - 132 * uiScale, cy, state.alphaDeg)
+    drawAoAIndexer(ctx, cx - 132 * uiScale, cy, state.alphaDeg, approachAoADeg)
   }
 
   if (aglM >= 0 && aglM < 460) {
@@ -33,9 +33,9 @@ export function drawLandingAids(
   ctx.restore()
 }
 
-function drawAoAIndexer(ctx: CanvasRenderingContext2D, x: number, y: number, alphaDeg: number): void {
-  const slow = alphaDeg > ONSPEED_DEG + ONSPEED_BAND_DEG   // high AoA — add power
-  const fast = alphaDeg < ONSPEED_DEG - ONSPEED_BAND_DEG   // low AoA — reduce power
+function drawAoAIndexer(ctx: CanvasRenderingContext2D, x: number, y: number, alphaDeg: number, onSpeedDeg: number): void {
+  const slow = alphaDeg > onSpeedDeg + ONSPEED_BAND_DEG   // high AoA — add power
+  const fast = alphaDeg < onSpeedDeg - ONSPEED_BAND_DEG   // low AoA — reduce power
   const onSpeed = !slow && !fast
 
   ctx.lineWidth = 2

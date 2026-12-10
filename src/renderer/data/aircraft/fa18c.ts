@@ -66,7 +66,7 @@ export const FA18C: AircraftSpec = {
     IxxKgM2: 24300, IyyKgM2: 121700, IzzKgM2: 152100, IxzKgM2: 2100,
   },
   hardpoints: FA18C_HARDPOINTS,
-  maxAoADeg: 30, maxGPositive: 7.5, maxGNegative: -3.0,
+  maxAoADeg: 30, approachAoADeg: 8.1, maxGPositive: 7.5, maxGNegative: -3.0,
   gunSpec: M61A1,
   // M61A1 on top of the nose, ahead of the windscreen, on the centreline.
   gunMuzzleBodyM: [5.2, 0.0, -0.4],

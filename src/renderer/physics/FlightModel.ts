@@ -5,6 +5,7 @@ import { computeAtmosphere, thrustLapseFromDensity } from './Atmosphere'
 import { computeAeroCoeffs } from './AeroCoefficients'
 import { computeControlDeltas } from './ControlEffectiveness'
 import { groundEffectDeltas } from './GroundEffect'
+import { flapInducedDragCD } from './FlapModel'
 import { interp1D } from '../utils/TableLookup'
 import { computeMassProperties, type InertiaMatrix, type MassProperties } from './MassProperties'
 import { getWeather, turbulenceAmplitudeRadS } from './WeatherState'
@@ -212,7 +213,8 @@ function computeDerivativeInto(
   const clFree = aeroCoeffs.CL + ctrlDeltas.dCL + flapCL
   const ge = groundEffectDeltas((-sv[2]!) - minAltM, spec.mass.wingspanM, spec.mass.wingAreaM2, clFree, alphaDeg)
   const CL = clFree + ge.dCL
-  const CD = Math.max(0, aeroCoeffs.CD + storeDragCD + flapCD + ge.dCD)
+  const flapCDi = flapInducedDragCD(aeroCoeffs.CL, flapCL, spec.mass.wingspanM, spec.mass.wingAreaM2)
+  const CD = Math.max(0, aeroCoeffs.CD + storeDragCD + flapCD + flapCDi + ge.dCD)
   const Cm = aeroCoeffs.Cm + ctrlDeltas.dCm + flapCm
   const CY = aeroCoeffs.CY
   const Cl = aeroCoeffs.Cl + ctrlDeltas.dCl
