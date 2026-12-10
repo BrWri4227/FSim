@@ -41,6 +41,14 @@ export function neutralControls(overrides: Partial<ControlInputs> = {}): Control
     wingmanRejoin: false,
     lookBack: false,
     padlockToggle: false,
+    apMaster: false,
+    apHdg: false,
+    apAlt: false,
+    apVs: false,
+    apSpd: false,
+    apHdgBug: 0,
+    apAltBug: 0,
+    apSpdBug: 0,
     ...overrides,
   }
 }

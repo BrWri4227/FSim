@@ -37,6 +37,17 @@ export interface KeyBindings {
   wingmanCover:  string
   wingmanRTB:    string
   wingmanRejoin: string
+  apMaster:   string
+  apHdg:      string
+  apAlt:      string
+  apVs:       string
+  apSpd:      string
+  apHdgLeft:  string
+  apHdgRight: string
+  apAltDown:  string
+  apAltUp:    string
+  apSpdDown:  string
+  apSpdUp:    string
 }
 
 export const DEFAULT_BINDINGS: KeyBindings = {
@@ -79,6 +90,19 @@ export const DEFAULT_BINDINGS: KeyBindings = {
   wingmanCover:  'Digit2',
   wingmanRTB:    'Digit3',
   wingmanRejoin: 'Digit4',
+  // Autopilot panel along the top row, next to the wingman calls; the bug
+  // knobs are the punctuation keys under the right hand.
+  apMaster:   'Digit5',
+  apHdg:      'Digit6',
+  apAlt:      'Digit7',
+  apVs:       'Digit8',
+  apSpd:      'Digit9',
+  apHdgLeft:  'Comma',
+  apHdgRight: 'Period',
+  apAltDown:  'Minus',
+  apAltUp:    'Equal',
+  apSpdDown:  'Semicolon',
+  apSpdUp:    'Quote',
 }
 
 /**

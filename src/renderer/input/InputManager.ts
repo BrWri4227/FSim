@@ -54,6 +54,13 @@ export class InputManager {
   private wmRejoinPrev = false
   private cmdsProgramPrev = false
   private cmdsModePrev = false
+  private apMasterPrev = false
+  private apHdgPrev = false
+  private apAltPrev = false
+  private apVsPrev = false
+  private apSpdPrev = false
+  /** Seconds each autopilot bug key has been held, for auto-repeat. */
+  private bugHeldSec = new Map<string, number>()
 
   private cameraTogglePrev = false
   private pausePrev = false
@@ -118,6 +125,26 @@ export class InputManager {
 
   /** True when a controller is currently driving input. */
   hasGamepad(): boolean { return this.lastPad !== null }
+
+  /**
+   * Steps from a held bug key: one on the press, then auto-repeat after a short
+   * hold, like turning a knob. Returns how many steps fired this tick.
+   */
+  private bugSteps(code: string, dt: number): number {
+    if (!this.keys.has(code)) { this.bugHeldSec.delete(code); return 0 }
+    const prev = this.bugHeldSec.get(code)
+    if (prev === undefined) { this.bugHeldSec.set(code, 0); return 1 }
+    const now = prev + dt
+    this.bugHeldSec.set(code, now)
+    const DELAY = 0.4, PERIOD = 0.1
+    if (now < DELAY) return 0
+    if (prev < DELAY) return 1
+    return Math.floor((now - DELAY) / PERIOD) - Math.floor((prev - DELAY) / PERIOD)
+  }
+
+  private bugAxis(posCode: string, negCode: string, dt: number): number {
+    return this.bugSteps(posCode, dt) - this.bugSteps(negCode, dt)
+  }
 
   private axis(posCode: string, negCode: string): number {
     const pos = this.keys.has(posCode) ? 1 : 0
@@ -241,6 +268,22 @@ export class InputManager {
     this.cmdsProgramPrev = cmdsProgram
     this.cmdsModePrev = cmdsMode
 
+    const apMaster = this.keys.has(DEFAULT_BINDINGS.apMaster)
+    const apHdg = this.keys.has(DEFAULT_BINDINGS.apHdg)
+    const apAlt = this.keys.has(DEFAULT_BINDINGS.apAlt)
+    const apVs = this.keys.has(DEFAULT_BINDINGS.apVs)
+    const apSpd = this.keys.has(DEFAULT_BINDINGS.apSpd)
+    const apMasterEdge = apMaster && !this.apMasterPrev
+    const apHdgEdge = apHdg && !this.apHdgPrev
+    const apAltEdge = apAlt && !this.apAltPrev
+    const apVsEdge = apVs && !this.apVsPrev
+    const apSpdEdge = apSpd && !this.apSpdPrev
+    this.apMasterPrev = apMaster
+    this.apHdgPrev = apHdg
+    this.apAltPrev = apAlt
+    this.apVsPrev = apVs
+    this.apSpdPrev = apSpd
+
     return {
       pitch,
       roll,
@@ -272,6 +315,14 @@ export class InputManager {
       wingmanRejoin: wmRejoinEdge,
       lookBack,
       padlockToggle: padlockEdge,
+      apMaster: apMasterEdge,
+      apHdg: apHdgEdge,
+      apAlt: apAltEdge,
+      apVs: apVsEdge,
+      apSpd: apSpdEdge,
+      apHdgBug: this.bugAxis(DEFAULT_BINDINGS.apHdgRight, DEFAULT_BINDINGS.apHdgLeft, dt),
+      apAltBug: this.bugAxis(DEFAULT_BINDINGS.apAltUp, DEFAULT_BINDINGS.apAltDown, dt),
+      apSpdBug: this.bugAxis(DEFAULT_BINDINGS.apSpdUp, DEFAULT_BINDINGS.apSpdDown, dt),
     }
   }
 

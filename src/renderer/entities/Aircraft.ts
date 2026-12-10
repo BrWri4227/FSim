@@ -104,6 +104,12 @@ export class Aircraft {
   protected autoTrimEnabled = false
   /** Auto-trim, in stick units (+ = nose up). */
   private pitchTrim = 0
+  /**
+   * Extra pitch rate (rad/s) for the neutral-stick attitude-hold law to fly:
+   * zero holds attitude, non-zero rotates the nose at that rate. The autopilot's
+   * vertical modes steer through this so they reuse the FBW's tuned pitch loop.
+   */
+  protected autopilotPitchRateCmd = 0
   /** How long the pitch stick has been neutral (s); trim engages after a short delay. */
   private trimNeutralSec = 0
   /** Gear-down pitch law engaged last tick (for bumpless mode changes). */
@@ -433,7 +439,7 @@ export class Aircraft {
     const speed = Math.max(Math.hypot(vn, ve, vd), 30)
     const phi = clamp(s.rollDeg, -60, 60) * DEG2RAD
     const cosTheta = Math.cos(s.pitchDeg * DEG2RAD)
-    return 9.80665 * cosTheta * (1 / Math.cos(phi) - Math.cos(phi)) / speed
+    return 9.80665 * cosTheta * (1 / Math.cos(phi) - Math.cos(phi)) / speed + this.autopilotPitchRateCmd
   }
 
   /** Pitch-loop gain scale: elevator per unit response goes as 1/q̄. */

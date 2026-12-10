@@ -16,6 +16,7 @@ import { HMS } from '../avionics/HMS'
 import { GPWS } from '../avionics/GPWS'
 import { TargetingPod } from '../avionics/TargetingPod'
 import { GLOCModel } from '../physics/GLOCModel'
+import { Autopilot } from '../avionics/Autopilot'
 import type { RWRState } from '../types/radar'
 import type { HMSState } from '../types/ir'
 import { defaultDamageState, type DamageZone } from '../types/damage'
@@ -38,6 +39,8 @@ export class PlayerAircraft extends Aircraft {
   readonly targetingPod: TargetingPod
   /** Physiological G-LOC model — time-dose oxygen debt, AGSM, incapacitation. */
   readonly gloc = new GLOCModel()
+  /** HDG / ALT / VS hold and autothrottle. */
+  readonly autopilot = new Autopilot()
 
   /** Selected weapon id, `'gun'`, or null before the first resolve. */
   private selectedWeaponId: string | null = null
@@ -125,6 +128,36 @@ export class PlayerAircraft extends Aircraft {
     return { ...controls, pitch: controls.pitch * a, roll: controls.roll * a, yaw: controls.yaw * a }
   }
 
+  /**
+   * Run the autopilot panel and engaged modes, and blend their commands into
+   * the controls. Runs after the G-LOC gate on purpose: a blacked-out pilot
+   * cannot override it, so an engaged autopilot keeps flying the jet.
+   */
+  private applyAutopilot(controls: ControlInputs, dt: number): ControlInputs {
+    const ap = this.autopilot
+    ap.handlePanel({
+      master: controls.apMaster,
+      hdg: controls.apHdg,
+      alt: controls.apAlt,
+      vs: controls.apVs,
+      spd: controls.apSpd,
+      hdgBug: controls.apHdgBug,
+      altBug: controls.apAltBug,
+      spdBug: controls.apSpdBug,
+    }, this.state, controls.throttle)
+    const maxThrottle = Math.max(0, this.spec.engine.afterburnerThrottleMin - 0.01)
+    const cmd = ap.update(this.state, controls, { maxThrottle }, dt)
+    this.autopilotPitchRateCmd = cmd.pitchRateCmd ?? 0
+    if (cmd.roll === null && cmd.pitchRateCmd === null && cmd.throttle === null) return controls
+    return {
+      ...controls,
+      // Vertical modes fly through the neutral-stick attitude-hold law, so the stick stays centred.
+      pitch: cmd.pitchRateCmd !== null ? 0 : controls.pitch,
+      roll: cmd.roll ?? controls.roll,
+      throttle: cmd.throttle ?? controls.throttle,
+    }
+  }
+
   private applyDefaultLoadout(): void {
     // Give 2 IR missiles and 4 ARH missiles as defaults
     const irId  = this.spec.nation === 'USA' ? 'aim9x'   : 'r73'
@@ -174,6 +207,7 @@ export class PlayerAircraft extends Aircraft {
     if (controls.ejectRequested && !this.ejectKeyPrev) this.eject(true)
     this.ejectKeyPrev = controls.ejectRequested
 
+    controls = this.applyAutopilot(controls, dt)
     this.integrate(controls, dt)
 
     if (this.weaponInhibitRemainSec > 0)
@@ -488,6 +522,8 @@ export class PlayerAircraft extends Aircraft {
     this.state.ejected = false
     this.state.fuelKg = this.spec.mass.fuelCapacityKg
     this.gloc.reset()
+    this.autopilot.disconnect()
+    this.autopilotPitchRateCmd = 0
     this.state.gearCollapsed = false
     this.state.lastTouchdownSinkMS = null
     this.mesh.visible = true

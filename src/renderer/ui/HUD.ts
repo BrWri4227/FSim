@@ -340,6 +340,9 @@ export class HUD {
     // First-person reads its information off the modelled cockpit displays
     // (glass HUD combiner + MFDs). The flat canvas only carries the can't-miss
     // safety cues that have no natural home on glass.
+    // Autopilot status reads the same in both views.
+    this.drawAutopilotStatus(ctx, edgePadX, edgePadY, uiScale)
+
     if (!this.isExternal) {
       this.drawCockpitSafetyNet(ctx, cx, edgePadY, headingBandH, fuelFrac, selectedWeapon, gunRounds)
       if (camera) {
@@ -1103,6 +1106,32 @@ export class HUD {
    * the MFDs, so this only draws the cues a pilot must not miss even when not
    * looking through the combiner.
    */
+  /**
+   * Autopilot annunciator, top-left: "AP" plus each engaged mode and its
+   * target, and a flashing "AP OFF" for a few seconds after a disconnect the
+   * pilot did not ask for from the panel.
+   */
+  private drawAutopilotStatus(ctx: CanvasRenderingContext2D, x: number, y: number, uiScale: number): void {
+    const ap = this.player.autopilot
+    if (!ap.engaged && ap.disconnectWarnSec <= 0) return
+    const fontPx = Math.round(14 * uiScale)
+    ctx.save()
+    ctx.textAlign = 'left'
+    ctx.textBaseline = 'top'
+    ctx.font = `bold ${fontPx}px monospace`
+    if (ap.engaged) {
+      ctx.fillStyle = HUD_GREEN
+      ctx.fillText(`AP  ${ap.annunciation()}`, x, y)
+    }
+    if (ap.disconnectWarnSec > 0 && (Math.floor(performance.now() / 250) & 1) === 0) {
+      const lineY = ap.engaged ? y + fontPx + 4 : y
+      ctx.fillStyle = HUD_AMBER
+      const why = ap.lastDisconnect === 'ENVELOPE' ? ' — LIMITS' : ap.lastDisconnect === 'GROUND' ? ' — WOW' : ''
+      ctx.fillText(`AP OFF${why}`, x, lineY)
+    }
+    ctx.restore()
+  }
+
   private drawCockpitSafetyNet(
     ctx: CanvasRenderingContext2D,
     cx: number,
