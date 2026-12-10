@@ -2,6 +2,7 @@ import * as THREE from 'three'
 import type { GroundTargetSpec, GroundTargetState } from '../types/groundTarget'
 import { nedToThree } from '../utils/MathUtils'
 import { SPAWN_FIRE_DELAY_SEC } from '../mission/spawnRules'
+import { getTerrainHeightAtNED } from '../scene/TerrainHeight'
 
 let _gtCounter = 0
 
@@ -36,7 +37,9 @@ export class GroundTarget {
     this.spec = spec
     this.scene = scene
     this.state = {
-      positionNED: [...positionNED] as [number, number, number],
+      // Ground units sit on the terrain whatever altitude the spawner passed
+      // (scenario offsets inherit the player's altitude).
+      positionNED: [positionNED[0], positionNED[1], -getTerrainHeightAtNED(positionNED)],
       velocityNED: [0, 0, 0],
       attitudeQuat: [1, 0, 0, 0],
       headingDeg,

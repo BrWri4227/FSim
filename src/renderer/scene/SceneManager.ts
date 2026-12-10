@@ -8,6 +8,8 @@ import { getTimeOfDayConfig, type TimeOfDayPreset } from './TimeOfDay'
 import { setTrailLighting } from './TrailSmoke'
 import { HeightFog, densityForVisibility } from './HeightFog'
 import { RENDER_QUALITY, type PostFXQuality } from '../postfx/PostFXManager'
+import { setTerrainSunDirection } from './TerrainShading'
+import { Forest } from './Forest'
 
 /**
  * How cloud cover changes the light. Haze reaches higher under a deck, the sun
@@ -27,12 +29,22 @@ const CLOUD_LIGHTING: Record<CloudCover, {
   OVERCAST:  { hazeScaleHeightM: 3000, sunScale: 0.55, fillScale: 1.3,  greyFog: 0.6 },
 }
 
+/** Sun distance from the shadow box centre, m. */
+const SHADOW_DIST_M = 20000
+const _worldUp = new THREE.Vector3(0, 1, 0)
+const _lx = new THREE.Vector3()
+const _ly = new THREE.Vector3()
+const _snap = new THREE.Vector3()
+
 export class SceneManager {
   readonly scene: THREE.Scene
   readonly renderer: THREE.WebGLRenderer
   readonly camera: THREE.PerspectiveCamera
 
   private terrain: Terrain
+  private forest: Forest
+  private readonly shadowExtentM: number
+  private readonly shadowMapSize: number
   private sky: Sky
   private scenery: Scenery
   private weatherVisuals: WeatherVisuals
@@ -77,13 +89,20 @@ export class SceneManager {
     sun.position.set(50000, 80000, -20000)
     sun.castShadow = rq.shadows
     sun.shadow.mapSize.set(rq.shadowMapSize, rq.shadowMapSize)
-    sun.shadow.camera.near   = 1
-    sun.shadow.camera.far    = 50000
-    sun.shadow.camera.left   = -4000
-    sun.shadow.camera.right  =  4000
-    sun.shadow.camera.top    =  4000
-    sun.shadow.camera.bottom = -4000
-    sun.shadow.bias = -0.0005
+    // A tight box around the camera: sharp aircraft / tree / building shadows
+    // nearby. Mountains shadow the far landscape through the terrain heightmap
+    // instead (TerrainShading), which no shadow map could cover.
+    const ext = rq.shadowExtentM
+    this.shadowExtentM = ext
+    this.shadowMapSize = rq.shadowMapSize
+    sun.shadow.camera.near   = 100
+    sun.shadow.camera.far    = SHADOW_DIST_M + 6000
+    sun.shadow.camera.left   = -ext
+    sun.shadow.camera.right  =  ext
+    sun.shadow.camera.top    =  ext
+    sun.shadow.camera.bottom = -ext
+    sun.shadow.bias = -0.0002
+    sun.shadow.normalBias = 0.6
     this.scene.add(sun)
     this.scene.add(sun.target)  // target must be in scene for follow to work
     this.sun = sun
@@ -95,6 +114,7 @@ export class SceneManager {
     this.scene.add(this.hemi)
 
     this.terrain = new Terrain(this.scene)
+    this.forest = new Forest(this.scene, { radiusM: rq.treeRadiusM, shadows: rq.shadows && rq.treeShadows })
     this.sky = new Sky(this.scene)
     this.scenery = new Scenery(this.scene)
     this.weatherVisuals = new WeatherVisuals(this.scene)
@@ -109,6 +129,7 @@ export class SceneManager {
     const cfg = getTimeOfDayConfig(preset)
 
     this.sunDir.set(cfg.sunDirThree[0], cfg.sunDirThree[1], cfg.sunDirThree[2]).normalize()
+    setTerrainSunDirection(this.sunDir)
     this.sun.color.setHex(cfg.sunColor)
     this.ambient.color.setHex(cfg.ambientColor)
     this.hemi.color.setHex(cfg.hemiSky)
@@ -132,9 +153,21 @@ export class SceneManager {
    * keeping high-quality shadows in the local combat area.
    */
   updateSunFollow(playerPos: THREE.Vector3): void {
-    const SHADOW_DIST = 30000
-    this.sun.position.copy(playerPos).addScaledVector(this.sunDir, SHADOW_DIST)
-    this.sun.target.position.copy(playerPos)
+    // Snap the box to whole shadow-map texels in light space so shadow edges
+    // stay still instead of crawling as the camera moves.
+    const texel = (2 * this.shadowExtentM) / this.shadowMapSize
+    const lz = this.sunDir
+    const lx = _lx.crossVectors(_worldUp, lz)
+    if (lx.lengthSq() < 1e-6) lx.set(1, 0, 0)
+    lx.normalize()
+    const ly = _ly.crossVectors(lz, lx)
+    const px = Math.round(playerPos.dot(lx) / texel) * texel
+    const py = Math.round(playerPos.dot(ly) / texel) * texel
+    const pz = playerPos.dot(lz)
+    _snap.copy(lx).multiplyScalar(px).addScaledVector(ly, py).addScaledVector(lz, pz)
+
+    this.sun.position.copy(_snap).addScaledVector(this.sunDir, SHADOW_DIST_M)
+    this.sun.target.position.copy(_snap)
     this.sun.target.updateMatrixWorld()
     this.sun.shadow.camera.updateProjectionMatrix()
   }
@@ -148,6 +181,7 @@ export class SceneManager {
   updateSky(camera: THREE.Camera): void {
     this.sky.update(camera.position)
     this.terrain.update(camera.position)
+    this.forest.update(camera.position)
     this.weatherVisuals.update(camera.position, 1 / 60)
   }
 
@@ -189,6 +223,7 @@ export class SceneManager {
   dispose(): void {
     window.removeEventListener('resize', this.onResize)
     this.terrain.dispose()
+    this.forest.dispose()
     this.sky.dispose()
     this.scenery.dispose()
     this.weatherVisuals.dispose()
