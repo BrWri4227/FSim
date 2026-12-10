@@ -9,6 +9,7 @@ import { computeFlapAero } from '../physics/FlapModel'
 import { computeMassProperties, computeTotalMass, computeStoreDrag } from '../physics/MassProperties'
 import { getTerrainHeightAtNED } from '../scene/Terrain'
 import { createPlaceholderAircraftMesh, buildDistantAircraftMesh, buildStoreMesh, createNozzlePoints, getThrusterScale, applyDamageTint, setGearAnimT, setFlapsVisible, getGroundClearance } from '../scene/PlaceholderMeshes'
+import { createControlSurfaceRig, updateControlSurfaceRig, type ControlSurfaceCommand, type ControlSurfaceRig } from '../scene/ControlSurfaces'
 import { nedToThree, nedQuatToThree, makeStateVec, quatFromEulerZYX, clamp, MESH_BIAS_QUAT, RAD2DEG } from '../utils/MathUtils'
 import { applyHit, computeFlightPenalties, overallDamage } from '../systems/DamageModel'
 import { ThrusterEffect } from '../scene/ThrusterEffect'
@@ -76,6 +77,8 @@ export class Aircraft {
   /** Fractional riding-vapour puffs carried between frames. */
   private wingFogDebt = 0
   private vaporConeDebt = 0
+  /** Hinged stabilators, rudders, ailerons, flaps and LE flaps on the external mesh. */
+  private controlSurfaceRig: ControlSurfaceRig
   private storeMeshes = new Map<string, THREE.Group>()  // hardpointId → store mesh
   private gearAnimT = 0   // 0 = retracted, 1 = deployed
   private shapedAxes = { pitch: 0, roll: 0, yaw: 0 }
@@ -130,6 +133,7 @@ export class Aircraft {
     this.damage = defaultDamageState()
     this.mesh = createPlaceholderAircraftMesh(spec.id, spec.nation)
     scene.add(this.mesh)
+    this.controlSurfaceRig = createControlSurfaceRig(this.mesh)
 
     this.lodMesh = buildDistantAircraftMesh(spec.id, spec.nation)
     // LOD mesh starts hidden; swapped in at distance
@@ -455,6 +459,11 @@ export class Aircraft {
     return { pitch: this.shapedAxes.pitch, roll: this.shapedAxes.roll, yaw: this.shapedAxes.yaw }
   }
 
+  /** What the external control surfaces follow: the shaped FCS command axes. */
+  protected surfaceCommand(_dt: number): ControlSurfaceCommand {
+    return { ...this.shapedAxes, flaps: this.state.flaps, alphaDeg: this.state.alphaDeg }
+  }
+
   setCockpitViewActive(active: boolean): void {
     this.hideForCockpitView = active
   }
@@ -541,8 +550,10 @@ export class Aircraft {
     )
     setGearAnimT(this.mesh, this.gearAnimT)
 
-    // Flap visibility
+    // Flap visibility (generic fallback mesh only; roster jets hinge real panels)
     setFlapsVisible(this.mesh, this.state.flaps > 0)
+
+    if (!useLOD) updateControlSurfaceRig(this.controlSurfaceRig, this.surfaceCommand(dt), dt)
 
     // Show/hide store meshes as weapons are expended. Fired stores stay in
     // loadedStores with remainingRounds 0 (the weapons page still lists them),

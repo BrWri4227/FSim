@@ -67,18 +67,20 @@ export class F35AExterior extends ProceduralAirframe {
     b.surface('Wing', [
       { s: 1.4, le: -1.05, c: 5.65, t: 0.3 },
       { s: 5.35, le: 1.65, c: 1.5, t: 0.06 },
-    ], { pos: [0, 0.0, 0], chordPts: 10 })
+    ], { pos: [0, 0.0, 0], chordPts: 10, controls: [
+      { role: 'lef', from: 0, to: 0.12 },
+      { role: 'flaperon', s0: 1.5, s1: 4.6, from: 0.78, to: 1 },
+    ] })
     b.surface('Stabilator', [
       { s: 1.0, le: 4.15, c: 2.75, t: 0.11 },
       { s: 3.42, le: 6.2, c: 1.3, t: 0.04 },
-    ], { pos: [0, 0.05, 0], chordPts: 10 })
+    ], { pos: [0, 0.05, 0], chordPts: 10, controls: [{ role: 'stabilator', from: 0, to: 1, hinge: 0.35 }] })
     b.surface('VerticalTail', [
       { s: 0, le: 2.85, c: 3.05, t: 0.13 },
       { s: 2.35, le: 4.9, c: 1.3, t: 0.05 },
-    ], { pos: [1.1, 0.58, 0], vertical: true, angle: 0.44, chordPts: 10 })
+    ], { pos: [1.1, 0.58, 0], vertical: true, angle: 0.44, chordPts: 10, controls: [{ role: 'rudder', s0: 0.2, s1: 2.0, from: 0.7, to: 1 }] })
 
     b.navLights([5.3, 0.02, 2.4], [0, 0.65, 5.2])
-    b.flaps([{ x0: 1.6, x1: 3.3, z: 4.2, chord: 0.65, y: -0.05, sweep: 0.25 }])
 
     this.setGear({
       groundY: -1.68,

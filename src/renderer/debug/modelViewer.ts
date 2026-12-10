@@ -1,6 +1,7 @@
 import * as THREE from 'three'
 import { buildStoreMesh, createPlaceholderAircraftMesh, createNozzlePoints, getGroundClearance, setFlapsVisible, setGearVisible } from '../scene/PlaceholderMeshes'
 import { getAircraftById } from '../data/aircraft/catalog'
+import { createControlSurfaceRig, updateControlSurfaceRig, type ControlSurfaceRig } from '../scene/ControlSurfaces'
 
 /**
  * Dev-only aircraft model viewer (renderer dev server: /debug/model-viewer.html?id=f16c).
@@ -14,6 +15,7 @@ const select = document.getElementById('id') as HTMLSelectElement
 const gearBox = document.getElementById('gear') as HTMLInputElement
 const flapsBox = document.getElementById('flaps') as HTMLInputElement
 const spinBox = document.getElementById('spin') as HTMLInputElement
+const exerciseBox = document.getElementById('exercise') as HTMLInputElement
 const storesBox = document.getElementById('stores') as HTMLInputElement
 const info = document.getElementById('info') as HTMLSpanElement
 for (const id of IDS) select.add(new Option(id, id))
@@ -43,12 +45,14 @@ const grid = new THREE.GridHelper(40, 40, 0x7a8288, 0x9aa1a6)
 scene.add(grid)
 
 let model: THREE.Group | null = null
+let rig: ControlSurfaceRig = { panels: [] }
 function load(): void {
   if (model) scene.remove(model)
   const id = select.value
   model = createPlaceholderAircraftMesh(id, 'USA')
   setGearVisible(model, gearBox.checked)
   setFlapsVisible(model, flapsBox.checked)
+  rig = createControlSurfaceRig(model)
   model.position.y = getGroundClearance(id, gearBox.checked)
   if (storesBox.checked) {
     // Fill every station (fuel tanks where allowed), placed exactly as Aircraft does.
@@ -72,7 +76,9 @@ function load(): void {
   if (storesBox.checked) params.set('stores', '1'); else params.delete('stores')
   history.replaceState(null, '', `?${params.toString()}`)
 }
-select.onchange = gearBox.onchange = flapsBox.onchange = storesBox.onchange = load
+select.onchange = gearBox.onchange = storesBox.onchange = load
+// Flaps only change the rig command, so they run out at flap speed instead of the model reloading.
+flapsBox.onchange = () => { if (model) setFlapsVisible(model, flapsBox.checked) }
 load()
 
 const ortho = (eye: THREE.Vector3, up: THREE.Vector3) => {
@@ -89,11 +95,28 @@ const views = [
   { cam: new THREE.PerspectiveCamera(32, 1, 0.1, 400), label: '3/4' },
 ]
 
+let lastT = performance.now() / 1000
+/** Stick sweep when "exercise controls" is on; otherwise ?pitch=&roll=&yaw=&aoa= (static). */
+function driveControls(t: number): void {
+  const dt = Math.min(0.1, t - lastT)
+  lastT = t
+  const num = (k: string, d = 0) => Number(params.get(k) ?? d)
+  const ex = exerciseBox.checked
+  updateControlSurfaceRig(rig, {
+    pitch: ex ? Math.sin(t * 1.3) : num('pitch'),
+    roll: ex ? Math.sin(t * 0.9 + 1) : num('roll'),
+    yaw: ex ? Math.sin(t * 0.7 + 2) : num('yaw'),
+    flaps: flapsBox.checked ? 2 : 0,
+    alphaDeg: ex ? 10 + 10 * Math.sin(t * 0.5) : num('aoa', 2),
+  }, !ex && (params.get('pitch') || params.get('roll') || params.get('yaw') || params.get('aoa')) ? 10 : dt)
+}
+
 function frame(): void {
   const w = window.innerWidth, h = window.innerHeight - 30
   renderer.setSize(window.innerWidth, window.innerHeight)
   renderer.setScissorTest(true)
   const t = performance.now() / 1000
+  driveControls(t)
   const persp = views[3]!.cam as THREE.PerspectiveCamera
   const az = spinBox.checked ? t * 0.4 : Number(params.get('az') ?? -2.3)
   const dist = params.get('view') ? 24 : 30

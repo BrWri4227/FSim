@@ -91,7 +91,16 @@ abstract class HornetExterior extends ProceduralAirframe {
     ] : [
       { s: 1.05, le: -0.9, c: 4.6, t: 0.24 },
       { s: tip, le: 1.45, c: 1.7, t: 0.07 },
-    ], { pos: [0, -0.05, 0] })
+    ], { pos: [0, -0.05, 0], controls: super_ ? [
+      { role: 'lef', s0: 1.05, s1: 3.0, from: 0, to: 0.15 },
+      { role: 'lef', s0: 3.05, s1: tip, from: 0, to: 0.15 },
+      { role: 'flap', s0: 1.1, s1: 3.0, from: 0.78, to: 1 },
+      { role: 'aileron', s0: 3.1, s1: tip - 0.3, from: 0.75, to: 1 },
+    ] : [
+      { role: 'lef', from: 0, to: 0.15 },
+      { role: 'flap', s0: 1.1, s1: 3.0, from: 0.78, to: 1 },
+      { role: 'aileron', s0: 3.1, s1: tip - 0.3, from: 0.75, to: 1 },
+    ] })
     b.rail('WingtipRail', [tip + 0.06, -0.05, super_ ? 2.75 : 2.25], 2.6)
 
     b.surface('Stabilator', super_ ? [
@@ -100,20 +109,19 @@ abstract class HornetExterior extends ProceduralAirframe {
     ] : [
       { s: 0.95, le: 5.5, c: 2.65, t: 0.11 },
       { s: 3.3, le: 7.3, c: 1.3, t: 0.05 },
-    ], { pos: [0, -0.1, 0], angle: -0.035 })
+    ], { pos: [0, -0.1, 0], angle: -0.035, controls: [{ role: 'stabilator', from: 0, to: 1, hinge: 0.35 }] })
 
     const finH = super_ ? 2.95 : 2.8
     b.surface('VerticalTail', [
       { s: 0, le: 2.5 * k, c: 3.75, t: 0.16 },
       { s: finH, le: 4.95 * k, c: 1.4, t: 0.05 },
-    ], { pos: [0.85, 0.45, 0], vertical: true, angle: 0.35 })
+    ], { pos: [0.85, 0.45, 0], vertical: true, angle: 0.35, controls: [{ role: 'rudder', s0: 0.3, s1: 1.8, from: 0.7, to: 1 }] })
 
     b.box('Tailhook', [0.08, 0.08, 1.4], [0, -0.42, 6.6 * k], m.gear, [0.12, 0, 0])
     b.box('GunPort', [0.12, 0.06, 0.25], [0, 0.55, -8.0 * k], m.intake, [0.25, 0, 0])
     b.box('DorsalAntenna', [0.04, 0.22, 0.32], [0, 0.82, 1.2], m.accent, [-0.3, 0, 0])
     b.navLights([tip - 0.05, -0.02, super_ ? 3.6 : 3.0], [0, 0.4, 7.4 * k])
 
-    b.flaps([{ x0: 1.2, x1: super_ ? 3.6 : 3.2, z: super_ ? 3.55 : 3.2, chord: 0.7, y: -0.08 }])
 
     this.setGear({
       groundY: super_ ? -1.6 : -1.53,
