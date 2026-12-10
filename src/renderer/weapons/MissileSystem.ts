@@ -17,6 +17,7 @@ import { ThrusterEffect } from '../scene/ThrusterEffect'
 import { getTrailFields, layMissileSmoke, PathEmitter, trailObjects, type TrailFields } from '../scene/TrailSmoke'
 import { missileDragAccel, LAUNCH_IMPULSE_MS, MIN_CONTROL_SPEED_MS, INDUCED_DRAG_FRACTION } from './MissileKinematics'
 import { getTerrainHeightAtNED } from '../scene/Terrain'
+import { buildMissileModel, createMissileModelMaterials, missileModelIds } from './MissileModels'
 
 // Reusable temporaries for mesh orientation — avoids per-frame Vector3 allocations
 const _missileDir    = new THREE.Vector3()
@@ -50,48 +51,21 @@ interface CountermeasureProvider {
   }
 }
 
-let missileBodyGeo: THREE.CylinderGeometry | null = null
-let missileNoseGeo: THREE.ConeGeometry | null = null
-let missileTailFinGeo: THREE.BoxGeometry | null = null
-let missileCanardGeo: THREE.BoxGeometry | null = null
+/**
+ * Flying-missile mesh for `weaponId` (nose at +Z). `paintMat` is the shared
+ * vertex-coloured airframe material and `glassMat` the seeker dome — see
+ * getSharedMissileMaterials. `userData.tailZ` is the nozzle exit plane.
+ */
+export function buildMissileMesh(paintMat: THREE.Material, glassMat: THREE.Material, weaponId = 'aim120b'): THREE.Group {
+  return buildMissileModel(weaponId, { paint: paintMat, glass: glassMat })
+}
 
-export function buildMissileMesh(bodyMat: THREE.Material, finMat: THREE.Material): THREE.Group {
-  const group = new THREE.Group()
-
-  if (!missileBodyGeo) {
-    const bodyGeo = new THREE.CylinderGeometry(0.12, 0.15, 2.35, 10)
-    bodyGeo.rotateX(Math.PI / 2)
-    missileBodyGeo = bodyGeo
-
-    const noseGeo = new THREE.ConeGeometry(0.12, 0.62, 10)
-    noseGeo.rotateX(-Math.PI / 2)
-    missileNoseGeo = noseGeo
-
-    missileTailFinGeo = new THREE.BoxGeometry(0.72, 0.024, 0.42)
-    missileCanardGeo = new THREE.BoxGeometry(0.36, 0.018, 0.22)
-  }
-
-  group.add(new THREE.Mesh(missileBodyGeo, bodyMat))
-
-  const noseMesh = new THREE.Mesh(missileNoseGeo!, bodyMat)
-  noseMesh.position.z = 1.48
-  group.add(noseMesh)
-
-  for (let i = 0; i < 4; i++) {
-    const fin = new THREE.Mesh(missileTailFinGeo!, finMat)
-    fin.rotation.z = i * (Math.PI / 2)
-    fin.position.z = -0.95
-    group.add(fin)
-  }
-
-  for (let i = 0; i < 4; i++) {
-    const fin = new THREE.Mesh(missileCanardGeo!, finMat)
-    fin.rotation.z = i * (Math.PI / 2)
-    fin.position.z = 0.82
-    group.add(fin)
-  }
-
-  return group
+/** Attach a thruster plume at the missile's nozzle. */
+export function attachMissileThruster(mesh: THREE.Group): ThrusterEffect {
+  const rearMount = new THREE.Object3D()
+  rearMount.position.set(0, 0, (mesh.userData.tailZ as number | undefined ?? -1.2) - 0.12)
+  mesh.add(rearMount)
+  return new ThrusterEffect(rearMount, 1.4)
 }
 
 /** Pre-compile missile visual shaders at session start to avoid launch hitches. */
@@ -99,37 +73,29 @@ export function warmupMissileVisuals(
   renderer: THREE.WebGLRenderer,
   scene: THREE.Scene,
   camera: THREE.Camera,
-  bodyMat: THREE.Material,
-  finMat: THREE.Material,
+  paintMat: THREE.Material,
+  glassMat: THREE.Material,
 ): void {
   const root = new THREE.Group()
   root.position.set(0, -99999, 0)
-  const mesh = buildMissileMesh(bodyMat, finMat)
-  root.add(mesh)
-  const rearMount = new THREE.Object3D()
-  rearMount.position.set(0, 0, -1.35)
-  mesh.add(rearMount)
-  new ThrusterEffect(rearMount, 1.4)
+  // Building every model here also front-loads its geometry, not just the shaders.
+  for (const id of missileModelIds()) root.add(buildMissileMesh(paintMat, glassMat, id))
+  attachMissileThruster(root.children[0] as THREE.Group)
   scene.add(root)
   renderer.compile(root, camera)
   for (const obj of trailObjects(scene)) renderer.compile(obj, camera)
   scene.remove(root)
 }
 
-let sharedMissileBodyMat: THREE.MeshStandardMaterial | undefined
-let sharedMissileFinMat: THREE.MeshStandardMaterial | undefined
+let sharedMissileMats: [THREE.MeshStandardMaterial, THREE.MeshStandardMaterial] | undefined
 
+/** [paint, seeker glass] shared by every flying missile. */
 export function getSharedMissileMaterials(): [THREE.MeshStandardMaterial, THREE.MeshStandardMaterial] {
-  if (!sharedMissileBodyMat) {
-    sharedMissileBodyMat = new THREE.MeshStandardMaterial({
-      color: 0xf0f0f0, metalness: 0.55, roughness: 0.45,
-      emissive: new THREE.Color(0.04, 0.04, 0.04),
-    })
-    sharedMissileFinMat = new THREE.MeshStandardMaterial({
-      color: 0xa8a8a8, metalness: 0.45, roughness: 0.55, side: THREE.DoubleSide,
-    })
+  if (!sharedMissileMats) {
+    const m = createMissileModelMaterials()
+    sharedMissileMats = [m.paint, m.glass]
   }
-  return [sharedMissileBodyMat!, sharedMissileFinMat!]
+  return sharedMissileMats
 }
 
 /** Launcher radar track supporting a missile on `entityId`, or undefined when there is none. */
@@ -273,15 +239,12 @@ export class MissileSystem {
     this.missiles.push(missile)
 
     // Visual mesh
-    const mesh = buildMissileMesh(this.bodyMat, this.finMat)
+    const mesh = buildMissileMesh(this.bodyMat, this.finMat, weaponId)
     this.scene.add(mesh)
     this.meshes.push(mesh)
 
-    // Thruster glow at rear (z = -1.35 in local space)
-    const rearMount = new THREE.Object3D()
-    rearMount.position.set(0, 0, -1.35)
-    mesh.add(rearMount)
-    this.thrusters.push(new ThrusterEffect(rearMount, 1.4))
+    // Thruster glow at the nozzle
+    this.thrusters.push(attachMissileThruster(mesh))
 
     // Smoke trail — laid into the shared scene field, so it hangs in the air
     // after the missile is gone.

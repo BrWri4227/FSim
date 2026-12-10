@@ -200,6 +200,8 @@ export interface NetMissileState {
   velocityNED: [number, number, number]
   targetEntityId: string
   active: boolean
+  /** Weapon id, so peers draw the right missile model. Optional for older clients. */
+  weaponId?: string
 }
 
 export interface NetFlareState {
@@ -411,6 +413,7 @@ export function cloneNetPlayerState(s: NetPlayerState): NetPlayerState {
       velocityNED: [...m.velocityNED],
       targetEntityId: m.targetEntityId,
       active: m.active,
+      ...(m.weaponId !== undefined ? { weaponId: m.weaponId } : {}),
     })),
     countermeasures: s.countermeasures
       ? {

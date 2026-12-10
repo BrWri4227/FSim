@@ -439,6 +439,7 @@ export function setGearAnimT(group: THREE.Group, t: number): void {
 // ── Store mesh builder ──────────────────────────────────────────────────────
 
 import type { WeaponCategory } from '../types/aircraft'
+import { buildMissileModel, createMissileModelMaterials, defaultMissileModelFor, hasMissileModel, missileModelLength, missileModelRadius } from '../weapons/MissileModels'
 
 /** Body radius of each store mesh (m), for sizing the pylon above it. */
 const STORE_RADIUS: Partial<Record<WeaponCategory, number>> = {
@@ -446,67 +447,37 @@ const STORE_RADIUS: Partial<Record<WeaponCategory, number>> = {
 }
 
 /**
- * Build a simple recognisable store mesh for the given weapon category.
+ * Build a recognisable store mesh for the given weapon category; missiles use
+ * the per-weapon model from MissileModels when `weaponId` names one.
  * The long axis of the store runs along +X (forward), same as aircraft fuselage.
  * `pylonM` (the hardpoint's centre-to-structure distance) adds a pylon from the
  * top of the store up to the wing or belly it hangs from.
  * Returns null for EMPTY.
  */
-export function buildStoreMesh(category: WeaponCategory, pylonM?: number): THREE.Group | null {
+export function buildStoreMesh(category: WeaponCategory, pylonM?: number, weaponId?: string): THREE.Group | null {
   const g = new THREE.Group()
+  let storeR: number | undefined
   switch (category) {
-    case 'IR_MISSILE': {
-      const bodyMat = new THREE.MeshStandardMaterial({ color: 0xcccccc, metalness: 0.5, roughness: 0.5 })
-      const noseMat = new THREE.MeshStandardMaterial({ color: 0x444444, metalness: 0.7, roughness: 0.3 })
-      const body = new THREE.Mesh(new THREE.CylinderGeometry(0.08, 0.09, 2.2, 8), bodyMat)
-      body.rotation.z = -Math.PI / 2
-      body.castShadow = true
-      const nose = new THREE.Mesh(new THREE.ConeGeometry(0.08, 0.5, 8), noseMat)
-      nose.rotation.z = -Math.PI / 2
-      nose.position.x = 1.35
-      nose.castShadow = true
-      // Tail fins
-      const finMat = new THREE.MeshStandardMaterial({ color: 0xaaaaaa, metalness: 0.4, roughness: 0.6 })
-      for (let i = 0; i < 4; i++) {
-        const fin = new THREE.Mesh(new THREE.BoxGeometry(0.55, 0.016, 0.28), finMat)
-        fin.rotation.x = i * (Math.PI / 2)
-        fin.position.x = -0.85
-        g.add(fin)
-      }
-      g.add(body, nose)
-      break
-    }
-    case 'ARH_MISSILE': {
-      const bodyMat = new THREE.MeshStandardMaterial({ color: 0xbbbbcc, metalness: 0.5, roughness: 0.5 })
-      const noseMat = new THREE.MeshStandardMaterial({ color: 0x334488, metalness: 0.6, roughness: 0.4 })
-      const body = new THREE.Mesh(new THREE.CylinderGeometry(0.10, 0.12, 2.8, 8), bodyMat)
-      body.rotation.z = -Math.PI / 2
-      body.castShadow = true
-      const nose = new THREE.Mesh(new THREE.ConeGeometry(0.10, 0.55, 8), noseMat)
-      nose.rotation.z = -Math.PI / 2
-      nose.position.x = 1.68
-      nose.castShadow = true
-      const finMat = new THREE.MeshStandardMaterial({ color: 0x999999, metalness: 0.4, roughness: 0.6 })
-      for (let i = 0; i < 4; i++) {
-        const fin = new THREE.Mesh(new THREE.BoxGeometry(0.65, 0.018, 0.32), finMat)
-        fin.rotation.x = i * (Math.PI / 2)
-        fin.position.x = -1.1
-        g.add(fin)
-      }
-      g.add(body, nose)
-      break
-    }
+    case 'IR_MISSILE':
+    case 'ARH_MISSILE':
     case 'AGM_MISSILE': {
-      const bodyMat = new THREE.MeshStandardMaterial({ color: 0x556644, metalness: 0.35, roughness: 0.7 })
-      const body = new THREE.Mesh(new THREE.CylinderGeometry(0.18, 0.20, 3.5, 8), bodyMat)
-      body.rotation.z = -Math.PI / 2
-      body.castShadow = true
-      const nose = new THREE.Mesh(new THREE.ConeGeometry(0.18, 0.7, 8),
-        new THREE.MeshStandardMaterial({ color: 0x222222, metalness: 0.7, roughness: 0.3 }))
-      nose.rotation.z = -Math.PI / 2
-      nose.position.x = 2.1
-      nose.castShadow = true
-      g.add(body, nose)
+      const id = hasMissileModel(weaponId) ? weaponId! : defaultMissileModelFor(category)!
+      // Own materials per store: damage tint mutates them per aircraft.
+      const model = buildMissileModel(id, createMissileModelMaterials())
+      model.rotation.y = Math.PI / 2 // model nose +Z → store forward +X
+      g.add(model)
+      storeR = missileModelRadius(id)
+      if (category !== 'AGM_MISSILE') {
+        // Launch rail (LAU-7/-127 style) along the top of the missile.
+        const len = missileModelLength(id) * 0.55
+        const railMat = new THREE.MeshStandardMaterial({ color: 0x6e7479, metalness: 0.35, roughness: 0.6 })
+        const rail = new THREE.Mesh(new THREE.BoxGeometry(len, 0.07, 0.08), railMat)
+        rail.name = 'Rail'
+        rail.position.set(0.05, storeR + 0.035, 0)
+        rail.castShadow = true
+        g.add(rail)
+        storeR += 0.07
+      }
       break
     }
     case 'LGB':
@@ -553,7 +524,7 @@ export function buildStoreMesh(category: WeaponCategory, pylonM?: number): THREE
     default:
       return null
   }
-  const r = STORE_RADIUS[category] ?? 0.15
+  const r = storeR ?? STORE_RADIUS[category] ?? 0.15
   if (pylonM !== undefined && pylonM > r) {
     // Pylon runs from inside the store body up into the structure above it.
     const h = pylonM - r + 0.08

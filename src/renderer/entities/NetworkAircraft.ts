@@ -120,7 +120,7 @@ export class NetworkAircraft extends Aircraft {
       if (existing) {
         existing.onNetUpdate(m.positionNED, m.velocityNED)
       } else {
-        this._missileVisuals.set(m.id, new RemoteMissileVisual(this.scene, m.positionNED, m.velocityNED))
+        this._missileVisuals.set(m.id, new RemoteMissileVisual(this.scene, m.positionNED, m.velocityNED, m.weaponId))
       }
     }
     const live = new Set(this._netMissiles.map(m => m.id))
