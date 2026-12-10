@@ -176,7 +176,7 @@ export class Aircraft {
       if (store.category === 'EMPTY') continue
       const hp = this.spec.hardpoints.find(h => h.id === store.hardpointId)
       if (!hp) continue
-      const storeMesh = buildStoreMesh(store.category, hp.pylonM)
+      const storeMesh = buildStoreMesh(store.category, hp.pylonM, store.weaponId)
       if (!storeMesh) continue
       // Convert NED body frame (forward, right, down) to group local (x=fwd, y=up, z=right)
       const [nx, ny, nz] = hp.posBodyM

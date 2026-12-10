@@ -175,7 +175,8 @@ function isNetMissile(v: unknown): boolean {
     isVec3(o['positionNED']) &&
     isVec3(o['velocityNED']) &&
     typeof o['targetEntityId'] === 'string' && o['targetEntityId'].length <= 96 &&
-    typeof o['active'] === 'boolean'
+    typeof o['active'] === 'boolean' &&
+    (o['weaponId'] === undefined || (typeof o['weaponId'] === 'string' && o['weaponId'].length <= 32))
   )
 }
 

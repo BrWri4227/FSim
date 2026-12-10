@@ -45,6 +45,7 @@ function quantizeMissile(m: NetMissileState): NetMissileState {
     velocityNED: roundVec3(m.velocityNED, VEL_DP),
     targetEntityId: m.targetEntityId,
     active: m.active,
+    ...(m.weaponId !== undefined ? { weaponId: m.weaponId } : {}),
   }
 }
 

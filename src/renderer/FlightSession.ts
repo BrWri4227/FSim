@@ -921,6 +921,7 @@ export class FlightSession {
           velocityNED: [...m.velocityNED] as [number, number, number],
           targetEntityId: m.targetEntityId,
           active: m.active,
+          weaponId: m.spec.id,
         })),
       countermeasures: {
         flares: this.player.cmds.getActiveFlares().map(f => ({
@@ -1087,6 +1088,7 @@ export class FlightSession {
             velocityNED: [...m.velocityNED] as [number, number, number],
             targetEntityId: toNetId(m.targetEntityId) ?? m.targetEntityId,
             active: true,
+            weaponId: m.spec.id,
           })),
           countermeasures: null,
         }),

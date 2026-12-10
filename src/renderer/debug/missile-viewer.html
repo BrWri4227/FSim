@@ -1,0 +1,17 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <title>FSim — missile model viewer</title>
+  <style>
+    html, body { margin: 0; height: 100%; background: #c9ced2; font: 13px system-ui, sans-serif; overflow: hidden; }
+    #bar { position: fixed; top: 0; left: 0; right: 0; padding: 6px 10px; background: rgba(20,24,28,.85); color: #eee; z-index: 2; }
+    canvas { display: block; }
+    .tag { position: fixed; color: #233; font-weight: 600; transform: translateX(-50%); }
+  </style>
+</head>
+<body>
+  <div id="bar"><strong>Missile viewer</strong> — drag to orbit, wheel to zoom (1 grid square = 0.25 m)</div>
+  <script type="module" src="./missileViewer.ts"></script>
+</body>
+</html>

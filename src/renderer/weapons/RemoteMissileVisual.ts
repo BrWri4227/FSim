@@ -1,6 +1,6 @@
 import * as THREE from 'three'
-import { buildMissileMesh, getSharedMissileMaterials } from './MissileSystem'
-import { ThrusterEffect } from '../scene/ThrusterEffect'
+import { attachMissileThruster, buildMissileMesh, getSharedMissileMaterials } from './MissileSystem'
+import type { ThrusterEffect } from '../scene/ThrusterEffect'
 import { getTrailFields, layMissileSmoke, PathEmitter, type TrailFields } from '../scene/TrailSmoke'
 import type { ExplosionManager } from '../scene/ExplosionEffect'
 import { nedToThree } from '../utils/MathUtils'
@@ -25,7 +25,6 @@ const ASSUMED_BURN_SEC = 5
  */
 export class RemoteMissileVisual {
   private readonly group: THREE.Group
-  private readonly rearMount: THREE.Object3D
   private readonly thruster: ThrusterEffect
   private readonly trail = new PathEmitter()
   private readonly trailFields: TrailFields
@@ -36,20 +35,17 @@ export class RemoteMissileVisual {
   private msSinceNetUpdate = 0
   private ageSec = 0
 
-  constructor(scene: THREE.Scene, posNED: [number, number, number], velNED: [number, number, number]) {
+  constructor(scene: THREE.Scene, posNED: [number, number, number], velNED: [number, number, number], weaponId?: string) {
     this.scene = scene
     this.netPosNED = [...posNED]
     this.netVelNED = [...velNED]
 
     const [bodyMat, finMat] = getSharedMissileMaterials()
-    this.group = buildMissileMesh(bodyMat, finMat)
+    this.group = buildMissileMesh(bodyMat, finMat, weaponId)
     this.group.position.copy(nedToThree(posNED))
     scene.add(this.group)
 
-    this.rearMount = new THREE.Object3D()
-    this.rearMount.position.set(0, 0, -1.35)
-    this.group.add(this.rearMount)
-    this.thruster = new ThrusterEffect(this.rearMount, 1.4)
+    this.thruster = attachMissileThruster(this.group)
 
     this.trailFields = getTrailFields(scene)
   }
