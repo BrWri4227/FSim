@@ -83,6 +83,7 @@ export function quantizePlayerState(s: NetPlayerState): NetPlayerState {
     throttle: round(s.throttle, THROTTLE_DP),
     ejected: s.ejected,
     structuralFailure: s.structuralFailure,
+    flaps: s.flaps,
     radar: { mode: s.radar.mode, sttTargetId: s.radar.sttTargetId },
     missiles: s.missiles.map(quantizeMissile),
     countermeasures: s.countermeasures ? quantizeCountermeasures(s.countermeasures) : null,

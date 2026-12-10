@@ -1,0 +1,24 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <title>FSim — environment viewer</title>
+  <style>
+    html, body { margin: 0; height: 100%; background: #000; font: 13px system-ui, sans-serif; overflow: hidden; }
+    #bar { position: fixed; top: 0; left: 0; right: 0; padding: 6px 10px; background: rgba(20,24,28,.75); color: #eee; display: flex; gap: 10px; align-items: center; z-index: 2; }
+    #bar select { color: #111; }
+    canvas { display: block; }
+  </style>
+</head>
+<body>
+  <div id="bar">
+    <strong>Environment viewer</strong>
+    <select id="view"></select>
+    <select id="tod"></select>
+    <span>WASD/QE fly · drag to look · shift = fast</span>
+    <span id="info"></span>
+  </div>
+  <canvas id="c"></canvas>
+  <script type="module" src="./envViewer.ts"></script>
+</body>
+</html>

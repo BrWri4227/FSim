@@ -216,6 +216,7 @@ export function isValidPlayerState(s: unknown): s is NetPlayerState {
     typeof o['throttle'] === 'number' && o['throttle'] >= 0 && o['throttle'] <= 1 &&
     typeof o['ejected'] === 'boolean' &&
     typeof o['structuralFailure'] === 'boolean' &&
+    (o['flaps'] === undefined || o['flaps'] === 0 || o['flaps'] === 1 || o['flaps'] === 2) &&
     isValidRadarState(o['radar']) &&
     Array.isArray(o['missiles']) && o['missiles'].length <= MAX_NET_MISSILES &&
     o['missiles'].every(isNetMissile) &&

@@ -24,12 +24,17 @@ export const POSTFX_QUALITY_LABELS: Record<PostFXQuality, string> = {
 export const RENDER_QUALITY: Record<PostFXQuality, {
   shadows: boolean
   shadowMapSize: number
+  /** Half-width of the sun's shadow box around the camera, m. */
+  shadowExtentM: number
   softShadows: boolean
   maxPixelRatio: number
+  /** Individual trees are drawn out to this range, m (0 = none). */
+  treeRadiusM: number
+  treeShadows: boolean
 }> = {
-  HIGH:   { shadows: true,  shadowMapSize: 2048, softShadows: true,  maxPixelRatio: 2 },
-  MEDIUM: { shadows: true,  shadowMapSize: 1024, softShadows: false, maxPixelRatio: 1.5 },
-  LOW:    { shadows: false, shadowMapSize: 512,  softShadows: false, maxPixelRatio: 1 },
+  HIGH:   { shadows: true,  shadowMapSize: 4096, shadowExtentM: 1800, softShadows: true,  maxPixelRatio: 2,   treeRadiusM: 6000, treeShadows: true },
+  MEDIUM: { shadows: true,  shadowMapSize: 2048, shadowExtentM: 1400, softShadows: false, maxPixelRatio: 1.5, treeRadiusM: 4000, treeShadows: true },
+  LOW:    { shadows: false, shadowMapSize: 512,  shadowExtentM: 1000, softShadows: false, maxPixelRatio: 1,   treeRadiusM: 2500, treeShadows: false },
 }
 
 const QUALITY_PRESETS: Record<PostFXQuality, { strength: number; radius: number; threshold: number; halfResBloom: boolean; bloomEnabled: boolean }> = {

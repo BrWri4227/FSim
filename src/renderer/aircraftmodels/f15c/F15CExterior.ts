@@ -86,17 +86,20 @@ export class F15CExterior extends ProceduralAirframe {
       { s: 1.55, le: -2.4, c: 6.7, t: 0.34 },
       { s: 6.0, le: 2.0, c: 2.1, t: 0.08 },
       { s: 6.52, le: 2.95, c: 1.1, t: 0.05 },
-    ], { pos: [0, 0.32, 0], angle: -0.02 })
+    ], { pos: [0, 0.32, 0], angle: -0.02, controls: [
+      { role: 'flap', s0: 1.8, s1: 3.9, from: 0.8, to: 1 },
+      { role: 'aileron', s0: 4.0, s1: 5.9, from: 0.75, to: 1 },
+    ] })
     b.surface('Stabilator', [
       { s: 1.62, le: 6.55, c: 2.65, t: 0.12 },
       { s: 2.3, le: 6.75, c: 2.45, t: 0.1 },
       { s: 4.3, le: 8.25, c: 0.95, t: 0.04 },
-    ], { pos: [0, -0.12, 0] })
+    ], { pos: [0, -0.12, 0], controls: [{ role: 'stabilator', from: 0, to: 1, hinge: 0.35 }] })
     b.surface('VerticalTail', [
       { s: 0, le: 4.6, c: 3.6, t: 0.16 },
       { s: 0.5, le: 5.0, c: 3.2, t: 0.13 },
       { s: 3.05, le: 7.05, c: 1.35, t: 0.05 },
-    ], { pos: [1.32, 0.42, 0], vertical: true, angle: 0.02 })
+    ], { pos: [1.32, 0.42, 0], vertical: true, angle: 0.02, controls: [{ role: 'rudder', s0: 0.5, s1: 2.3, from: 0.72, to: 1 }] })
 
     for (const side of [-1, 1] as const) {
       b.probe(side < 0 ? 'LeftPitot' : 'RightPitot', [side * 0.5, 0.1, -8.2], 0.45, 0.018)
@@ -104,7 +107,6 @@ export class F15CExterior extends ProceduralAirframe {
     b.box('DorsalAntenna', [0.04, 0.24, 0.35], [0, 1.0, -2.6], m.accent, [-0.3, 0, 0])
     b.navLights([6.35, 0.32, 3.55], [1.36, 3.55, 8.45])
 
-    b.flaps([{ x0: 1.8, x1: 4.0, z: 3.9, chord: 0.8, y: 0.25 }])
 
     this.setGear({
       groundY: -2.08,

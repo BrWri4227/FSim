@@ -93,13 +93,16 @@ abstract class FlankerExterior extends ProceduralAirframe {
     b.surface('Wing', [
       { s: 2.2, le: -1.45, c: 5.7, t: 0.3 },
       { s: 7.05, le: 2.95, c: 1.45, t: 0.07 },
-    ], { pos: [0, 0.12, 0], angle: -0.035 })
+    ], { pos: [0, 0.12, 0], angle: -0.035, controls: [
+      { role: 'lef', from: 0, to: 0.15 },
+      { role: 'flaperon', s0: 2.3, s1: 6.4, from: 0.78, to: 1 },
+    ] })
     b.rail('WingtipRail', [7.18, -0.12, 3.4], 2.9)
 
     b.surface('Stabilator', [
       { s: 2.12, le: 6.55, c: 3.15, t: 0.12 },
       { s: 4.95, le: 8.45, c: 1.25, t: 0.05 },
-    ], { pos: [0, -0.15, 0] })
+    ], { pos: [0, -0.15, 0], controls: [{ role: 'stabilator', from: 0, to: 1, hinge: 0.35 }] })
     b.surface('VerticalTail', su35 ? [
       { s: 0, le: 4.4, c: 4.2, t: 0.17 },
       { s: 3.4, le: 7.15, c: 1.55, t: 0.06 },
@@ -107,7 +110,7 @@ abstract class FlankerExterior extends ProceduralAirframe {
       { s: 0, le: 4.4, c: 4.2, t: 0.17 },
       { s: 3.25, le: 7.05, c: 1.55, t: 0.06 },
       { s: 3.42, le: 7.35, c: 1.3, t: 0.05 },
-    ], { pos: [1.98, 0.06, 0], vertical: true })
+    ], { pos: [1.98, 0.06, 0], vertical: true, controls: [{ role: 'rudder', s0: 0.6, s1: 3.0, from: 0.72, to: 1 }] })
     if (!su35) {
       for (const side of [-1, 1] as const) {
         b.hull(side < 0 ? 'LeftFinCap' : 'RightFinCap', [
@@ -125,7 +128,6 @@ abstract class FlankerExterior extends ProceduralAirframe {
     b.probe('NosePitot', [0, -0.32, -11.28], su35 ? 0.4 : 0.65)
     b.navLights([7.2, -0.05, 4.6], [0, 0.05, su35 ? 10.3 : 10.7])
 
-    b.flaps([{ x0: 2.4, x1: 5.0, z: 4.0, chord: 0.9, y: 0.05 }])
 
     this.setGear({
       groundY: -2.45,

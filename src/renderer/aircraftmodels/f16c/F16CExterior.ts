@@ -62,19 +62,22 @@ export class F16CExterior extends ProceduralAirframe {
     b.surface('Wing', [
       { s: 0.6, le: -0.98, c: 4.4, t: 0.21 },
       { s: 4.6, le: 2.38, c: 1.0, t: 0.06 },
-    ], { pos: [0, -0.08, 0] })
+    ], { pos: [0, -0.08, 0], controls: [
+      { role: 'lef', from: 0, to: 0.16 },
+      { role: 'flaperon', s0: 0.7, s1: 2.9, from: 0.75, to: 1 },
+    ] })
     b.rail('WingtipRail', [4.68, -0.08, 2.45], 2.7)
 
     b.surface('Tailplane', [
       { s: 0.62, le: 4.5, c: 2.45, t: 0.11 },
       { s: 2.8, le: 5.85, c: 0.95, t: 0.04 },
-    ], { pos: [0, -0.1, 0], angle: -0.17 })
+    ], { pos: [0, -0.1, 0], angle: -0.17, controls: [{ role: 'stabilator', from: 0, to: 1, hinge: 0.35 }] })
 
     b.surface('VerticalTail', [
       { s: 0, le: 2.7, c: 3.75, t: 0.16 },
       { s: 0.55, le: 3.45, c: 2.95, t: 0.13 },
       { s: 2.75, le: 5.45, c: 1.18, t: 0.05 },
-    ], { pos: [0, 0.42, 0], vertical: true, mirror: false })
+    ], { pos: [0, 0.42, 0], vertical: true, mirror: false, controls: [{ role: 'rudder', s0: 0.55, s1: 2.4, from: 0.7, to: 1 }] })
     b.hull('ChuteFairing', [
       { z: 5.5, y: 0.62, w: 0.06, top: 0.06, bot: 0.06 },
       { z: 6.0, y: 0.62, w: 0.2, top: 0.18, bot: 0.16 },
@@ -95,7 +98,6 @@ export class F16CExterior extends ProceduralAirframe {
     b.box('DorsalAntenna', [0.04, 0.22, 0.3], [0, 0.76, -0.4], m.accent, [-0.3, 0, 0])
     b.navLights([4.6, -0.06, 2.7], [0, 3.12, 6.62])
 
-    b.flaps([{ x0: 0.9, x1: 2.6, z: 2.95, chord: 0.6, y: -0.1 }])
 
     this.setGear({
       groundY: -1.68,

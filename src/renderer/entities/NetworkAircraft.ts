@@ -9,6 +9,7 @@ import type { FlareContact } from '../types/ir'
 import { RemoteMissileVisual } from '../weapons/RemoteMissileVisual'
 import { ArrivalJitterTracker } from '../network/interpolationDelay'
 import { ExplosionManager } from '../scene/ExplosionEffect'
+import { RemoteControlEstimator, type ControlSurfaceCommand } from '../scene/ControlSurfaces'
 
 // Reusable temporaries — avoids per-frame Quaternion allocations
 const _interpQuatA   = new THREE.Quaternion()
@@ -37,6 +38,8 @@ export class NetworkAircraft extends Aircraft {
    * is what rubber-banding is.
    */
   private _jitter = new ArrivalJitterTracker()
+  /** Peers send no stick inputs; surfaces are inferred from the interpolated pose. */
+  private _controlEstimate = new RemoteControlEstimator()
 
   // A deeper buffer than a LAN needs, so a WAN delay near the ceiling still has
   // snapshots on both sides of the render time to interpolate between.
@@ -108,6 +111,7 @@ export class NetworkAircraft extends Aircraft {
     this.state.throttle = net.throttle
     this.state.ejected = net.ejected
     this.damage.structuralFailure = net.structuralFailure
+    this.state.flaps = net.flaps ?? 0
     this._netRadarState = net.radar ?? null
     this._netMissiles = net.missiles ?? []
 
@@ -143,6 +147,12 @@ export class NetworkAircraft extends Aircraft {
         ageSec: c.ageSec,
       }))
     }
+  }
+
+  protected override surfaceCommand(dt: number): ControlSurfaceCommand {
+    const est = this._controlEstimate.update(this.state.attitudeQuat, this.state.velocityNED, dt)
+    this.state.alphaDeg = est.alphaDeg
+    return { pitch: est.pitch, roll: est.roll, yaw: est.yaw, flaps: this.state.flaps, alphaDeg: est.alphaDeg }
   }
 
   override updateMesh(dt?: number): void {

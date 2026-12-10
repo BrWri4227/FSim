@@ -78,21 +78,24 @@ export class MiG29AExterior extends ProceduralAirframe {
     b.surface('Wing', [
       { s: 1.9, le: -0.6, c: 4.1, t: 0.22 },
       { s: 5.68, le: 2.82, c: 1.05, t: 0.06 },
-    ], { pos: [0, 0.08, 0], angle: -0.035 })
+    ], { pos: [0, 0.08, 0], angle: -0.035, controls: [
+      { role: 'lef', from: 0, to: 0.15 },
+      { role: 'flap', s0: 2.0, s1: 3.9, from: 0.75, to: 1 },
+      { role: 'aileron', s0: 4.0, s1: 5.5, from: 0.75, to: 1 },
+    ] })
     b.surface('Stabilator', [
       { s: 1.7, le: 5.15, c: 2.4, t: 0.1 },
       { s: 3.89, le: 6.55, c: 0.95, t: 0.04 },
-    ], { pos: [0, -0.1, 0] })
+    ], { pos: [0, -0.1, 0], controls: [{ role: 'stabilator', from: 0, to: 1, hinge: 0.35 }] })
     b.surface('VerticalTail', [
       { s: 0, le: 3.0, c: 3.85, t: 0.15 },
       { s: 0.35, le: 3.55, c: 3.3, t: 0.13 },
       { s: 2.65, le: 5.95, c: 1.25, t: 0.05 },
-    ], { pos: [1.62, 0.12, 0], vertical: true, angle: 0.1 })
+    ], { pos: [1.62, 0.12, 0], vertical: true, angle: 0.1, controls: [{ role: 'rudder', s0: 0.4, s1: 2.4, from: 0.72, to: 1 }] })
 
     b.probe('NosePitot', [0, -0.18, -9.38], 0.85, 0.02)
     b.navLights([5.6, 0.1, 3.4], [0, 0.12, 7.4])
 
-    b.flaps([{ x0: 2.0, x1: 3.8, z: 3.5, chord: 0.7, y: 0.02 }])
 
     this.setGear({
       groundY: -1.97,
