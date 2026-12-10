@@ -286,12 +286,14 @@ function computeDerivativeInto(
   // yank actually reaches the high-alpha regime the FCS soft-limiter now allows
   // (cobra, high-AoA snap). Gated on a firm pull (>0.55 command) so ordinary
   // maneuvering is untouched, faded out by ~250 kt so the sustained-turn /
-  // structural-G regime is untouched, and suppressed while on the wheels.
+  // structural-G regime is untouched, and suppressed while on the wheels —
+  // fully, so a parked jet can't lever its nosewheel off the ground. As lift
+  // unloads the gear during the takeoff roll wow drops and the assist returns.
   const cmdFrac = Math.abs(pitchStickFrac)
   const pitchAssistEnv =
     clamp(1 - qBar / 11000, 0, 1) *
     clamp((cmdFrac - 0.55) / 0.35, 0, 1) *
-    (1 - 0.85 * wow) *
+    (1 - wow) *
     (laws?.landingGains ? 0 : 1)
   if (pitchAssistEnv > 0) {
     M += (-pitchStickFrac) * inertia.Iyy * 2.4 * pitchAssistEnv
@@ -300,9 +302,11 @@ function computeDerivativeInto(
   // ─── Thrust vectoring ───────────────────────────────────────────────────────
   // Adds a control moment independent of airspeed, so vectored jets keep pitch
   // (and, for 3D nozzles, yaw) authority at very low dynamic pressure — post-stall
-  // nose-pointing and cobra recovery.
+  // nose-pointing and cobra recovery. Faded out by weight-on-wheels: the nozzle
+  // moment can't out-lever the nosewheel load, so at a standstill full stick
+  // and thrust must not rotate the jet.
   if (spec.thrustVectoring && thrustN > 0) {
-    const tvcAuth = clamp(1 - qBar / 8000, 0, 1)
+    const tvcAuth = clamp(1 - qBar / 8000, 0, 1) * (1 - wow)
     const armM = spec.mass.macM * 1.6
     const maxDeflRad = 17 * DEG2RAD
     const pitchDefl = clamp(pitchStickFrac, -1, 1) * maxDeflRad

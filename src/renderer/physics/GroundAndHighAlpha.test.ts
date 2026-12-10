@@ -52,6 +52,21 @@ describe('landing-gear ground reaction', () => {
     expect(Math.abs(d.roll)).toBeLessThan(4)
   })
 
+  it.each([F16C, F15C, SU35])('$id: full aft stick at a standstill keeps the nosewheel down', (spec) => {
+    const massKg = fullFuelMass(spec)
+    const rest = spec.groundRestPitchDeg ?? 0
+    const q = quatFromEulerZYX(0, rest * Math.PI / 180, 0)
+    let sv = makeStateVec([0, 0, -GROUND_CLEAR_M], [0, 0, 0], q, [0, 0, 0])
+    const ctrl = makeControls({ pitch: 1, throttle: 1 })
+    let maxPitch = -Infinity
+    for (let i = 0; i < 300; i++) {  // 5 s on the brakes, full AB, stick fully aft
+      sv = stepRK4(sv, spec, ctrl, massKg, NO_DAMAGE, 0, DT, 0, 0, GROUND_CLEAR_M, spec.mass.fuelCapacityKg)
+      sv[3] = 0; sv[4] = 0  // brakes hold it in place
+      maxPitch = Math.max(maxPitch, computeDerivedState(sv, spec, massKg).pitch)
+    }
+    expect(maxPitch - rest).toBeLessThan(0.5)
+  })
+
   it('a normal takeoff still rotates and lifts off', () => {
     const massKg = fullFuelMass(F16C)
     const q = quatFromEulerZYX(0, 0, 0)
