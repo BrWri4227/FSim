@@ -228,6 +228,11 @@ export interface NetPlayerState {
   throttle: number
   ejected: boolean
   structuralFailure: boolean
+  /**
+   * Flap handle: 0 up, 1 takeoff, 2 landing. Optional so a peer on an older
+   * build that sends none is still accepted; receivers then keep flaps up.
+   */
+  flaps?: 0 | 1 | 2
   radar: NetRadarState
   missiles: NetMissileState[]
   /**
@@ -395,6 +400,7 @@ export function cloneNetPlayerState(s: NetPlayerState): NetPlayerState {
     throttle: s.throttle,
     ejected: s.ejected,
     structuralFailure: s.structuralFailure,
+    flaps: s.flaps,
     radar: {
       mode: s.radar.mode,
       sttTargetId: s.radar.sttTargetId,

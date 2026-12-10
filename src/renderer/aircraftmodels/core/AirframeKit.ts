@@ -1,4 +1,5 @@
 import * as THREE from 'three'
+import { mergeGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils.js'
 
 /**
  * Procedural airframe toolkit used by every roster exterior.
@@ -432,6 +433,41 @@ export interface SurfaceOptions {
   chordPts?: number
   /** Lower-surface thickness factor (<1 for flat-bottomed sections). */
   lower?: number
+  /** Hinged panels cut out of the surface (see ControlSurfaceSpec). */
+  controls?: ControlSurfaceSpec[]
+}
+
+/** What a hinged panel does; ControlSurfaces.ts maps each role to a deflection law. */
+export type ControlRole = 'stabilator' | 'aileron' | 'flaperon' | 'flap' | 'rudder' | 'lef' | 'levcon'
+
+/**
+ * A movable panel cut out of a lifting surface. The panel covers chord
+ * fractions [from, to] between span stations s0..s1 and rotates about a
+ * straight hinge line at chord fraction `hinge`. Trailing-edge devices use
+ * to = 1, leading-edge devices from = 0, all-moving surfaces 0..1.
+ */
+export interface ControlSurfaceSpec {
+  role: ControlRole
+  /** Span range in station `s` units; defaults to the whole surface. */
+  s0?: number
+  s1?: number
+  from: number
+  to: number
+  /** Hinge chord fraction (default: `from` for trailing-edge panels, `to` for leading-edge ones). */
+  hinge?: number
+}
+
+/**
+ * Stored on every hinged panel as `userData.controlSurface`. Deflection is
+ * physical: positive moves the panel's bulk down (horizontal surfaces: TE
+ * down, LE droop) or to starboard (fins: rudder TE right). `sign` converts
+ * that to the panel's local rotation.x, which is about its hinge line.
+ */
+export interface ControlSurfaceTag {
+  role: ControlRole
+  /** +1 starboard, −1 port, 0 centreline. */
+  side: -1 | 0 | 1
+  sign: 1 | -1
 }
 
 function nacaHalf(x: number): number {
@@ -451,6 +487,48 @@ function airfoilRing(st: SurfaceStation, K: number, lower: number): THREE.Vector
     ring.push(new THREE.Vector3(st.s, h - st.t * nacaHalf(x) * lower, st.le + x * st.c))
   }
   return ring
+}
+
+/**
+ * Closed airfoil ring over chord fractions [a, b] only. A cut end (a > 0 or
+ * b < 1) gets both upper and lower points so the cut face is a clean wall.
+ */
+function airfoilRingRange(st: SurfaceStation, K: number, lower: number, a: number, b: number): THREE.Vector3[] {
+  const ring: THREE.Vector3[] = []
+  const h = st.h ?? 0
+  const xAt = (k: number) => a + (b - a) * (1 - Math.cos((k / K) * Math.PI)) / 2
+  for (let k = K; k >= 0; k--) {
+    const x = xAt(k)
+    ring.push(new THREE.Vector3(st.s, h + st.t * nacaHalf(x), st.le + x * st.c))
+  }
+  const kEnd = b < 0.999 ? K : K - 1
+  for (let k = a > 0.001 ? 0 : 1; k <= kEnd; k++) {
+    const x = xAt(k)
+    ring.push(new THREE.Vector3(st.s, h - st.t * nacaHalf(x) * lower, st.le + x * st.c))
+  }
+  return ring
+}
+
+/** Station linearly interpolated at span position s (stations monotonic in s). */
+function surfaceStationAt(st: SurfaceStation[], s: number): SurfaceStation {
+  for (let i = 0; i < st.length - 1; i++) {
+    const a = st[i]!, b = st[i + 1]!
+    const lo = Math.min(a.s, b.s), hi = Math.max(a.s, b.s)
+    if (s >= lo - 1e-6 && s <= hi + 1e-6) {
+      const t = hi - lo < 1e-9 ? 0 : (s - a.s) / (b.s - a.s)
+      const l = (p: number, q: number) => p + (q - p) * t
+      return { s, le: l(a.le, b.le), c: l(a.c, b.c), t: l(a.t, b.t), h: l(a.h ?? 0, b.h ?? 0) }
+    }
+  }
+  const end = Math.abs(s - st[0]!.s) < Math.abs(s - st[st.length - 1]!.s) ? st[0]! : st[st.length - 1]!
+  return { ...end, s }
+}
+
+/** Stations covering span u..v (in station order), with interpolated ends. */
+function surfaceStationsBetween(st: SurfaceStation[], u: number, v: number): SurfaceStation[] {
+  const dir = Math.sign(st[st.length - 1]!.s - st[0]!.s) || 1
+  const inner = st.filter(p => (p.s - u) * dir > 1e-6 && (v - p.s) * dir > 1e-6)
+  return [surfaceStationAt(st, u), ...inner, surfaceStationAt(st, v)]
 }
 
 // ── Builder ──────────────────────────────────────────────────────────────────
@@ -514,7 +592,8 @@ export class AirframeBuilder {
   }
 
   /** Lifting surface, built starboard and mirrored to port. Names: `Right${name}` / `Left${name}`. */
-  surface(name: string, stations: SurfaceStation[], o: SurfaceOptions = {}): THREE.Mesh[] {
+  surface(name: string, stations: SurfaceStation[], o: SurfaceOptions = {}): THREE.Object3D[] {
+    if (o.controls?.length) return this.controlledSurface(name, stations, o, o.controls)
     const K = o.chordPts ?? 14
     const lower = o.lower ?? 1
     const geo = ringLoftGeometry(stations.map(s => airfoilRing(s, K, lower)), true, true)
@@ -531,6 +610,115 @@ export class AirframeBuilder {
       this.add(`Right${name}`, geo, mat, pos, [0, 0, rz]),
       this.add(`Left${name}`, mirrorGeometryX(geo), mat, [-pos[0], pos[1], pos[2]], [0, 0, -rz]),
     ]
+  }
+
+  /**
+   * Lifting surface with hinged control panels. The fixed part is lofted in
+   * span pieces with the panels' chord cut away; each panel is its own mesh
+   * under a hinge group whose +X runs along the hinge line, so deflecting it
+   * is just `panel.rotation.x` (scaled by its tag's sign).
+   */
+  private controlledSurface(name: string, stations: SurfaceStation[], o: SurfaceOptions, controls: ControlSurfaceSpec[]): THREE.Object3D[] {
+    const K = o.chordPts ?? 14
+    const lower = o.lower ?? 1
+    const first = stations[0]!.s, last = stations[stations.length - 1]!.s
+    const dir = Math.sign(last - first) || 1
+    const ord = (s: number) => s * dir
+    const specs = controls.map(c => ({
+      ...c,
+      s0: c.s0 ?? first,
+      s1: c.s1 ?? last,
+      hinge: c.hinge ?? (c.to >= 0.999 && c.from > 0.001 ? c.from : c.to),
+    }))
+    // Raw surface frame → part frame (fins are built span-along-X, then stood up).
+    const frame = new THREE.Matrix4()
+    if (o.vertical) frame.makeRotationZ(Math.PI / 2)
+    const loft = (u: number, v: number, a: number, b: number) => {
+      const g = ringLoftGeometry(surfaceStationsBetween(stations, u, v).map(s => airfoilRingRange(s, K, lower, a, b)), true, true)
+      g.applyMatrix4(frame)
+      return g
+    }
+
+    // Fixed part: one loft per span piece between panel boundaries.
+    const cuts = [...new Set([first, last, ...specs.flatMap(c => [c.s0, c.s1])])].sort((p, q) => ord(p) - ord(q))
+    const fixedPieces: THREE.BufferGeometry[] = []
+    for (let i = 0; i < cuts.length - 1; i++) {
+      const u = cuts[i]!, v = cuts[i + 1]!
+      if (ord(v) - ord(u) < 1e-4) continue
+      let a = 0, b = 1
+      for (const c of specs) {
+        if (ord(c.s0) > ord(u) + 1e-6 || ord(c.s1) < ord(v) - 1e-6) continue
+        if (c.from <= 0.001) a = Math.max(a, c.to)
+        if (c.to >= 0.999) b = Math.min(b, c.from)
+      }
+      if (b - a > 0.01) fixedPieces.push(loft(u, v, a, b))
+    }
+    const fixedGeo = fixedPieces.length > 0 ? mergeGeometries(fixedPieces) : null
+
+    const pos = o.pos ?? [0, 0, 0]
+    const angle = o.angle ?? 0
+    const mat = o.mat ?? this.m.skin
+    const rz = o.vertical ? -angle : angle
+    const sides: { label: string; side: -1 | 0 | 1 }[] = o.mirror === false
+      ? [{ label: '', side: 0 }]
+      : [{ label: 'Right', side: 1 }, { label: 'Left', side: -1 }]
+
+    const out: THREE.Object3D[] = []
+    for (const { label, side } of sides) {
+      const mirror = side < 0
+      const basePos: Vec3 = mirror ? [-pos[0], pos[1], pos[2]] : pos
+      const baseRot: Vec3 = [0, 0, mirror ? -rz : rz]
+      let base: THREE.Object3D
+      if (fixedGeo) {
+        base = this.add(`${label}${name}`, mirror ? mirrorGeometryX(fixedGeo) : fixedGeo, mat, basePos, baseRot)
+      } else {
+        base = new THREE.Group()
+        base.name = `${label}${name}`
+        base.position.set(...basePos)
+        base.rotation.set(...baseRot)
+        this.root.add(base)
+      }
+      out.push(base)
+
+      for (const c of specs) {
+        let geo = loft(c.s0, c.s1, c.from, c.to)
+        const hingePt = (s: number) => {
+          const st = surfaceStationAt(stations, s)
+          return new THREE.Vector3(st.s, st.h ?? 0, st.le + c.hinge * st.c).applyMatrix4(frame)
+        }
+        const p0 = hingePt(c.s0), p1 = hingePt(c.s1)
+        if (mirror) { geo = mirrorGeometryX(geo); p0.x = -p0.x; p1.x = -p1.x }
+        const axis = p1.clone().sub(p0).normalize()
+        const q = new THREE.Quaternion().setFromUnitVectors(new THREE.Vector3(1, 0, 0), axis)
+        const qInv = q.clone().invert()
+
+        // hinge frame (on the hinge line, +X along it) → pivot (rotation.x =
+        // deflection) → skin, which undoes the hinge frame so the geometry
+        // stays in the surface frame and neutral bounds match the fixed part.
+        const roleName = c.role.charAt(0).toUpperCase() + c.role.slice(1)
+        const hinge = new THREE.Group()
+        hinge.name = `${label}${name}${roleName}Hinge`
+        hinge.position.copy(p0)
+        hinge.quaternion.copy(q)
+        base.add(hinge)
+        const pivot = new THREE.Group()
+        pivot.name = `${label}${name}${roleName}Pivot`
+        hinge.add(pivot)
+        const skin = this.add(`${label}${name}${roleName}`, geo, mat, undefined, undefined, pivot)
+        skin.quaternion.copy(qInv)
+        skin.position.copy(p0).negate().applyQuaternion(qInv)
+
+        // Which way does +rotation.x move the panel's bulk, seen from the airframe?
+        this.root.updateWorldMatrix(true, true)
+        geo.computeBoundingBox()
+        const centroid = geo.boundingBox!.getCenter(new THREE.Vector3()).applyMatrix4(skin.matrix)
+        const rel = new THREE.Matrix4().copy(this.root.matrixWorld).invert().multiply(pivot.matrixWorld)
+        const motion = new THREE.Vector3(0, -centroid.z, centroid.y).applyMatrix3(new THREE.Matrix3().setFromMatrix4(rel))
+        const sign: 1 | -1 = o.vertical ? (motion.x > 0 ? 1 : -1) : (motion.y < 0 ? 1 : -1)
+        pivot.userData.controlSurface = { role: c.role, side, sign } satisfies ControlSurfaceTag
+      }
+    }
+    return out
   }
 
   /**
@@ -663,25 +851,6 @@ export class AirframeBuilder {
     const geo = new THREE.BoxGeometry(0.1, 0.12, len)
     this.add(mirror ? `Right${name}` : name, geo, this.m.accent, pos)
     if (mirror) this.add(`Left${name}`, geo, this.m.accent, [-pos[0], pos[1], pos[2]])
-  }
-
-  /** Deployed flap panels (hidden until flaps are set): 'flaps-group'. */
-  flaps(panels: { x0: number; x1: number; z: number; chord: number; y: number; sweep?: number }[]): void {
-    const grp = new THREE.Group()
-    grp.name = 'flaps-group'
-    const angle = 0.55
-    for (const p of panels) {
-      for (const side of [1, -1] as const) {
-        const span = Math.abs(p.x1 - p.x0)
-        const geo = new THREE.BoxGeometry(span, 0.04, p.chord)
-        geo.translate(0, 0, p.chord / 2) // hinge at leading edge
-        const mesh = this.add(side > 0 ? 'RightFlap' : 'LeftFlap', geo, this.m.accent,
-          [side * (p.x0 + p.x1) / 2, p.y, p.z], [angle, side * (p.sweep ?? 0), 0], grp)
-        mesh.castShadow = false
-      }
-    }
-    grp.visible = false
-    this.root.add(grp)
   }
 
   /** Tricycle gear in a group named "LandingGear" (moved into the roster gear-group). */

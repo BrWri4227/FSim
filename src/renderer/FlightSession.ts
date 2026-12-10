@@ -908,6 +908,7 @@ export class FlightSession {
       throttle: this.player.state.throttle,
       ejected: this.player.state.ejected,
       structuralFailure: this.player.damage.structuralFailure,
+      flaps: this.player.state.flaps,
       radar: {
         mode: radarState.mode,
         sttTargetId: radarState.sttTargetId,

@@ -196,6 +196,10 @@ describe('network validation', () => {
   describe('isValidPlayerState', () => {
     it('accepts a well-formed player state', () => {
       expect(isValidPlayerState(makeState([0, 0, -1000]))).toBe(true)
+      // Flaps are optional (older peers omit them) but must be a real handle position.
+      expect(isValidPlayerState(makeState([0, 0, -1000], { flaps: 2 }))).toBe(true)
+      expect(isValidPlayerState({ ...makeState([0, 0, -1000]), flaps: 3 })).toBe(false)
+      expect(isValidPlayerState({ ...makeState([0, 0, -1000]), flaps: '1' })).toBe(false)
     })
 
     it('rejects invalid vectors and throttle', () => {

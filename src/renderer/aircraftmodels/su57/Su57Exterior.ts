@@ -74,23 +74,26 @@ export class Su57Exterior extends ProceduralAirframe {
     b.surface('LEVCON', [
       { s: 0.95, le: -5.9, c: 3.5, t: 0.1 },
       { s: 2.4, le: -3.0, c: 1.7, t: 0.08 },
-    ], { pos: [0, 0.13, 0], mat: m.accent, chordPts: 8 })
+    ], { pos: [0, 0.13, 0], mat: m.accent, chordPts: 8, controls: [{ role: 'levcon', from: 0, to: 1, hinge: 0.95 }] })
     b.surface('Wing', [
       { s: 2.05, le: -2.1, c: 7.1, t: 0.3 },
       { s: 7.05, le: 3.45, c: 1.4, t: 0.06 },
-    ], { pos: [0, 0.1, 0], chordPts: 10 })
+    ], { pos: [0, 0.1, 0], chordPts: 10, controls: [
+      { role: 'lef', from: 0, to: 0.12 },
+      { role: 'flaperon', s0: 2.2, s1: 5.0, from: 0.8, to: 1 },
+      { role: 'aileron', s0: 5.1, s1: 6.8, from: 0.8, to: 1 },
+    ] })
     b.surface('Stabilator', [
       { s: 2.0, le: 5.45, c: 3.0, t: 0.12 },
       { s: 4.85, le: 8.25, c: 1.05, t: 0.04 },
-    ], { pos: [0, -0.02, 0], chordPts: 10 })
+    ], { pos: [0, -0.02, 0], chordPts: 10, controls: [{ role: 'stabilator', from: 0, to: 1, hinge: 0.35 }] })
     b.surface('VerticalTail', [
       { s: 0, le: 4.6, c: 3.1, t: 0.13 },
       { s: 2.35, le: 6.75, c: 1.15, t: 0.05 },
-    ], { pos: [1.92, 0.3, 0], vertical: true, angle: 0.45, chordPts: 10 })
+    ], { pos: [1.92, 0.3, 0], vertical: true, angle: 0.45, chordPts: 10, controls: [{ role: 'rudder', from: 0, to: 1, hinge: 0.4 }] })
 
     b.probe('NosePitot', [0, -0.12, -10.38], 0.35, 0.018)
     b.navLights([7.0, 0.12, 4.4], [0, 0.1, 9.7])
-    b.flaps([{ x0: 2.3, x1: 4.6, z: 4.9, chord: 0.8, y: 0.03, sweep: 0.15 }])
 
     this.setGear({
       groundY: -2.19,
