@@ -118,6 +118,8 @@ export class PlayerAircraft extends Aircraft {
         dispenseFlare: false, dispenseChaff: false,
         cmdsCycleProgram: false, cmdsCycleMode: false,
         ejectRequested: false,
+        fuelDumpToggle: false,
+        jettisonStores: false,
       }
     }
 
@@ -173,6 +175,11 @@ export class PlayerAircraft extends Aircraft {
     // Eject check — an unconscious pilot can't reach the handle.
     if (controls.ejectRequested && !this.ejectKeyPrev) this.eject(true)
     this.ejectKeyPrev = controls.ejectRequested
+
+    // Fuel dump and emergency jettison work with the master arm safe, as the
+    // real switches do — they are for getting light, not for attacking.
+    if (controls.fuelDumpToggle) this.toggleFuelDump()
+    if (controls.jettisonStores) this.jettisonStores()
 
     this.integrate(controls, dt)
 
@@ -487,6 +494,7 @@ export class PlayerAircraft extends Aircraft {
     this.state.angularRateBody = [0, 0, 0]
     this.state.ejected = false
     this.state.fuelKg = this.spec.mass.fuelCapacityKg
+    this.state.fuelDumping = false
     this.gloc.reset()
     this.state.gearCollapsed = false
     this.state.lastTouchdownSinkMS = null

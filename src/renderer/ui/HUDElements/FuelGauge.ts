@@ -5,6 +5,7 @@ export function drawFuelGauge(
   fuelKg: number,
   fuelCapacityKg: number,
   uiScale: number,
+  dumping = false,
 ): void {
   const barH = Math.round(80 * uiScale)
   const barW = 12
@@ -46,4 +47,10 @@ export function drawFuelGauge(
   ctx.font = '10px monospace'
   ctx.fillStyle = color
   ctx.fillText(`${pct}%`, x - 1, y + barH + 12)
+
+  // Dump valves open: flash a caution under the readout.
+  if (dumping && Math.floor(performance.now() / 500) % 2 === 0) {
+    ctx.fillStyle = '#ffaa00'
+    ctx.fillText('DUMP', x - 4, y + barH + 24)
+  }
 }
