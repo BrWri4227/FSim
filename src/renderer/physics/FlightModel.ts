@@ -4,6 +4,7 @@ import type { FlightPenalties } from '../types/damage'
 import { computeAtmosphere, thrustLapseFromDensity } from './Atmosphere'
 import { computeAeroCoeffs } from './AeroCoefficients'
 import { computeControlDeltas } from './ControlEffectiveness'
+import { groundEffectDeltas } from './GroundEffect'
 import { interp1D } from '../utils/TableLookup'
 import { computeMassProperties, type InertiaMatrix, type MassProperties } from './MassProperties'
 import { getWeather, turbulenceAmplitudeRadS } from './WeatherState'
@@ -66,6 +67,11 @@ export interface ControlLaws {
    * the bank stays where the pilot left it instead of coasting on.
    */
   rollDamper?: boolean
+  /**
+   * Gear-down landing gains: the low-speed high-alpha pitch assist is off, so a
+   * firm pull in the flare can't snap the jet past the AoA limit.
+   */
+  landingGains?: boolean
 }
 
 /** Roll damper gain, non-dimensional: aileron rad per unit p̂ (= p·b/2V). */
@@ -201,8 +207,12 @@ function computeDerivativeInto(
   }
   const ctrlDeltas = computeControlDeltas(spec.controlEffectiveness, mach, pitchDamped, rollDamped, yawDamped)
 
-  const CL = aeroCoeffs.CL + ctrlDeltas.dCL + flapCL
-  const CD = Math.max(0, aeroCoeffs.CD + storeDragCD + flapCD)
+  // Ground effect: within a span of the runway the ground blocks the downwash,
+  // cutting induced drag and adding lift — the cushion a jet floats on in the flare.
+  const clFree = aeroCoeffs.CL + ctrlDeltas.dCL + flapCL
+  const ge = groundEffectDeltas((-sv[2]!) - minAltM, spec.mass.wingspanM, spec.mass.wingAreaM2, clFree, alphaDeg)
+  const CL = clFree + ge.dCL
+  const CD = Math.max(0, aeroCoeffs.CD + storeDragCD + flapCD + ge.dCD)
   const Cm = aeroCoeffs.Cm + ctrlDeltas.dCm + flapCm
   const CY = aeroCoeffs.CY
   const Cl = aeroCoeffs.Cl + ctrlDeltas.dCl
@@ -279,7 +289,8 @@ function computeDerivativeInto(
   const pitchAssistEnv =
     clamp(1 - qBar / 11000, 0, 1) *
     clamp((cmdFrac - 0.55) / 0.35, 0, 1) *
-    (1 - 0.85 * wow)
+    (1 - 0.85 * wow) *
+    (laws?.landingGains ? 0 : 1)
   if (pitchAssistEnv > 0) {
     M += (-pitchStickFrac) * inertia.Iyy * 2.4 * pitchAssistEnv
   }
