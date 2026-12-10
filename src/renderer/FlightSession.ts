@@ -567,6 +567,8 @@ export class FlightSession {
     // weapon system's own update().
     stepExplosionPool(this.sceneManager.scene, dt)
     this.player.update(dt, controls, this.entityManager.getHostiles(), this.localNetworkId ?? undefined, this.entityManager.getGroundTargets())
+    // Autothrottle drives the lever, so it is where the pilot finds it on disconnect.
+    if (this.player.autopilot.spdActive) this.inputManager.setThrottle(this.player.state.throttle)
     this.syncMultiplayer(dt)
     this.entityManager.update(dt, this.player)
     // AWACS builds the whole picture and colours it itself, so it needs both

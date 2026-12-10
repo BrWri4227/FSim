@@ -186,6 +186,17 @@ export interface ControlInputs {
   lookBack: boolean
   /** Keep the designated bandit framed while the aircraft still flies to your stick (one-shot edge). */
   padlockToggle: boolean
+  /** Autopilot master: engage HDG + ALT, or disconnect all modes (one-shot edge). */
+  apMaster: boolean
+  /** Autopilot mode toggles (one-shot edges). */
+  apHdg: boolean
+  apAlt: boolean
+  apVs: boolean
+  apSpd: boolean
+  /** Autopilot bug steps this tick: heading (+ right), altitude or VS (+ up), speed (+ faster). */
+  apHdgBug: number
+  apAltBug: number
+  apSpdBug: number
 }
 
 export interface AircraftState {

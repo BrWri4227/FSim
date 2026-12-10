@@ -63,6 +63,18 @@ export const CONTROLS_REFERENCE: ControlGroup[] = [
     ],
   },
   {
+    label: 'AUTOPILOT',
+    bindings: [
+      ['5', 'Autopilot — hold heading + altitude / disconnect all'],
+      ['6 / 7', 'Heading hold / altitude hold'],
+      ['8 / 9', 'Vertical-speed hold / speed hold (autothrottle)'],
+      [', / .', 'Heading bug left / right'],
+      ['- / =', 'Altitude bug (or VS bug in VS mode) down / up'],
+      ["; / '", 'Speed bug slower / faster'],
+      ['Stick / throttle', 'Moving the stick or throttle disconnects that axis'],
+    ],
+  },
+  {
     label: 'WINGMEN',
     bindings: [
       ['1', 'Engage — attack your target'],
