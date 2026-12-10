@@ -21,6 +21,7 @@ export const CONTROLS_REFERENCE: ControlGroup[] = [
       ['V', 'Flaps cycle (UP → TO → LDG)'],
       ['B', 'Wheel brakes (hold)'],
       ['H', 'Speed brake toggle'],
+      ['Delete', 'Fuel dump on / off (stops at the dump floor)'],
     ],
   },
   {
@@ -29,6 +30,7 @@ export const CONTROLS_REFERENCE: ControlGroup[] = [
       ['Space', 'Fire gun'],
       ['F', 'Fire missile / release bomb'],
       ['C / Y', 'Next / previous weapon'],
+      ['Backspace (hold)', 'Emergency jettison — drop all stores'],
     ],
   },
   {

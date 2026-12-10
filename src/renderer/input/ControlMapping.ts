@@ -30,6 +30,10 @@ export interface KeyBindings {
   lookBack:   string
   padlock:    string
   eject:      string
+  /** Toggle the fuel dump valves. */
+  fuelDump:   string
+  /** Emergency jettison of all external stores (guarded: hold to release). */
+  jettison:   string
   tgpToggle:  string
   tgpLock:    string
   tgpUnlock:  string
@@ -83,6 +87,10 @@ export const DEFAULT_BINDINGS: KeyBindings = {
   lookBack:     'KeyJ',
   padlock:      'KeyM',
   eject:        'Backquote',
+  // Fuel dump and jettison sit together on the far right, away from the flight
+  // and weapon keys, so neither can be hit by a stray finger mid-fight.
+  fuelDump:     'Delete',
+  jettison:     'Backspace',
   tgpToggle:    'KeyP',
   tgpLock:      'KeyO',
   tgpUnlock:    'KeyK',

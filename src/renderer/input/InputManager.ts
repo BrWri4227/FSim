@@ -16,6 +16,9 @@ export interface InputOptions {
   gamepadBindings?: GamepadBindings
 }
 
+/** How long the jettison key must be held before the stores go (s). */
+export const JETTISON_HOLD_SEC = 0.5
+
 /**
  * Merges keyboard and controller input into a single {@link ControlInputs} frame.
  *
@@ -24,6 +27,7 @@ export interface InputOptions {
  * the pad button is down. Camera-toggle and pause are surfaced separately through
  * {@link getFrameActions} so they keep working while the sim loop is paused.
  */
+
 export class InputManager {
   private keys = new Set<string>()
   private throttle = 0.3
@@ -61,6 +65,10 @@ export class InputManager {
   private apSpdPrev = false
   /** Seconds each autopilot bug key has been held, for auto-repeat. */
   private bugHeldSec = new Map<string, number>()
+  private fuelDumpPrev = false
+  /** How long the jettison key has been held (s); stores go at {@link JETTISON_HOLD_SEC}. */
+  private jettisonHeldSec = 0
+  private jettisonFired = false
 
   private cameraTogglePrev = false
   private pausePrev = false
@@ -267,6 +275,22 @@ export class InputManager {
     const cmdsModeEdge = cmdsMode && !this.cmdsModePrev
     this.cmdsProgramPrev = cmdsProgram
     this.cmdsModePrev = cmdsMode
+    const fuelDump = this.keys.has(DEFAULT_BINDINGS.fuelDump)
+    const fuelDumpEdge = fuelDump && !this.fuelDumpPrev
+    this.fuelDumpPrev = fuelDump
+    // Jettison is guarded like the real switch: one stray tap must not throw
+    // the whole loadout away, so the key has to be held for a moment.
+    let jettisonEdge = false
+    if (this.keys.has(DEFAULT_BINDINGS.jettison)) {
+      this.jettisonHeldSec += dt
+      if (!this.jettisonFired && this.jettisonHeldSec >= JETTISON_HOLD_SEC) {
+        jettisonEdge = true
+        this.jettisonFired = true
+      }
+    } else {
+      this.jettisonHeldSec = 0
+      this.jettisonFired = false
+    }
 
     const apMaster = this.keys.has(DEFAULT_BINDINGS.apMaster)
     const apHdg = this.keys.has(DEFAULT_BINDINGS.apHdg)
@@ -306,6 +330,8 @@ export class InputManager {
       radarLockTarget: radarLockEdge,
       radarUnlock: radarUnlockEdge,
       ejectRequested: this.keys.has(DEFAULT_BINDINGS.eject),
+      fuelDumpToggle: fuelDumpEdge,
+      jettisonStores: jettisonEdge,
       tgpToggle: tgpToggleEdge,
       tgpLock: tgpLockEdge,
       tgpUnlock: tgpUnlockEdge,

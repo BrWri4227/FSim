@@ -235,6 +235,8 @@ export interface NetPlayerState {
    * build that sends none is still accepted; receivers then keep flaps up.
    */
   flaps?: 0 | 1 | 2
+  /** Fuel dump valves open (drives the remote dump trail). Optional for older peers. */
+  fuelDumping?: boolean
   radar: NetRadarState
   missiles: NetMissileState[]
   /**
@@ -403,6 +405,7 @@ export function cloneNetPlayerState(s: NetPlayerState): NetPlayerState {
     ejected: s.ejected,
     structuralFailure: s.structuralFailure,
     flaps: s.flaps,
+    fuelDumping: s.fuelDumping,
     radar: {
       mode: s.radar.mode,
       sttTargetId: s.radar.sttTargetId,

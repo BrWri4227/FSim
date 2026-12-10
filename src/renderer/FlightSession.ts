@@ -911,6 +911,7 @@ export class FlightSession {
       ejected: this.player.state.ejected,
       structuralFailure: this.player.damage.structuralFailure,
       flaps: this.player.state.flaps,
+      fuelDumping: this.player.state.fuelDumping,
       radar: {
         mode: radarState.mode,
         sttTargetId: radarState.sttTargetId,

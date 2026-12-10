@@ -167,6 +167,10 @@ export interface ControlInputs {
   radarLockTarget: boolean
   radarUnlock: boolean
   ejectRequested: boolean
+  /** Start / stop dumping internal fuel (one-shot edge). */
+  fuelDumpToggle: boolean
+  /** Emergency jettison of every remaining external store (one-shot, fires after a guarded hold). */
+  jettisonStores: boolean
   /** TGP / FLIR pod power toggle (one-shot edge). */
   tgpToggle: boolean
   /** TGP auto-lock closest ground target (one-shot edge). */
@@ -231,6 +235,8 @@ export interface AircraftState {
   flaps: 0 | 1 | 2   // 0=up, 1=takeoff (~20°), 2=landing (~40°)
   speedBrake: boolean
   brakeHeld: boolean
+  /** Fuel dump valves open: fuel streams overboard until the dump floor. */
+  fuelDumping: boolean
   ejected: boolean
   invincible: boolean
 

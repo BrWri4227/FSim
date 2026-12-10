@@ -13,7 +13,8 @@ import { createControlSurfaceRig, updateControlSurfaceRig, type ControlSurfaceCo
 import { nedToThree, nedQuatToThree, makeStateVec, quatFromEulerZYX, clamp, MESH_BIAS_QUAT, RAD2DEG, DEG2RAD } from '../utils/MathUtils'
 import { applyHit, computeFlightPenalties, overallDamage } from '../systems/DamageModel'
 import { ThrusterEffect } from '../scene/ThrusterEffect'
-import { getTrailFields, PathEmitter, layContrail, layDamageSmoke, layWingtipVapor, spawnRidingVapor, type TrailFields } from '../scene/TrailSmoke'
+import { getTrailFields, PathEmitter, layContrail, layDamageSmoke, layFuelDump, layWingtipVapor, spawnRidingVapor, type TrailFields } from '../scene/TrailSmoke'
+import { JettisonedStores } from '../scene/JettisonedStores'
 import { applyFCSLimits, createFCSMemory } from '../avionics/FCS'
 import { terrainGradient, terrainImpactSpeedMS, isLethalGroundContact } from '../physics/GroundImpact'
 
@@ -34,6 +35,9 @@ const _up = new THREE.Vector3()
 const _radial = new THREE.Vector3()
 const _p = new THREE.Vector3()
 const _meshQ = new THREE.Quaternion()
+const _storeQ = new THREE.Quaternion()
+const _vel = new THREE.Vector3()
+const _down = new THREE.Vector3()
 
 function smoothstep(lo: number, hi: number, x: number): number {
   const t = clamp((x - lo) / (hi - lo), 0, 1)
@@ -54,6 +58,14 @@ const LANDING_AOA_MARGIN_DEG = 3
 const LANDING_AOA_PROTECT_GAIN = 1.5
 /** Landing mode: cap on the low-q̄ gain boost (the clean-mode cap is 3). */
 const LANDING_GAIN_SCALE_MAX = 6
+/** Fuel dump flow (kg/s) — about 900 kg/min, the order of a fighter's dump system. */
+export const FUEL_DUMP_RATE_KG_S = 15
+/**
+ * The dump stops by itself at this fraction of internal capacity, as the real
+ * system does (the dump standpipes sit above the feed tanks), so a forgotten
+ * switch can never empty the jet.
+ */
+export const FUEL_DUMP_FLOOR_FRACTION = 0.2
 
 export class Aircraft {
   readonly type = 'AIRCRAFT' as const
@@ -84,6 +96,9 @@ export class Aircraft {
   private readonly contrailEmitters: PathEmitter[] = []
   private readonly damageSmokeEmitters: PathEmitter[] = []
   private readonly wingtipEmitters = [new PathEmitter(), new PathEmitter()]
+  private readonly fuelDumpEmitters = [new PathEmitter(), new PathEmitter()]
+  /** Stores thrown off by emergency jettison, still falling. */
+  private readonly jettisoned: JettisonedStores
   /** Fractional riding-vapour puffs carried between frames. */
   private wingFogDebt = 0
   private vaporConeDebt = 0
@@ -144,7 +159,7 @@ export class Aircraft {
       totalMassKg: spec.mass.emptyMassKg + spec.mass.fuelCapacityKg,
       onGround: false, ejected: false, invincible: false,
       gearDown: false, gearCollapsed: false, lastTouchdownSinkMS: null,
-      flaps: 0, speedBrake: false, brakeHeld: false,
+      flaps: 0, speedBrake: false, brakeHeld: false, fuelDumping: false,
       sv,
     }
 
@@ -175,6 +190,7 @@ export class Aircraft {
       this.damageSmokeEmitters.push(new PathEmitter())
     }
     this.trails = getTrailFields(scene)
+    this.jettisoned = new JettisonedStores(scene)
   }
 
   private attachStoreMeshes(stores: LoadedStore[]): void {
@@ -357,6 +373,62 @@ export class Aircraft {
     const burn = sfc * actualThrustN * dt * penalties.fuelLeakMultiplier
     this.state.fuelKg = Math.max(0, this.state.fuelKg - burn)
     if (this.state.fuelKg <= 0) this.damage.engineFailed = true
+
+    // Fuel dump: drains overboard until the dump floor, then closes itself.
+    if (this.state.fuelDumping) {
+      const floor = this.fuelDumpFloorKg
+      this.state.fuelKg = Math.max(Math.min(this.state.fuelKg, floor), this.state.fuelKg - FUEL_DUMP_RATE_KG_S * dt)
+      if (this.state.fuelKg <= floor) this.state.fuelDumping = false
+    }
+  }
+
+  /** Fuel level (kg) at which the dump stops on its own. */
+  get fuelDumpFloorKg(): number {
+    return this.spec.mass.fuelCapacityKg * FUEL_DUMP_FLOOR_FRACTION
+  }
+
+  /**
+   * Open or close the dump valves. Opening is refused (returns false) at or
+   * below the dump floor, or once the pilot has ejected.
+   */
+  setFuelDump(on: boolean): boolean {
+    if (on && (this.state.ejected || this.state.fuelKg <= this.fuelDumpFloorKg)) return false
+    this.state.fuelDumping = on
+    return true
+  }
+
+  toggleFuelDump(): boolean {
+    return this.setFuelDump(!this.state.fuelDumping)
+  }
+
+  /**
+   * Emergency jettison: every store still on a rack leaves the jet unarmed.
+   * Its mass and drag go with it (both are keyed on remainingRounds), and the
+   * store mesh is handed to the falling-body sim. Inhibited with weight on
+   * wheels, like the real interlock. Returns how many stores were released.
+   */
+  jettisonStores(): number {
+    if (this.state.ejected || this.state.onGround) return 0
+    const live = this.state.loadedStores.filter(s => s.remainingRounds > 0 && s.category !== 'EMPTY')
+    if (live.length === 0) return 0
+
+    const pos = nedToThree(this.state.positionNED)
+    const quat = nedQuatToThree(this.state.attitudeQuat)
+    _meshQ.copy(quat).multiply(MESH_BIAS_QUAT)
+    const v = this.state.velocityNED
+    _vel.set(v[1], -v[2], -v[0])
+    _down.set(0, -1, 0).applyQuaternion(quat)
+    _right.set(1, 0, 0).applyQuaternion(quat)
+    for (const store of live) {
+      store.remainingRounds = 0
+      const storeMesh = this.storeMeshes.get(store.hardpointId)
+      if (!storeMesh) continue
+      _p.copy(storeMesh.position).multiply(this.mesh.scale).applyQuaternion(_meshQ).add(pos)
+      _storeQ.copy(_meshQ).multiply(storeMesh.quaternion)
+      this.jettisoned.release(storeMesh, _p, _storeQ, _vel, _down, _right)
+      storeMesh.visible = false
+    }
+    return live.length
   }
 
   /**
@@ -553,6 +625,9 @@ export class Aircraft {
   }
 
   updateMesh(dt = 0.016): void {
+    // Jettisoned stores keep falling whatever happens to the jet.
+    this.jettisoned.update(this.trails.frozen ? 0 : dt)
+
     if (this.state.ejected) {
       this.mesh.visible = false
       this.lodMesh.visible = false
@@ -636,6 +711,7 @@ export class Aircraft {
     for (const e of this.contrailEmitters) e.reset()
     for (const e of this.damageSmokeEmitters) e.reset()
     for (const e of this.wingtipEmitters) e.reset()
+    for (const e of this.fuelDumpEmitters) e.reset()
   }
 
   /**
@@ -680,8 +756,20 @@ export class Aircraft {
       else this.damageSmokeEmitters[i]!.reset()
     }
 
-    // ── Condensation under load: wingtip vortices and wing fog ──────────────
     const span = this.spec.mass.wingspanM
+
+    // ── Fuel dump: mist from an outlet near each wing trailing edge ─────────
+    if (st.fuelDumping) {
+      for (let side = 0; side < 2; side++) {
+        const s = side === 0 ? -1 : 1
+        _p.copy(pos).addScaledVector(_right, s * span * 0.3).addScaledVector(_fwd, -span * 0.2)
+        layFuelDump(f, this.fuelDumpEmitters[side]!, _p.x, _p.y, _p.z)
+      }
+    } else {
+      for (const e of this.fuelDumpEmitters) e.reset()
+    }
+
+    // ── Condensation under load: wingtip vortices and wing fog ──────────────
     // Humid low air condenses readily; the dry upper air much less.
     const humid = 1 - 0.75 * smoothstep(3000, 9000, alt)
     const load = Math.max(
@@ -751,6 +839,7 @@ export class Aircraft {
 
   dispose(): void {
     for (const thruster of this.thrusterEffects) thruster.dispose()
+    this.jettisoned.dispose()
     // Trails live in the shared scene fields and fade out on their own.
     this.scene.remove(this.mesh)
     this.scene.remove(this.lodMesh)
