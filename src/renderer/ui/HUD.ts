@@ -400,6 +400,7 @@ export class HUD {
       state.fuelKg,
       player.spec.mass.fuelCapacityKg,
       uiScale,
+      state.fuelDumping,
     )
 
     // Mach — beside the airspeed tape

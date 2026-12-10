@@ -112,6 +112,7 @@ export class NetworkAircraft extends Aircraft {
     this.state.ejected = net.ejected
     this.damage.structuralFailure = net.structuralFailure
     this.state.flaps = net.flaps ?? 0
+    this.state.fuelDumping = net.fuelDumping ?? false
     this._netRadarState = net.radar ?? null
     this._netMissiles = net.missiles ?? []
 

@@ -230,6 +230,30 @@ export function layContrail(f: TrailFields, em: PathEmitter, x: number, y: numbe
   }
 }
 
+/**
+ * Dumped fuel: a fine, pale mist streaming from a dump outlet that spreads and
+ * evaporates over a few seconds behind the jet.
+ */
+export function layFuelDump(f: TrailFields, em: PathEmitter, x: number, y: number, z: number): void {
+  if (f.frozen) return
+  const n = em.step(x, y, z, 1.2)
+  for (let k = 0; k < n; k++) {
+    const shade = rnd(0.86, 0.94)
+    f.smoke.spawn({
+      x: em.out[k * 3]!, y: em.out[k * 3 + 1]!, z: em.out[k * 3 + 2]!,
+      vx: rnd(-0.8, 0.8), vy: rnd(-1.2, 0.2), vz: rnd(-0.8, 0.8),
+      life: rnd(3.5, 5),
+      fadeIn: 0.05,
+      size0: 0.6,
+      size1: rnd(6, 9),
+      r: shade, g: shade, b: shade * 0.97,
+      alpha: 0.28,
+      drag: 1.2,
+      rise: -0.4,
+    })
+  }
+}
+
 /** Wingtip vortex streamer: thin white threads that vanish within a second. */
 export function layWingtipVapor(f: TrailFields, em: PathEmitter, x: number, y: number, z: number, strength: number): void {
   if (f.frozen) return
