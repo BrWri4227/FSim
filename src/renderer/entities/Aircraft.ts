@@ -10,7 +10,7 @@ import { computeMassProperties, computeTotalMass, computeStoreDrag } from '../ph
 import { getTerrainHeightAtNED } from '../scene/Terrain'
 import { createPlaceholderAircraftMesh, buildDistantAircraftMesh, buildStoreMesh, createNozzlePoints, getThrusterScale, applyDamageTint, setGearAnimT, setFlapsVisible, getGroundClearance } from '../scene/PlaceholderMeshes'
 import { createControlSurfaceRig, updateControlSurfaceRig, type ControlSurfaceCommand, type ControlSurfaceRig } from '../scene/ControlSurfaces'
-import { nedToThree, nedQuatToThree, makeStateVec, quatFromEulerZYX, clamp, MESH_BIAS_QUAT, RAD2DEG } from '../utils/MathUtils'
+import { nedToThree, nedQuatToThree, makeStateVec, quatFromEulerZYX, clamp, MESH_BIAS_QUAT, RAD2DEG, DEG2RAD } from '../utils/MathUtils'
 import { applyHit, computeFlightPenalties, overallDamage } from '../systems/DamageModel'
 import { ThrusterEffect } from '../scene/ThrusterEffect'
 import { getTrailFields, PathEmitter, layContrail, layDamageSmoke, layWingtipVapor, spawnRidingVapor, type TrailFields } from '../scene/TrailSmoke'
@@ -44,6 +44,16 @@ function smoothstep(lo: number, hi: number, x: number): number {
 const AUTO_TRIM_RATE = 2.5
 /** Pitch-hold rate gain: stick units per rad/s of pitch-rate error (at ~19.5 kPa q̄). */
 const AUTO_TRIM_PGAIN = 1.5
+/** Below this IAS the neutral-stick pitch hold winds out (taxi / deep stall). */
+const AUTO_TRIM_MIN_IAS_KTS = 70
+/** Landing mode: pitch rate (rad/s) commanded by full stick (~8°/s). */
+const LANDING_PITCH_RATE_MAX = 8 * DEG2RAD
+/** Landing mode: AoA protection starts this far below the placard AoA. */
+const LANDING_AOA_MARGIN_DEG = 3
+/** Landing mode: pitch-rate allowance (1/s) per rad of AoA left to the protection limit. */
+const LANDING_AOA_PROTECT_GAIN = 1.5
+/** Landing mode: cap on the low-q̄ gain boost (the clean-mode cap is 3). */
+const LANDING_GAIN_SCALE_MAX = 6
 
 export class Aircraft {
   readonly type = 'AIRCRAFT' as const
@@ -96,6 +106,8 @@ export class Aircraft {
   private pitchTrim = 0
   /** How long the pitch stick has been neutral (s); trim engages after a short delay. */
   private trimNeutralSec = 0
+  /** Gear-down pitch law engaged last tick (for bumpless mode changes). */
+  private landingMode = false
   private engine: EngineDynamicsState = { thrustN: 5000, abLightOffSec: 0 }
 
   /** Spooled engine thrust (N, before altitude lapse) — what the engine is actually doing, for audio. */
@@ -200,6 +212,7 @@ export class Aircraft {
     const commandedThrust = this.state.fuelKg > 0
       ? updateEngineDynamics(this.spec, fcsControls.throttle, this.engine, dt)
       : 0
+    this.controlLaws.landingGains = this.state.gearDown && !this.state.onGround
     const newSV = stepRK4(
       this.state.sv, this.spec, fcsControls, massKg, penalties,
       storeDrag + gearDrag + speedBrakeDrag + penalties.asymmetricDragCD, dt, flapCL, flapCD, minAltM,
@@ -352,11 +365,23 @@ export class Aircraft {
   private updateAutoTrim(pilotPitch: number, dt: number): number {
     if (!this.autoTrimEnabled) return 0
     const s = this.state
-    if (s.onGround || s.iasKts < 110) {
+    // Stays engaged down to approach and flare speeds: cutting out at 110 kt
+    // used to dump the aft trim mid-flare and drop the nose onto the runway.
+    // The AoA check below hands the jet back to the pilot near the stall.
+    const airborne = !s.onGround && s.iasKts >= AUTO_TRIM_MIN_IAS_KTS
+    const landing = airborne && s.gearDown && Math.abs(s.rollDeg) <= 75
+    // Bumpless transfer: in landing mode the trim integrator carries the whole
+    // command, so fold the pilot's stick into it on entry and back out on exit.
+    if (landing !== this.landingMode) {
+      this.pitchTrim = clamp(this.pitchTrim + (landing ? pilotPitch : -pilotPitch), -1, 1)
+      this.landingMode = landing
+    }
+    if (!airborne) {
       this.pitchTrim *= Math.exp(-dt / 0.5)
       this.trimNeutralSec = 0
       return this.pitchTrim
     }
+    if (landing) return this.landingPitchLaw(pilotPitch, dt)
     // Stick out of neutral (or inverted / near the AoA limit): the pilot flies
     // the jet; hold the trim where it was.
     const nearLimit = Math.abs(s.alphaDeg) > 0.8 * this.spec.maxAoADeg
@@ -368,21 +393,54 @@ export class Aircraft {
 
     // Body pitch rate that holds pitch attitude in a coordinated bank:
     // θ̇ = q·cosφ − r·sinφ = 0 with r = g·sinφ·cosθ/V → q = g·cosθ·(1/cosφ − cosφ)/V.
-    const [vn, ve, vd] = s.velocityNED
-    const speed = Math.max(Math.hypot(vn, ve, vd), 30)
-    const phi = clamp(s.rollDeg, -60, 60) * Math.PI / 180
-    const cosTheta = Math.cos(s.pitchDeg * Math.PI / 180)
-    const qHold = 9.80665 * cosTheta * (1 / Math.cos(phi) - Math.cos(phi)) / speed
-    const qErr = s.angularRateBody[1] - qHold
-
-    // Elevator per unit response scales with 1/q̄.
-    const iasMS = s.iasKts / 1.94384
-    const qBar = 0.5 * 1.225 * iasMS * iasMS
-    const qScale = clamp(19500 / Math.max(qBar, 1), 0.3, 3)
+    const qErr = s.angularRateBody[1] - this.attitudeHoldRate()
+    const qScale = this.pitchGainScale(3)
     this.pitchTrim = clamp(this.pitchTrim - AUTO_TRIM_RATE * qErr * qScale * dt, -0.35, 0.6)
     // Rate feedback fades in so a released key doesn't snap to a push.
     const fadeIn = clamp(this.trimNeutralSec / 0.15, 0, 1)
     return clamp(this.pitchTrim - AUTO_TRIM_PGAIN * qErr * qScale * fadeIn, -0.6, 0.7)
+  }
+
+  /**
+   * Gear-down (landing) pitch law: the stick commands pitch rate and a centred
+   * stick holds pitch attitude, as real FBW jets do in the landing mode. The
+   * flare is then "raise the nose, let go": the attitude stays put while the
+   * speed bleeds, so AoA and drag build gradually and the jet settles onto the
+   * runway. With the stick driving the elevator directly, any held pull kept
+   * the AoA climbing — a balloon, then a stall and a drop onto the gear.
+   * Pitch-up commands fade out approaching the placard AoA (AoA protection).
+   * Returns the stick to add to the pilot's, so the sum is the law's output.
+   */
+  private landingPitchLaw(pilotPitch: number, dt: number): number {
+    const s = this.state
+    let qCmd = this.attitudeHoldRate() + pilotPitch * LANDING_PITCH_RATE_MAX
+    const aoaRoomRad = (this.spec.maxAoADeg - LANDING_AOA_MARGIN_DEG - s.alphaDeg) * DEG2RAD
+    qCmd = Math.min(qCmd, this.attitudeHoldRate() + LANDING_AOA_PROTECT_GAIN * aoaRoomRad)
+    const qErr = s.angularRateBody[1] - qCmd
+    const qScale = this.pitchGainScale(LANDING_GAIN_SCALE_MAX)
+    this.pitchTrim = clamp(this.pitchTrim - AUTO_TRIM_RATE * qErr * qScale * dt, -0.6, 1)
+    this.trimNeutralSec = 0
+    return clamp(this.pitchTrim - AUTO_TRIM_PGAIN * qErr * qScale, -1, 1) - pilotPitch
+  }
+
+  /**
+   * Body pitch rate that holds pitch attitude in a coordinated bank:
+   * θ̇ = q·cosφ − r·sinφ = 0 with r = g·sinφ·cosθ/V → q = g·cosθ·(1/cosφ − cosφ)/V.
+   */
+  private attitudeHoldRate(): number {
+    const s = this.state
+    const [vn, ve, vd] = s.velocityNED
+    const speed = Math.max(Math.hypot(vn, ve, vd), 30)
+    const phi = clamp(s.rollDeg, -60, 60) * DEG2RAD
+    const cosTheta = Math.cos(s.pitchDeg * DEG2RAD)
+    return 9.80665 * cosTheta * (1 / Math.cos(phi) - Math.cos(phi)) / speed
+  }
+
+  /** Pitch-loop gain scale: elevator per unit response goes as 1/q̄. */
+  private pitchGainScale(max: number): number {
+    const iasMS = this.state.iasKts / 1.94384
+    const qBar = 0.5 * 1.225 * iasMS * iasMS
+    return clamp(19500 / Math.max(qBar, 1), 0.3, max)
   }
 
   private shapeFlightControls(controls: ControlInputs, dt: number, raw: ControlInputs): ControlInputs {
@@ -430,6 +488,7 @@ export class Aircraft {
     this.shapedAxes.yaw = 0
     this.pitchTrim = 0
     this.trimNeutralSec = 0
+    this.landingMode = false
   }
 
   /**

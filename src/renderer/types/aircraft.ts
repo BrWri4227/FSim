@@ -109,6 +109,11 @@ export interface AircraftSpec {
   mass: MassSpec
   hardpoints: HardpointDef[]
   maxAoADeg: number
+  /**
+   * On-speed approach AoA (deg) for the HUD AoA indexer, gear and landing flaps
+   * down. Defaults to {@link DEFAULT_APPROACH_AOA_DEG}.
+   */
+  approachAoADeg?: number
   maxGPositive: number
   maxGNegative: number
   gunSpec: GunSpec | null
@@ -221,3 +226,6 @@ export interface AircraftState {
   // Raw state vector for RK4
   sv: StateVec
 }
+
+/** On-speed approach AoA (deg) for jets that don't specify their own. */
+export const DEFAULT_APPROACH_AOA_DEG = 11

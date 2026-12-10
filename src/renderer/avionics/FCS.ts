@@ -60,7 +60,12 @@ export function applyFCSLimits(
   // Speed-scheduled AoA ceiling. lowSpeedFrac: 0 above 250 kt, 1 below ~90 kt.
   const lowSpeedFrac = clamp((250 - state.iasKts) / 160, 0, 1)
   const postStallGateDeg = Math.min(72, spec.maxAoADeg * 2.3)
-  const aoaCeilingDeg = lerp(spec.maxAoADeg, postStallGateDeg, lowSpeedFrac)
+  // Gear down selects the landing gains: the post-stall gate stays shut, so a
+  // flare pull is held at the placard AoA (mushing, high-drag, still flying)
+  // instead of opening up to the cobra gate and dropping the jet into a stall.
+  const aoaCeilingDeg = state.gearDown
+    ? spec.maxAoADeg
+    : lerp(spec.maxAoADeg, postStallGateDeg, lowSpeedFrac)
 
   // AoA rate, low-passed. Limiting on current AoA alone let the jet overshoot
   // the ceiling, the stick got cut, AoA fell back and the stick returned — a

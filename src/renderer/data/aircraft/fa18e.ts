@@ -42,7 +42,7 @@ export const FA18E: AircraftSpec = {
     wingAreaM2: 46.45, wingspanM: 13.62, macM: 4.0,
     IxxKgM2: 47900, IyyKgM2: 194900, IzzKgM2: 252600, IxzKgM2: 3300,
   },
-  maxAoADeg: 30, maxGPositive: 7.5, maxGNegative: -3.0,
+  maxAoADeg: 30, approachAoADeg: 8.1, maxGPositive: 7.5, maxGNegative: -3.0,
   heatSignatureBaseKW: 48,
   rcsTableM2: [1.1, 2.0, 3.9, 2.4, 1.0, 2.4, 3.9, 2.0],
   pilotEyePointM: [3.8, 0, -1.3],
