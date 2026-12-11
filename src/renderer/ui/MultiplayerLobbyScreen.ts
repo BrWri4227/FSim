@@ -1,6 +1,7 @@
 import type { AircraftSpec } from '../types/aircraft'
 import type { ScenarioDescriptor } from '../types/mission'
 import type { MultiplayerConfig, Team } from '../network/MultiplayerTypes'
+import type { LanSession } from '../types/globals'
 import {
   DEFAULT_TEAM,
   MAX_SESSION_PORT,
@@ -37,6 +38,7 @@ type Bridge = {
   stopHost: () => Promise<{ ok: true }>
   getLanIp: () => Promise<{ ip: string }>
   onLobbyEvent: (cb: (evt: { message: string; timestamp: number }) => void) => () => void
+  startDiscovery?: (cb: (sessions: LanSession[]) => void) => () => void
 }
 
 const TEAM_ACCENT: Record<Team, string> = { BLUE: '#4d9dff', RED: '#ff6666' }
@@ -102,6 +104,9 @@ export class MultiplayerLobbyScreen {
   private unsubscribeRoster: (() => void) | null = null
   private unsubscribeDisconnect: (() => void) | null = null
   private unsubscribeEvents: (() => void) | null = null
+  private stopDiscovery: (() => void) | null = null
+  /** Sessions announcing themselves on this network. */
+  private lanSessions: LanSession[] = []
   private hostEvents: Array<{ message: string; timestamp: number }> = []
   private preserveClientOnDispose = false
 
@@ -143,6 +148,13 @@ export class MultiplayerLobbyScreen {
     document.body.appendChild(this.el)
 
     const bridge = this.bridge()
+    if (bridge?.startDiscovery) {
+      this.stopDiscovery = bridge.startDiscovery(sessions => {
+        this.lanSessions = sessions
+        // Re-render only while choosing a session — once in one, the list is hidden.
+        if (!this.connected) this.render()
+      })
+    }
     if (bridge?.onLobbyEvent) {
       this.unsubscribeEvents = bridge.onLobbyEvent(evt => {
         this.hostEvents.unshift(evt)
@@ -358,6 +370,56 @@ export class MultiplayerLobbyScreen {
    * these and nothing is contacted until they ask — it is a list of addresses
    * they typed, not a directory.
    */
+  /** Sessions heard on the local network, each one click from joining. */
+  private lanSessionsRow(): HTMLDivElement {
+    const wrap = document.createElement('div')
+    wrap.style.cssText = 'margin-bottom:8px'
+    const head = document.createElement('div')
+    head.textContent = 'ON YOUR NETWORK'
+    head.style.cssText = 'font-size:10px;color:#66886e;margin-bottom:4px'
+    wrap.appendChild(head)
+
+    if (!this.bridge()?.startDiscovery) {
+      const na = document.createElement('div')
+      na.textContent = 'Not available in this build — type the host\'s address below.'
+      na.style.cssText = 'font-size:10px;color:#446644'
+      wrap.appendChild(na)
+      return wrap
+    }
+    if (this.lanSessions.length === 0) {
+      const empty = document.createElement('div')
+      empty.textContent =
+        'Listening… nothing yet. If a friend is hosting and nothing shows up, their ' +
+        'firewall or router may block broadcasts — type their address below instead.'
+      empty.style.cssText = 'font-size:10px;color:#446644'
+      wrap.appendChild(empty)
+      return wrap
+    }
+
+    for (const s of this.lanSessions) {
+      const row = document.createElement('div')
+      row.style.cssText = 'display:flex;align-items:center;gap:6px;margin:2px 0'
+      const label = document.createElement('span')
+      label.textContent = `${s.name} — ${s.host}:${s.port}  ·  ${s.players}/${s.maxPlayers}`
+      label.style.cssText = 'flex:1;font-size:10px;color:#aaffcc'
+      const join = document.createElement('button')
+      join.textContent = 'JOIN'
+      join.style.cssText =
+        'padding:3px 10px;font:bold 10px monospace;background:#0a2a0a;color:#00ff88;' +
+        'border:1px solid #00ff88;cursor:pointer'
+      join.onclick = () => {
+        this.joinHost = s.host
+        this.port = s.port
+        this.portError = ''
+        void this.connect('join')
+      }
+      row.appendChild(label)
+      row.appendChild(join)
+      wrap.appendChild(row)
+    }
+    return wrap
+  }
+
   private savedServersRow(): HTMLDivElement {
     const wrap = document.createElement('div')
     wrap.style.cssText = 'margin-bottom:8px'
@@ -529,6 +591,7 @@ export class MultiplayerLobbyScreen {
     row.appendChild(portInput)
     box.appendChild(row)
     box.appendChild(portErrorEl)
+    if (!this.connected) box.appendChild(this.lanSessionsRow())
     box.appendChild(this.savedServersRow())
 
     if (!this.connected && this.passwordNeeded) {
@@ -961,6 +1024,8 @@ export class MultiplayerLobbyScreen {
   dispose(): void {
     this.unsubscribeEvents?.()
     this.unsubscribeEvents = null
+    this.stopDiscovery?.()
+    this.stopDiscovery = null
     this.unsubscribeRoster?.()
     this.unsubscribeRoster = null
     this.unsubscribeDisconnect?.()
