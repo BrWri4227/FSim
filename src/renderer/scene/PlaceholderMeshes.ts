@@ -357,16 +357,6 @@ export function createNozzlePoints(group: THREE.Group): THREE.Object3D[] {
   return points.length > 0 ? points : [group]
 }
 
-/** First nozzle point — convenience for single-engine callers. */
-export function createNozzlePoint(group: THREE.Group): THREE.Object3D {
-  return createNozzlePoints(group)[0] ?? group
-}
-
-/** Per-engine thruster scale: twin jets use two slightly smaller plumes. */
-export function getThrusterScale(engineCount: number): number {
-  return engineCount > 1 ? 1.45 : 1.8
-}
-
 // Height of the mesh origin above the ground. gearDown = tyre contact (each
 // exterior's gearDownClearance); gearUp = lowest point of the airframe itself.
 // PlaceholderMeshes.test.ts checks these against the models.

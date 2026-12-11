@@ -66,10 +66,6 @@ export interface AutopilotPanelInput {
   spdBug: number
 }
 
-export const NO_AP_INPUT: AutopilotPanelInput = {
-  master: false, hdg: false, alt: false, vs: false, spd: false, hdgBug: 0, altBug: 0, spdBug: 0,
-}
-
 export interface AutopilotCommand {
   /** Roll stick to fly, or null if the lateral channel is off. */
   roll: number | null

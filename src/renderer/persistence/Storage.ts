@@ -57,17 +57,6 @@ export function writeJSON(name: string, value: unknown): void {
   }
 }
 
-/** Remove a stored value. */
-export function removeKey(name: string): void {
-  const b = backend()
-  if (!b) return
-  try {
-    b.removeItem(NAMESPACE + name)
-  } catch {
-    // ignore
-  }
-}
-
 /** In-memory `KVBackend` for tests. */
 export function createMemoryBackend(): KVBackend {
   const map = new Map<string, string>()

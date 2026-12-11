@@ -11,7 +11,6 @@ import { kinematicRangeM } from '../../weapons/MissileKinematics'
  * so it stays unit-testable.
  */
 
-const G0 = 9.80665
 const MIN_INTERCEPT_TIME_S = 0.05
 const MAX_INTERCEPT_TIME_S = 5
 
@@ -173,26 +172,6 @@ export function solveInterceptTime(rp: Vec3, rv: Vec3, projectileSpeedMS: number
   }
   if (t === null) return null
   return clamp(t, MIN_INTERCEPT_TIME_S, MAX_INTERCEPT_TIME_S)
-}
-
-/** Gun lead point (lead + gravity drop) for the funnel pipper. */
-export function computeGunLeadPointNED(
-  own: OwnState,
-  tgt: TargetState,
-  muzzleVelocityMS: number,
-): { aimPointNED: Vec3; interceptTimeSec: number } | null {
-  const rp = relPos(own, tgt)
-  const rv = relVel(own, tgt)
-  const t = solveInterceptTime(rp, rv, muzzleVelocityMS)
-  if (!t) return null
-  return {
-    interceptTimeSec: t,
-    aimPointNED: [
-      tgt.positionNED[0] + tgt.velocityNED[0] * t,
-      tgt.positionNED[1] + tgt.velocityNED[1] * t,
-      tgt.positionNED[2] + tgt.velocityNED[2] * t - 0.5 * G0 * t * t,
-    ],
-  }
 }
 
 /** Iterated missile time-of-flight lead solution + off-boresight of the shot. */

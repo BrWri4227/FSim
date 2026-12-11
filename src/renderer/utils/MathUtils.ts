@@ -40,14 +40,6 @@ export function v3dot(a: Vec3, b: Vec3): number {
   return a[0] * b[0] + a[1] * b[1] + a[2] * b[2]
 }
 
-export function v3cross(a: Vec3, b: Vec3): Vec3 {
-  return [
-    a[1] * b[2] - a[2] * b[1],
-    a[2] * b[0] - a[0] * b[2],
-    a[0] * b[1] - a[1] * b[0]
-  ]
-}
-
 /** Angle between two direction vectors (deg). */
 export function offAxisDeg(a: readonly [number, number, number], b: readonly [number, number, number]): number {
   const la = Math.hypot(a[0], a[1], a[2])
@@ -99,12 +91,6 @@ export function quatConjugate(q: Quat): Quat {
   return [q[0], -q[1], -q[2], -q[3]]
 }
 
-export function quatNorm(q: Quat): Quat {
-  const l = Math.sqrt(q[0] ** 2 + q[1] ** 2 + q[2] ** 2 + q[3] ** 2)
-  if (l < 1e-12) return [1, 0, 0, 0]
-  return [q[0] / l, q[1] / l, q[2] / l, q[3] / l]
-}
-
 export function quatMul(a: Quat, b: Quat): Quat {
   const [aw, ax, ay, az] = a
   const [bw, bx, by, bz] = b
@@ -146,10 +132,6 @@ export function nedToThree(pos: Vec3): THREE.Vector3 {
   return new THREE.Vector3(pos[1], -pos[2], -pos[0])
 }
 
-export function nedVelToThreeDir(vel: Vec3): THREE.Vector3 {
-  return new THREE.Vector3(vel[1], -vel[2], -vel[0])
-}
-
 // Convert NED quaternion to Three.js quaternion.
 //
 // Coordinate mappings (nedToThree):
@@ -180,20 +162,6 @@ export function nedQuatToThree(q: Quat): THREE.Quaternion {
 export const MESH_BIAS_QUAT = new THREE.Quaternion().setFromAxisAngle(
   new THREE.Vector3(0, 1, 0), Math.PI / 2
 )
-
-export function stateVecToArrays(sv: StateVec): { pos: Vec3; vel: Vec3; q: Quat; omega: Vec3 } {
-  return {
-    pos: [sv[0], sv[1], sv[2]],
-    vel: [sv[3], sv[4], sv[5]],
-    q: [sv[6], sv[7], sv[8], sv[9]],
-    omega: [sv[10], sv[11], sv[12]]
-  }
-}
-
-export function arraysToStateVec(pos: Vec3, vel: Vec3, q: Quat, omega: Vec3): StateVec {
-  return [pos[0], pos[1], pos[2], vel[3-3], vel[4-3], vel[5-3],
-    q[0], q[1], q[2], q[3], omega[0], omega[1], omega[2]] as StateVec
-}
 
 export function makeStateVec(pos: Vec3, vel: Vec3, q: Quat, omega: Vec3): StateVec {
   return [

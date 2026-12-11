@@ -49,11 +49,6 @@ export function flareAspectEffectiveness(state: AircraftState, seekerToTargetNED
   return HEAD_ON_FLARE_EFFECTIVENESS + (1 - HEAD_ON_FLARE_EFFECTIVENESS) * t
 }
 
-export function angleBetweenVecsRad(a: Vec3, b: Vec3): number {
-  const dot = v3dot(v3norm(a), v3norm(b))
-  return Math.acos(Math.max(-1, Math.min(1, dot)))
-}
-
 /** Power a seeker at `seekerPos` receives from a source radiating `heatKW` at `sourcePos` (heat / range²). */
 export function irradiance(heatKW: number, seekerPos: Vec3, sourcePos: Vec3): number {
   const dx = sourcePos[0] - seekerPos[0]

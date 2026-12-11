@@ -238,7 +238,7 @@ don't report the standard mapping get best-effort stick + button handling.
 
 ### Combat Core Fixes (Stage 1-2 of `FRIENDS_RELEASE_AUDIT.md`)
 
-A release-readiness audit ([`FRIENDS_RELEASE_AUDIT.md`](FRIENDS_RELEASE_AUDIT.md)) identified a CI-blocking test failure plus several mechanical combat bugs. Stages 1-2 (the release blockers) have been implemented:
+A release-readiness audit ([`FRIENDS_RELEASE_AUDIT.md`](docs/planning/FRIENDS_RELEASE_AUDIT.md)) identified a CI-blocking test failure plus several mechanical combat bugs. Stages 1-2 (the release blockers) have been implemented:
 
 **Build gate**
 - Added the missing `fa18e` sustained turn-rate reference band (`{ min: 12, max: 20 }` deg/s) to [`turnPerformance.ts`](src/renderer/data/aircraft/turnPerformance.ts) — the F/A-18E had been added to the aircraft roster without a corresponding regression band, so `TurnRateRegression.test.ts` failed and `npm run ci` never went green.
