@@ -180,6 +180,8 @@ export class NetworkAircraft extends Aircraft {
   override updateMesh(dt?: number): void {
     const step = dt ?? 1 / 60
     this.applySnapshotInterpolation()
+    // A remote jet never integrates, so its gear travel is advanced here.
+    this.advanceGear(step)
     super.updateMesh(dt)
     this.ageCountermeasures(step)
     for (const visual of this._missileVisuals.values()) visual.update(step)

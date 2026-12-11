@@ -255,8 +255,10 @@ export class PlayerAircraft extends Aircraft {
     }
     this.cmds.update(dt)
 
-    // Landing gear toggle
-    if (controls.toggleGear) this.state.gearDown = !this.state.gearDown
+    // Landing gear toggle. Weight on wheels locks the handle, as on the real
+    // jets: raising it on the runway dropped the jet onto its belly, and
+    // lowering it while sliding on the belly lifted it back onto its wheels.
+    if (controls.toggleGear && !this.state.onGround) this.state.gearDown = !this.state.gearDown
 
     // Flap cycle: UP → TAKEOFF → LANDING → UP
     if (controls.cycleFlaps) this.state.flaps = ((this.state.flaps + 1) % 3) as 0 | 1 | 2
@@ -555,6 +557,7 @@ export class PlayerAircraft extends Aircraft {
     this.selectedWeaponId = null
     this.state.onGround = false
     this.state.gearDown = false
+    this.state.gearPosition = 0
     this.state.speedBrake = false
     this.state.flaps = 0
     this.state.invincible = false

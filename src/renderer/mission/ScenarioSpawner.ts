@@ -78,6 +78,7 @@ function applyRunwaySpawn(player: PlayerAircraft): void {
   ]
   player.state.onGround = true
   player.state.gearDown = true
+  player.state.gearPosition = 1
   player.state.gearCollapsed = false
   player.state.lastTouchdownSinkMS = null
   player.state.flaps = 1

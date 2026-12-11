@@ -433,8 +433,11 @@ export function setGearAnimT(group: THREE.Group, t: number): void {
   if (!gear) return
   gear.visible = t > 0.02
   // Raise the gear group upward when retracting so it disappears into the fuselage.
-  gear.position.y = (1 - t) * 1.8
+  gear.position.y = (1 - t) * GEAR_RETRACT_RISE_M
 }
+
+/** How far the gear group rises into the fuselage when stowed, metres. ContactHull uses the same travel. */
+export const GEAR_RETRACT_RISE_M = 1.8
 
 // ── Store mesh builder ──────────────────────────────────────────────────────
 
