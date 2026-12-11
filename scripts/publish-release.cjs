@@ -45,7 +45,7 @@ if (existingTag) {
 } else {
   run('git', ['tag', '-a', tag, '-m', `FSim ${version}`])
 }
-run('git', ['push', '-q', 'origin', tag], { stdio: 'inherit' })
+execFileSync('git', ['push', '-q', 'origin', tag], { cwd: root, stdio: 'inherit' })
 
 const notes = process.argv[2]
 const args = ['release', 'create', tag, ...files, '--verify-tag', '--latest', '--title', `FSim ${version}`]
