@@ -25,6 +25,7 @@ desktop.ini
 .cursor/
 .vscode/
 .vexp/
+.github/copilot-instructions.md
 
 # ── Game assets (required at runtime — keep tracked) ─────────────────────────
 # Shipped audio: src/renderer/public/sounds/
