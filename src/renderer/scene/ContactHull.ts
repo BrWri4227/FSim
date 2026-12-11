@@ -11,11 +11,12 @@
  * handful that can ever be lowest (support points over the attitudes a jet
  * meets the ground at), split into airframe and landing gear. At runtime the
  * lowest point for the current attitude says how high the origin must sit.
- * The gear points ride the same retraction offset the animation uses, so a
- * half-extended gear holds the jet exactly as high as it looks.
+ * The gear is posed through its travel with the same function the animation
+ * uses and sampled at each step, so legs swinging down hold the jet exactly
+ * as high as they look.
  */
 import * as THREE from 'three'
-import { createPlaceholderAircraftMesh, GEAR_RETRACT_RISE_M } from './PlaceholderMeshes'
+import { createPlaceholderAircraftMesh, setGearAnimT } from './PlaceholderMeshes'
 
 type Vec3 = readonly [number, number, number]
 type Quat = readonly [number, number, number, number]
@@ -23,8 +24,8 @@ type Quat = readonly [number, number, number, number]
 /** Body-frame (forward, right, down) points, metres from the model origin. */
 export interface ContactHull {
   airframe: Vec3[]
-  /** Gear fully extended. */
-  gear: Vec3[]
+  /** Gear support points at GEAR_SAMPLES evenly spaced positions, stowed (0) to down (last). */
+  gearSamples: Vec3[][]
   /** Nose wheel to main wheels, metres — the steering lever arm. */
   wheelbaseM: number
 }
@@ -45,6 +46,9 @@ const SAMPLE_STEP_DEG = 2.5
 /** Gear and airframe within this of each other: the wheels are carrying it. */
 const WHEELS_FIRST_TOLERANCE_M = 0.03
 
+/** Gear poses sampled across its travel. */
+const GEAR_SAMPLES = 13
+
 const cache = new Map<string, ContactHull>()
 
 export function getContactHull(aircraftId: string): ContactHull {
@@ -58,37 +62,49 @@ export function getContactHull(aircraftId: string): ContactHull {
 
 /** Build from a model in the roster convention (nose −Z, up +Y, starboard +X). */
 export function buildContactHull(mesh: THREE.Group): ContactHull {
-  mesh.updateMatrixWorld(true)
-  const gearGroup = mesh.getObjectByName('gear-group')
-  const airframe: Vec3[] = []
-  const gear: Vec3[] = []
-  const v = new THREE.Vector3()
+  const gearGroup = mesh.getObjectByName('gear-group') ?? null
 
+  // Airframe: everything visible that is not landing gear.
+  setGearAnimT(mesh, 1)
+  mesh.updateMatrixWorld(true)
+  const airframe: Vec3[] = []
+  collect(mesh, gearGroup, false, airframe)
+
+  const gearSamples: Vec3[][] = []
+  let wheelbaseM = 4.5
+  for (let i = 0; i < GEAR_SAMPLES; i++) {
+    const t = i / (GEAR_SAMPLES - 1)
+    setGearAnimT(mesh, t)
+    mesh.updateMatrixWorld(true)
+    const pts: Vec3[] = []
+    if (gearGroup && (gearGroup.visible || t === 1)) collect(mesh, gearGroup, true, pts)
+    gearSamples.push(supportPoints(pts))
+    if (i === GEAR_SAMPLES - 1 && pts.length > 0) {
+      // Wheels are the lowest gear vertices; the nose wheel is the most forward of them.
+      const lowest = Math.max(...pts.map(p => p[2]))
+      const fwd = pts.filter(p => p[2] > lowest - 0.6).map(p => p[0])
+      wheelbaseM = Math.max(3, Math.max(...fwd) - Math.min(...fwd))
+    }
+  }
+  setGearAnimT(mesh, 1)
+  return { airframe: supportPoints(airframe), gearSamples, wheelbaseM }
+}
+
+/** Vertices of the gear (inGear) or of the visible airframe, in body (fwd, right, down). */
+function collect(mesh: THREE.Group, gearGroup: THREE.Object3D | null, inGear: boolean, out: Vec3[]): void {
+  const v = new THREE.Vector3()
   mesh.traverse(obj => {
     if (!(obj instanceof THREE.Mesh)) return
-    const inGear = gearGroup ? isDescendant(obj, gearGroup) : false
-    // Hidden parts (deployed flaps, distant LOD) are not the airframe at rest;
-    // the gear group is hidden on some builders while retracted, so it is
-    // always taken.
+    const isGear = gearGroup ? isDescendant(obj, gearGroup) : false
+    if (isGear !== inGear) return
     if (!inGear && !visibleChain(obj, mesh)) return
     const pos = obj.geometry.getAttribute('position')
     if (!pos) return
     for (let i = 0; i < pos.count; i++) {
       v.fromBufferAttribute(pos, i).applyMatrix4(obj.matrixWorld)
-      ;(inGear ? gear : airframe).push([-v.z, v.x, -v.y])
+      out.push([-v.z, v.x, -v.y])
     }
   })
-
-  const gearPts = supportPoints(gear)
-  let wheelbaseM = 4.5
-  if (gear.length > 0) {
-    // Wheels are the lowest gear vertices; nose wheel is the most forward of them.
-    const lowest = Math.max(...gear.map(p => p[2]))
-    const wheels = gear.filter(p => p[2] > lowest - 0.6)
-    const fwd = wheels.map(p => p[0])
-    wheelbaseM = Math.max(3, Math.max(...fwd) - Math.min(...fwd))
-  }
-  return { airframe: supportPoints(airframe), gear: gearPts, wheelbaseM }
 }
 
 /**
@@ -107,9 +123,11 @@ export function groundContact(hull: ContactHull, q: Quat, gearPosition: number, 
 
   let gearM = -Infinity
   if (!gearCollapsed && gearPosition > 0) {
-    // Retracting lifts the gear group straight up the model's own up axis.
-    const lift = (1 - gearPosition) * GEAR_RETRACT_RISE_M
-    for (const p of hull.gear) gearM = Math.max(gearM, p[0] * dF + p[1] * dR + (p[2] - lift) * dD)
+    // The two poses either side of the true one; the deeper of them is a safe bound.
+    const x = Math.min(1, gearPosition) * (hull.gearSamples.length - 1)
+    for (const i of new Set([Math.floor(x), Math.ceil(x)])) {
+      for (const p of hull.gearSamples[i] ?? []) gearM = Math.max(gearM, p[0] * dF + p[1] * dR + p[2] * dD)
+    }
   }
 
   if (!Number.isFinite(airframeM) && !Number.isFinite(gearM)) return { clearanceM: 0.5, onWheels: false }

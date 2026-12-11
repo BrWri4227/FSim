@@ -61,6 +61,8 @@ export interface AirframeMaterials {
   glass: THREE.MeshPhysicalMaterial
   frame: THREE.MeshStandardMaterial
   gear: THREE.MeshStandardMaterial
+  /** Gear-bay interior. */
+  bay: THREE.MeshStandardMaterial
   tire: THREE.MeshStandardMaterial
   metal: THREE.MeshStandardMaterial
   lightRed: THREE.MeshBasicMaterial
@@ -105,6 +107,7 @@ export function createAirframeMaterials(l: AirframeLivery): AirframeMaterials {
     }),
     frame: std(0x2b3033, 0.7, 0.3),
     gear: std(l.gear ?? 0xd9dcdb, 0.45, 0.55),
+    bay: std(0x23272a, 0.85, 0.25),
     tire: std(0x141414, 0.95, 0.0),
     metal: std(0x8d9396, 0.35, 0.8),
     lightRed: new THREE.MeshBasicMaterial({ color: 0xff2a1a }),
@@ -536,9 +539,34 @@ function surfaceStationsBetween(st: SurfaceStation[], u: number, v: number): Sur
 export interface GearSpec {
   /** y of the tyre contact patch (ground plane with gear down). */
   groundY: number
-  nose: { z: number; topY: number; r: number; w: number; twin?: boolean; /** wheel z offset from strut (trailing link) */ trail?: number }
-  main: { z: number; x: number; topY: number; attachX: number; r: number; w: number; twin?: boolean; trail?: number }
+  nose: {
+    z: number; topY: number; r: number; w: number; twin?: boolean; /** wheel z offset from strut (trailing link) */ trail?: number
+    /** Which way the leg swings to stow. Default forward. */
+    fold?: 'forward' | 'aft'
+  }
+  main: {
+    z: number; x: number; topY: number; attachX: number; r: number; w: number; twin?: boolean; trail?: number
+    /** Which way the legs swing to stow. Default forward. */
+    fold?: 'forward' | 'aft' | 'inward'
+  }
 }
+
+/** Fully stowed leg rotation. */
+const GEAR_FOLD_RAD = Math.PI / 2
+/** Fully open door rotation. */
+const GEAR_DOOR_OPEN_RAD = Math.PI * 0.47
+
+/**
+ * Motion carried on a gear pivot. Leg: rotate `angle` about `axis` and rise
+ * `lift` as it stows. Door: rotate `angle` about `axis` to open.
+ */
+export type GearRig =
+  | {
+    kind: 'leg'; axis: 'x' | 'z'; angle: number; lift: number; baseY: number
+    /** Splay taken out about z before the fold (Euler XYZ applies z first). */
+    twistZ?: number
+  }
+  | { kind: 'door'; axis: 'x' | 'z'; angle: number }
 
 export class AirframeBuilder {
   constructor(readonly root: THREE.Group, readonly m: AirframeMaterials) {}
@@ -853,63 +881,176 @@ export class AirframeBuilder {
     if (mirror) this.add(`Left${name}`, geo, this.m.accent, [-pos[0], pos[1], pos[2]])
   }
 
-  /** Tricycle gear in a group named "LandingGear" (moved into the roster gear-group). */
+  /**
+   * Tricycle gear in a group named "LandingGear" (moved into the roster gear-group).
+   *
+   * Each leg is built on a pivot at its hinge and folds into a bay; each bay
+   * is a dark well cut into the belly line, closed by hinged doors. The pivots
+   * and hinges carry their motion in `userData.gearRig`, and `poseGear`
+   * (PlaceholderMeshes) drives them from the aircraft's gear position: doors
+   * open first, legs swing down, and the reverse on the way up.
+   */
   gear(spec: GearSpec): THREE.Group {
     const grp = new THREE.Group()
     grp.name = 'LandingGear'
-    this.root.add(grp)
     const m = this.m
-    const wheel = (name: string, pos: Vec3, r: number, w: number) => {
-      const tyre = new THREE.CylinderGeometry(r, r, w, 22)
-      tyre.rotateZ(Math.PI / 2)
-      this.add(name, tyre, m.tire, pos, undefined, grp)
-      const hub = new THREE.CylinderGeometry(r * 0.55, r * 0.55, w + 0.02, 16)
-      hub.rotateZ(Math.PI / 2)
-      this.add(`${name}Hub`, hub, m.gear, pos, undefined, grp)
-    }
+    const skinY = this.belowSkinProbe()
+    this.root.add(grp)
 
-    // Nose gear
+    // ── Nose leg ─────────────────────────────────────────────────────────────
     const n = spec.nose
     const nWheelY = spec.groundY + n.r
     const nWheelZ = n.z + (n.trail ?? 0.08)
-    this.rod('NoseGearStrut', [0, n.topY, n.z], [0, nWheelY + n.r * 0.35, n.z], 0.06, m.gear, grp)
-    this.rod('NoseGearOleo', [0, nWheelY + n.r * 0.6, n.z], [0, nWheelY, nWheelZ], 0.04, m.metal, grp)
+    const noseFold = spec.nose.fold ?? 'forward'
+    const nHinge: Vec3 = [0, n.topY, n.z]
+    const nose = this.legPivot('NoseGearLeg', nHinge, grp, {
+      axis: 'x', angle: (noseFold === 'forward' ? 1 : -1) * GEAR_FOLD_RAD, lift: n.r * 1.15,
+    })
+    const nrel = (p: Vec3): Vec3 => [p[0] - nHinge[0], p[1] - nHinge[1], p[2] - nHinge[2]]
+    const wheel = (name: string, pos: Vec3, r: number, w: number, parent: THREE.Object3D) => {
+      const tyre = new THREE.CylinderGeometry(r, r, w, 22)
+      tyre.rotateZ(Math.PI / 2)
+      this.add(name, tyre, m.tire, pos, undefined, parent)
+      const hub = new THREE.CylinderGeometry(r * 0.55, r * 0.55, w + 0.02, 16)
+      hub.rotateZ(Math.PI / 2)
+      this.add(`${name}Hub`, hub, m.gear, pos, undefined, parent)
+    }
+    this.rod('NoseGearStrut', nrel([0, n.topY, n.z]), nrel([0, nWheelY + n.r * 0.35, n.z]), 0.06, m.gear, nose)
+    this.rod('NoseGearOleo', nrel([0, nWheelY + n.r * 0.6, n.z]), nrel([0, nWheelY, nWheelZ]), 0.04, m.metal, nose)
     if (n.twin) {
-      wheel('NoseWheelL', [-n.w * 0.75, nWheelY, nWheelZ], n.r, n.w)
-      wheel('NoseWheelR', [n.w * 0.75, nWheelY, nWheelZ], n.r, n.w)
-      this.rod('NoseGearAxle', [-n.w * 1.2, nWheelY, nWheelZ], [n.w * 1.2, nWheelY, nWheelZ], 0.025, m.metal, grp)
+      wheel('NoseWheelL', nrel([-n.w * 0.75, nWheelY, nWheelZ]), n.r, n.w, nose)
+      wheel('NoseWheelR', nrel([n.w * 0.75, nWheelY, nWheelZ]), n.r, n.w, nose)
+      this.rod('NoseGearAxle', nrel([-n.w * 1.2, nWheelY, nWheelZ]), nrel([n.w * 1.2, nWheelY, nWheelZ]), 0.025, m.metal, nose)
     } else {
-      wheel('NoseWheel', [0, nWheelY, nWheelZ], n.r, n.w)
-      this.rod('NoseGearFork', [-n.w * 0.7, nWheelY, nWheelZ], [-n.w * 0.7, nWheelY + n.r * 1.1, n.z], 0.022, m.gear, grp)
-      this.rod('NoseGearFork2', [n.w * 0.7, nWheelY, nWheelZ], [n.w * 0.7, nWheelY + n.r * 1.1, n.z], 0.022, m.gear, grp)
+      wheel('NoseWheel', nrel([0, nWheelY, nWheelZ]), n.r, n.w, nose)
+      this.rod('NoseGearFork', nrel([-n.w * 0.7, nWheelY, nWheelZ]), nrel([-n.w * 0.7, nWheelY + n.r * 1.1, n.z]), 0.022, m.gear, nose)
+      this.rod('NoseGearFork2', nrel([n.w * 0.7, nWheelY, nWheelZ]), nrel([n.w * 0.7, nWheelY + n.r * 1.1, n.z]), 0.022, m.gear, nose)
     }
-    const doorH = Math.min(0.5, Math.max(0.25, (n.topY - nWheelY) * 0.45))
-    for (const side of [1, -1] as const) {
-      this.box(side > 0 ? 'NoseGearDoorR' : 'NoseGearDoorL', [0.03, doorH, 0.65], [side * 0.22, n.topY - doorH / 2, n.z - 0.25], m.skin, [0, 0, side * 0.1], grp)
-    }
-    this.add('NoseGearLight', new THREE.SphereGeometry(0.045, 10, 8), m.lightWhite, [0, nWheelY + n.r * 1.3, n.z - 0.12], undefined, grp)
+    this.add('NoseGearLight', new THREE.SphereGeometry(0.045, 10, 8), m.lightWhite, nrel([0, nWheelY + n.r * 1.3, n.z - 0.12]), undefined, nose)
 
-    // Main gear
+    // Nose bay: along the fold, as long as the folded leg, as wide as the wheels.
+    const nLen = Math.abs(n.topY - nWheelY) + n.r * 1.3
+    const nHalfW = (n.twin ? n.w * 1.6 : n.w * 0.6) + 0.12
+    const nz0 = noseFold === 'forward' ? n.z - nLen : n.z - 0.25
+    const nz1 = noseFold === 'forward' ? n.z + 0.25 : n.z + nLen
+    this.bay('NoseGear', grp, skinY(0, (nz0 + nz1) / 2, n.topY), spec.groundY, { x0: -nHalfW, x1: nHalfW, z0: nz0, z1: nz1 }, 'z')
+
+    // ── Main legs ────────────────────────────────────────────────────────────
     const g = spec.main
     const mWheelY = spec.groundY + g.r
+    const mainFold = g.fold ?? 'forward'
     for (const side of [1, -1] as const) {
       const label = side > 0 ? 'Right' : 'Left'
       const wx = side * g.x
       const wz = g.z + (g.trail ?? 0)
+      const hinge: Vec3 = [side * g.attachX, g.topY, g.z]
+      const rel = (p: Vec3): Vec3 => [p[0] - hinge[0], p[1] - hinge[1], p[2] - hinge[2]]
+      const legLen = Math.hypot(wx - hinge[0], mWheelY - hinge[1]) + g.r * 1.2
+      const leg = this.legPivot(`${label}MainGearLeg`, hinge, grp, mainFold === 'inward'
+        ? { axis: 'z', angle: -side * GEAR_FOLD_RAD, lift: g.w + 0.1 }
+        : {
+          axis: 'x', angle: (mainFold === 'forward' ? 1 : -1) * GEAR_FOLD_RAD, lift: g.r * 1.1,
+          // Splayed legs swing in under their hinge as they fold, so the
+          // wheel stows inside the body rather than out beside it.
+          twistZ: -side * Math.atan2(Math.abs(g.x - g.attachX), Math.abs(g.topY - mWheelY)),
+        })
       const strutBot: Vec3 = [wx - side * (g.w / 2 + 0.06), mWheelY + g.r * 0.2, wz]
-      this.rod(`${label}MainGearStrut`, [side * g.attachX, g.topY, g.z - 0.1], strutBot, 0.085, m.gear, grp)
-      this.rod(`${label}MainGearBrace`, [side * (g.attachX * 0.92), g.topY, g.z + 0.7], [strutBot[0], (strutBot[1] + g.topY) / 2, strutBot[2]], 0.035, m.gear, grp)
+      this.rod(`${label}MainGearStrut`, rel([side * g.attachX, g.topY, g.z - 0.1]), rel(strutBot), 0.085, m.gear, leg)
+      this.rod(`${label}MainGearBrace`, rel([side * (g.attachX * 0.92), g.topY, g.z + 0.7]), rel([strutBot[0], (strutBot[1] + g.topY) / 2, strutBot[2]]), 0.035, m.gear, leg)
       if (g.twin) {
-        wheel(`${label}MainWheelA`, [wx, mWheelY, wz - g.r * 1.05], g.r, g.w)
-        wheel(`${label}MainWheelB`, [wx, mWheelY, wz + g.r * 1.05], g.r, g.w)
+        wheel(`${label}MainWheelA`, rel([wx, mWheelY, wz - g.r * 1.05]), g.r, g.w, leg)
+        wheel(`${label}MainWheelB`, rel([wx, mWheelY, wz + g.r * 1.05]), g.r, g.w, leg)
       } else {
-        wheel(`${label}MainWheel`, [wx, mWheelY, wz], g.r, g.w)
+        wheel(`${label}MainWheel`, rel([wx, mWheelY, wz]), g.r, g.w, leg)
       }
-      const doorLen = Math.max(0.7, g.r * 2.2)
-      const doorH = Math.min(0.7, Math.max(0.3, (g.topY - mWheelY) * 0.45))
-      this.box(`${label}MainGearDoor`, [0.03, doorH, doorLen], [side * (g.attachX + g.x) / 2 + side * 0.18, g.topY - doorH / 2, g.z], m.skin, [0, 0, side * 0.08], grp)
+
+      // Bay: where the folded leg ends up.
+      const xa = side * g.attachX, xb = wx
+      let r: { x0: number; x1: number; z0: number; z1: number }
+      let long: 'x' | 'z'
+      if (mainFold === 'inward') {
+        const xin = xa - side * legLen
+        r = { x0: Math.min(xa, xin) - 0.1, x1: Math.max(xa, xin) + 0.1, z0: g.z - g.r - 0.2, z1: g.z + g.r + 0.2 }
+        long = 'x'
+      } else {
+        const zf = mainFold === 'forward' ? g.z - legLen : g.z + legLen
+        void xb
+        r = {
+          x0: xa - g.w - 0.15, x1: xa + g.w + 0.15,
+          z0: Math.min(g.z + (mainFold === 'forward' ? 0.3 : -0.3), zf), z1: Math.max(g.z + (mainFold === 'forward' ? 0.3 : -0.3), zf),
+        }
+        long = 'z'
+      }
+      this.bay(`${label}MainGear`, grp, skinY((r.x0 + r.x1) / 2, (r.z0 + r.z1) / 2, g.topY), spec.groundY, r, long)
     }
     return grp
+  }
+
+  /** A pivot group at a leg hinge, tagged for poseGear. */
+  private legPivot(name: string, hinge: Vec3, parent: THREE.Object3D, rig: { axis: 'x' | 'z'; angle: number; lift: number; twistZ?: number }): THREE.Group {
+    const pivot = new THREE.Group()
+    pivot.name = name
+    pivot.position.set(...hinge)
+    pivot.userData.gearRig = { kind: 'leg', axis: rig.axis, angle: rig.angle, lift: rig.lift, baseY: hinge[1], twistZ: rig.twistZ } satisfies GearRig
+    parent.add(pivot)
+    return pivot
+  }
+
+  /**
+   * A bay well and a split pair of doors hinged on its long edges (`long` is
+   * the axis the bay runs along). A door opens only as far as it can without
+   * reaching within 0.3 m of the ground.
+   */
+  private bay(
+    name: string, parent: THREE.Object3D, skinBottomY: number, groundY: number,
+    r: { x0: number; x1: number; z0: number; z1: number }, long: 'x' | 'z',
+  ): void {
+    const cx = (r.x0 + r.x1) / 2, cz = (r.z0 + r.z1) / 2
+    const sx = r.x1 - r.x0, sz = r.z1 - r.z0
+    // The well: a dark panel at the belly line — read as an opening from below.
+    this.add(`${name}Bay`, new THREE.BoxGeometry(sx, 0.04, sz), this.m.bay, [cx, skinBottomY - 0.01, cz], undefined, parent)
+
+    const doorY = skinBottomY - 0.035
+    const T = 0.025
+    const make = (hingeSide: 1 | -1, span: number, label: string) => {
+      const room = Math.max(0.05, doorY - groundY - 0.3)
+      const open = Math.min(GEAR_DOOR_OPEN_RAD, Math.asin(Math.min(1, room / span)))
+      const hinge = new THREE.Group()
+      hinge.name = `${name}Door${label}`
+      // Hinge line on the long edge on `hingeSide`; the panel reaches back across the bay.
+      if (long === 'z') {
+        hinge.position.set(hingeSide > 0 ? r.x1 : r.x0, doorY, cz)
+        this.add(`${name}Door${label}Panel`, new THREE.BoxGeometry(span, T, sz), this.m.skin, [-hingeSide * span / 2, 0, 0], undefined, hinge)
+        hinge.userData.gearRig = { kind: 'door', axis: 'z', angle: hingeSide * open } satisfies GearRig
+      } else {
+        hinge.position.set(cx, doorY, hingeSide > 0 ? r.z1 : r.z0)
+        this.add(`${name}Door${label}Panel`, new THREE.BoxGeometry(sx, T, span), this.m.skin, [0, 0, -hingeSide * span / 2], undefined, hinge)
+        hinge.userData.gearRig = { kind: 'door', axis: 'x', angle: -hingeSide * open } satisfies GearRig
+      }
+      parent.add(hinge)
+    }
+    const across = long === 'z' ? sx : sz
+    make(1, across / 2, 'R')
+    make(-1, across / 2, 'L')
+  }
+
+  /**
+   * Lowest skin point straight below (x, z), for seating bay panels on the
+   * belly line. Falls back to `fallbackY` where nothing is overhead.
+   */
+  private belowSkinProbe(): (x: number, z: number, fallbackY: number) => number {
+    this.root.updateMatrixWorld(true)
+    const targets = this.root.children.filter(c => c.name !== 'LandingGear')
+    const ray = new THREE.Raycaster()
+    const down = new THREE.Vector3(0, -1, 0)
+    return (x, z, fallbackY) => {
+      ray.set(new THREE.Vector3(x, 10, z), down)
+      const hits = ray.intersectObjects(targets, true)
+      if (hits.length === 0) return fallbackY
+      let low = Infinity
+      for (const h of hits) low = Math.min(low, h.point.y)
+      return low
+    }
   }
 
   /** Call last: lay out camouflage UVs over every skin mesh. */

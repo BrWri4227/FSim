@@ -98,7 +98,7 @@ export class F22ARaptorExterior extends ProceduralAirframe {
     this.setGear({
       groundY: -1.82,
       nose: { z: -6.0, topY: -0.45, r: 0.26, w: 0.15 },
-      main: { z: 0.85, x: 1.6, topY: -0.45, attachX: 1.3, r: 0.42, w: 0.22 },
+      main: { z: 0.85, x: 1.6, topY: -0.45, attachX: 1.3, r: 0.42, w: 0.22, fold: 'inward' },
     }, options.landingGearDown ?? true)
 
     this.complete(options)

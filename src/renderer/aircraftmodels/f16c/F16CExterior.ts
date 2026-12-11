@@ -101,7 +101,7 @@ export class F16CExterior extends ProceduralAirframe {
 
     this.setGear({
       groundY: -1.68,
-      nose: { z: -2.75, topY: -1.05, r: 0.24, w: 0.15 },
+      nose: { z: -2.75, topY: -1.05, r: 0.24, w: 0.15, fold: 'aft' },
       main: { z: 0.95, x: 1.18, topY: -0.45, attachX: 0.6, r: 0.36, w: 0.2 },
     }, options.landingGearDown ?? true)
 

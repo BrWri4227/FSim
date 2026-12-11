@@ -1,5 +1,5 @@
 import * as THREE from 'three'
-import { buildStoreMesh, createPlaceholderAircraftMesh, createNozzlePoints, getGroundClearance, setFlapsVisible, setGearVisible } from '../scene/PlaceholderMeshes'
+import { buildStoreMesh, createPlaceholderAircraftMesh, createNozzlePoints, getGroundClearance, setFlapsVisible, setGearAnimT, setGearVisible } from '../scene/PlaceholderMeshes'
 import { getAircraftById } from '../data/aircraft/catalog'
 import { createControlSurfaceRig, updateControlSurfaceRig, type ControlSurfaceRig } from '../scene/ControlSurfaces'
 
@@ -17,6 +17,10 @@ const flapsBox = document.getElementById('flaps') as HTMLInputElement
 const spinBox = document.getElementById('spin') as HTMLInputElement
 const exerciseBox = document.getElementById('exercise') as HTMLInputElement
 const storesBox = document.getElementById('stores') as HTMLInputElement
+const gearTSlider = document.getElementById('gearT') as HTMLInputElement
+const cycleGearBox = document.getElementById('cycleGear') as HTMLInputElement
+gearTSlider.value = params.get('gearT') ?? '1'
+cycleGearBox.checked = params.get('cycle') === '1'
 const info = document.getElementById('info') as HTMLSpanElement
 for (const id of IDS) select.add(new Option(id, id))
 select.value = params.get('id') ?? 'f16c'
@@ -117,11 +121,18 @@ function frame(): void {
   renderer.setScissorTest(true)
   const t = performance.now() / 1000
   driveControls(t)
+  // Gear travel: slider, or a slow down/up cycle. Same pose function the sim uses.
+  if (model && gearBox.checked) {
+    const gt = cycleGearBox.checked ? 0.5 - 0.5 * Math.cos(t * 0.8) : Number(gearTSlider.value)
+    setGearAnimT(model, gt)
+  }
   const persp = views[3]!.cam as THREE.PerspectiveCamera
   const az = spinBox.checked ? t * 0.4 : Number(params.get('az') ?? -2.3)
-  const dist = params.get('view') ? 24 : 30
-  persp.position.set(Math.sin(az) * dist, dist * 0.3, Math.cos(az) * dist)
-  persp.lookAt(0, 1.5, 0)
+  const dist = Number(params.get('dist') ?? (params.get('view') ? 24 : 30))
+  // ?el=-0.2 looks up at the belly from below.
+  const el = Number(params.get('el') ?? 0.3)
+  persp.position.set(Math.sin(az) * dist, dist * el, Math.cos(az) * dist)
+  persp.lookAt(0, el < 0 ? 0 : 1.5, Number(params.get('lookZ') ?? 0))
   const only = params.get('view') // top | side | front | 3/4 → single full-window view
   const half = only ? 10.5 : 12
   views.forEach((v, i) => {
