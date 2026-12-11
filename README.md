@@ -115,6 +115,29 @@ within a second or two — click **JOIN**. Otherwise:
 The port is remembered between runs, and it is how you pick between sessions:
 see below.
 
+### Playing with a friend on a different network
+
+Both players install the **same installer** (`release/FSim Setup <version>.exe`).
+Windows SmartScreen may warn, since the build is unsigned: *More info → Run anyway*.
+Then pick one way for the friend to reach the host:
+
+1. **Tailscale (no router changes, recommended).** Both install
+   [Tailscale](https://tailscale.com) and sign in; the host shares their
+   machine with the friend from the Tailscale admin console (or both use one
+   account). The host clicks **HOST**; the friend joins `100.x.y.z:45454`,
+   the host's Tailscale address. Sessions do not show under *ON YOUR NETWORK*
+   this way — join by address.
+2. **Port forwarding.** On the host's router, forward **TCP 45454** to the host
+   PC's LAN address. The friend joins
+   `<host's public IP>:45454` (find it at any "what is my IP" site). This does
+   not work behind carrier-grade NAT (some mobile and fibre ISPs); use
+   Tailscale there. Hosting from the app has no password, so anyone who finds
+   the port can join while you host: remove the forward when you are done, or
+   run a dedicated server with `FSIM_PASSWORD` (below).
+
+Either way the host must accept the Windows Firewall prompt, and **TEST** in the
+join panel confirms the friend can reach the session before joining.
+
 ### Dedicated servers, and several sessions at once
 
 A session can run head-less on an always-on box — a Raspberry Pi is plenty,
