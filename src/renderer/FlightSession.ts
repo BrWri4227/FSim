@@ -12,7 +12,9 @@ import { AWACS } from './avionics/AWACS'
 import { MultiplayerClient } from './network/MultiplayerClient'
 import type { MultiplayerConfig } from './network/MultiplayerTypes'
 import { DEFAULT_TEAM, MAX_NET_RADAR_TRACKS, opposingTeam } from './network/MultiplayerTypes'
-import type { NetAIEntity } from './network/MultiplayerTypes'
+import type { NetAIEntity, NetCountermeasureState } from './network/MultiplayerTypes'
+import type { FlareContact } from './types/ir'
+import type { ChaffCloud } from './avionics/CMDS'
 import { quantizePlayerState } from '../shared/network/serialization'
 import type { MatchState } from './network/MultiplayerTypes'
 import type { AircraftSpec } from './types/aircraft'
@@ -136,6 +138,8 @@ export class FlightSession {
   private coopWaveTimerSec = FlightSession.COOP_WAVE_DELAY_SEC
   /** Outbound AI snapshot rate, matching the 20 Hz player state stream. */
   private static readonly AI_SEND_INTERVAL_SEC = 1 / 20
+  /** Full flare/chaff re-sync cadence for the host's AI, matching our own. */
+  private static readonly CM_RESYNC_SEC = 0.5
   private frameDt = FIXED_DT
   private glocEnabled: boolean
   private autoRudder: boolean
@@ -181,6 +185,8 @@ export class FlightSession {
   private _aiIdSwap = new Set<string>()
   /** Throttle for outbound AI snapshots, matching the player state rate. */
   private aiSendAccumSec = 0
+  /** Per-AI flare/chaff signature and time since its last full send. */
+  private aiCmSync = new Map<string, { sig: string; sinceSec: number }>()
   /** AI already reported destroyed, so a wreck is not reported every tick. */
   private reportedAIDeaths = new Set<string>()
   /**
@@ -1179,11 +1185,15 @@ export class FlightSession {
             active: true,
             weaponId: m.spec.id,
           })),
-          countermeasures: null,
+          countermeasures: this.aiCountermeasures(ai.entityId, ai.cmds, FlightSession.AI_SEND_INTERVAL_SEC),
         }),
       })
     }
     this.multiplayer.sendAIState(entities)
+    if (this.aiCmSync.size > entities.length) {
+      const live = new Set(entities.map(e => e.id))
+      for (const id of this.aiCmSync.keys()) if (!live.has(id)) this.aiCmSync.delete(id)
+    }
 
     // An AI that died from local damage — terrain, a wingman, or the host's own
     // guns — still owes everyone a kill-feed line, and owes the host the credit
@@ -1196,6 +1206,44 @@ export class FlightSession {
         this.multiplayer.sendAIDeath(ai.entityId, this.aiLastDamageBy.get(ai.entityId) ?? null)
         this.aiLastDamageBy.delete(ai.entityId)
       }
+    }
+  }
+
+  /**
+   * An AI's flares and chaff for its `ai-state` entry, throttled like our own
+   * (MultiplayerClient): sent when one is dispensed or expires and on a 0.5 s
+   * re-sync while any are live, `null` ("unchanged") otherwise. Without this
+   * the host's AI dispensed flares nobody else could see or be decoyed by.
+   */
+  private aiCountermeasures(
+    id: string,
+    cmds: { getActiveFlares(): readonly FlareContact[]; getActiveChaffClouds(): readonly ChaffCloud[] },
+    dtSec: number,
+  ): NetCountermeasureState | null {
+    const flares = cmds.getActiveFlares()
+    const chaff = cmds.getActiveChaffClouds()
+    const sig = `${flares.length}:${chaff.length}`
+    const sync = this.aiCmSync.get(id) ?? { sig: '', sinceSec: Infinity }
+    sync.sinceSec += dtSec
+    const active = flares.length > 0 || chaff.length > 0
+    const due = sig !== sync.sig || (active && sync.sinceSec >= FlightSession.CM_RESYNC_SEC)
+    this.aiCmSync.set(id, sync)
+    if (!due) return null
+    sync.sig = sig
+    sync.sinceSec = 0
+    return {
+      flares: flares.map(f => ({
+        positionNED: [...f.positionNED] as [number, number, number],
+        velocityNED: [...f.velocityNED] as [number, number, number],
+        heatSignatureKW: f.heatSignatureKW,
+        ageSec: f.ageSec,
+      })),
+      chaffClouds: chaff.map(c => ({
+        positionNED: [...c.positionNED] as [number, number, number],
+        velocityNED: [...c.velocityNED] as [number, number, number],
+        rcsM2: c.rcsM2,
+        ageSec: c.ageSec,
+      })),
     }
   }
 
@@ -1296,11 +1344,19 @@ export class FlightSession {
     // In-cockpit 3D HUD / MFD pages
     this.cockpit.update(this.player, this.entityManager, this.awacs.picture, cockpitView)
 
-    // Countermeasure visual effects — player + all AI aircraft
+    // Countermeasure visual effects: ours, local AI, other players and the host's AI
     // Frozen while paused: render() still runs then, but frameDt is stale.
     const fxDt = this.paused ? 0 : this.frameDt
-    this.flareEffect.update([...this.player.cmds.getActiveFlares(), ...this.entityManager.getAllAIFlares()], fxDt)
-    this.chaffEffect.update([...this.player.cmds.getActiveChaffClouds(), ...this.entityManager.getAllAIChaff()], fxDt)
+    this.flareEffect.update([
+      ...this.player.cmds.getActiveFlares(),
+      ...this.entityManager.getAllAIFlares(),
+      ...this.entityManager.getAllRemoteFlares(),
+    ], fxDt)
+    this.chaffEffect.update([
+      ...this.player.cmds.getActiveChaffClouds(),
+      ...this.entityManager.getAllAIChaff(),
+      ...this.entityManager.getAllRemoteChaff(),
+    ], fxDt)
     // Contrails, missile smoke, vapour and damage smoke — one shared pool, stepped once per frame.
     stepTrailFields(this.sceneManager.scene, fxDt)
 
