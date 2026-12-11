@@ -8,13 +8,14 @@ import { stepRK4, computeDerivedState, computeActualThrustN, updateEngineDynamic
 import { computeFlapAero } from '../physics/FlapModel'
 import { computeMassProperties, computeTotalMass, computeStoreDrag } from '../physics/MassProperties'
 import { getTerrainHeightAtNED } from '../scene/Terrain'
-import { createPlaceholderAircraftMesh, buildDistantAircraftMesh, buildStoreMesh, createNozzlePoints, getThrusterScale, applyDamageTint, setGearAnimT, setFlapsVisible } from '../scene/PlaceholderMeshes'
+import { createPlaceholderAircraftMesh, buildDistantAircraftMesh, buildStoreMesh, createNozzlePoints, applyDamageTint, setGearAnimT, setFlapsVisible } from '../scene/PlaceholderMeshes'
 import { getContactHull, groundContact, type ContactHull } from '../scene/ContactHull'
 import { nosewheelYawRate } from '../physics/NosewheelSteering'
 import { createControlSurfaceRig, updateControlSurfaceRig, type ControlSurfaceCommand, type ControlSurfaceRig } from '../scene/ControlSurfaces'
 import { nedToThree, nedQuatToThree, makeStateVec, quatFromEulerZYX, clamp, MESH_BIAS_QUAT, RAD2DEG, DEG2RAD } from '../utils/MathUtils'
 import { applyHit, computeFlightPenalties, overallDamage } from '../systems/DamageModel'
 import { AfterburnerEffect } from '../scene/AfterburnerEffect'
+import { getAfterburnerProfile } from '../data/afterburnerProfiles'
 import { getTrailFields, PathEmitter, layContrail, layDamageSmoke, layFuelDump, layWingtipVapor, spawnRidingVapor, type TrailFields } from '../scene/TrailSmoke'
 import { JettisonedStores } from '../scene/JettisonedStores'
 import { applyFCSLimits, createFCSMemory } from '../avionics/FCS'
@@ -185,11 +186,10 @@ export class Aircraft {
 
     // One thruster effect per engine nozzle (single- or twin-engine)
     const nozzles = createNozzlePoints(this.mesh)
-    const thrusterScale = getThrusterScale(nozzles.length)
+    const abProfile = getAfterburnerProfile(spec.id)
     for (let i = 0; i < nozzles.length; i++) {
-      // Nozzle exit radius from the per-engine scale (≈0.54 m single, 0.44 m twin).
       // One light per jet: every extra point light costs every lit material.
-      this.thrusterEffects.push(new AfterburnerEffect(nozzles[i]!, thrusterScale * 0.3, i * 1.7, i === 0))
+      this.thrusterEffects.push(new AfterburnerEffect(nozzles[i]!, abProfile, i * 1.7, i === 0))
     }
     this.mesh.updateMatrixWorld(true)
     for (const nozzle of nozzles) {

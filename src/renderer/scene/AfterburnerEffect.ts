@@ -1,4 +1,5 @@
 import * as THREE from 'three'
+import type { AfterburnerProfile } from '../data/afterburnerProfiles'
 
 /**
  * Jet engine exhaust: nozzle glow at dry power, a layered afterburner flame
@@ -9,11 +10,16 @@ import * as THREE from 'three'
  * so it reads as a soft flame from any angle instead of a solid cone, and the
  * shock diamonds are bright bands inside the core rather than separate meshes.
  *
- * Geometry runs along local −X from the nozzle point, matching the nozzle
- * objects from `createNozzlePoints`.
+ * Geometry runs along local −X from the nozzle point (Y up), matching the
+ * nozzle objects from `createNozzlePoints`. Size, colour and the diamond
+ * train come from each jet's `AfterburnerProfile`.
  */
 
+// The renderer uses a logarithmic depth buffer; a ShaderMaterial without the
+// logdepthbuf chunks writes linear depth and is clipped away entirely.
 const FLAME_VERT = /* glsl */ `
+  #include <common>
+  #include <logdepthbuf_pars_vertex>
   varying float vAlong;
   varying float vEdge;
   void main() {
@@ -23,10 +29,12 @@ const FLAME_VERT = /* glsl */ `
     vec3 n = normalize(normalMatrix * normal);
     vEdge = abs(dot(n, normalize(-mv.xyz)));
     gl_Position = projectionMatrix * mv;
+    #include <logdepthbuf_vertex>
   }
 `
 
 const FLAME_FRAG = /* glsl */ `
+  #include <logdepthbuf_pars_fragment>
   uniform vec3 uBase;
   uniform vec3 uTip;
   uniform float uOpacity;
@@ -36,6 +44,7 @@ const FLAME_FRAG = /* glsl */ `
   varying float vAlong;
   varying float vEdge;
   void main() {
+    #include <logdepthbuf_fragment>
     float fade = pow(1.0 - vAlong, 1.6);
     float edge = pow(vEdge, 1.4);
     float flicker = 0.9 + 0.1 * sin(uTime * 41.0 + vAlong * 17.0);
@@ -44,7 +53,7 @@ const FLAME_FRAG = /* glsl */ `
     float band = pow(0.5 + 0.5 * cos(vAlong * uDiamonds * 6.2832 - uTime * 3.0), 10.0);
     float diamonds = band * uDiamondGain * (1.0 - vAlong);
     float a = uOpacity * (fade * edge * flicker + diamonds * edge);
-    gl_FragColor = vec4(col * (1.0 + diamonds * 1.5), a);
+    gl_FragColor = vec4(col * (1.0 + diamonds * 0.8), a);
   }
 `
 
@@ -107,20 +116,23 @@ export class AfterburnerEffect {
   private abLevel = 0
   private time: number
 
+  private readonly nozzleRadiusM: number
+
   /**
-   * @param nozzleRadiusM exit radius of this nozzle
    * @param withLight one light per aircraft is enough; more forces shader recompiles
    */
-  constructor(parent: THREE.Object3D, private readonly nozzleRadiusM: number, phase = 0, withLight = false) {
+  constructor(parent: THREE.Object3D, private readonly profile: AfterburnerProfile, phase = 0, withLight = false) {
     this.time = phase
+    this.nozzleRadiusM = profile.nozzleRadiusM
+    const col = (c: [number, number, number]) => new THREE.Color(c[0], c[1], c[2])
 
-    this.outerMat = makeFlameMaterial(new THREE.Color(1.0, 0.62, 0.32), new THREE.Color(0.9, 0.25, 0.35), 0)
+    this.outerMat = makeFlameMaterial(col(profile.outerBase), col(profile.outerTip), 0)
     this.outer = new THREE.Mesh(makeFlameGeometry(0.35), this.outerMat)
     this.outer.frustumCulled = false
     this.outer.renderOrder = 5
     parent.add(this.outer)
 
-    this.coreMat = makeFlameMaterial(new THREE.Color(1.0, 0.95, 0.85), new THREE.Color(0.55, 0.7, 1.0), 5)
+    this.coreMat = makeFlameMaterial(col(profile.coreBase), col(profile.coreTip), profile.diamonds)
     this.core = new THREE.Mesh(makeFlameGeometry(0.2), this.coreMat)
     this.core.frustumCulled = false
     this.core.renderOrder = 6
@@ -151,13 +163,16 @@ export class AfterburnerEffect {
     this.abLevel += THREE.MathUtils.clamp(abTarget - this.abLevel, -rate * dt, rate * dt)
     const ab = this.abLevel
     const r = this.nozzleRadiusM
+    const P = this.profile
+    // Vertical radius: a 2D nozzle gives a flat plume.
+    const ry = r * P.aspect
 
     // Nozzle glow: a dull red-orange at dry power, white-hot with the burner.
     const dry = thr * (1 - ab)
     const glowMat = this.glow.material as THREE.SpriteMaterial
     glowMat.color.setRGB(1, 0.55 + 0.4 * ab, 0.3 + 0.55 * ab)
-    glowMat.opacity = Math.min(1, 0.15 + 0.35 * dry + 0.65 * ab)
-    this.glow.scale.setScalar(r * (1.6 + 0.6 * thr + 1.8 * ab))
+    glowMat.opacity = Math.min(1, 0.15 + 0.35 * dry + 0.45 * ab)
+    this.glow.scale.set(r * (1.6 + 0.6 * thr + 1.8 * ab), ry * (1.6 + 0.6 * thr + 1.8 * ab), 1)
     this.glow.visible = thr > 0.02
     this.glow.position.x = -r * 0.15
 
@@ -166,19 +181,20 @@ export class AfterburnerEffect {
     this.core.visible = flameOn
     if (flameOn) {
       const pulse = 1 + 0.04 * Math.sin(this.time * 23) + 0.03 * Math.sin(this.time * 57)
-      const len = r * (7 + 9 * ab) * pulse
-      this.outer.scale.set(len, r * 0.95, r * 0.95)
-      this.core.scale.set(len * 0.72, r * 0.62, r * 0.62)
-      this.outerMat.uniforms.uOpacity!.value = 0.55 * ab
-      this.coreMat.uniforms.uOpacity!.value = 0.9 * ab
-      this.coreMat.uniforms.uDiamondGain!.value = 0.9 * ab
+      // Min burner is under half the full-burner length.
+      const len = r * P.lengthRadii * (0.4 + 0.6 * ab) * pulse
+      this.outer.scale.set(len, ry * 0.95, r * 0.95)
+      this.core.scale.set(len * 0.72, ry * 0.62, r * 0.62)
+      this.outerMat.uniforms.uOpacity!.value = 0.5 * ab * P.intensity
+      this.coreMat.uniforms.uOpacity!.value = 0.6 * ab * P.intensity
+      this.coreMat.uniforms.uDiamondGain!.value = P.diamondGain * ab
     }
     this.outerMat.uniforms.uTime!.value = this.time
     this.coreMat.uniforms.uTime!.value = this.time
 
     if (this.light) {
       this.light.color.setRGB(1, 0.6 + 0.3 * ab, 0.35 + 0.5 * ab)
-      this.light.intensity = 1.5 * thr + 10 * ab
+      this.light.intensity = 1.5 * thr + 10 * ab * P.intensity
       this.light.distance = 20 + 30 * ab
     }
   }

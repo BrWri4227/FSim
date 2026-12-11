@@ -1,6 +1,6 @@
 {
   "name": "fsim",
-  "version": "0.2.0",
+  "version": "0.2.1",
   "description": "Combat flight simulator — US vs Russian fighters",
   "main": "dist-electron/main/index.js",
   "type": "module",
@@ -51,7 +51,10 @@
       "dist/**"
     ],
     "mac": {
-      "target": ["dmg", "zip"],
+      "target": [
+        "dmg",
+        "zip"
+      ],
       "category": "public.app-category.games",
       "identity": null,
       "hardenedRuntime": false,
