@@ -73,7 +73,7 @@ export const F15C: AircraftSpec = {
   heatSignatureBaseKW: 55,
   rcsTableM2: [5.0, 8.0, 15.0, 9.0, 4.0, 9.0, 15.0, 8.0],
   pilotEyePointM: [4.0, 0, -1.4],
-  cockpitFovDeg: 75,
+  cockpitFovDeg: 62,
   cmdsFlareCount: 120,
   cmdsChaffCount: 120,
 }

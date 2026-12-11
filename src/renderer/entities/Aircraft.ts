@@ -14,7 +14,7 @@ import { nosewheelYawRate } from '../physics/NosewheelSteering'
 import { createControlSurfaceRig, updateControlSurfaceRig, type ControlSurfaceCommand, type ControlSurfaceRig } from '../scene/ControlSurfaces'
 import { nedToThree, nedQuatToThree, makeStateVec, quatFromEulerZYX, clamp, MESH_BIAS_QUAT, RAD2DEG, DEG2RAD } from '../utils/MathUtils'
 import { applyHit, computeFlightPenalties, overallDamage } from '../systems/DamageModel'
-import { ThrusterEffect } from '../scene/ThrusterEffect'
+import { AfterburnerEffect } from '../scene/AfterburnerEffect'
 import { getTrailFields, PathEmitter, layContrail, layDamageSmoke, layFuelDump, layWingtipVapor, spawnRidingVapor, type TrailFields } from '../scene/TrailSmoke'
 import { JettisonedStores } from '../scene/JettisonedStores'
 import { applyFCSLimits, createFCSMemory } from '../avionics/FCS'
@@ -90,7 +90,7 @@ export class Aircraft {
   protected scene: THREE.Scene
   /** When true the external mesh is hidden (first-person cockpit view). */
   private hideForCockpitView = false
-  private thrusterEffects: ThrusterEffect[] = []
+  private thrusterEffects: AfterburnerEffect[] = []
   /** Shared scene trail particles (contrails, vapour, damage smoke). */
   private readonly trails: TrailFields
   /** Engine nozzle positions in the external mesh's local frame. */
@@ -187,7 +187,9 @@ export class Aircraft {
     const nozzles = createNozzlePoints(this.mesh)
     const thrusterScale = getThrusterScale(nozzles.length)
     for (let i = 0; i < nozzles.length; i++) {
-      this.thrusterEffects.push(new ThrusterEffect(nozzles[i]!, thrusterScale, i * 1.7))
+      // Nozzle exit radius from the per-engine scale (≈0.54 m single, 0.44 m twin).
+      // One light per jet: every extra point light costs every lit material.
+      this.thrusterEffects.push(new AfterburnerEffect(nozzles[i]!, thrusterScale * 0.3, i * 1.7, i === 0))
     }
     this.mesh.updateMatrixWorld(true)
     for (const nozzle of nozzles) {
@@ -768,9 +770,8 @@ export class Aircraft {
 
     // Engine glow: extinguished when engine is failed
     const thrThrottle = this.damage.engineFailed ? 0 : this.state.throttle
-    const isAfterburner = !this.damage.engineFailed && this.state.throttle >= this.spec.engine.afterburnerThrottleMin
     for (const thruster of this.thrusterEffects) {
-      thruster.update(thrThrottle, isAfterburner, dt)
+      thruster.update(thrThrottle, this.spec.engine.afterburnerThrottleMin, dt)
     }
 
     // Visual damage: tint mesh based on accumulated damage

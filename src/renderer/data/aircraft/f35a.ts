@@ -76,7 +76,7 @@ export const F35A: AircraftSpec = {
   heatSignatureBaseKW: 22,
   rcsTableM2: [0.08, 0.12, 0.22, 0.14, 0.06, 0.14, 0.22, 0.12],
   pilotEyePointM: [3.8, 0, -1.25],
-  cockpitFovDeg: 85,
+  cockpitFovDeg: 70,
   cmdsFlareCount: 72,
   cmdsChaffCount: 72,
 }

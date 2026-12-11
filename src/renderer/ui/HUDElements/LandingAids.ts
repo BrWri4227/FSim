@@ -39,7 +39,7 @@ function drawAoAIndexer(ctx: CanvasRenderingContext2D, x: number, y: number, alp
   const onSpeed = !slow && !fast
 
   ctx.lineWidth = 2
-  ctx.font = '9px monospace'
+  ctx.font = 'bold 10px monospace'
   ctx.textAlign = 'center'
 
   // Top chevron ▲ — slow / high AoA

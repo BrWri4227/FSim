@@ -14,12 +14,12 @@ export function drawFuelGauge(
   const color = fraction < 0.1 ? '#ff2020' : fraction < 0.25 ? '#ffaa00' : '#00ff44'
 
   // FUEL label
-  ctx.font = '10px monospace'
-  ctx.fillStyle = '#226644'
-  ctx.fillText('FUEL', x - 4, y - 4)
+  ctx.font = 'bold 11px monospace'
+  ctx.fillStyle = '#5fe08a'
+  ctx.fillText('FUEL', x - 4, y - 7)
 
   // Background outline
-  ctx.strokeStyle = '#226644'
+  ctx.strokeStyle = '#3aa866'
   ctx.lineWidth = 1
   ctx.strokeRect(x, y, barW, barH)
 
@@ -44,7 +44,7 @@ export function drawFuelGauge(
 
   // kg readout below bar
   const pct = Math.round(fraction * 100)
-  ctx.font = '10px monospace'
+  ctx.font = 'bold 11px monospace'
   ctx.fillStyle = color
   ctx.fillText(`${pct}%`, x - 1, y + barH + 12)
 

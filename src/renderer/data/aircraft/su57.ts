@@ -78,7 +78,7 @@ export const SU57: AircraftSpec = {
   heatSignatureBaseKW: 28,
   rcsTableM2: [0.15, 0.25, 0.50, 0.30, 0.12, 0.30, 0.50, 0.25],
   pilotEyePointM: [4.5, 0, -1.45],
-  cockpitFovDeg: 78,
+  cockpitFovDeg: 64,
   cmdsFlareCount: 128,
   cmdsChaffCount: 128,
 }
