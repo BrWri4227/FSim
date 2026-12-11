@@ -38,15 +38,6 @@ export function capsule(parent: THREE.Group, name: string, radius: number, lengt
   m.scale.set(...scale); return m;
 }
 
-export function prismXZ(parent: THREE.Group, name: string, points: PointXZ[], thickness: number, y: number, mat: THREE.Material = Materials.body): THREE.Mesh {
-  const first = points[0]!
-  const shape=new THREE.Shape(); shape.moveTo(first[0],first[1]);
-  for(let i=1;i<points.length;i++) { const p = points[i]!; shape.lineTo(p[0],p[1]); } shape.closePath();
-  const g=new THREE.ExtrudeGeometry(shape,{depth:thickness,bevelEnabled:false});
-  g.rotateX(Math.PI/2); g.translate(0,-thickness/2,0); g.computeVertexNormals();
-  return addMesh(parent,name,g,mat,new THREE.Vector3(0,y,0));
-}
-
 export function loft(parent: THREE.Group, name: string, sections: Section[], mat: THREE.Material = Materials.body, radial=16): THREE.Mesh {
   const vertices:number[]=[]; const indices:number[]=[];
   for(const s of sections){
@@ -63,37 +54,9 @@ export function loft(parent: THREE.Group, name: string, sections: Section[], mat
   return addMesh(parent,name,g,mat);
 }
 
-export function verticalFin(parent:THREE.Group,name:string, points:readonly [number,number][], x:number, z:number, thickness:number, cant:number, mat:THREE.Material=Materials.body):THREE.Mesh{
-  const first = points[0]!
-  const shape=new THREE.Shape(); shape.moveTo(first[0],first[1]); for(let i=1;i<points.length;i++) { const p = points[i]!; shape.lineTo(p[0],p[1]); } shape.closePath();
-  const g=new THREE.ExtrudeGeometry(shape,{depth:thickness,bevelEnabled:false}); g.center();
-  return addMesh(parent,name,g,mat,new THREE.Vector3(x,0,z),new THREE.Euler(0,0,cant));
-}
-
 export function wheel(parent:THREE.Group,name:string,pos:[number,number,number],r:number,w:number):void{
   cylinder(parent,name,r,r,w,pos,Materials.rubber,[0,0,Math.PI/2],24);
   cylinder(parent,name+'Hub',r*.48,r*.48,w+.02,pos,Materials.metal,[0,0,Math.PI/2],20);
-}
-
-export function canopyWedge(parent:THREE.Group,name:string,length:number,width:number,height:number,pos:[number,number,number],gold=false):THREE.Mesh{
-  const p=[[-width/2,0,-length/2],[width/2,0,-length/2],[-width*.4,height,0],[width*.4,height,0],[-width/2,0,length/2],[width/2,0,length/2]];
-  const f=[0,1,2,1,3,2,2,3,4,3,5,4,0,2,4,1,5,3];
-  const g=new THREE.BufferGeometry(); g.setAttribute('position',new THREE.Float32BufferAttribute(p.flat(),3)); g.setIndex(f); g.computeVertexNormals();
-  return addMesh(parent,name,g,gold?Materials.glassGold:Materials.glass,new THREE.Vector3(...pos));
-}
-
-export function mfd(parent:THREE.Group,name:string,pos:[number,number,number],size:[number,number],rotX=-0.1):THREE.Group{
-  const g=new THREE.Group();g.name=name;g.position.set(...pos);g.rotation.x=rotX;parent.add(g);
-  box(g,name+'Frame',[size[0]+.08,size[1]+.08,.05],[0,0,0],Materials.panel);
-  box(g,name+'Screen',[size[0],size[1],.012],[0,0,-.032],Materials.screen);
-  return g;
-}
-
-export function simpleSeat(parent:THREE.Group,pos:[number,number,number],scale=1):void{
-  box(parent,'SeatBase',[.58*scale,.16*scale,.66*scale],[pos[0],pos[1],pos[2]],Materials.panel,[.08,0,0]);
-  box(parent,'SeatBack',[.58*scale,.95*scale,.16*scale],[pos[0],pos[1]+.56*scale,pos[2]+.38*scale],Materials.panel,[-.16,0,0]);
-  box(parent,'SeatCushion',[.47*scale,.09*scale,.52*scale],[pos[0],pos[1]+.12*scale,pos[2]-.03*scale],Materials.cushion);
-  box(parent,'Headrest',[.38*scale,.25*scale,.22*scale],[pos[0],pos[1]+1.08*scale,pos[2]+.5*scale],Materials.panel);
 }
 
 export function stick(parent:THREE.Group,pos:[number,number,number],sideStick=false):void{

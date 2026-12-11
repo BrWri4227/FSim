@@ -44,7 +44,3 @@ export function thrustLapseFromDensity(densityKgM3: number): number {
   return Math.max(0.06, Math.pow(sigma, 0.78))
 }
 
-export function thrustLapseFactor(altitudeM: number): number {
-  const { densityKgM3 } = computeAtmosphere(altitudeM, 0)
-  return thrustLapseFromDensity(densityKgM3)
-}

@@ -83,12 +83,6 @@ export function computeMassProperties(
   return { massKg, Ixx, Iyy, Izz, Ixz, cgBodyM }
 }
 
-/** @deprecated Use computeMassProperties — kept for callers that only need inertia. */
-export function computeInertia(spec: AircraftSpec, fuelKg: number, stores: LoadedStore[] = []): InertiaMatrix {
-  const mp = computeMassProperties(spec, fuelKg, stores)
-  return { Ixx: mp.Ixx, Iyy: mp.Iyy, Izz: mp.Izz, Ixz: mp.Ixz }
-}
-
 export function computeStoreDrag(stores: LoadedStore[]): number {
   return stores.reduce((sum, s) => sum + (s.remainingRounds > 0 ? s.dragPenalty : 0), 0)
 }

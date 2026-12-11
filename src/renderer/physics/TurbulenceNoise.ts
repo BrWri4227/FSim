@@ -5,11 +5,6 @@ export function advanceTurbulenceClock(dt: number): void {
   _turbClockSec += dt
 }
 
-/** Reset for tests or session restarts. */
-export function resetTurbulenceClock(): void {
-  _turbClockSec = 0
-}
-
 /**
  * Deterministic band-limited gust sample in approximately [-1, 1].
  * Three orthogonal channels use golden-angle phase offsets so axes stay decorrelated.
