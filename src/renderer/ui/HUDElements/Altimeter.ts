@@ -43,11 +43,12 @@ export function drawAltimeter(
     ctx.moveTo(x, cy + dy)
     ctx.lineTo(x + (isMajor ? tickH : tickH / 2), cy + dy)
     ctx.stroke()
-    if (isMajor) ctx.fillText(`${v}`, x + tickH + 1, cy + dy + 4)
+    if (isMajor && Math.abs(dy) > 14) ctx.fillText(`${v}`, x + tickH + 1, cy + dy + 4)
   }
 
-  ctx.fillStyle = 'rgba(0,0,0,0.6)'
-  ctx.fillRect(x - 2, cy - 10, 56, 20)
+  ctx.fillStyle = 'rgba(0,0,0,0.8)'
+  ctx.fillRect(x - 2, cy - 11, 60, 22)
+  ctx.strokeRect(x - 2, cy - 11, 60, 22)
   ctx.fillStyle = '#00ff44'
   ctx.font = 'bold 14px monospace'
   ctx.fillText(`${onRadar ? 'R' : 'B'}${ft}`, x + 1, cy + 5)

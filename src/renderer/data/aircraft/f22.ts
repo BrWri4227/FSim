@@ -78,7 +78,7 @@ export const F22: AircraftSpec = {
   heatSignatureBaseKW: 18,
   rcsTableM2: [0.05, 0.08, 0.15, 0.10, 0.04, 0.10, 0.15, 0.08],
   pilotEyePointM: [4.5, 0, -1.35],
-  cockpitFovDeg: 80,
+  cockpitFovDeg: 66,
   cmdsFlareCount: 96,
   cmdsChaffCount: 96,
 }

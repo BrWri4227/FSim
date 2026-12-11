@@ -20,8 +20,11 @@ release-*/
 Thumbs.db
 desktop.ini
 
-# Local editor / AI settings
+# Local editor / AI settings (machine-specific; not needed to build or run)
 .claude/
+.cursor/
+.vscode/
+.vexp/
 
 # ── Game assets (required at runtime — keep tracked) ─────────────────────────
 # Shipped audio: src/renderer/public/sounds/
@@ -36,5 +39,3 @@ desktop.ini
 !src/renderer/public/sounds/
 !src/renderer/public/sounds/**
 
-# Editor debug logs
-.cursor/*.log

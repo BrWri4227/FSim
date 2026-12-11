@@ -305,6 +305,10 @@ export class HUD {
     ctx.fillStyle   = '#00ff44'
     ctx.lineWidth   = 1.5
     ctx.font        = '12px monospace'
+    // Dark halo under every stroke and glyph: green and amber symbology
+    // otherwise disappears against sunlit terrain and a bright sky.
+    ctx.shadowColor = 'rgba(0, 0, 0, 0.85)'
+    ctx.shadowBlur  = 3
 
     const W = c.width, H = c.height
     const cx = W / 2, cy = H / 2
@@ -385,7 +389,8 @@ export class HUD {
     drawAltimeter(ctx, altimeterX, cy, state.altitudeM, getAGLM(state.positionNED))
 
     // G-meter — lower left
-    drawGMeter(ctx, gMeterX, cy + 80 * uiScale, state.gCurrent, state.gMax, {
+    // Fixed below the airspeed tape (120 px tall) so it never runs into its labels.
+    drawGMeter(ctx, gMeterX, cy + 80, state.gCurrent, state.gMax, {
       reserveFraction: player.gloc.state.reserveFraction,
       agsmStrain: player.gloc.state.agsmStrain,
       incapacitated: player.gloc.state.incapacitated,
@@ -417,7 +422,7 @@ export class HUD {
 
     // Mach — beside the airspeed tape
     ctx.fillStyle = HUD_GREEN
-    ctx.fillText(`M ${state.mach.toFixed(2)}`, leftInfoX, cy - 80 * uiScale)
+    ctx.fillText(`M ${state.mach.toFixed(2)}`, leftInfoX, cy - 66)
 
     // VVI — beside the altimeter tape
     const vvi = Math.round(state.vviMps * 196.85)
@@ -986,7 +991,7 @@ export class HUD {
     ctx.font = 'bold 12px monospace'
     ctx.fillStyle = baseColor
     ctx.fillText(`${Math.round(this.gunFunnelState.rangeM)}`, fx + 15, fy - 13)
-    ctx.font = '10px monospace'
+    ctx.font = 'bold 11px monospace'
     ctx.fillText(`T${this.gunFunnelState.tofSec.toFixed(1)}`, fx + 15, fy - 1)
 
     const flashOn = (Math.floor(performance.now() / 125) & 1) === 0
@@ -996,7 +1001,7 @@ export class HUD {
       ctx.textAlign = 'center'
       ctx.fillText('SHOOT', fx, fy + 26)
     } else if (tier === 'IN') {
-      ctx.font = '10px monospace'
+      ctx.font = 'bold 11px monospace'
       ctx.fillStyle = HUD_GREEN
       ctx.textAlign = 'center'
       ctx.fillText('IN RNG', fx, fy + 25)
@@ -1045,7 +1050,7 @@ export class HUD {
     ctx.moveTo(p.x - 11, p.y); ctx.lineTo(p.x - 7, p.y)
     ctx.moveTo(p.x + 7, p.y);  ctx.lineTo(p.x + 11, p.y)
     ctx.stroke()
-    ctx.font = '9px monospace'
+    ctx.font = 'bold 10px monospace'
     ctx.textAlign = 'left'
     ctx.fillText('NOSE', p.x + 10, p.y - 8)
     ctx.restore()
@@ -1125,7 +1130,7 @@ export class HUD {
     ctx.beginPath()
     ctx.arc(p.x, p.y, 16, 0, Math.PI * 2)
     ctx.stroke()
-    ctx.font = '10px monospace'
+    ctx.font = 'bold 11px monospace'
     ctx.textAlign = 'center'
     ctx.fillText('HMS', p.x, p.y - 20)
     ctx.restore()
@@ -1351,7 +1356,7 @@ export class HUD {
     ctx.lineTo(ex - Math.cos(ang + 0.4) * 12, ey - Math.sin(ang + 0.4) * 12)
     ctx.closePath()
     ctx.fill()
-    ctx.font = '10px monospace'
+    ctx.font = 'bold 11px monospace'
     ctx.textAlign = 'center'
     ctx.fillText(`${offDeg}°  ${(rangeM / 1852).toFixed(0)}NM`, ex, ey + (Math.sin(ang) > 0 ? 16 : -10))
     ctx.restore()
@@ -1503,7 +1508,7 @@ export class HUD {
 
     ctx.save()
     ctx.lineWidth = 1.2
-    ctx.font = '10px monospace'
+    ctx.font = 'bold 11px monospace'
 
     // Base frame and labels stay visible whenever a missile is selected.
     ctx.strokeStyle = '#00ff44'
@@ -1513,7 +1518,7 @@ export class HUD {
     ctx.fillText(missileSpec.id.toUpperCase(), x - 46, y + barH + 12)
 
     if (!target) {
-      ctx.fillStyle = '#88bb88'
+      ctx.fillStyle = '#b8f0c4'
       ctx.fillText('NO TGT', x - 44, y + barH + 25)
       ctx.restore()
       return
@@ -1606,7 +1611,7 @@ export class HUD {
 
     ctx.save()
     ctx.lineWidth = 1.5
-    ctx.font = '10px monospace'
+    ctx.font = 'bold 11px monospace'
 
     // Enemy aircraft markers: yellow square + range text.
     for (const enemy of this.entityManager.getHostiles()) {

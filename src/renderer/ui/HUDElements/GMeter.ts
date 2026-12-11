@@ -25,7 +25,7 @@ export function drawGMeter(
   ctx.font = 'bold 13px monospace'
   ctx.fillText(`${gCurrent.toFixed(1)}G`, x, y)
   ctx.fillStyle = '#00ff44'
-  ctx.font = '11px monospace'
+  ctx.font = 'bold 11px monospace'
   ctx.fillText(`MAX ${gMax.toFixed(1)}G`, x, y + 14)
 
   if (physio) {
@@ -39,7 +39,7 @@ export function drawGMeter(
     ctx.fillRect(x, barY, barW * physio.reserveFraction, 4)
     if (physio.agsmStrain > 0.25) {
       ctx.fillStyle = '#66ddff'
-      ctx.font = '9px monospace'
+      ctx.font = 'bold 11px monospace'
       ctx.fillText('AGSM', x + barW + 4, barY + 4)
     }
   }

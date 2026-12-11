@@ -15,12 +15,14 @@ export function drawAirspeed(ctx: CanvasRenderingContext2D, x: number, cy: numbe
     ctx.moveTo(x + 44, cy + dy)
     ctx.lineTo(x + 44 - (isMajor ? tickH : tickH / 2), cy + dy)
     ctx.stroke()
-    if (isMajor) ctx.fillText(`${v}`, x + 2, cy + dy + 4)
+    // Labels under the readout box are skipped so they never peek out around it.
+    if (isMajor && Math.abs(dy) > 14) ctx.fillText(`${v}`, x + 2, cy + dy + 4)
   }
 
   // Current speed box
-  ctx.fillStyle = 'rgba(0,0,0,0.6)'
-  ctx.fillRect(x - 2, cy - 10, 48, 20)
+  ctx.fillStyle = 'rgba(0,0,0,0.8)'
+  ctx.fillRect(x - 2, cy - 11, 48, 22)
+  ctx.strokeRect(x - 2, cy - 11, 48, 22)
   ctx.fillStyle = '#00ff44'
   ctx.font = 'bold 14px monospace'
   ctx.fillText(`${kts}`, x + 2, cy + 5)

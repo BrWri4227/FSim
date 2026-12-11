@@ -62,7 +62,7 @@ export function drawRadarScope(
 
   // ── Header line ────────────────────────────────────────────────────────────
   const rangeNm = mToNm(radar.rangeModeM)
-  ctx.font = '10px monospace'
+  ctx.font = 'bold 11px monospace'
   ctx.fillStyle = '#00ff44'
   ctx.fillText(`${Math.round(rangeNm)}nm`, x + 2, y + 10)
   ctx.fillText(radar.mode, x + w / 2 - 12, y + 10)
@@ -243,7 +243,7 @@ export function drawRadarScope(
     // Altitude tag (thousands of ft) below the symbol.
     const altK = Math.round((-t.positionNED[2]) * 3.28084 / 1000)
     ctx.fillStyle = isLocked ? '#ffffff' : t.entityId === radar.selectedTrackId ? '#ffee00' : '#00ff44'
-    ctx.font = '9px monospace'
+    ctx.font = 'bold 10px monospace'
     ctx.fillText(`${Math.round(mToNm(rangeM))}`, tx + 6, ty - 2)
     if (!isGMTI) ctx.fillText(`${altK}`, tx + 6, ty + 9)
     if (guidedIds?.has(t.entityId)) ctx.fillText('M', tx - 12, ty + 3)
@@ -288,7 +288,7 @@ export function drawRadarScope(
     const k = computeRelativeKinematics(ownPos, ownVelNED, lockedTrack.positionNED, lockedTrack.velocityNED)
     const vc = Math.round(k.closureMps * MS_TO_KTS)
     ctx.fillStyle = '#ffffff'
-    ctx.font = '9px monospace'
+    ctx.font = 'bold 10px monospace'
     ctx.fillText(`Vc ${vc >= 0 ? '+' : ''}${vc}`, x + 2, y + h - 13)
   }
 

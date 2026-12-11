@@ -8,13 +8,14 @@ import { stepRK4, computeDerivedState, computeActualThrustN, updateEngineDynamic
 import { computeFlapAero } from '../physics/FlapModel'
 import { computeMassProperties, computeTotalMass, computeStoreDrag } from '../physics/MassProperties'
 import { getTerrainHeightAtNED } from '../scene/Terrain'
-import { createPlaceholderAircraftMesh, buildDistantAircraftMesh, buildStoreMesh, createNozzlePoints, getThrusterScale, applyDamageTint, setGearAnimT, setFlapsVisible } from '../scene/PlaceholderMeshes'
+import { createPlaceholderAircraftMesh, buildDistantAircraftMesh, buildStoreMesh, createNozzlePoints, applyDamageTint, setGearAnimT, setFlapsVisible } from '../scene/PlaceholderMeshes'
 import { getContactHull, groundContact, type ContactHull } from '../scene/ContactHull'
 import { nosewheelYawRate } from '../physics/NosewheelSteering'
 import { createControlSurfaceRig, updateControlSurfaceRig, type ControlSurfaceCommand, type ControlSurfaceRig } from '../scene/ControlSurfaces'
 import { nedToThree, nedQuatToThree, makeStateVec, quatFromEulerZYX, clamp, MESH_BIAS_QUAT, RAD2DEG, DEG2RAD } from '../utils/MathUtils'
 import { applyHit, computeFlightPenalties, overallDamage } from '../systems/DamageModel'
-import { ThrusterEffect } from '../scene/ThrusterEffect'
+import { AfterburnerEffect } from '../scene/AfterburnerEffect'
+import { getAfterburnerProfile } from '../data/afterburnerProfiles'
 import { getTrailFields, PathEmitter, layContrail, layDamageSmoke, layFuelDump, layWingtipVapor, spawnRidingVapor, type TrailFields } from '../scene/TrailSmoke'
 import { JettisonedStores } from '../scene/JettisonedStores'
 import { applyFCSLimits, createFCSMemory } from '../avionics/FCS'
@@ -90,7 +91,7 @@ export class Aircraft {
   protected scene: THREE.Scene
   /** When true the external mesh is hidden (first-person cockpit view). */
   private hideForCockpitView = false
-  private thrusterEffects: ThrusterEffect[] = []
+  private thrusterEffects: AfterburnerEffect[] = []
   /** Shared scene trail particles (contrails, vapour, damage smoke). */
   private readonly trails: TrailFields
   /** Engine nozzle positions in the external mesh's local frame. */
@@ -185,9 +186,10 @@ export class Aircraft {
 
     // One thruster effect per engine nozzle (single- or twin-engine)
     const nozzles = createNozzlePoints(this.mesh)
-    const thrusterScale = getThrusterScale(nozzles.length)
+    const abProfile = getAfterburnerProfile(spec.id)
     for (let i = 0; i < nozzles.length; i++) {
-      this.thrusterEffects.push(new ThrusterEffect(nozzles[i]!, thrusterScale, i * 1.7))
+      // One light per jet: every extra point light costs every lit material.
+      this.thrusterEffects.push(new AfterburnerEffect(nozzles[i]!, abProfile, i * 1.7, i === 0))
     }
     this.mesh.updateMatrixWorld(true)
     for (const nozzle of nozzles) {
@@ -768,9 +770,8 @@ export class Aircraft {
 
     // Engine glow: extinguished when engine is failed
     const thrThrottle = this.damage.engineFailed ? 0 : this.state.throttle
-    const isAfterburner = !this.damage.engineFailed && this.state.throttle >= this.spec.engine.afterburnerThrottleMin
     for (const thruster of this.thrusterEffects) {
-      thruster.update(thrThrottle, isAfterburner, dt)
+      thruster.update(thrThrottle, this.spec.engine.afterburnerThrottleMin, dt)
     }
 
     // Visual damage: tint mesh based on accumulated damage

@@ -7,7 +7,12 @@ const clamp = (v: number, lo: number, hi: number): number => Math.min(hi, Math.m
  * glareshield (MainInstrumentPanel top ≈ 1.40) so the forward view clears the
  * coaming and the HUD symbology / reticle instead of looking into the panel.
  */
-const EYE = new THREE.Vector3(0, 1.45, 0.42)
+/**
+ * Pilot eye point in cockpit-model space. Level with the centre of the HUD
+ * combiner glass (y 1.55): lower, and the glareshield cut the HUD off ~3°
+ * below the nose so the bottom half of the symbology sat behind the panel.
+ */
+const EYE = new THREE.Vector3(0, 1.55, 0.42)
 
 const STICK_PITCH_RANGE = 0.22
 const STICK_ROLL_RANGE = 0.24

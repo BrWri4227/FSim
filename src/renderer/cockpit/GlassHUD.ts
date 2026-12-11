@@ -24,16 +24,25 @@ import {
   recommendedLoftDeg,
 } from '../ui/HUDElements/TargetingComputer'
 
-const HUD_W = 512
-const HUD_H = 256
+/**
+ * Layout units across the glass. Fewer units = larger symbology: at 512 the
+ * text came out ~7 px tall on a 1600 × 900 screen.
+ */
+const HUD_W = 440
+/** Square symbology pixels: HUD_H / HUD_W = FOV_V / FOV_H. */
+const HUD_H = 204
 /**
  * Backing-store multiplier. Symbology is laid out in HUD_W × HUD_H units but
  * rasterised at twice that so 13 px text stays legible on the combiner.
  */
-const HUD_DPR = 2
-/** Angular extent of the visible combiner glass. */
+const HUD_DPR = 3
+/**
+ * Angular half-extent of the combiner glass (0.64 × 0.30 m at ~1.37 m from
+ * the eye). Taller than the glass and the lower symbology fell behind the
+ * glareshield.
+ */
 const FOV_H_DEG = 13
-const FOV_V_DEG = 9
+const FOV_V_DEG = 6
 /** Eye → combiner-plane distance. Only needs to be nearer than the HUD frame. */
 const HUD_PLANE_DIST_M = 0.6
 
@@ -63,7 +72,9 @@ export class GlassHUD {
       map: this.texture,
       transparent: true,
       depthWrite: false,
-      blending: THREE.AdditiveBlending,
+      // Normal blending plus a dark halo on every stroke: additive green
+      // washed out to pale yellow over sunlit terrain and sky.
+      blending: THREE.NormalBlending,
       side: THREE.DoubleSide,
     })
     // Conformal placement: centred on the boresight (the eye is the cockpit
@@ -91,15 +102,17 @@ export class GlassHUD {
     c.strokeStyle = GREEN
     c.fillStyle = GREEN
     c.lineWidth = 1.5
-    c.font = '13px monospace'
+    c.shadowColor = 'rgba(0, 0, 0, 0.8)'
+    c.shadowBlur = 4
+    c.font = 'bold 15px monospace'
     c.textAlign = 'left'
 
     // ── Airspeed / altitude / Mach / G boxes ────────────────────────────────
     const boxY = P.cy
-    c.strokeRect(10, boxY - 12, 62, 22)
-    c.fillText(`${Math.round(s.iasKts)}`, 16, boxY + 4)
-    c.fillText(`M ${s.mach.toFixed(2)}`, 12, boxY + 30)
-    c.fillText(`${s.gCurrent.toFixed(1)}G`, 12, boxY + 46)
+    c.strokeRect(10, boxY - 13, 64, 25)
+    c.fillText(`${Math.round(s.iasKts)}`, 16, boxY + 5)
+    c.fillText(`M ${s.mach.toFixed(2)}`, 12, boxY + 32)
+    c.fillText(`${s.gCurrent.toFixed(1)}G`, 12, boxY + 50)
 
     // Radar altitude (height above terrain, less ~5 ft gear height) while in
     // range, else barometric.
@@ -107,11 +120,11 @@ export class GlassHUD {
     const aglFt = mToFt(getAGLM(s.positionNED)) - 5
     const radarFt = Math.max(0, Math.round(aglFt))
     const onRadar = aglFt <= 5000 && getAGLM(s.positionNED) > -3
-    c.strokeRect(HUD_W - 82, boxY - 12, 72, 22)
+    c.strokeRect(HUD_W - 90, boxY - 13, 80, 25)
     c.textAlign = 'right'
-    c.fillText(`${onRadar ? 'R' : 'B'}${onRadar ? radarFt : baroFt}`, HUD_W - 16, boxY + 4)
+    c.fillText(`${onRadar ? 'R' : 'B'}${onRadar ? radarFt : baroFt}`, HUD_W - 16, boxY + 5)
     const vsFpm = Math.round(s.vviMps * 196.85)
-    c.fillText(`${vsFpm >= 0 ? '+' : ''}${vsFpm}`, HUD_W - 16, boxY + 30)
+    c.fillText(`${vsFpm >= 0 ? '+' : ''}${vsFpm}`, HUD_W - 16, boxY + 32)
     c.textAlign = 'left'
 
     // ── Heading tape (top) ─────────────────────────────────────────────────
@@ -150,23 +163,26 @@ export class GlassHUD {
     // ── DLZ column (right inner edge) ──────────────────────────────────────
     this.drawDLZ(c, player, entityManager)
 
-    // ── Own-missile time-to-impact (lower-left) ────────────────────────────
+    // ── Own-missile time-to-impact (lower-right) ────────────────────────────
     const tti = collectMissileTTI(
       player.missiles.getMissiles(),
       id => entityManager.getHostiles().find(e => e.entityId === id)?.state ?? null,
     ).slice(0, 3)
-    c.font = '10px monospace'
+    c.font = 'bold 12px monospace'
     for (let i = 0; i < tti.length; i++) {
       const e = tti[i]!
       const t = e.timeToImpactSec === null ? '--.-' : Math.min(99.9, Math.max(0, e.timeToImpactSec)).toFixed(1)
       c.fillStyle = e.pitbull ? PITBULL : GREEN
-      c.fillText(`${e.pitbull ? 'A' : 'M'}${i + 1} ${t}s`, 12, HUD_H - 40 + i * 12)
+      // Right column under the vertical speed; the left column holds Mach / G.
+      c.textAlign = 'right'
+      c.fillText(`${e.pitbull ? 'A' : 'M'}${i + 1} ${t}s`, HUD_W - 16, P.cy + 50 + i * 14)
+      c.textAlign = 'left'
     }
 
     // ── RWR missile-launch banner ──────────────────────────────────────────
     if (rwr.threats.some(t => t.type === 'MISSILE') && (Math.floor(performance.now() / 250) & 1) === 0) {
       c.fillStyle = RED
-      c.font = 'bold 12px monospace'
+      c.font = 'bold 13px monospace'
       c.textAlign = 'center'
       c.fillText('MSL', P.cx, 34)
       c.textAlign = 'left'
@@ -174,7 +190,7 @@ export class GlassHUD {
 
     // ── Selected weapon (bottom centre) ────────────────────────────────────
     c.fillStyle = GREEN
-    c.font = '12px monospace'
+    c.font = 'bold 13px monospace'
     c.textAlign = 'center'
     c.fillText(this.weaponLabel(player), P.cx, HUD_H - 8)
     c.textAlign = 'left'
@@ -256,11 +272,11 @@ export class GlassHUD {
       c.globalAlpha = 1
     }
 
-    c.font = '10px monospace'
+    c.font = 'bold 12px monospace'
     c.textAlign = 'left'
     c.fillText(`${Math.round(lead.slantRangeM)}`, x + 13, y - 6)
     if (lead.tier === 'PK' && (Math.floor(performance.now() / 125) & 1) === 0) {
-      c.font = 'bold 12px monospace'
+      c.font = 'bold 13px monospace'
       c.textAlign = 'center'
       c.fillText('SHOOT', x, y - 16)
     }
@@ -292,7 +308,7 @@ export class GlassHUD {
       c.moveTo(P.cx + Math.cos(e.angleRad) * 20, P.cy + Math.sin(e.angleRad) * 20)
       c.lineTo(e.x - Math.cos(e.angleRad) * 8, e.y - Math.sin(e.angleRad) * 8)
       c.stroke()
-      c.font = '10px monospace'
+      c.font = 'bold 12px monospace'
       c.fillText(`${(k.rangeM / 1852).toFixed(0)}NM`, e.x - 14, e.y + (Math.sin(e.angleRad) > 0 ? 16 : -8))
       c.restore()
       return
@@ -331,7 +347,7 @@ export class GlassHUD {
       `A${formatAspect(k)}`,
       `${dAltK >= 0 ? '+' : ''}${dAltK.toFixed(1)}K`,
     ]
-    c.font = '10px monospace'
+    c.font = 'bold 12px monospace'
     c.fillStyle = GREEN
     c.textAlign = 'left'
     let ly = sy - 14
@@ -341,7 +357,7 @@ export class GlassHUD {
     if (cue !== 'NONE') {
       const spec = CUE_STYLE[cue]
       if (!spec.flash || (Math.floor(performance.now() / 125) & 1) === 0) {
-        c.font = 'bold 12px monospace'
+        c.font = 'bold 13px monospace'
         c.fillStyle = spec.color
         c.textAlign = 'center'
         c.fillText(spec.text, sx, sy + b + 14)
@@ -358,9 +374,10 @@ export class GlassHUD {
     const lar = computeLARInfo(spec, player.state, target.state)
     if (!lar) return
 
-    const x = HUD_W - 92
-    const y0 = this.proj.cy - 46
-    const h = 92
+    // Inboard of the altitude box, which it used to print over.
+    const x = HUD_W - 112
+    const y0 = this.proj.cy - 40
+    const h = 80
     const rTop = lar.rMaxM * 1.05
     const yFor = (r: number) => y0 + h - THREE.MathUtils.clamp(r / rTop, 0, 1) * h
 
@@ -382,7 +399,7 @@ export class GlassHUD {
     c.closePath(); c.fill()
     const loftDeg = recommendedLoftDeg(spec, lar.rangeM, lar.rMaxM)
     if (loftDeg > 0) {
-      c.font = '10px monospace'
+      c.font = 'bold 12px monospace'
       c.textAlign = 'center'
       c.fillStyle = GREEN
       c.fillText(`LOFT ${loftDeg}`, x, y0 + h + 12)

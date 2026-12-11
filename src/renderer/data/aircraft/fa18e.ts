@@ -46,7 +46,7 @@ export const FA18E: AircraftSpec = {
   heatSignatureBaseKW: 48,
   rcsTableM2: [1.1, 2.0, 3.9, 2.4, 1.0, 2.4, 3.9, 2.0],
   pilotEyePointM: [3.8, 0, -1.3],
-  cockpitFovDeg: 78,
+  cockpitFovDeg: 64,
   cmdsFlareCount: 60,
   cmdsChaffCount: 120,
 }

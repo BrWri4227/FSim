@@ -188,7 +188,7 @@ export class DetailedCockpit extends THREE.Group {
   private createRudderPedals():void { for(const side of [-1,1]){this.box("RudderPedalArm",new THREE.Vector3(.045,.045,.48),new THREE.Vector3(side*.22,.23,-.75),this.materials.metal,new THREE.Euler(-.2,0,0));this.box("RudderPedal",new THREE.Vector3(.24,.08,.17),new THREE.Vector3(side*.22,.33,-1),this.materials.metal,new THREE.Euler(-.38,0,0));} }
   /**
    * HUD frame: base on the glareshield and two posts with a top bar framing
-   * the combiner. Kept entirely below the pilot's sight line (sim eye y≈1.45)
+   * the combiner. Kept entirely below the pilot's sight line (sim eye y≈1.55, level with the combiner centre)
    * except the thin posts, so the forward view through the HUD is clear.
    */
   private createHUD():void {

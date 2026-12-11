@@ -11,12 +11,12 @@ export function drawThrottleBar(
   const abActive = throttle >= abThreshold
 
   // THR label
-  ctx.font = '10px monospace'
-  ctx.fillStyle = '#226644'
-  ctx.fillText('THR', x - 1, y - 4)
+  ctx.font = 'bold 11px monospace'
+  ctx.fillStyle = '#5fe08a'
+  ctx.fillText('THR', x - 1, y - 7)
 
   // Background outline
-  ctx.strokeStyle = '#226644'
+  ctx.strokeStyle = '#3aa866'
   ctx.lineWidth = 1
   ctx.strokeRect(x, y, barW, barH)
 
@@ -51,7 +51,7 @@ export function drawThrottleBar(
   ctx.setLineDash([])
 
   // AB label below bar
-  ctx.font = abActive ? 'bold 10px monospace' : '10px monospace'
-  ctx.fillStyle = abActive ? '#ffaa00' : '#226644'
+  ctx.font = 'bold 11px monospace'
+  ctx.fillStyle = abActive ? '#ffaa00' : '#5fe08a'
   ctx.fillText('AB', x + 1, y + barH + 12)
 }

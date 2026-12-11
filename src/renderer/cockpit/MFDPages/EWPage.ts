@@ -20,7 +20,8 @@ export function drawEWPage(
   ctx.fillText('EW / RWR', 4, 14)
 
   // Shared HUD threat ring — nose/tail ref, lethality radius, priority highlight.
-  drawThreatDisplay(ctx, w / 2, h / 2 + 8, rwr, timeSec, rwrDisplayState)
+  // Fill the page: at the HUD default radius the ring used under half the screen.
+  drawThreatDisplay(ctx, w / 2, h / 2 + 6, rwr, timeSec, rwrDisplayState, Math.min(w, h) / 2 - 34)
 
   // CMDS status
   ctx.fillStyle = '#ff4444'
