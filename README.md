@@ -65,6 +65,10 @@ Produces `release/FSim-x.x.x.dmg` and `release/FSim-x.x.x-mac.zip`.
 > xattr -cr /Applications/FSim.app
 > ```
 
+> **Sharing builds with friends:** installers are unsigned. On Windows,
+> SmartScreen shows "Windows protected your PC" — click **More info → Run
+> anyway**. On macOS, see the Gatekeeper note above.
+
 ### Windows — NSIS installer (x64)
 
 ```bash
@@ -96,6 +100,9 @@ main menu.
 3. On **macOS**, allow *"FSim would like to accept incoming network connections"*.
 
 ### Joining
+
+**On the same network**, the host's session appears under **ON YOUR NETWORK**
+within a second or two — click **JOIN**. Otherwise:
 
 1. Type the host's address in the join field and click **JOIN**. The field takes
    a bare IP, `host:port`, or a full `ws://` / `wss://` URL.
@@ -129,7 +136,20 @@ for the systemd template unit, TLS with a reverse proxy, and
 
 ### Notes
 
-- On a LAN, all players must be on the same subnet.
+- **Everyone must run the same build.** A session locks to the build of the
+  first player in it; anyone on a different one is told which build to install.
+  Share one installer (or one commit) with the group.
+- **If a join times out**, on the host's PC: allow FSim through Windows Firewall,
+  and make sure the network is set to *Private*, not *Public*
+  (Settings → Network & internet → Wi-Fi/Ethernet → Network profile type).
+- **Closing FSim on the host ends the session for everyone.** For long
+  sessions, run a dedicated server instead (below).
+- **Scenarios:** *Dogfight* and *Free Flight* are team versus — the two sides
+  start 30 km apart. *Head-On BVR* and *CAP with Wingman* are co-op against the
+  host's AI, with a new wave once the last is down. Runway and strike missions
+  are single-player only.
+- On a LAN, all players must be on the same subnet. Discovery uses UDP port
+  45453; if it is blocked, joining by address still works.
 - If the displayed IP looks wrong (VPN active, multiple adapters), enter the
   correct one manually in the join field.
 - Mac and Windows players can play together — the protocol is cross-platform.

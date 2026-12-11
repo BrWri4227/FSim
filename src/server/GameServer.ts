@@ -725,7 +725,7 @@ export function createGameServer(opts: GameServerOptions): Promise<GameServer> {
             clearInterval(heartbeat)
             clearTimeLimit()
             for (const peer of peers.values()) {
-              try { peer.socket.close() } catch { /* noop */ }
+              try { peer.socket.close(1001, 'The host ended the session.') } catch { /* noop */ }
             }
             peers.clear()
             wss.close(() => res())

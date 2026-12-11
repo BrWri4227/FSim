@@ -210,7 +210,7 @@ export class MultiplayerLobbyScreen {
     })
     this.statusTone = 'ok'
     this.statusMessage = mode === 'host'
-      ? `Hosting at ${this.hostLanIp}:${this.port}`
+      ? `Hosting at ${this.hostLanIp}:${this.port} — the session runs on this PC, so closing FSim ends it for everyone`
       : `Joined ${this.joinHost}:${this.port}`
   }
 

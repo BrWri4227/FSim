@@ -10,6 +10,16 @@ import { quantizePlayerState, missileSetKey } from '../../shared/network/seriali
 import { APP_BUILD } from '../buildInfo'
 
 const CONNECT_TIMEOUT_MS = 8000
+
+/**
+ * What to check when a join gets no answer. Nearly always one of these on a
+ * home network, and the player cannot tell which from a timeout alone.
+ */
+export const UNREACHABLE_HINT =
+  'Check the address and port match what the host sees. On the host\'s PC, Windows ' +
+  'Firewall must allow FSim — and if their network is set to "Public", switch it to ' +
+  '"Private" (Settings → Network → Wi-Fi/Ethernet). Guest Wi-Fi and "AP isolation" ' +
+  'also block players from reaching each other.'
 /** App-level latency probe cadence. Cheap: two tiny frames a second. */
 const PING_INTERVAL_MS = 1000
 /** Smoothing on the RTT readout, so the HUD number does not flicker. */
@@ -181,7 +191,7 @@ export class MultiplayerClient {
       const timer = setTimeout(() => {
         settle(() => {
           ws.close()
-          reject(new Error(`Connection to ${url} timed out after ${CONNECT_TIMEOUT_MS} ms`))
+          reject(new Error(`No answer from ${url} after ${CONNECT_TIMEOUT_MS / 1000} s. ${UNREACHABLE_HINT}`))
         })
       }, CONNECT_TIMEOUT_MS)
 
@@ -190,7 +200,7 @@ export class MultiplayerClient {
         this.send({ type: 'join', profile: this.profile, password, protocolVersion: PROTOCOL_VERSION, build: APP_BUILD })
       }
       const onError = (): void => {
-        settle(() => reject(new Error(`Could not reach a session at ${url}.`)))
+        settle(() => reject(new Error(`Could not reach a session at ${url}. ${UNREACHABLE_HINT}`)))
       }
       // A close before the welcome means the join was refused. If the server
       // said why, `onHandshakeMessage` has already settled with that reason.
