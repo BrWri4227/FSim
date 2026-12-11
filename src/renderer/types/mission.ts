@@ -52,6 +52,14 @@ export interface ScenarioGroundSpawn {
 export type WinCondition = 'primary_objectives_complete' | 'all_enemies_destroyed'
 export type LoseCondition = 'player_killed' | 'player_ejected' | 'time_limit'
 
+/**
+ * How a scenario plays in a LAN session.
+ * - `versus`: players against each other (team or free-for-all), no AI.
+ * - `coop`: everyone on one side against the host's replicated AI.
+ * - `none`: single-player only — hidden from the multiplayer lobby.
+ */
+export type ScenarioMultiplayerKind = 'versus' | 'coop' | 'none'
+
 export interface ScenarioDescriptor {
   id: string
   name: string
@@ -74,6 +82,8 @@ export interface ScenarioDescriptor {
   timeOfDay?: TimeOfDayPreset
   /** Default weather preset; the player can override on the Loadout screen. */
   weather?: WeatherPreset
+  /** See [ScenarioMultiplayerKind]. */
+  multiplayer: ScenarioMultiplayerKind
 }
 
 export interface FlightResult {

@@ -318,6 +318,45 @@ describe('GameServer', () => {
     expect((await nextMessageOfType(future, 'join-rejected'))['reason']).toBe('version')
   })
 
+  it('pins the session to the first build and refuses another', async () => {
+    const srv = await startServer()
+
+    const first = await connect(srv.port)
+    first.send(JSON.stringify(joinMsg(PROFILE, { build: '0.2.0+aaaaaaa' })))
+    await nextMessageOfType(first, 'welcome')
+
+    const other = await connect(srv.port)
+    other.send(JSON.stringify(joinMsg(PROFILE, { build: '0.2.0+bbbbbbb' })))
+    const rejected = await nextMessageOfType(other, 'join-rejected')
+    expect(rejected['reason']).toBe('build')
+    expect(rejected['sessionBuild']).toBe('0.2.0+aaaaaaa')
+    expect(await new Promise<number>(resolve => other.once('close', resolve))).toBe(4005)
+
+    const same = await connect(srv.port)
+    same.send(JSON.stringify(joinMsg(PROFILE, { build: '0.2.0+aaaaaaa' })))
+    await nextMessageOfType(same, 'welcome')
+    // A build that cannot name itself (tests, browser-only renderer) is let in.
+    const dev = await connect(srv.port)
+    dev.send(JSON.stringify(joinMsg(PROFILE)))
+    await nextMessageOfType(dev, 'welcome')
+
+    first.close(); same.close(); dev.close()
+  })
+
+  it('unpins the build once the session empties', async () => {
+    const srv = await startServer()
+    const first = await connect(srv.port)
+    first.send(JSON.stringify(joinMsg(PROFILE, { build: 'old' })))
+    await nextMessageOfType(first, 'welcome')
+    first.close()
+    await new Promise(r => setTimeout(r, 100))
+
+    const next = await connect(srv.port)
+    next.send(JSON.stringify(joinMsg(PROFILE, { build: 'new' })))
+    await nextMessageOfType(next, 'welcome')
+    next.close()
+  })
+
   it('closes a socket that connects and never joins', async () => {
     const srv = await startServer({ handshakeTimeoutMs: 150 })
     const idle = await connect(srv.port)

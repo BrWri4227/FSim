@@ -15,7 +15,7 @@ import { deriveAircraftIdentity } from '../data/aircraft/identity'
 import { LOADOUT_PRESETS, buildPreset, summariseStores, type LoadoutPreset } from '../data/hardpoints/presets'
 import { loadSettings, saveSettings, MAX_SAVED_SERVERS, type SavedServer } from '../persistence'
 import { MAX_CALLSIGN_LENGTH, sanitizeCallsign } from '../../shared/network/validation'
-import { DOGFIGHT, SCENARIO_CATALOG, getScenarioById } from '../mission/scenarios'
+import { MULTIPLAYER_SCENARIOS, getMultiplayerScenario } from '../mission/scenarios'
 
 export interface LobbyLaunchArgs {
   spec: AircraftSpec
@@ -704,7 +704,14 @@ export class MultiplayerLobbyScreen {
     teamLbl.textContent = 'Side'
     teamLbl.style.cssText = 'font-size:11px;color:#88bb88;min-width:70px'
     teamRow.appendChild(teamLbl)
-    for (const team of TEAMS) {
+    const coopTeam = this.coopTeam(client)
+    if (coopTeam && !client.isHost()) {
+      const lockNote = document.createElement('span')
+      lockNote.textContent = `CO-OP — you fly ${coopTeam} with the host`
+      lockNote.style.cssText = `font-size:11px;color:${TEAM_ACCENT[coopTeam]}`
+      teamRow.appendChild(lockNote)
+    }
+    for (const team of coopTeam && !client.isHost() ? [] : TEAMS) {
       const active = this.team === team
       teamRow.appendChild(this.toggleButton(team, active, TEAM_ACCENT[team], () => {
         this.team = team
@@ -801,7 +808,7 @@ export class MultiplayerLobbyScreen {
     grid.style.cssText =
       'display:grid;grid-template-columns:repeat(auto-fill,minmax(min(180px,100%),1fr));gap:6px'
     const current = this.selectedScenario(client)
-    for (const scenario of SCENARIO_CATALOG) {
+    for (const scenario of MULTIPLAYER_SCENARIOS) {
       const active = scenario.id === current.id
       const card = document.createElement('div')
       card.style.cssText =
@@ -809,7 +816,8 @@ export class MultiplayerLobbyScreen {
         `background:${active ? '#0f2a1a' : '#0a150a'};` +
         `cursor:${isHost ? 'pointer' : 'default'};${isHost ? '' : 'opacity:0.55'}`
       card.innerHTML =
-        `<div style="font-size:11px;color:${active ? '#00ff88' : '#cceecc'}">${scenario.name}</div>` +
+        `<div style="font-size:11px;color:${active ? '#00ff88' : '#cceecc'}">${scenario.name}` +
+        `<span style="font-size:9px;color:#66886e;margin-left:6px">${scenario.multiplayer === 'coop' ? 'CO-OP' : 'VERSUS'}</span></div>` +
         `<div style="font-size:9px;color:#66886e;margin-top:2px">${scenario.briefing ?? ''}</div>`
       if (isHost) {
         card.onclick = () => {
@@ -822,9 +830,12 @@ export class MultiplayerLobbyScreen {
     box.appendChild(grid)
 
     const note = document.createElement('div')
-    note.textContent = isHost
+    const coopNote = current.multiplayer === 'coop'
+      ? ' Co-op: everyone flies on the host\'s side, and a new wave arrives when the last is down.'
+      : ''
+    note.textContent = (isHost
       ? 'You run the AI for everyone. Time of day and weather come from the scenario.'
-      : `Flying ${current.name}, chosen by the host.`
+      : `Flying ${current.name}, chosen by the host.`) + coopNote
     note.style.cssText = 'font-size:10px;color:#446644;margin-top:6px'
     box.appendChild(note)
 
@@ -836,8 +847,17 @@ export class MultiplayerLobbyScreen {
    * Falls back to Dogfight, which is what a session used to be locked to.
    */
   private selectedScenario(client: MultiplayerClient): ScenarioDescriptor {
-    const id = client.getMatchConfig().scenarioId
-    return (id ? getScenarioById(id) : null) ?? DOGFIGHT
+    return getMultiplayerScenario(client.getMatchConfig().scenarioId)
+  }
+
+  /**
+   * The side a co-op session fights on: the host's, because the host's AI
+   * fights the other one. Null outside co-op, or before a host is known.
+   */
+  private coopTeam(client: MultiplayerClient): Team | null {
+    if (this.selectedScenario(client).multiplayer !== 'coop') return null
+    const host = this.rosterRows(client).find(r => r.isHost)
+    return host ? host.team : null
   }
 
   private launchPanel(client: MultiplayerClient): HTMLDivElement {
@@ -881,6 +901,13 @@ export class MultiplayerLobbyScreen {
       'color:#00ff88;border:2px solid #00ff88;cursor:pointer;letter-spacing:3px;margin-top:12px;display:block'
     launch.onclick = () => {
       const scenario = this.selectedScenario(client)
+      // Co-op: join the host's side, or the host's bandits ignore this pilot
+      // and the server refuses this pilot's hits on them as friendly fire.
+      const coopTeam = this.coopTeam(client)
+      if (coopTeam && coopTeam !== this.team) {
+        this.team = coopTeam
+        client.updateProfile({ team: coopTeam })
+      }
       saveSettings({
         lastAircraftId: this.spec.id,
         lastScenarioId: scenario.id,

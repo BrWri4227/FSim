@@ -192,8 +192,12 @@ describe('describeClose', () => {
 
 describe('describeJoinRejection', () => {
   it('gives every reason a distinct, actionable line', () => {
-    const messages = (['full', 'bad-password', 'version'] as const).map(describeJoinRejection)
-    expect(new Set(messages).size).toBe(3)
+    const messages = (['full', 'bad-password', 'version', 'build'] as const).map(r => describeJoinRejection(r))
+    expect(new Set(messages).size).toBe(4)
     for (const m of messages) expect(m.length).toBeGreaterThan(10)
+  })
+
+  it('names the session build on a build mismatch', () => {
+    expect(describeJoinRejection('build', '0.2.0+abc1234')).toContain('0.2.0+abc1234')
   })
 })

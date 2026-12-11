@@ -17,6 +17,8 @@ import {
   DEFAULT_MATCH_CONFIG,
   DEFAULT_TEAM,
   PROTOCOL_VERSION,
+  UNKNOWN_BUILD,
+  buildsCompatible,
   emptyTeamScores,
   lobbyMatchState,
 } from '../shared/network/MultiplayerTypes'
@@ -66,6 +68,12 @@ export interface GameServerOptions {
    */
   password?: string
   /**
+   * Pin the session to one game build. Unset (the usual case), the session
+   * pins itself to whichever build joins first, and unpins when it empties —
+   * so a dedicated server never needs redeploying when the clients update.
+   */
+  build?: string
+  /**
    * How long an unjoined socket may sit in the foyer. Default 10 s. Bounds the
    * cost of sockets that connect and then say nothing.
    */
@@ -112,6 +120,9 @@ export function createGameServer(opts: GameServerOptions): Promise<GameServer> {
   const serverDescription = opts.description ?? null
   const serverPassword = opts.password && opts.password.length > 0 ? opts.password : null
   const emit = opts.onEvent ?? ((): void => {})
+  const fixedBuild = opts.build && opts.build !== UNKNOWN_BUILD ? opts.build : null
+  /** The build everyone in the session runs. See [buildsCompatible]. */
+  let sessionBuild: string | null = fixedBuild
 
   /**
    * Ceiling on sockets that have connected but not yet joined. Probes live
@@ -290,6 +301,7 @@ export function createGameServer(opts: GameServerOptions): Promise<GameServer> {
       maxPlayers: maxPeers,
       requiresPassword: serverPassword !== null,
       protocolVersion: PROTOCOL_VERSION,
+      build: sessionBuild,
       match,
       config: matchConfig,
     }
@@ -341,9 +353,13 @@ export function createGameServer(opts: GameServerOptions): Promise<GameServer> {
     }
 
     /** Refuse the join, say why, and close. */
-    const rejectJoin = (reason: JoinRejectionReason, code: number, note: string): void => {
+    const rejectJoin = (
+      reason: JoinRejectionReason, code: number, note: string, sessionBuildId?: string,
+    ): void => {
       emit(`Refused ${peerId}: ${note}`)
-      send(socket, { type: 'join-rejected', reason })
+      send(socket, sessionBuildId === undefined
+        ? { type: 'join-rejected', reason }
+        : { type: 'join-rejected', reason, sessionBuild: sessionBuildId })
       // Let the frame reach the client before the close does.
       setTimeout(() => {
         try { socket.close(code, reason) } catch { /* already closing */ }
@@ -399,6 +415,15 @@ export function createGameServer(opts: GameServerOptions): Promise<GameServer> {
           return
         }
 
+        const rawBuild = msg['build']
+        const claimedBuild = typeof rawBuild === 'string' && rawBuild.length > 0 && rawBuild.length <= 64
+          ? rawBuild
+          : UNKNOWN_BUILD
+        if (sessionBuild !== null && !buildsCompatible(sessionBuild, claimedBuild)) {
+          rejectJoin('build', 4005, `build ${claimedBuild} != session ${sessionBuild}`, sessionBuild)
+          return
+        }
+
         if (serverPassword !== null && msg['password'] !== serverPassword) {
           rejectJoin('bad-password', 4003, 'wrong password')
           return
@@ -414,6 +439,7 @@ export function createGameServer(opts: GameServerOptions): Promise<GameServer> {
         // Sanitize here rather than trusting the sender: the callsign is
         // rendered as text on every other client.
         peer.profile = sanitizeProfile(msg['profile'])
+        if (sessionBuild === null && claimedBuild !== UNKNOWN_BUILD) sessionBuild = claimedBuild
         const who = peer.profile.callsign ?? peerId
         emit(`Player ${who} joined (${peer.profile.aircraftId.toUpperCase()})`)
         send(socket, {
@@ -647,6 +673,8 @@ export function createGameServer(opts: GameServerOptions): Promise<GameServer> {
       if (leaving?.profile) {
         emit(`Player ${peerId} disconnected`)
         broadcast({ type: 'peer-leave', playerId: peerId })
+        // Empty again: the next build to arrive gets to pin it.
+        if (playerCount() === 0) sessionBuild = fixedBuild
       } else {
         emit(`Socket ${peerId} disconnected before join`)
       }

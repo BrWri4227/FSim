@@ -149,6 +149,35 @@ export function spawnScenario(
     entityManager.spawnWingman(spec, [], spawnPos, [...vel] as Vec3)
   }
 
+  spawnEnemies(scenario, entityManager, ps, vel)
+
+  for (const gt of scenario.groundTargets) {
+    const spec = GROUND_TARGET_SPECS[gt.targetId]
+    if (!spec) continue
+    const spawnPos = offsetToWorld(ps, basis, { ...gt.offsetM, up: 0 })
+    const headingDeg = gt.headingDeg ?? Math.atan2(basis.uE, basis.uN) * RAD2DEG
+    entityManager.spawnGroundTarget(spec, spawnPos, headingDeg)
+  }
+
+  return {
+    enemies: scenario.enemies.length,
+    groundTargets: scenario.groundTargets.length,
+  }
+}
+
+/**
+ * The scenario's hostile aircraft only, placed relative to `origin` and its
+ * direction of travel. Used for the opening spawn and for each fresh wave a
+ * co-op session sends once the last one is down.
+ */
+export function spawnEnemies(
+  scenario: ScenarioDescriptor,
+  entityManager: EntityManager,
+  origin: readonly [number, number, number],
+  originVel: readonly [number, number, number],
+): void {
+  const ps = origin
+  const basis = horizontalBasis(originVel as Vec3)
   for (const enemy of scenario.enemies) {
     const spec = getAircraftById(enemy.aircraftId)
     if (!spec) continue
@@ -162,18 +191,5 @@ export function spawnScenario(
       spawnVel = [basis.uN * speed, basis.uE * speed, 0]
     }
     entityManager.spawnEnemy(spec, DEFAULT_IR_STORES, enemy.behavior, spawnPos, spawnVel)
-  }
-
-  for (const gt of scenario.groundTargets) {
-    const spec = GROUND_TARGET_SPECS[gt.targetId]
-    if (!spec) continue
-    const spawnPos = offsetToWorld(ps, basis, { ...gt.offsetM, up: 0 })
-    const headingDeg = gt.headingDeg ?? Math.atan2(basis.uE, basis.uN) * RAD2DEG
-    entityManager.spawnGroundTarget(spec, spawnPos, headingDeg)
-  }
-
-  return {
-    enemies: scenario.enemies.length,
-    groundTargets: scenario.groundTargets.length,
   }
 }

@@ -23,7 +23,26 @@ export const MAX_SESSION_PORT = 65535
  * understand, and says so, rather than accepting the join and letting the
  * player fly in a session where nothing lines up.
  */
-export const PROTOCOL_VERSION = 1
+export const PROTOCOL_VERSION = 2
+
+/**
+ * What a build calls itself when it cannot tell: vitest, the standalone
+ * browser renderer, a head-less server started without one. Matches anything,
+ * because there is nothing real to compare.
+ */
+export const UNKNOWN_BUILD = 'dev'
+
+/**
+ * Whether two builds may share a session.
+ *
+ * The protocol version only says the *wire* lines up. Physics, damage and
+ * missile tuning change several times a day, and two friends on builds a day
+ * apart would fly measurably different jets and disagree about who hit whom
+ * without anything on screen saying why. So a session is pinned to one build.
+ */
+export function buildsCompatible(a: string, b: string): boolean {
+  return a === UNKNOWN_BUILD || b === UNKNOWN_BUILD || a === b
+}
 
 export function isValidSessionPort(value: unknown): value is number {
   return (
@@ -78,6 +97,11 @@ export interface ServerInfo {
   /** Whether a password is needed to join. The password itself is never sent. */
   requiresPassword: boolean
   protocolVersion: number
+  /**
+   * The game build this session is pinned to, or null while nobody is in it.
+   * Optional so a probe of an older server still parses.
+   */
+  build?: string | null
   match: MatchState
   config: MatchConfig
 }
@@ -110,7 +134,7 @@ export interface NetAIEntity {
 export const MAX_NET_AI_ENTITIES = 32
 
 /** Why a join was refused. Each maps to a specific line in the lobby. */
-export type JoinRejectionReason = 'full' | 'bad-password' | 'version'
+export type JoinRejectionReason = 'full' | 'bad-password' | 'version' | 'build'
 
 export interface NetPlayerProfile {
   aircraftId: string
@@ -283,6 +307,8 @@ export type ClientMessage =
       password?: string
       /** Absent from builds predating the check; the server treats that as unknown. */
       protocolVersion?: number
+      /** Game build id (version + commit). See [buildsCompatible]. */
+      build?: string
     }
   | { type: 'profile-update'; profile: NetPlayerProfile }
   | { type: 'state'; state: NetPlayerState }
@@ -326,7 +352,12 @@ export type ServerMessage =
    * before the close, so the client can say something specific rather than
    * reporting a generic timeout.
    */
-  | { type: 'join-rejected'; reason: JoinRejectionReason }
+  | {
+      type: 'join-rejected'
+      reason: JoinRejectionReason
+      /** For `build`: the build the session is pinned to, so the lobby can name it. */
+      sessionBuild?: string
+    }
   | {
       type: 'welcome'
       playerId: string

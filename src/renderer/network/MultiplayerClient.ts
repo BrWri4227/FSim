@@ -1,4 +1,5 @@
 import type { MultiplayerConfig, NetPlayerProfile, NetPlayerState, ServerMessage, ClientMessage, HitEvent, NetScore, MatchConfig, MatchState, JoinRejectionReason, NetAIEntity } from './MultiplayerTypes'
+
 import { DEFAULT_MATCH_CONFIG, PROTOCOL_VERSION, lobbyMatchState } from './MultiplayerTypes'
 
 /** The server's `death` broadcast, as handed to the session. */
@@ -6,6 +7,7 @@ export type DeathEvent = Extract<ServerMessage, { type: 'death' }>
 /** The server's `ai-death` broadcast, as handed to the session. */
 export type AIDeathEvent = Extract<ServerMessage, { type: 'ai-death' }>
 import { quantizePlayerState, missileSetKey } from '../../shared/network/serialization'
+import { APP_BUILD } from '../buildInfo'
 
 const CONNECT_TIMEOUT_MS = 8000
 /** App-level latency probe cadence. Cheap: two tiny frames a second. */
@@ -27,8 +29,8 @@ const CM_RESYNC_INTERVAL_SEC = 0.5
  * `bad-password` by showing the password box, instead of string-matching.
  */
 export class JoinRejectedError extends Error {
-  constructor(readonly reason: JoinRejectionReason) {
-    super(describeJoinRejection(reason))
+  constructor(readonly reason: JoinRejectionReason, readonly sessionBuild?: string) {
+    super(describeJoinRejection(reason, sessionBuild))
     this.name = 'JoinRejectedError'
   }
 }
@@ -60,13 +62,14 @@ export function describeClose(code: number, reason: string): string {
     case 1013: return 'That session is full.'
     case 4003: return 'Wrong password for that session.'
     case 4004: return 'This build does not match the server.'
+    case 4005: return 'Your game build does not match the rest of the session.'
     case 1006:
     default:
       return 'Lost contact with the session. It may have stopped, or the network dropped.'
   }
 }
 
-export function describeJoinRejection(reason: JoinRejectionReason): string {
+export function describeJoinRejection(reason: JoinRejectionReason, sessionBuild?: string): string {
   switch (reason) {
     case 'full':
       return 'That session is full. Try again once someone leaves.'
@@ -74,6 +77,9 @@ export function describeJoinRejection(reason: JoinRejectionReason): string {
       return 'Wrong password for that session.'
     case 'version':
       return 'This build does not match the server. Update the game, or update the server.'
+    case 'build':
+      return `Everyone in that session is on a different build (${sessionBuild ?? 'unknown'}; ` +
+        `you have ${APP_BUILD}). Install the same version as the host, then join again.`
   }
 }
 
@@ -177,7 +183,7 @@ export class MultiplayerClient {
 
       const onOpen = (): void => {
         this.connected = true
-        this.send({ type: 'join', profile: this.profile, password, protocolVersion: PROTOCOL_VERSION })
+        this.send({ type: 'join', profile: this.profile, password, protocolVersion: PROTOCOL_VERSION, build: APP_BUILD })
       }
       const onError = (): void => {
         settle(() => reject(new Error(`Could not reach a session at ${url}.`)))
@@ -201,8 +207,8 @@ export class MultiplayerClient {
         }
         if (msg?.type === 'welcome') settle(resolve)
         else if (msg?.type === 'join-rejected') {
-          const reason = msg.reason
-          settle(() => reject(new JoinRejectedError(reason)))
+          const { reason, sessionBuild } = msg
+          settle(() => reject(new JoinRejectedError(reason, sessionBuild)))
         }
       }
 
