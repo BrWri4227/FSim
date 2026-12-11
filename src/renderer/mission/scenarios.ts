@@ -221,13 +221,12 @@ export const STRIKE_PACKAGE: ScenarioDescriptor = {
 export const DOGFIGHT: ScenarioDescriptor = {
   id: 'dogfight',
   name: 'Dogfight (Multiplayer)',
-  description: 'Players only — team deathmatch or free-for-all, no AI.',
+  description: 'Players only — team against team, no AI.',
   briefing:
-    'Every contact is a real player — no AI bandits and no objectives. In team ' +
-    'deathmatch the two sides start 30 km apart facing each other; in free-for-all ' +
-    'everyone starts on a ring facing the middle. You respawn a few seconds after ' +
-    'being shot down, and the match ends on the score or time limit. Hold N for ' +
-    'the scoreboard.',
+    'Team against team — every contact is a real player, no AI bandits and no ' +
+    'objectives. The two sides start 30 km apart, facing each other. You respawn ' +
+    'on your own side a few seconds after being shot down, and the match ends on ' +
+    'the score or time limit. Hold N for the scoreboard.',
   playerSpawn: {
     positionNED: [0, 0, -5000],
     velocityNED: [250, 0, 0],
