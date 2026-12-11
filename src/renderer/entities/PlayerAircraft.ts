@@ -21,7 +21,7 @@ import type { RWRState } from '../types/radar'
 import type { HMSState } from '../types/ir'
 import { defaultDamageState, type DamageZone } from '../types/damage'
 import { getMissileSpec, getStoreDragPenalty, LAUNCHER_DATALINK_MISSILES } from '../data/weapons/catalog'
-import { quatRotateVec, clamp } from '../utils/MathUtils'
+import { quatRotateVec } from '../utils/MathUtils'
 
 export class PlayerAircraft extends Aircraft {
 

@@ -21,6 +21,8 @@ const MAX_INBOUND_DEATHS = 64
 const STATE_SEND_INTERVAL_SEC = 1 / 20
 /** Full countermeasure re-sync cadence while flares/chaff are active (they age locally between). */
 const CM_RESYNC_INTERVAL_SEC = 0.5
+/** Stores re-sync cadence, so a peer who joins mid-flight sees them within this. */
+const STORES_RESYNC_INTERVAL_SEC = 2
 
 /**
  * A join the server refused, with the reason it gave.
@@ -138,6 +140,8 @@ export class MultiplayerClient {
   private lastSentRadarMode: string | null = null
   private lastSentMissileKey = ''
   private lastCmSignature = '0:0'
+  private lastSentStoresKey: string | null = null
+  private storesSendAccumSec = 0
 
   constructor(profile: NetPlayerProfile) {
     this.profile = profile
@@ -500,7 +504,20 @@ export class MultiplayerClient {
     const cmActive = !!cm && (cm.flares.length > 0 || cm.chaffClouds.length > 0)
     const includeCm = critical || cmChanged || (cmActive && this.cmSendAccumSec >= CM_RESYNC_INTERVAL_SEC)
 
-    const outbound: NetPlayerState = includeCm ? state : { ...state, countermeasures: null }
+    // Stores change only on a shot or a jettison: send them then, and on a
+    // slow re-sync for anyone who joined since.
+    this.storesSendAccumSec += this.stateSendAccumSec
+    const storesKey = state.stores ? state.stores.map(t => t.join(':')).join('|') : ''
+    const includeStores = state.stores !== undefined &&
+      (storesKey !== this.lastSentStoresKey || this.storesSendAccumSec >= STORES_RESYNC_INTERVAL_SEC)
+
+    const outbound: NetPlayerState = includeCm ? { ...state } : { ...state, countermeasures: null }
+    if (includeStores) {
+      this.lastSentStoresKey = storesKey
+      this.storesSendAccumSec = 0
+    } else {
+      delete outbound.stores
+    }
 
     this.stateSendAccumSec = 0
     this.lastSentRadarMode = state.radar.mode

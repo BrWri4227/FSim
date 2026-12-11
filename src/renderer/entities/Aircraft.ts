@@ -193,6 +193,17 @@ export class Aircraft {
     this.jettisoned = new JettisonedStores(scene)
   }
 
+  /**
+   * Swap the whole loadout and its rail meshes. Used for peers, whose stores
+   * arrive over the network after the aircraft already exists.
+   */
+  protected replaceStores(stores: LoadedStore[]): void {
+    for (const mesh of this.storeMeshes.values()) this.mesh.remove(mesh)
+    this.storeMeshes.clear()
+    this.state.loadedStores = stores
+    this.attachStoreMeshes(stores)
+  }
+
   private attachStoreMeshes(stores: LoadedStore[]): void {
     for (const store of stores) {
       if (store.category === 'EMPTY') continue

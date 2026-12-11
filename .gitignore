@@ -35,3 +35,6 @@ desktop.ini
 *.ogg
 !src/renderer/public/sounds/
 !src/renderer/public/sounds/**
+
+# Editor debug logs
+.cursor/*.log

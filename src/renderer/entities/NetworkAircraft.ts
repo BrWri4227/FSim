@@ -1,6 +1,8 @@
 import * as THREE from 'three'
 import type { AircraftSpec } from '../types/aircraft'
-import type { NetPlayerState, NetRadarState, NetMissileState, Team } from '../network/MultiplayerTypes'
+import type { NetPlayerState, NetRadarState, NetMissileState, NetStore, Team } from '../network/MultiplayerTypes'
+import type { LoadedStore } from '../types/weapons'
+import { isWeaponCategory } from '../data/weapons/netStores'
 import { DEFAULT_TEAM } from '../network/MultiplayerTypes'
 import { cloneNetPlayerState } from '../../shared/network/MultiplayerTypes'
 import { Aircraft } from './Aircraft'
@@ -85,6 +87,22 @@ export class NetworkAircraft extends Aircraft {
     this._explosions = new ExplosionManager(scene)
   }
 
+  private _storesKey = ''
+
+  /** Redraw the rails when what the peer is carrying changes. */
+  private applyNetStores(stores: readonly NetStore[]): void {
+    const key = stores.map(t => t.join(':')).join('|')
+    if (key === this._storesKey) return
+    this._storesKey = key
+    const loaded: LoadedStore[] = []
+    for (const [hardpointId, weaponId, category] of stores) {
+      if (!isWeaponCategory(category) || category === 'EMPTY') continue
+      // Mass and drag are irrelevant here: a peer's jet is not integrated locally.
+      loaded.push({ hardpointId, weaponId, category, massKg: 0, dragPenalty: 0, remainingRounds: 1 })
+    }
+    this.replaceStores(loaded)
+  }
+
   applyNetworkState(net: NetPlayerState): void {
     // The session loop hands us the latest known snapshot every sim tick (~60 Hz)
     // even though new ones only arrive at the send rate (~20 Hz). Ingesting the
@@ -113,6 +131,9 @@ export class NetworkAircraft extends Aircraft {
     this.damage.structuralFailure = net.structuralFailure
     this.state.flaps = net.flaps ?? 0
     this.state.fuelDumping = net.fuelDumping ?? false
+    this.state.gearDown = net.gearDown ?? false
+    this.state.speedBrake = net.speedBrake ?? false
+    if (net.stores !== undefined) this.applyNetStores(net.stores)
     this._netRadarState = net.radar ?? null
     this._netMissiles = net.missiles ?? []
 
@@ -271,7 +292,8 @@ export class NetworkAircraft extends Aircraft {
     return {
       mode: s.mode,
       sttTargetId: s.sttTargetId,
-      tracksPlayer: (id) => s.mode === 'STT' && s.sttTargetId === id,
+      // Same rule as a local radar: any track is a TRACK on the RWR.
+      tracksPlayer: (id) => s.sttTargetId === id || (s.trackIds?.includes(id) ?? false),
     }
   }
 

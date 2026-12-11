@@ -11,13 +11,14 @@ import { PostFXManager, type PostFXQuality } from './postfx/PostFXManager'
 import { AWACS } from './avionics/AWACS'
 import { MultiplayerClient } from './network/MultiplayerClient'
 import type { MultiplayerConfig } from './network/MultiplayerTypes'
-import { DEFAULT_TEAM, opposingTeam } from './network/MultiplayerTypes'
+import { DEFAULT_TEAM, MAX_NET_RADAR_TRACKS, opposingTeam } from './network/MultiplayerTypes'
 import type { NetAIEntity } from './network/MultiplayerTypes'
 import { quantizePlayerState } from '../shared/network/serialization'
 import type { MatchState } from './network/MultiplayerTypes'
 import type { AircraftSpec } from './types/aircraft'
 import type { LoadedStore } from './types/weapons'
 import { getAircraftById } from './data/aircraft/catalog'
+import { netStores } from './data/weapons/netStores'
 import type { FlightResult, MissionOutcome, ScenarioDescriptor } from './types/mission'
 import { MissionTracker } from './mission/MissionTracker'
 import { applyPlayerSpawn, spawnEnemies, spawnScenario } from './mission/ScenarioSpawner'
@@ -72,6 +73,20 @@ export const DEFAULT_FLIGHT_OPTIONS: FlightOptions = {
 export interface LobbyRestoreBundle {
   client: MultiplayerClient
   config: MultiplayerConfig
+}
+
+/** A radar's track ids in wire form: translated to network ids, capped, off when the radar is. */
+function radarTrackIds(
+  tracks: ReadonlyArray<{ entityId: string }>,
+  toNetId: (id: string) => string | null,
+): string[] {
+  const out: string[] = []
+  for (const t of tracks) {
+    const id = toNetId(t.entityId)
+    if (id && !out.includes(id)) out.push(id)
+    if (out.length >= MAX_NET_RADAR_TRACKS) break
+  }
+  return out
 }
 
 export class FlightSession {
@@ -950,9 +965,13 @@ export class FlightSession {
       structuralFailure: this.player.damage.structuralFailure,
       flaps: this.player.state.flaps,
       fuelDumping: this.player.state.fuelDumping,
+      gearDown: this.player.state.gearDown,
+      speedBrake: this.player.state.speedBrake,
+      stores: netStores(this.player.state.loadedStores),
       radar: {
         mode: radarState.mode,
         sttTargetId: radarState.sttTargetId,
+        trackIds: radarTrackIds(radarState.tracks, id => id),
       },
       missiles: this.player.missiles.getMissiles()
         .filter(m => m.active)
@@ -1121,8 +1140,14 @@ export class FlightSession {
           throttle: ai.state.throttle,
           ejected: ai.state.ejected,
           structuralFailure: ai.damage.structuralFailure,
+          gearDown: ai.state.gearDown,
+          stores: netStores(ai.state.loadedStores),
           // Real radar state, so a pilot the AI has locked gets an RWR warning.
-          radar: { mode: ai.radar.state.mode, sttTargetId: toNetId(ai.radar.state.sttTargetId) },
+          radar: {
+            mode: ai.radar.state.mode,
+            sttTargetId: toNetId(ai.radar.state.sttTargetId),
+            trackIds: radarTrackIds(ai.radar.state.tracks, toNetId),
+          },
           missiles: ai.missiles.getMissiles().map(m => ({
             id: m.id,
             positionNED: [...m.positionNED] as [number, number, number],

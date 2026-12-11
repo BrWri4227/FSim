@@ -86,7 +86,12 @@ export function quantizePlayerState(s: NetPlayerState): NetPlayerState {
     structuralFailure: s.structuralFailure,
     flaps: s.flaps,
     fuelDumping: s.fuelDumping,
-    radar: { mode: s.radar.mode, sttTargetId: s.radar.sttTargetId },
+    gearDown: s.gearDown,
+    speedBrake: s.speedBrake,
+    ...(s.stores !== undefined ? { stores: s.stores } : {}),
+    radar: s.radar.trackIds !== undefined
+      ? { mode: s.radar.mode, sttTargetId: s.radar.sttTargetId, trackIds: s.radar.trackIds }
+      : { mode: s.radar.mode, sttTargetId: s.radar.sttTargetId },
     missiles: s.missiles.map(quantizeMissile),
     countermeasures: s.countermeasures ? quantizeCountermeasures(s.countermeasures) : null,
   }

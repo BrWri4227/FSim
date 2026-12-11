@@ -216,7 +216,16 @@ export function lobbyMatchState(): MatchState {
 export interface NetRadarState {
   mode: RadarMode
   sttTargetId: string | null
+  /**
+   * Everyone this radar holds a track on. A TWS radar guides missiles at
+   * several targets without a hard lock, and each of them should see a TRACK
+   * on their RWR, not a SEARCH. Optional for older peers.
+   */
+  trackIds?: string[]
 }
+
+/** Cap on `trackIds`; more than any radar here maintains. */
+export const MAX_NET_RADAR_TRACKS = 16
 
 export interface NetMissileState {
   id: string
@@ -261,6 +270,15 @@ export interface NetPlayerState {
   flaps?: 0 | 1 | 2
   /** Fuel dump valves open (drives the remote dump trail). Optional for older peers. */
   fuelDumping?: boolean
+  /** Gear handle down. Optional; receivers keep the gear up without it. */
+  gearDown?: boolean
+  speedBrake?: boolean
+  /**
+   * Stores still on the rails, so peers draw the jet as it is actually loaded
+   * rather than clean. Omitted when unchanged since the last snapshot that
+   * carried it, like `countermeasures` — it only changes on a shot.
+   */
+  stores?: NetStore[]
   radar: NetRadarState
   missiles: NetMissileState[]
   /**
@@ -271,6 +289,12 @@ export interface NetPlayerState {
    */
   countermeasures: NetCountermeasureState | null
 }
+
+/** `[hardpointId, weaponId, category]` for one store still on its rail. */
+export type NetStore = [string, string, string]
+
+/** More stations than any airframe has. */
+export const MAX_NET_STORES = 24
 
 export interface HitEvent {
   sourceId: string
@@ -437,9 +461,13 @@ export function cloneNetPlayerState(s: NetPlayerState): NetPlayerState {
     structuralFailure: s.structuralFailure,
     flaps: s.flaps,
     fuelDumping: s.fuelDumping,
+    gearDown: s.gearDown,
+    speedBrake: s.speedBrake,
+    ...(s.stores !== undefined ? { stores: s.stores.map(t => [t[0], t[1], t[2]] as NetStore) } : {}),
     radar: {
       mode: s.radar.mode,
       sttTargetId: s.radar.sttTargetId,
+      ...(s.radar.trackIds !== undefined ? { trackIds: [...s.radar.trackIds] } : {}),
     },
     missiles: s.missiles.map(m => ({
       id: m.id,

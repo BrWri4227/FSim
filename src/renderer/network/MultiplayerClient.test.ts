@@ -101,6 +101,28 @@ describe('MultiplayerClient state throttling', () => {
     expect(sent[1]?.state?.radar.mode).toBe('STT')
   })
 
+  it('sends stores on change and on a slow re-sync, not every frame', () => {
+    const { client, sent } = wireConnectedClient(undefined, { primedRadarMode: 'OFF' })
+    const two: NetPlayerState['stores'] = [['l', 'aim9x', 'IR_MISSILE'], ['r', 'aim9x', 'IR_MISSILE']]
+    client.queueState(makePlayerState({ stores: two }))
+    client.flushStateSend(STATE_SEND_INTERVAL_SEC)
+    expect(sent[0]?.state?.stores).toHaveLength(2)
+
+    client.queueState(makePlayerState({ stores: two }))
+    client.flushStateSend(STATE_SEND_INTERVAL_SEC)
+    expect(sent[1]?.state?.stores).toBeUndefined()
+
+    client.queueState(makePlayerState({ stores: [two[0]!] }))
+    client.flushStateSend(STATE_SEND_INTERVAL_SEC)
+    expect(sent[2]?.state?.stores).toHaveLength(1)
+
+    for (let i = 0; i < 45; i++) {
+      client.queueState(makePlayerState({ stores: [two[0]!] }))
+      client.flushStateSend(STATE_SEND_INTERVAL_SEC)
+    }
+    expect(sent.slice(3).some(m => m.state?.stores !== undefined)).toBe(true)
+  })
+
   it('sends immediately when the missile set changes', () => {
     const { client, sent } = wireConnectedClient(undefined, { primedRadarMode: 'OFF' })
 

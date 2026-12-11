@@ -202,6 +202,24 @@ describe('network validation', () => {
       expect(isValidPlayerState({ ...makeState([0, 0, -1000]), flaps: '1' })).toBe(false)
     })
 
+    it('accepts radar track ids within bounds', () => {
+      const base = makeState([0, 0, -1000])
+      const radar = (trackIds: unknown): unknown => ({ ...base, radar: { mode: 'TWS', sttTargetId: null, trackIds } })
+      expect(isValidPlayerState(radar(['peer_2', 'ai_1']))).toBe(true)
+      expect(isValidPlayerState(radar([3]))).toBe(false)
+      expect(isValidPlayerState(radar(new Array(40).fill('peer_2')))).toBe(false)
+    })
+
+    it('accepts gear, speed brake and stores, and rejects malformed stores', () => {
+      const base = makeState([0, 0, -1000])
+      expect(isValidPlayerState({ ...base, gearDown: true, speedBrake: false })).toBe(true)
+      expect(isValidPlayerState({ ...base, stores: [['hp1', 'aim9x', 'IR_MISSILE']] })).toBe(true)
+      expect(isValidPlayerState({ ...base, gearDown: 'yes' })).toBe(false)
+      expect(isValidPlayerState({ ...base, stores: [['hp1', 'aim9x']] })).toBe(false)
+      expect(isValidPlayerState({ ...base, stores: [['hp1', 'x'.repeat(40), 'IR_MISSILE']] })).toBe(false)
+      expect(isValidPlayerState({ ...base, stores: new Array(30).fill(['a', 'b', 'c']) })).toBe(false)
+    })
+
     it('rejects invalid vectors and throttle', () => {
       expect(isValidPlayerState({ ...makeState([0, 0, -1000]), throttle: 1.5 })).toBe(false)
       expect(isValidPlayerState({ ...makeState([0, 0, -1000]), positionNED: [0, 0] })).toBe(false)
