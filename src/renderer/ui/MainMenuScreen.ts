@@ -1,4 +1,5 @@
 import { loadLogbook, summariseCareer } from '../persistence'
+import type { UpdateStatus } from '../types/globals'
 
 export interface MainMenuCallbacks {
   onSinglePlayer: () => void
@@ -16,6 +17,7 @@ export interface MainMenuCallbacks {
  */
 export class MainMenuScreen {
   private el: HTMLDivElement
+  private unsubscribeUpdates: (() => void) | null = null
 
   constructor(cb: MainMenuCallbacks) {
     this.el = document.createElement('div')
@@ -63,7 +65,51 @@ export class MainMenuScreen {
       'position:fixed;top:10px;right:14px;font-size:11px;color:#66bb88;letter-spacing:1px;pointer-events:none'
     this.el.appendChild(versionBadge)
 
+    this.el.appendChild(this.updateBanner())
+
     document.body.appendChild(this.el)
+  }
+
+  /**
+   * Download progress, then a button that restarts into the new version. Kept
+   * out of the way otherwise: checking, up to date and offline show nothing.
+   */
+  private updateBanner(): HTMLDivElement {
+    const banner = document.createElement('div')
+    banner.style.cssText =
+      'position:fixed;bottom:14px;right:14px;display:none;align-items:center;gap:12px;' +
+      'padding:10px 14px;background:#0a2a0a;border:1px solid #00ff88;font:12px monospace;color:#b8f0c4'
+    const text = document.createElement('span')
+    const restart = document.createElement('button')
+    restart.textContent = 'RESTART TO UPDATE'
+    restart.style.cssText =
+      'padding:6px 12px;font:bold 12px monospace;background:#00ff88;color:#0a0f0a;border:none;cursor:pointer;letter-spacing:1px'
+    restart.onclick = () => {
+      restart.disabled = true
+      restart.textContent = 'RESTARTING…'
+      void window.fsim?.updates?.install()
+    }
+    banner.append(text, restart)
+
+    const render = (s: UpdateStatus): void => {
+      if (s.state === 'downloading') {
+        banner.style.display = 'flex'
+        text.textContent = `Downloading update ${s.version}… ${s.percent}%`
+        restart.style.display = 'none'
+      } else if (s.state === 'ready') {
+        banner.style.display = 'flex'
+        text.textContent = `Update ${s.version} is ready.`
+        restart.style.display = ''
+      } else {
+        banner.style.display = 'none'
+      }
+    }
+    const updates = window.fsim?.updates
+    if (updates) {
+      void updates.getStatus().then(render)
+      this.unsubscribeUpdates = updates.onStatus(render)
+    }
+    return banner
   }
 
   private button(label: string, hint: string, onClick: () => void): HTMLButtonElement {
@@ -80,6 +126,8 @@ export class MainMenuScreen {
   }
 
   dispose(): void {
+    this.unsubscribeUpdates?.()
+    this.unsubscribeUpdates = null
     this.el.remove()
   }
 }

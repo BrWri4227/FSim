@@ -75,7 +75,25 @@ Produces `release/FSim-x.x.x.dmg` and `release/FSim-x.x.x-mac.zip`.
 npm run dist:win
 ```
 
-Produces `release/FSim Setup x.x.x.exe`.
+Produces `release/FSim-Setup-x.x.x.exe`, plus the `.blockmap` and `latest.yml`
+that auto-update reads.
+
+### Releasing a Windows update
+
+Installed copies (0.2.3 and later) check GitHub Releases at startup and every
+30 minutes, download a newer version in the background, and show
+**RESTART TO UPDATE** in the main menu. If the player never presses it, the
+update installs when they quit. Nothing restarts mid-flight.
+
+1. Bump `version` in `package.json`, commit, and push to GitHub.
+2. Run `npm run release:win`: CI, build, package, then publish the installer,
+   blockmap and `latest.yml` as release `v<version>` (needs the GitHub CLI,
+   signed in). Pass release notes with
+   `node scripts/publish-release.cjs notes.md` after `npm run dist:win`.
+
+A release without `latest.yml` is invisible to the updater. macOS builds are
+unsigned, and macOS refuses to auto-update unsigned apps, so Mac players
+update by hand.
 
 ### Any platform (builds for the current OS)
 
@@ -117,7 +135,9 @@ see below.
 
 ### Playing with a friend on a different network
 
-Both players install the **same installer** (`release/FSim Setup <version>.exe`).
+Both players install the **same version**, from the
+[latest release](https://github.com/BrWri4227/FSim/releases/latest); from 0.2.3
+on, the app keeps itself up to date.
 Windows SmartScreen may warn, since the build is unsigned: *More info → Run anyway*.
 Then pick one way for the friend to reach the host:
 
@@ -274,3 +294,4 @@ A release-readiness audit ([`FRIENDS_RELEASE_AUDIT.md`](docs/planning/FRIENDS_RE
 | `npm run dist` | Package for current OS |
 | `npm run dist:mac` | macOS DMG + ZIP (run on macOS) |
 | `npm run dist:win` | Windows NSIS installer (run on Windows) |
+| `npm run release:win` | CI, package and publish a Windows release that installed copies auto-update to |
