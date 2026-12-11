@@ -1,4 +1,5 @@
 import * as THREE from 'three'
+import type { GearRig } from '../aircraftmodels/core/AirframeKit'
 import { F15CExterior } from '../aircraftmodels/f15c/F15CExterior'
 import { F16CExterior } from '../aircraftmodels/f16c/F16CExterior'
 import { F22ARaptorExterior } from '../aircraftmodels/f22a-raptor/F22ARaptorExterior'
@@ -280,6 +281,8 @@ function buildV2Exterior(ext: ProceduralAirframe): THREE.Group {
     if (child !== gearGroup && /Strut|Wheel|Gear/.test(child.name)) gearGroup.add(child)
   }
   gearGroup.visible = true
+  // Built with legs down but doors shut; show it as it stands on the ramp.
+  poseGear(gearGroup, 1)
 
   // Model (x,y,z) → g-local (−z, y, x) after the −90° Y wrap.
   placeNozzle(g, nozzles.map(([x, y, z]) => [-z, y, x] as [number, number, number]))
@@ -431,10 +434,46 @@ export function applyDamageTint(group: THREE.Group, damageLevel: number, onFire:
 export function setGearAnimT(group: THREE.Group, t: number): void {
   const gear = group.getObjectByName('gear-group')
   if (!gear) return
-  gear.visible = t > 0.02
-  // Raise the gear group upward when retracting so it disappears into the fuselage.
-  gear.position.y = (1 - t) * 1.8
+  // Fully stowed: doors shut flush, so the clean belly skin is all there is.
+  gear.visible = t > 0.005
+  if (poseGear(gear, t)) return
+  // Generic fallback mesh has no rig: raise the whole group into the fuselage.
+  gear.position.y = (1 - t) * GEAR_RETRACT_RISE_M
 }
+
+/** Share of the travel the doors take at each end, before the legs move. */
+export const GEAR_DOOR_PHASE = 0.25
+
+/**
+ * Pose an articulated gear (see AirframeBuilder.gear) for gear position `t`:
+ * the first quarter of travel opens the doors, the rest swings the legs down.
+ * Retraction is the same in reverse. Returns false when there is no rig.
+ */
+export function poseGear(gear: THREE.Object3D, t: number): boolean {
+  const doorT = Math.min(1, Math.max(0, t / GEAR_DOOR_PHASE))
+  const legT = Math.min(1, Math.max(0, (t - GEAR_DOOR_PHASE) / (1 - GEAR_DOOR_PHASE)))
+  // Ease the swing so legs start and lock gently, as hydraulic actuators do.
+  const legEase = legT * legT * (3 - 2 * legT)
+  let rigged = false
+  gear.traverse(obj => {
+    const rig = obj.userData.gearRig as GearRig | undefined
+    if (!rig) return
+    rigged = true
+    if (rig.kind === 'leg') {
+      const stow = 1 - legEase
+      obj.rotation.set(0, 0, (rig.twistZ ?? 0) * stow)
+      obj.rotation[rig.axis] = rig.angle * stow
+      obj.position.y = rig.baseY + rig.lift * stow
+    } else {
+      obj.rotation.set(0, 0, 0)
+      obj.rotation[rig.axis] = rig.angle * doorT
+    }
+  })
+  return rigged
+}
+
+/** How far the gear group rises into the fuselage when stowed, metres. ContactHull uses the same travel. */
+export const GEAR_RETRACT_RISE_M = 1.8
 
 // ── Store mesh builder ──────────────────────────────────────────────────────
 

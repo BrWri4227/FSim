@@ -1,5 +1,6 @@
 import type { ServerInfo, ServerMessage } from './MultiplayerTypes'
-import { PROTOCOL_VERSION } from './MultiplayerTypes'
+import { PROTOCOL_VERSION, buildsCompatible } from './MultiplayerTypes'
+import { APP_BUILD } from '../buildInfo'
 import { resolveSessionUrl } from './MultiplayerClient'
 
 /**
@@ -118,7 +119,9 @@ export function probeServer(
         ok: true,
         info: msg.info,
         rttMs,
-        compatible: msg.info.protocolVersion === PROTOCOL_VERSION,
+        compatible:
+          msg.info.protocolVersion === PROTOCOL_VERSION &&
+          (typeof msg.info.build !== 'string' || buildsCompatible(msg.info.build, APP_BUILD)),
       })
     })
 
@@ -155,6 +158,10 @@ export function describeProbe(result: ProbeResult): string {
   // Optional-chained: the reply came off a network from a build that may not
   // send `match` at all, and a crash here would take the lobby down.
   if (info.match?.phase === 'LIVE') parts.push('match in progress')
-  if (!compatible) parts.push(`protocol ${info.protocolVersion}, this build speaks ${PROTOCOL_VERSION}`)
+  if (info.protocolVersion !== PROTOCOL_VERSION) {
+    parts.push(`protocol ${info.protocolVersion}, this build speaks ${PROTOCOL_VERSION}`)
+  } else if (!compatible && typeof info.build === 'string') {
+    parts.push(`build ${info.build}, you have ${APP_BUILD}`)
+  }
   return parts.join(' · ')
 }

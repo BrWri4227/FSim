@@ -126,7 +126,7 @@ abstract class HornetExterior extends ProceduralAirframe {
     this.setGear({
       groundY: super_ ? -1.6 : -1.53,
       nose: { z: -5.6 * k, topY: -0.5, r: 0.23, w: 0.12, twin: true },
-      main: { z: 0.95, x: super_ ? 1.6 : 1.55, topY: -0.45, attachX: 1.0, r: 0.39, w: 0.2 },
+      main: { z: 0.95, x: super_ ? 1.6 : 1.55, topY: -0.45, attachX: 1.0, r: 0.39, w: 0.2, fold: 'aft' },
     }, options.landingGearDown ?? true)
 
     this.complete(options)

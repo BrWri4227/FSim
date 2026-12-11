@@ -17,7 +17,7 @@ import { NetworkAircraft } from './NetworkAircraft'
 import { GroundTarget } from './GroundTarget'
 import type { GroundTargetSpec } from '../types/groundTarget'
 import type { DamageZone, NetPlayerState, Team } from '../network/MultiplayerTypes'
-import { DEFAULT_TEAM } from '../network/MultiplayerTypes'
+import { DEFAULT_TEAM, opposingTeam } from '../network/MultiplayerTypes'
 
 /** Horizontal distance beyond which AI physics/behaviour updates are skipped. */
 const AI_SIM_CULL_RANGE_M = 80_000
@@ -86,6 +86,7 @@ export class EntityManager {
   private _hostileCache: Aircraft[] | null = null
   private _friendlyCache: Aircraft[] | null = null
   private localTeam: Team = DEFAULT_TEAM
+  private freeForAll = false
 
   /** Sim clock (s), advanced in update(); pauses with the sim. */
   private simTimeSec = 0
@@ -624,7 +625,7 @@ export class EntityManager {
     if (this._hostileCache === null) {
       const hostileRemotes: Aircraft[] = []
       for (const remote of this.remotePlayers.values()) {
-        if (remote.team !== this.localTeam) hostileRemotes.push(remote)
+        if (this.freeForAll || remote.team !== this.localTeam) hostileRemotes.push(remote)
       }
       this._hostileCache = [...this.enemies, ...hostileRemotes]
     }
@@ -636,7 +637,7 @@ export class EntityManager {
     if (this._friendlyCache === null) {
       const friendly: Aircraft[] = []
       for (const remote of this.remotePlayers.values()) {
-        if (remote.team === this.localTeam) friendly.push(remote)
+        if (!this.freeForAll && remote.team === this.localTeam) friendly.push(remote)
       }
       this._friendlyCache = friendly
     }
@@ -660,11 +661,28 @@ export class EntityManager {
   }
 
   /**
+   * Free-for-all: every other pilot is hostile whatever team value their
+   * profile carries. Changing it re-partitions the contacts.
+   */
+  setFreeForAll(on: boolean): void {
+    if (this.freeForAll === on) return
+    this.freeForAll = on
+    this.invalidateContactCaches()
+  }
+
+  isFreeForAll(): boolean {
+    return this.freeForAll
+  }
+
+  /**
    * Side of a contact by entity id, or null if it is not a remote player.
    * AI has no team — AWACS falls back to its nation check for those.
    */
   teamOf(entityId: string): Team | null {
-    return this.remotePlayers.get(entityId)?.team ?? null
+    const remote = this.remotePlayers.get(entityId)
+    if (!remote) return null
+    // In a free-for-all nobody shares our side, whatever their profile says.
+    return this.freeForAll ? opposingTeam(this.localTeam) : remote.team
   }
 
   getAllAIFlares(): FlareContact[] {

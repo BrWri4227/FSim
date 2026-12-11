@@ -1,0 +1,98 @@
+/**
+ * Taxi, gear handling and touchdown grading on the runway spawn.
+ */
+import { describe, expect, it } from 'vitest'
+import * as THREE from 'three'
+import { PlayerAircraft } from '../entities/PlayerAircraft'
+import { F16C } from '../data/aircraft/f16c'
+import { TRAFFIC_PATTERN } from '../mission/scenarios'
+import { applyPlayerSpawn } from '../mission/ScenarioSpawner'
+import { neutralControls } from '../input/neutralControls'
+import { quatFromEulerZYX } from '../utils/MathUtils'
+import { getTerrainHeightAtNED } from '../scene/TerrainHeight'
+import { getGroundClearance } from '../scene/PlaceholderMeshes'
+
+const dt = 1 / 60
+
+function onRunway(): PlayerAircraft {
+  const p = new PlayerAircraft(F16C, [], new THREE.Scene(), true, false)
+  applyPlayerSpawn(p, TRAFFIC_PATTERN)
+  p.update(dt, neutralControls({}), [])
+  return p
+}
+
+/** Put the jet just above the runway, nose 7° up, rolling at 70 m/s and sinking. */
+function touchdown(sinkMS: number, gearPosition = 1): PlayerAircraft {
+  const p = onRunway()
+  p.state.gearPosition = gearPosition
+  const hdg = p.state.headingDeg * Math.PI / 180
+  p.state.flaps = 2
+  const q = quatFromEulerZYX(hdg, 7 * Math.PI / 180, 0)
+  p.state.sv[6] = q[0]; p.state.sv[7] = q[1]; p.state.sv[8] = q[2]; p.state.sv[9] = q[3]
+  p.state.attitudeQuat = q
+  p.state.onGround = false
+  p.state.sv[2] -= 0.5
+  p.state.sv[3] = 70 * Math.cos(hdg); p.state.sv[4] = 70 * Math.sin(hdg); p.state.sv[5] = sinkMS
+  p.state.velocityNED = [p.state.sv[3]!, p.state.sv[4]!, sinkMS]
+  for (let i = 0; i < 5 * 60 && !p.damage.structuralFailure; i++) {
+    p.update(dt, neutralControls({ throttle: 0, brakeHeld: true }), [])
+  }
+  return p
+}
+
+describe('ground handling', () => {
+  it('steers on the nosewheel at taxi speed', () => {
+    const p = onRunway()
+    for (let i = 0; i < 20 * 60 && p.state.iasKts < 12; i++) p.update(dt, neutralControls({ throttle: 0.5 }), [])
+    const h0 = p.state.headingDeg
+    for (let i = 0; i < 5 * 60; i++) p.update(dt, neutralControls({ throttle: 0.3, yaw: 1 }), [])
+    const turned = ((p.state.headingDeg - h0) % 360 + 360) % 360
+    expect(turned).toBeGreaterThan(45)
+    expect(turned).toBeLessThan(180)
+  })
+
+  it('will not raise the gear with weight on wheels', () => {
+    const p = onRunway()
+    p.update(dt, neutralControls({ toggleGear: true }), [])
+    expect(p.state.gearDown).toBe(true)
+    const agl = p.state.altitudeM - getTerrainHeightAtNED(p.state.positionNED)
+    expect(agl).toBeCloseTo(getGroundClearance('f16c', true), 1)
+  })
+
+  it('gear takes three seconds to travel, and only moves in the air', () => {
+    const p = onRunway()
+    p.state.sv[2] -= 500  // airborne
+    p.state.onGround = false
+    p.state.sv[3] = 120; p.state.velocityNED = [120, 0, 0]
+    p.update(dt, neutralControls({ throttle: 0.8, toggleGear: true }), [])
+    expect(p.state.gearDown).toBe(false)
+    for (let i = 0; i < 90; i++) p.update(dt, neutralControls({ throttle: 0.8 }), [])
+    expect(p.state.gearPosition).toBeGreaterThan(0.4)
+    expect(p.state.gearPosition).toBeLessThan(0.6)
+    for (let i = 0; i < 120; i++) p.update(dt, neutralControls({ throttle: 0.8 }), [])
+    expect(p.state.gearPosition).toBe(0)
+  })
+
+  it('a firm arrival is just graded', () => {
+    const p = touchdown(3)
+    expect(p.state.gearCollapsed).toBe(false)
+    expect(p.damage.zones.FUSELAGE).toBe(0)
+  })
+
+  it('a hard one collapses the gear without killing the jet', () => {
+    // Used to die at ~6 m/s: the collapsed gear was re-graded as a belly-in.
+    const p = touchdown(7)
+    expect(p.state.gearCollapsed).toBe(true)
+    expect(p.damage.structuralFailure).toBe(false)
+  })
+
+  it('past the gear structural limit the airframe fails', () => {
+    expect(touchdown(9.5).damage.structuralFailure).toBe(true)
+  })
+
+  it('half-extended gear is not landing gear', () => {
+    const p = touchdown(4.5, 0.5)
+    expect(p.state.gearCollapsed).toBe(false)
+    expect(p.damage.zones.FUSELAGE).toBeGreaterThan(0)
+  })
+})

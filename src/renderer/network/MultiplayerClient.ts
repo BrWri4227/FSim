@@ -1,4 +1,5 @@
 import type { MultiplayerConfig, NetPlayerProfile, NetPlayerState, ServerMessage, ClientMessage, HitEvent, NetScore, MatchConfig, MatchState, JoinRejectionReason, NetAIEntity } from './MultiplayerTypes'
+
 import { DEFAULT_MATCH_CONFIG, PROTOCOL_VERSION, lobbyMatchState } from './MultiplayerTypes'
 
 /** The server's `death` broadcast, as handed to the session. */
@@ -6,8 +7,19 @@ export type DeathEvent = Extract<ServerMessage, { type: 'death' }>
 /** The server's `ai-death` broadcast, as handed to the session. */
 export type AIDeathEvent = Extract<ServerMessage, { type: 'ai-death' }>
 import { quantizePlayerState, missileSetKey } from '../../shared/network/serialization'
+import { APP_BUILD } from '../buildInfo'
 
 const CONNECT_TIMEOUT_MS = 8000
+
+/**
+ * What to check when a join gets no answer. Nearly always one of these on a
+ * home network, and the player cannot tell which from a timeout alone.
+ */
+export const UNREACHABLE_HINT =
+  'Check the address and port match what the host sees. On the host\'s PC, Windows ' +
+  'Firewall must allow FSim — and if their network is set to "Public", switch it to ' +
+  '"Private" (Settings → Network → Wi-Fi/Ethernet). Guest Wi-Fi and "AP isolation" ' +
+  'also block players from reaching each other.'
 /** App-level latency probe cadence. Cheap: two tiny frames a second. */
 const PING_INTERVAL_MS = 1000
 /** Smoothing on the RTT readout, so the HUD number does not flicker. */
@@ -19,6 +31,8 @@ const MAX_INBOUND_DEATHS = 64
 const STATE_SEND_INTERVAL_SEC = 1 / 20
 /** Full countermeasure re-sync cadence while flares/chaff are active (they age locally between). */
 const CM_RESYNC_INTERVAL_SEC = 0.5
+/** Stores re-sync cadence, so a peer who joins mid-flight sees them within this. */
+const STORES_RESYNC_INTERVAL_SEC = 2
 
 /**
  * A join the server refused, with the reason it gave.
@@ -27,8 +41,8 @@ const CM_RESYNC_INTERVAL_SEC = 0.5
  * `bad-password` by showing the password box, instead of string-matching.
  */
 export class JoinRejectedError extends Error {
-  constructor(readonly reason: JoinRejectionReason) {
-    super(describeJoinRejection(reason))
+  constructor(readonly reason: JoinRejectionReason, readonly sessionBuild?: string) {
+    super(describeJoinRejection(reason, sessionBuild))
     this.name = 'JoinRejectedError'
   }
 }
@@ -60,13 +74,14 @@ export function describeClose(code: number, reason: string): string {
     case 1013: return 'That session is full.'
     case 4003: return 'Wrong password for that session.'
     case 4004: return 'This build does not match the server.'
+    case 4005: return 'Your game build does not match the rest of the session.'
     case 1006:
     default:
       return 'Lost contact with the session. It may have stopped, or the network dropped.'
   }
 }
 
-export function describeJoinRejection(reason: JoinRejectionReason): string {
+export function describeJoinRejection(reason: JoinRejectionReason, sessionBuild?: string): string {
   switch (reason) {
     case 'full':
       return 'That session is full. Try again once someone leaves.'
@@ -74,6 +89,9 @@ export function describeJoinRejection(reason: JoinRejectionReason): string {
       return 'Wrong password for that session.'
     case 'version':
       return 'This build does not match the server. Update the game, or update the server.'
+    case 'build':
+      return `Everyone in that session is on a different build (${sessionBuild ?? 'unknown'}; ` +
+        `you have ${APP_BUILD}). Install the same version as the host, then join again.`
   }
 }
 
@@ -132,6 +150,8 @@ export class MultiplayerClient {
   private lastSentRadarMode: string | null = null
   private lastSentMissileKey = ''
   private lastCmSignature = '0:0'
+  private lastSentStoresKey: string | null = null
+  private storesSendAccumSec = 0
 
   constructor(profile: NetPlayerProfile) {
     this.profile = profile
@@ -171,16 +191,16 @@ export class MultiplayerClient {
       const timer = setTimeout(() => {
         settle(() => {
           ws.close()
-          reject(new Error(`Connection to ${url} timed out after ${CONNECT_TIMEOUT_MS} ms`))
+          reject(new Error(`No answer from ${url} after ${CONNECT_TIMEOUT_MS / 1000} s. ${UNREACHABLE_HINT}`))
         })
       }, CONNECT_TIMEOUT_MS)
 
       const onOpen = (): void => {
         this.connected = true
-        this.send({ type: 'join', profile: this.profile, password, protocolVersion: PROTOCOL_VERSION })
+        this.send({ type: 'join', profile: this.profile, password, protocolVersion: PROTOCOL_VERSION, build: APP_BUILD })
       }
       const onError = (): void => {
-        settle(() => reject(new Error(`Could not reach a session at ${url}.`)))
+        settle(() => reject(new Error(`Could not reach a session at ${url}. ${UNREACHABLE_HINT}`)))
       }
       // A close before the welcome means the join was refused. If the server
       // said why, `onHandshakeMessage` has already settled with that reason.
@@ -201,8 +221,8 @@ export class MultiplayerClient {
         }
         if (msg?.type === 'welcome') settle(resolve)
         else if (msg?.type === 'join-rejected') {
-          const reason = msg.reason
-          settle(() => reject(new JoinRejectedError(reason)))
+          const { reason, sessionBuild } = msg
+          settle(() => reject(new JoinRejectedError(reason, sessionBuild)))
         }
       }
 
@@ -494,7 +514,20 @@ export class MultiplayerClient {
     const cmActive = !!cm && (cm.flares.length > 0 || cm.chaffClouds.length > 0)
     const includeCm = critical || cmChanged || (cmActive && this.cmSendAccumSec >= CM_RESYNC_INTERVAL_SEC)
 
-    const outbound: NetPlayerState = includeCm ? state : { ...state, countermeasures: null }
+    // Stores change only on a shot or a jettison: send them then, and on a
+    // slow re-sync for anyone who joined since.
+    this.storesSendAccumSec += this.stateSendAccumSec
+    const storesKey = state.stores ? state.stores.map(t => t.join(':')).join('|') : ''
+    const includeStores = state.stores !== undefined &&
+      (storesKey !== this.lastSentStoresKey || this.storesSendAccumSec >= STORES_RESYNC_INTERVAL_SEC)
+
+    const outbound: NetPlayerState = includeCm ? { ...state } : { ...state, countermeasures: null }
+    if (includeStores) {
+      this.lastSentStoresKey = storesKey
+      this.storesSendAccumSec = 0
+    } else {
+      delete outbound.stores
+    }
 
     this.stateSendAccumSec = 0
     this.lastSentRadarMode = state.radar.mode

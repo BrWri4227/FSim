@@ -1,5 +1,14 @@
 export {}
 
+/** A session heard on the local network (see src/main/lanDiscovery.ts). */
+export interface LanSession {
+  name: string
+  host: string
+  port: number
+  players: number
+  maxPlayers: number
+}
+
 declare global {
   interface Window {
     /**
@@ -17,6 +26,8 @@ declare global {
         startHost: (port: number) => Promise<{ ok: true; hostIp: string; port: number }>
         stopHost: () => Promise<{ ok: true }>
         getLanIp: () => Promise<{ ip: string }>
+        /** Sessions announcing on the local network; returns an unsubscribe. Absent on old preloads. */
+        startDiscovery?: (cb: (sessions: LanSession[]) => void) => () => void
         onLobbyEvent: (cb: (evt: { message: string; timestamp: number }) => void) => () => void
       }
     }

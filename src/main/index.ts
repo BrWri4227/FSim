@@ -1,7 +1,8 @@
 import { app, BrowserWindow, shell, ipcMain } from 'electron'
 import { join } from 'path'
 import { existsSync } from 'fs'
-import { networkInterfaces } from 'os'
+import { hostname, networkInterfaces } from 'os'
+import { startBeacon, startListener, type DiscoveredSession } from './lanDiscovery'
 import { getPrimaryLanIp as _getPrimaryLanIp } from './lanIp'
 import { pathToFileURL } from 'url'
 import { createGameServer, type GameServer } from '../server/GameServer'
@@ -9,6 +10,11 @@ import { MAX_SESSION_PORT, MIN_SESSION_PORT } from '../shared/network/Multiplaye
 
 let lanServer: GameServer | null = null
 let lanServerPort = 0
+let stopBeacon: (() => void) | null = null
+let stopListener: (() => void) | null = null
+let lanSessions: DiscoveredSession[] = []
+/** Matches the GameServer default; the beacon only reports it. */
+const LAN_MAX_PLAYERS = 16
 
 function emitLobbyEvent(message: string): void {
   for (const win of BrowserWindow.getAllWindows()) {
@@ -28,6 +34,8 @@ async function stopLanHost(): Promise<void> {
   const srv = lanServer
   lanServer = null
   lanServerPort = 0
+  stopBeacon?.()
+  stopBeacon = null
   emitLobbyEvent('LAN host stopped.')
   await srv.close()
 }
@@ -68,6 +76,11 @@ async function startLanHost(port: number): Promise<{ ok: true; hostIp: string; p
     throw new Error(message)
   }
   lanServerPort = port
+  const server = lanServer
+  stopBeacon = startBeacon(
+    () => ({ name: hostname(), port, players: server.playerCount(), maxPlayers: LAN_MAX_PLAYERS }),
+    networkInterfaces,
+  )
   emitLobbyEvent(`LAN host ready on ${getPrimaryLanIp()}:${port}`)
   return { ok: true, hostIp: getPrimaryLanIp(), port }
 }
@@ -183,6 +196,22 @@ app.whenReady().then(() => {
   })
   ipcMain.handle('mp:get-lan-ip', () => ({ ip: getPrimaryLanIp() }))
   ipcMain.handle('assets:get-audio-base-urls', () => ({ urls: getAudioBaseUrls() }))
+  // Discovery runs while a lobby is open. One listener serves every window.
+  ipcMain.handle('mp:discovery-start', () => {
+    if (!stopListener) {
+      stopListener = startListener(sessions => {
+        lanSessions = sessions
+        for (const win of BrowserWindow.getAllWindows()) win.webContents.send('mp:lan-sessions', sessions)
+      })
+    }
+    return { sessions: lanSessions }
+  })
+  ipcMain.handle('mp:discovery-stop', () => {
+    stopListener?.()
+    stopListener = null
+    lanSessions = []
+    return { ok: true }
+  })
 
   createWindow()
   app.on('activate', () => {

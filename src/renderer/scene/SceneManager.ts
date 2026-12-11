@@ -137,6 +137,7 @@ export class SceneManager {
     this.renderer.toneMappingExposure = cfg.exposure
 
     this.sky.applyTimeOfDay(cfg)
+    this.scenery.setTimeOfDay(preset)
     this.weatherVisuals.setCloudTint(cloudTint(cfg))
     this.applyWeatherFog()
     // Unlit smoke particles take their brightness from the sky instead.
@@ -180,6 +181,7 @@ export class SceneManager {
 
   updateSky(camera: THREE.Camera): void {
     this.sky.update(camera.position)
+    this.scenery.update(camera.position)
     this.terrain.update(camera.position)
     this.forest.update(camera.position)
     this.weatherVisuals.update(camera.position, 1 / 60)

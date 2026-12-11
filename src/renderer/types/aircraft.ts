@@ -227,7 +227,10 @@ export interface AircraftState {
   loadedStores: LoadedStore[]
   totalMassKg: number
   onGround: boolean
+  /** Gear handle: true = commanded down. */
   gearDown: boolean
+  /** Where the gear actually is: 0 = stowed, 1 = down and locked. Travels over GEAR_TRAVEL_SEC. */
+  gearPosition: number
   /** True if the gear collapsed from a hard touchdown — disables takeoff and applies belly-friction. */
   gearCollapsed: boolean
   /** Sink rate (m/s, +down) recorded at the most recent airborne→ground transition. Null until first touchdown. */

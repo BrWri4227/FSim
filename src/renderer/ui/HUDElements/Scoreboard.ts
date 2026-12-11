@@ -26,6 +26,8 @@ export function drawScoreboard(
   topY: number,
   rows: readonly ScoreboardRow[],
   uiScale: number,
+  /** Free-for-all: one list by kills, no side markers. */
+  freeForAll = false,
 ): void {
   const fontPx = Math.round(12 * uiScale)
   const headerPx = Math.round(11 * uiScale)
@@ -63,13 +65,14 @@ export function drawScoreboard(
   // Grouped by side first, then by score, so the board reads as two teams.
   const sorted = [...rows].sort(
     (a, b) =>
-      a.team.localeCompare(b.team) || b.kills - a.kills || a.deaths - b.deaths,
+      (freeForAll ? 0 : a.team.localeCompare(b.team)) || b.kills - a.kills || a.deaths - b.deaths,
   )
   sorted.forEach((row, i) => {
     const rowY = y + headerH + lineH + i * lineH + fontPx
-    ctx.fillStyle = row.isLocal ? '#00ff44' : TEAM_COLOR[row.team]
+    ctx.fillStyle = row.isLocal ? '#00ff44' : freeForAll ? '#cceecc' : TEAM_COLOR[row.team]
     ctx.textAlign = 'left'
-    const label = `${row.team === 'BLUE' ? '◆' : '◇'} ${row.name}  ${row.aircraft}`
+    const marker = freeForAll ? `${i + 1}.` : row.team === 'BLUE' ? '◆' : '◇'
+    const label = `${marker} ${row.name}  ${row.aircraft}`
     ctx.fillText(label, x + pad, rowY)
     ctx.textAlign = 'right'
     ctx.fillText(String(row.kills), colK, rowY)

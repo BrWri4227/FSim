@@ -1,7 +1,7 @@
 import type {
   HitEvent, MatchConfig, NetAIEntity, NetPlayerProfile, NetPlayerState, NetRadarState,
 } from './MultiplayerTypes'
-import { DEFAULT_TEAM, MAX_NET_AI_ENTITIES, isTeam } from './MultiplayerTypes'
+import { DEFAULT_TEAM, MAX_NET_AI_ENTITIES, MAX_NET_RADAR_TRACKS, MAX_NET_STORES, isTeam } from './MultiplayerTypes'
 
 export const MAX_MESSAGE_BYTES = 64 * 1024
 export const MAX_INBOUND_DAMAGE_SEVERITY = 1.0
@@ -158,7 +158,11 @@ export function isValidRadarState(r: unknown): r is NetRadarState {
   const o = r as Record<string, unknown>
   return (
     VALID_RADAR_MODES.has(String(o['mode'])) &&
-    (o['sttTargetId'] === null || typeof o['sttTargetId'] === 'string')
+    (o['sttTargetId'] === null || typeof o['sttTargetId'] === 'string') &&
+    (o['trackIds'] === undefined || (
+      Array.isArray(o['trackIds']) && o['trackIds'].length <= MAX_NET_RADAR_TRACKS &&
+      o['trackIds'].every(id => typeof id === 'string' && id.length <= 64)
+    ))
   )
 }
 
@@ -207,6 +211,12 @@ function isNetCountermeasures(v: unknown): boolean {
   )
 }
 
+function isNetStoreList(v: unknown): boolean {
+  const short = (x: unknown): boolean => typeof x === 'string' && x.length > 0 && x.length <= 32
+  return Array.isArray(v) && v.length <= MAX_NET_STORES && v.every(t =>
+    Array.isArray(t) && t.length === 3 && short(t[0]) && short(t[1]) && short(t[2]))
+}
+
 export function isValidPlayerState(s: unknown): s is NetPlayerState {
   if (typeof s !== 'object' || s === null) return false
   const o = s as Record<string, unknown>
@@ -219,6 +229,9 @@ export function isValidPlayerState(s: unknown): s is NetPlayerState {
     typeof o['structuralFailure'] === 'boolean' &&
     (o['flaps'] === undefined || o['flaps'] === 0 || o['flaps'] === 1 || o['flaps'] === 2) &&
     (o['fuelDumping'] === undefined || typeof o['fuelDumping'] === 'boolean') &&
+    (o['gearDown'] === undefined || typeof o['gearDown'] === 'boolean') &&
+    (o['speedBrake'] === undefined || typeof o['speedBrake'] === 'boolean') &&
+    (o['stores'] === undefined || isNetStoreList(o['stores'])) &&
     isValidRadarState(o['radar']) &&
     Array.isArray(o['missiles']) && o['missiles'].length <= MAX_NET_MISSILES &&
     o['missiles'].every(isNetMissile) &&

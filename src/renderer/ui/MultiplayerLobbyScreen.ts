@@ -1,6 +1,7 @@
 import type { AircraftSpec } from '../types/aircraft'
 import type { ScenarioDescriptor } from '../types/mission'
 import type { MultiplayerConfig, Team } from '../network/MultiplayerTypes'
+import type { LanSession } from '../types/globals'
 import {
   DEFAULT_TEAM,
   MAX_SESSION_PORT,
@@ -15,7 +16,7 @@ import { deriveAircraftIdentity } from '../data/aircraft/identity'
 import { LOADOUT_PRESETS, buildPreset, summariseStores, type LoadoutPreset } from '../data/hardpoints/presets'
 import { loadSettings, saveSettings, MAX_SAVED_SERVERS, type SavedServer } from '../persistence'
 import { MAX_CALLSIGN_LENGTH, sanitizeCallsign } from '../../shared/network/validation'
-import { DOGFIGHT, SCENARIO_CATALOG, getScenarioById } from '../mission/scenarios'
+import { MULTIPLAYER_SCENARIOS, getMultiplayerScenario } from '../mission/scenarios'
 
 export interface LobbyLaunchArgs {
   spec: AircraftSpec
@@ -37,6 +38,7 @@ type Bridge = {
   stopHost: () => Promise<{ ok: true }>
   getLanIp: () => Promise<{ ip: string }>
   onLobbyEvent: (cb: (evt: { message: string; timestamp: number }) => void) => () => void
+  startDiscovery?: (cb: (sessions: LanSession[]) => void) => () => void
 }
 
 const TEAM_ACCENT: Record<Team, string> = { BLUE: '#4d9dff', RED: '#ff6666' }
@@ -102,6 +104,9 @@ export class MultiplayerLobbyScreen {
   private unsubscribeRoster: (() => void) | null = null
   private unsubscribeDisconnect: (() => void) | null = null
   private unsubscribeEvents: (() => void) | null = null
+  private stopDiscovery: (() => void) | null = null
+  /** Sessions announcing themselves on this network. */
+  private lanSessions: LanSession[] = []
   private hostEvents: Array<{ message: string; timestamp: number }> = []
   private preserveClientOnDispose = false
 
@@ -143,6 +148,13 @@ export class MultiplayerLobbyScreen {
     document.body.appendChild(this.el)
 
     const bridge = this.bridge()
+    if (bridge?.startDiscovery) {
+      this.stopDiscovery = bridge.startDiscovery(sessions => {
+        this.lanSessions = sessions
+        // Re-render only while choosing a session — once in one, the list is hidden.
+        if (!this.connected) this.render()
+      })
+    }
     if (bridge?.onLobbyEvent) {
       this.unsubscribeEvents = bridge.onLobbyEvent(evt => {
         this.hostEvents.unshift(evt)
@@ -198,7 +210,7 @@ export class MultiplayerLobbyScreen {
     })
     this.statusTone = 'ok'
     this.statusMessage = mode === 'host'
-      ? `Hosting at ${this.hostLanIp}:${this.port}`
+      ? `Hosting at ${this.hostLanIp}:${this.port} — the session runs on this PC, so closing FSim ends it for everyone`
       : `Joined ${this.joinHost}:${this.port}`
   }
 
@@ -358,6 +370,56 @@ export class MultiplayerLobbyScreen {
    * these and nothing is contacted until they ask — it is a list of addresses
    * they typed, not a directory.
    */
+  /** Sessions heard on the local network, each one click from joining. */
+  private lanSessionsRow(): HTMLDivElement {
+    const wrap = document.createElement('div')
+    wrap.style.cssText = 'margin-bottom:8px'
+    const head = document.createElement('div')
+    head.textContent = 'ON YOUR NETWORK'
+    head.style.cssText = 'font-size:10px;color:#66886e;margin-bottom:4px'
+    wrap.appendChild(head)
+
+    if (!this.bridge()?.startDiscovery) {
+      const na = document.createElement('div')
+      na.textContent = 'Not available in this build — type the host\'s address below.'
+      na.style.cssText = 'font-size:10px;color:#446644'
+      wrap.appendChild(na)
+      return wrap
+    }
+    if (this.lanSessions.length === 0) {
+      const empty = document.createElement('div')
+      empty.textContent =
+        'Listening… nothing yet. If a friend is hosting and nothing shows up, their ' +
+        'firewall or router may block broadcasts — type their address below instead.'
+      empty.style.cssText = 'font-size:10px;color:#446644'
+      wrap.appendChild(empty)
+      return wrap
+    }
+
+    for (const s of this.lanSessions) {
+      const row = document.createElement('div')
+      row.style.cssText = 'display:flex;align-items:center;gap:6px;margin:2px 0'
+      const label = document.createElement('span')
+      label.textContent = `${s.name} — ${s.host}:${s.port}  ·  ${s.players}/${s.maxPlayers}`
+      label.style.cssText = 'flex:1;font-size:10px;color:#aaffcc'
+      const join = document.createElement('button')
+      join.textContent = 'JOIN'
+      join.style.cssText =
+        'padding:3px 10px;font:bold 10px monospace;background:#0a2a0a;color:#00ff88;' +
+        'border:1px solid #00ff88;cursor:pointer'
+      join.onclick = () => {
+        this.joinHost = s.host
+        this.port = s.port
+        this.portError = ''
+        void this.connect('join')
+      }
+      row.appendChild(label)
+      row.appendChild(join)
+      wrap.appendChild(row)
+    }
+    return wrap
+  }
+
   private savedServersRow(): HTMLDivElement {
     const wrap = document.createElement('div')
     wrap.style.cssText = 'margin-bottom:8px'
@@ -529,6 +591,7 @@ export class MultiplayerLobbyScreen {
     row.appendChild(portInput)
     box.appendChild(row)
     box.appendChild(portErrorEl)
+    if (!this.connected) box.appendChild(this.lanSessionsRow())
     box.appendChild(this.savedServersRow())
 
     if (!this.connected && this.passwordNeeded) {
@@ -609,18 +672,20 @@ export class MultiplayerLobbyScreen {
   private rosterPanel(client: MultiplayerClient): HTMLDivElement {
     const box = this.panel('PILOTS')
 
+    const ffa = this.isFreeForAll(client)
     const columns = document.createElement('div')
-    columns.style.cssText = 'display:grid;grid-template-columns:1fr 1fr;gap:12px'
-    for (const team of TEAMS) {
+    columns.style.cssText = `display:grid;grid-template-columns:${ffa ? '1fr' : '1fr 1fr'};gap:12px`
+    for (const team of ffa ? [null] : TEAMS) {
+      const accent = team ? TEAM_ACCENT[team] : '#00ff88'
       const col = document.createElement('div')
-      col.style.cssText = `border:1px solid ${TEAM_ACCENT[team]}44;padding:8px`
+      col.style.cssText = `border:1px solid ${accent}44;padding:8px`
       const head = document.createElement('div')
-      head.textContent = team
-      head.style.cssText = `color:${TEAM_ACCENT[team]};font-size:11px;letter-spacing:2px;margin-bottom:6px`
+      head.textContent = team ?? 'FREE-FOR-ALL'
+      head.style.cssText = `color:${accent};font-size:11px;letter-spacing:2px;margin-bottom:6px`
       col.appendChild(head)
 
       for (const row of this.rosterRows(client)) {
-        if (row.team !== team) continue
+        if (team !== null && row.team !== team) continue
         const line = document.createElement('div')
         line.style.cssText =
           `font-size:11px;margin:3px 0;color:${row.isLocal ? '#00ff44' : '#cceecc'};` +
@@ -635,7 +700,9 @@ export class MultiplayerLobbyScreen {
     box.appendChild(columns)
 
     const note = document.createElement('div')
-    note.textContent = '★ host · friendly fire is off — you cannot lock or hit your own side'
+    note.textContent = ffa
+      ? '★ host · free-for-all — every other pilot is hostile'
+      : '★ host · friendly fire is off — you cannot lock or hit your own side'
     note.style.cssText = 'font-size:10px;color:#446644;margin-top:8px'
     box.appendChild(note)
     return box
@@ -704,7 +771,21 @@ export class MultiplayerLobbyScreen {
     teamLbl.textContent = 'Side'
     teamLbl.style.cssText = 'font-size:11px;color:#88bb88;min-width:70px'
     teamRow.appendChild(teamLbl)
-    for (const team of TEAMS) {
+    const coopTeam = this.coopTeam(client)
+    const ffa = this.isFreeForAll(client)
+    if (ffa) {
+      const ffaNote = document.createElement('span')
+      ffaNote.textContent = 'FREE-FOR-ALL — no sides'
+      ffaNote.style.cssText = 'font-size:11px;color:#00ff88'
+      teamRow.appendChild(ffaNote)
+    }
+    if (coopTeam && !client.isHost()) {
+      const lockNote = document.createElement('span')
+      lockNote.textContent = `CO-OP — you fly ${coopTeam} with the host`
+      lockNote.style.cssText = `font-size:11px;color:${TEAM_ACCENT[coopTeam]}`
+      teamRow.appendChild(lockNote)
+    }
+    for (const team of ffa || (coopTeam && !client.isHost()) ? [] : TEAMS) {
       const active = this.team === team
       teamRow.appendChild(this.toggleButton(team, active, TEAM_ACCENT[team], () => {
         this.team = team
@@ -792,6 +873,38 @@ export class MultiplayerLobbyScreen {
     numberRow('Time limit (min)', Math.round(config.timeLimitSec / 60), 0, 120, v =>
       client.setMatchConfig({ ...config, timeLimitSec: v * 60 }))
 
+    // Mode. Free-for-all only makes sense player against player: co-op is a
+    // side against the host's AI by definition.
+    const versus = this.selectedScenario(client).multiplayer === 'versus'
+    const modeRow = document.createElement('div')
+    modeRow.style.cssText = 'display:flex;align-items:center;gap:8px;margin:6px 0 3px'
+    const modeLbl = document.createElement('span')
+    modeLbl.textContent = 'Mode'
+    modeLbl.style.cssText = 'font-size:11px;color:#88bb88;min-width:120px'
+    modeRow.appendChild(modeLbl)
+    const modes: Array<{ id: 'TDM' | 'FFA'; label: string }> = [
+      { id: 'TDM', label: 'TEAM DEATHMATCH' },
+      { id: 'FFA', label: 'FREE-FOR-ALL' },
+    ]
+    for (const m of modes) {
+      const active = (versus ? config.mode : 'TDM') === m.id
+      const btn = this.toggleButton(m.label, active, '#00ff88', () => {
+        if (!isHost || !versus) return
+        client.setMatchConfig({ ...config, mode: m.id })
+        this.render()
+      })
+      btn.disabled = !isHost || !versus
+      if (btn.disabled && !active) btn.style.opacity = '0.4'
+      modeRow.appendChild(btn)
+    }
+    box.appendChild(modeRow)
+    if (!versus) {
+      const coopModeNote = document.createElement('div')
+      coopModeNote.textContent = 'Co-op scenarios are always one team against the AI.'
+      coopModeNote.style.cssText = 'font-size:10px;color:#446644'
+      box.appendChild(coopModeNote)
+    }
+
     const scenarioLabel = document.createElement('div')
     scenarioLabel.textContent = 'Scenario'
     scenarioLabel.style.cssText = 'font-size:11px;color:#88bb88;margin:8px 0 4px'
@@ -801,7 +914,7 @@ export class MultiplayerLobbyScreen {
     grid.style.cssText =
       'display:grid;grid-template-columns:repeat(auto-fill,minmax(min(180px,100%),1fr));gap:6px'
     const current = this.selectedScenario(client)
-    for (const scenario of SCENARIO_CATALOG) {
+    for (const scenario of MULTIPLAYER_SCENARIOS) {
       const active = scenario.id === current.id
       const card = document.createElement('div')
       card.style.cssText =
@@ -809,11 +922,17 @@ export class MultiplayerLobbyScreen {
         `background:${active ? '#0f2a1a' : '#0a150a'};` +
         `cursor:${isHost ? 'pointer' : 'default'};${isHost ? '' : 'opacity:0.55'}`
       card.innerHTML =
-        `<div style="font-size:11px;color:${active ? '#00ff88' : '#cceecc'}">${scenario.name}</div>` +
+        `<div style="font-size:11px;color:${active ? '#00ff88' : '#cceecc'}">${scenario.name}` +
+        `<span style="font-size:9px;color:#66886e;margin-left:6px">${scenario.multiplayer === 'coop' ? 'CO-OP' : 'VERSUS'}</span></div>` +
         `<div style="font-size:9px;color:#66886e;margin-top:2px">${scenario.briefing ?? ''}</div>`
       if (isHost) {
         card.onclick = () => {
-          client.setMatchConfig({ ...config, scenarioId: scenario.id })
+          // Co-op has no free-for-all: switching to one puts the mode back to teams.
+          client.setMatchConfig({
+            ...config,
+            scenarioId: scenario.id,
+            mode: scenario.multiplayer === 'coop' ? 'TDM' : config.mode,
+          })
           this.render()
         }
       }
@@ -822,9 +941,12 @@ export class MultiplayerLobbyScreen {
     box.appendChild(grid)
 
     const note = document.createElement('div')
-    note.textContent = isHost
+    const coopNote = current.multiplayer === 'coop'
+      ? ' Co-op: everyone flies on the host\'s side, and a new wave arrives when the last is down.'
+      : ''
+    note.textContent = (isHost
       ? 'You run the AI for everyone. Time of day and weather come from the scenario.'
-      : `Flying ${current.name}, chosen by the host.`
+      : `Flying ${current.name}, chosen by the host.`) + coopNote
     note.style.cssText = 'font-size:10px;color:#446644;margin-top:6px'
     box.appendChild(note)
 
@@ -836,8 +958,21 @@ export class MultiplayerLobbyScreen {
    * Falls back to Dogfight, which is what a session used to be locked to.
    */
   private selectedScenario(client: MultiplayerClient): ScenarioDescriptor {
-    const id = client.getMatchConfig().scenarioId
-    return (id ? getScenarioById(id) : null) ?? DOGFIGHT
+    return getMultiplayerScenario(client.getMatchConfig().scenarioId)
+  }
+
+  private isFreeForAll(client: MultiplayerClient): boolean {
+    return this.selectedScenario(client).multiplayer === 'versus' && client.getMatchConfig().mode === 'FFA'
+  }
+
+  /**
+   * The side a co-op session fights on: the host's, because the host's AI
+   * fights the other one. Null outside co-op, or before a host is known.
+   */
+  private coopTeam(client: MultiplayerClient): Team | null {
+    if (this.selectedScenario(client).multiplayer !== 'coop') return null
+    const host = this.rosterRows(client).find(r => r.isHost)
+    return host ? host.team : null
   }
 
   private launchPanel(client: MultiplayerClient): HTMLDivElement {
@@ -881,6 +1016,13 @@ export class MultiplayerLobbyScreen {
       'color:#00ff88;border:2px solid #00ff88;cursor:pointer;letter-spacing:3px;margin-top:12px;display:block'
     launch.onclick = () => {
       const scenario = this.selectedScenario(client)
+      // Co-op: join the host's side, or the host's bandits ignore this pilot
+      // and the server refuses this pilot's hits on them as friendly fire.
+      const coopTeam = this.coopTeam(client)
+      if (coopTeam && coopTeam !== this.team) {
+        this.team = coopTeam
+        client.updateProfile({ team: coopTeam })
+      }
       saveSettings({
         lastAircraftId: this.spec.id,
         lastScenarioId: scenario.id,
@@ -934,6 +1076,8 @@ export class MultiplayerLobbyScreen {
   dispose(): void {
     this.unsubscribeEvents?.()
     this.unsubscribeEvents = null
+    this.stopDiscovery?.()
+    this.stopDiscovery = null
     this.unsubscribeRoster?.()
     this.unsubscribeRoster = null
     this.unsubscribeDisconnect?.()

@@ -23,7 +23,26 @@ export const MAX_SESSION_PORT = 65535
  * understand, and says so, rather than accepting the join and letting the
  * player fly in a session where nothing lines up.
  */
-export const PROTOCOL_VERSION = 1
+export const PROTOCOL_VERSION = 2
+
+/**
+ * What a build calls itself when it cannot tell: vitest, the standalone
+ * browser renderer, a head-less server started without one. Matches anything,
+ * because there is nothing real to compare.
+ */
+export const UNKNOWN_BUILD = 'dev'
+
+/**
+ * Whether two builds may share a session.
+ *
+ * The protocol version only says the *wire* lines up. Physics, damage and
+ * missile tuning change several times a day, and two friends on builds a day
+ * apart would fly measurably different jets and disagree about who hit whom
+ * without anything on screen saying why. So a session is pinned to one build.
+ */
+export function buildsCompatible(a: string, b: string): boolean {
+  return a === UNKNOWN_BUILD || b === UNKNOWN_BUILD || a === b
+}
 
 export function isValidSessionPort(value: unknown): value is number {
   return (
@@ -78,6 +97,11 @@ export interface ServerInfo {
   /** Whether a password is needed to join. The password itself is never sent. */
   requiresPassword: boolean
   protocolVersion: number
+  /**
+   * The game build this session is pinned to, or null while nobody is in it.
+   * Optional so a probe of an older server still parses.
+   */
+  build?: string | null
   match: MatchState
   config: MatchConfig
 }
@@ -110,7 +134,7 @@ export interface NetAIEntity {
 export const MAX_NET_AI_ENTITIES = 32
 
 /** Why a join was refused. Each maps to a specific line in the lobby. */
-export type JoinRejectionReason = 'full' | 'bad-password' | 'version'
+export type JoinRejectionReason = 'full' | 'bad-password' | 'version' | 'build'
 
 export interface NetPlayerProfile {
   aircraftId: string
@@ -134,6 +158,10 @@ export interface NetPlayerProfile {
 
 /** What the host sets before a match starts. */
 export interface MatchConfig {
+  /**
+   * TDM: two sides, team score to `scoreLimit`. FFA: everyone is hostile to
+   * everyone, and the first pilot to `scoreLimit` kills wins; teams are ignored.
+   */
   mode: 'TDM' | 'FFA'
   /** Team kills that end the match. */
   scoreLimit: number
@@ -162,8 +190,10 @@ export interface MatchState {
   /** Server clock at the moment the match went LIVE; 0 while in the lobby. */
   startedAtMs: number
   teamScores: TeamScores
-  /** Set only in ENDED. Null means a draw. */
+  /** Set only in ENDED, for TDM. Null means a draw (or an FFA match). */
   winner: Team | null
+  /** Set only in ENDED, for FFA: the winning pilot's id, null on a draw. */
+  winnerId?: string | null
 }
 
 /**
@@ -192,7 +222,16 @@ export function lobbyMatchState(): MatchState {
 export interface NetRadarState {
   mode: RadarMode
   sttTargetId: string | null
+  /**
+   * Everyone this radar holds a track on. A TWS radar guides missiles at
+   * several targets without a hard lock, and each of them should see a TRACK
+   * on their RWR, not a SEARCH. Optional for older peers.
+   */
+  trackIds?: string[]
 }
+
+/** Cap on `trackIds`; more than any radar here maintains. */
+export const MAX_NET_RADAR_TRACKS = 16
 
 export interface NetMissileState {
   id: string
@@ -237,6 +276,15 @@ export interface NetPlayerState {
   flaps?: 0 | 1 | 2
   /** Fuel dump valves open (drives the remote dump trail). Optional for older peers. */
   fuelDumping?: boolean
+  /** Gear handle down. Optional; receivers keep the gear up without it. */
+  gearDown?: boolean
+  speedBrake?: boolean
+  /**
+   * Stores still on the rails, so peers draw the jet as it is actually loaded
+   * rather than clean. Omitted when unchanged since the last snapshot that
+   * carried it, like `countermeasures` — it only changes on a shot.
+   */
+  stores?: NetStore[]
   radar: NetRadarState
   missiles: NetMissileState[]
   /**
@@ -247,6 +295,12 @@ export interface NetPlayerState {
    */
   countermeasures: NetCountermeasureState | null
 }
+
+/** `[hardpointId, weaponId, category]` for one store still on its rail. */
+export type NetStore = [string, string, string]
+
+/** More stations than any airframe has. */
+export const MAX_NET_STORES = 24
 
 export interface HitEvent {
   sourceId: string
@@ -283,6 +337,8 @@ export type ClientMessage =
       password?: string
       /** Absent from builds predating the check; the server treats that as unknown. */
       protocolVersion?: number
+      /** Game build id (version + commit). See [buildsCompatible]. */
+      build?: string
     }
   | { type: 'profile-update'; profile: NetPlayerProfile }
   | { type: 'state'; state: NetPlayerState }
@@ -326,7 +382,12 @@ export type ServerMessage =
    * before the close, so the client can say something specific rather than
    * reporting a generic timeout.
    */
-  | { type: 'join-rejected'; reason: JoinRejectionReason }
+  | {
+      type: 'join-rejected'
+      reason: JoinRejectionReason
+      /** For `build`: the build the session is pinned to, so the lobby can name it. */
+      sessionBuild?: string
+    }
   | {
       type: 'welcome'
       playerId: string
@@ -406,9 +467,13 @@ export function cloneNetPlayerState(s: NetPlayerState): NetPlayerState {
     structuralFailure: s.structuralFailure,
     flaps: s.flaps,
     fuelDumping: s.fuelDumping,
+    gearDown: s.gearDown,
+    speedBrake: s.speedBrake,
+    ...(s.stores !== undefined ? { stores: s.stores.map(t => [t[0], t[1], t[2]] as NetStore) } : {}),
     radar: {
       mode: s.radar.mode,
       sttTargetId: s.radar.sttTargetId,
+      ...(s.radar.trackIds !== undefined ? { trackIds: [...s.radar.trackIds] } : {}),
     },
     missiles: s.missiles.map(m => ({
       id: m.id,

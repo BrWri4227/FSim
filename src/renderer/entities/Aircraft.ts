@@ -8,7 +8,9 @@ import { stepRK4, computeDerivedState, computeActualThrustN, updateEngineDynamic
 import { computeFlapAero } from '../physics/FlapModel'
 import { computeMassProperties, computeTotalMass, computeStoreDrag } from '../physics/MassProperties'
 import { getTerrainHeightAtNED } from '../scene/Terrain'
-import { createPlaceholderAircraftMesh, buildDistantAircraftMesh, buildStoreMesh, createNozzlePoints, getThrusterScale, applyDamageTint, setGearAnimT, setFlapsVisible, getGroundClearance } from '../scene/PlaceholderMeshes'
+import { createPlaceholderAircraftMesh, buildDistantAircraftMesh, buildStoreMesh, createNozzlePoints, getThrusterScale, applyDamageTint, setGearAnimT, setFlapsVisible } from '../scene/PlaceholderMeshes'
+import { getContactHull, groundContact, type ContactHull } from '../scene/ContactHull'
+import { nosewheelYawRate } from '../physics/NosewheelSteering'
 import { createControlSurfaceRig, updateControlSurfaceRig, type ControlSurfaceCommand, type ControlSurfaceRig } from '../scene/ControlSurfaces'
 import { nedToThree, nedQuatToThree, makeStateVec, quatFromEulerZYX, clamp, MESH_BIAS_QUAT, RAD2DEG, DEG2RAD } from '../utils/MathUtils'
 import { applyHit, computeFlightPenalties, overallDamage } from '../systems/DamageModel'
@@ -105,7 +107,10 @@ export class Aircraft {
   /** Hinged stabilators, rudders, ailerons, flaps and LE flaps on the external mesh. */
   private controlSurfaceRig: ControlSurfaceRig
   private storeMeshes = new Map<string, THREE.Group>()  // hardpointId → store mesh
-  private gearAnimT = 0   // 0 = retracted, 1 = deployed
+  /** Where the airframe and gear can touch the ground (built once per type). */
+  private contactHullCache: ContactHull | null = null
+  /** Wheels took the current ground contact when it began (see GroundImpact). */
+  private contactOnWheels = false
   private shapedAxes = { pitch: 0, roll: 0, yaw: 0 }
   /** G-limiter integrator state (see FCSMemory). */
   private readonly fcsMemory = createFCSMemory()
@@ -158,7 +163,7 @@ export class Aircraft {
       loadedStores: [...stores],
       totalMassKg: spec.mass.emptyMassKg + spec.mass.fuelCapacityKg,
       onGround: false, ejected: false, invincible: false,
-      gearDown: false, gearCollapsed: false, lastTouchdownSinkMS: null,
+      gearDown: false, gearPosition: 0, gearCollapsed: false, lastTouchdownSinkMS: null,
       flaps: 0, speedBrake: false, brakeHeld: false, fuelDumping: false,
       sv,
     }
@@ -193,6 +198,17 @@ export class Aircraft {
     this.jettisoned = new JettisonedStores(scene)
   }
 
+  /**
+   * Swap the whole loadout and its rail meshes. Used for peers, whose stores
+   * arrive over the network after the aircraft already exists.
+   */
+  protected replaceStores(stores: LoadedStore[]): void {
+    for (const mesh of this.storeMeshes.values()) this.mesh.remove(mesh)
+    this.storeMeshes.clear()
+    this.state.loadedStores = stores
+    this.attachStoreMeshes(stores)
+  }
+
   private attachStoreMeshes(stores: LoadedStore[]): void {
     for (const store of stores) {
       if (store.category === 'EMPTY') continue
@@ -208,7 +224,32 @@ export class Aircraft {
     }
   }
 
+  /** Full gear travel, either way, seconds. */
+  static readonly GEAR_TRAVEL_SEC = 3
+
+  private get contactHull(): ContactHull {
+    return this.contactHullCache ??= getContactHull(this.spec.id)
+  }
+
+  /** Move the gear toward the handle. Physics and the animation both read gearPosition. */
+  protected advanceGear(dt: number): void {
+    const target = this.state.gearDown ? 1 : 0
+    const step = dt / Aircraft.GEAR_TRAVEL_SEC
+    const pos = this.state.gearPosition
+    this.state.gearPosition = target > pos ? Math.min(target, pos + step) : Math.max(target, pos - step)
+  }
+
+  /** Gear down, locked and intact. */
+  private gearLocked(): boolean {
+    return this.state.gearDown && this.state.gearPosition >= 1 && !this.state.gearCollapsed
+  }
+
+  private groundContactNow() {
+    return groundContact(this.contactHull, this.state.attitudeQuat, this.state.gearPosition, this.state.gearCollapsed)
+  }
+
   protected integrate(controls: ControlInputs, dt: number): void {
+    this.advanceGear(dt)
     const penalties = computeFlightPenalties(this.damage)
     const storeDrag = computeStoreDrag(this.state.loadedStores)
     const massKg    = computeTotalMass(this.spec, this.state.fuelKg, this.state.loadedStores)
@@ -227,7 +268,7 @@ export class Aircraft {
     const trimmed = trim !== 0 ? { ...controls, pitch: clamp(controls.pitch + trim, -1, 1) } : controls
     const limitedControls = applyFCSLimits(trimmed, this.state, this.spec, this.fcsMemory, dt)
     const fcsControls = this.shapeFlightControls(limitedControls, dt, controls)
-    const groundClearM = getGroundClearance(this.spec.id, this.state.gearDown)
+    const groundClearM = this.groundContactNow().clearanceM
     const terrainElevM = getTerrainHeightAtNED(this.state.positionNED)
     const minAltM = terrainElevM + groundClearM
     const massProps = computeMassProperties(this.spec, this.state.fuelKg, this.state.loadedStores)
@@ -279,11 +320,25 @@ export class Aircraft {
       this.state.headingRateDegPerSec = 0
     }
 
-    // Ground state — AGL relative to terrain heightfield
+    // Ground state — AGL relative to terrain heightfield, against the lowest
+    // point of the airframe or gear at the attitude the step ended on.
     const wasOnGround = this.state.onGround
-    const aglM = this.state.altitudeM - getTerrainHeightAtNED(this.state.positionNED)
-    this.state.onGround = aglM <= groundClearM + 0.1
+    const contact = this.groundContactNow()
+    const terrainNowM = getTerrainHeightAtNED(this.state.positionNED)
+    let aglM = this.state.altitudeM - terrainNowM
+    if (aglM < contact.clearanceM) {
+      // The step tilted a lower point (tail, wingtip) into the ground: lift the
+      // jet onto it rather than let it sink through.
+      const lift = contact.clearanceM - aglM
+      this.state.sv[2] -= lift
+      this.state.positionNED[2] = this.state.sv[2]!
+      this.state.altitudeM += lift
+      if (this.state.sv[5]! > 0) { this.state.sv[5] = 0; this.state.velocityNED[2] = 0 }
+      aglM = contact.clearanceM
+    }
+    this.state.onGround = aglM <= contact.clearanceM + 0.1
     this.state.brakeHeld = controls.brakeHeld
+    const wheelsOk = this.gearLocked() && contact.onWheels
 
     if (this.state.onGround) {
       // Impact speed along the terrain normal, from the pre-step velocity (the
@@ -292,20 +347,30 @@ export class Aircraft {
       // counts — which is what makes flying into a hillside fatal.
       const { dhdN, dhdE } = terrainGradient(surfaceHeightAt, this.state.positionNED[0], this.state.positionNED[1])
       const impactMS = terrainImpactSpeedMS([prevVN, prevVE, prevVD], dhdN, dhdE)
-      // Judged on the gear as it met the ground, so a landing that collapses
-      // the gear is graded as the gear-down arrival it was, not as a belly-in.
-      const gearOkAtContact = this.state.gearDown && !this.state.gearCollapsed
-
       if (!wasOnGround) {
         this.state.lastTouchdownSinkMS = impactMS
+        // Judged on how the jet met the ground, for the whole contact: a gear
+        // that collapses here is a gear-down arrival, not a belly-in next tick.
+        this.contactOnWheels = wheelsOk
 
-        // Gear collapse on hard landing (>5 m/s sink with gear down)
-        if (this.state.gearDown && impactMS > 5) {
+        // Gear collapse on hard landing (>5 m/s sink on the wheels)
+        if (wheelsOk && impactMS > 5) {
           this.state.gearCollapsed = true
+          // The gear folds as it absorbs the hit: the jet settles onto its
+          // belly in the same contact. Left to fall the gear's height, it
+          // touched down a second time and was graded again as a belly-in.
+          const bellyM = this.groundContactNow().clearanceM
+          const drop = aglM - bellyM
+          if (drop > 0) {
+            this.state.sv[2] += drop
+            this.state.positionNED[2] = this.state.sv[2]!
+            this.state.altitudeM -= drop
+            aglM = bellyM
+          }
           const wear = Math.min(0.6, (impactMS - 5) * 0.15 + 0.2)
           this.damage.zones.FUSELAGE = Math.min(1, this.damage.zones.FUSELAGE + wear)
-        } else if (!this.state.gearDown && impactMS > 3) {
-          // Belly landing — much less forgiving
+        } else if (!wheelsOk && impactMS > 3) {
+          // Belly, tail or half-extended gear first — much less forgiving
           this.damage.zones.FUSELAGE = Math.min(1, this.damage.zones.FUSELAGE + 0.5)
         }
       }
@@ -316,7 +381,8 @@ export class Aircraft {
         impactSpeedMS: impactMS,
         groundSpeedMS: Math.hypot(prevVN, prevVE),
         rollDeg: this.state.rollDeg,
-        gearOk: gearOkAtContact,
+        gearOk: wheelsOk,
+        gearOkAtTouchdown: this.contactOnWheels,
       })) {
         this.damage.structuralFailure = true
       }
@@ -336,7 +402,7 @@ export class Aircraft {
         const vFwd = vN * fwdN + vE * fwdE
         const vLat = -vN * fwdE + vE * fwdN
 
-        const gearOk = this.state.gearDown && !this.state.gearCollapsed
+        const gearOk = wheelsOk
         const muRoll  = gearOk ? 0.025 : 0.45      // belly slide
         const muBrake = (controls.brakeHeld && gearOk) ? 0.35 : 0
         const muLat   = gearOk ? 0.85 : 0.65        // tires resist sliding sideways
@@ -353,6 +419,13 @@ export class Aircraft {
         this.state.velocityNED[1] = newVE
         this.state.sv[3] = newVN
         this.state.sv[4] = newVE
+
+        // Nosewheel steering from the pedals.
+        if (gearOk) {
+          const r = nosewheelYawRate(controls.yaw, newVFwd, this.contactHull.wheelbaseM)
+          this.state.sv[12] = r
+          this.state.angularRateBody[2] = r
+        }
       } else {
         this.state.velocityNED[0] = 0
         this.state.velocityNED[1] = 0
@@ -681,14 +754,9 @@ export class Aircraft {
     // Visual damage: tint mesh based on accumulated damage
     applyDamageTint(this.mesh, overallDamage(this.damage), this.damage.onFire)
 
-    // Gear lerp animation — 3 s cycle
-    const gearTarget = this.state.gearDown ? 1 : 0
-    const GEAR_SPEED = 1 / 3.0
-    this.gearAnimT = clamp(
-      this.gearAnimT + (gearTarget > this.gearAnimT ? 1 : -1) * GEAR_SPEED * dt,
-      0, 1
-    )
-    setGearAnimT(this.mesh, this.gearAnimT)
+    // Gear travel is physics state (it sets ride height), so the model shows
+    // exactly what the ground contact uses.
+    setGearAnimT(this.mesh, this.state.gearPosition)
 
     // Flap visibility (generic fallback mesh only; roster jets hinge real panels)
     setFlapsVisible(this.mesh, this.state.flaps > 0)

@@ -77,6 +77,7 @@ export class LoadoutScreen {
       objectives: [],
       winConditions: [],
       loseConditions: [],
+      multiplayer: 'versus',
     }
     this.onBack = options?.onBack ?? null
 

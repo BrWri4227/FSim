@@ -17,6 +17,8 @@ import {
   DEFAULT_MATCH_CONFIG,
   DEFAULT_TEAM,
   PROTOCOL_VERSION,
+  UNKNOWN_BUILD,
+  buildsCompatible,
   emptyTeamScores,
   lobbyMatchState,
 } from '../shared/network/MultiplayerTypes'
@@ -66,6 +68,12 @@ export interface GameServerOptions {
    */
   password?: string
   /**
+   * Pin the session to one game build. Unset (the usual case), the session
+   * pins itself to whichever build joins first, and unpins when it empties —
+   * so a dedicated server never needs redeploying when the clients update.
+   */
+  build?: string
+  /**
    * How long an unjoined socket may sit in the foyer. Default 10 s. Bounds the
    * cost of sockets that connect and then say nothing.
    */
@@ -112,6 +120,9 @@ export function createGameServer(opts: GameServerOptions): Promise<GameServer> {
   const serverDescription = opts.description ?? null
   const serverPassword = opts.password && opts.password.length > 0 ? opts.password : null
   const emit = opts.onEvent ?? ((): void => {})
+  const fixedBuild = opts.build && opts.build !== UNKNOWN_BUILD ? opts.build : null
+  /** The build everyone in the session runs. See [buildsCompatible]. */
+  let sessionBuild: string | null = fixedBuild
 
   /**
    * Ceiling on sockets that have connected but not yet joined. Probes live
@@ -175,11 +186,12 @@ export function createGameServer(opts: GameServerOptions): Promise<GameServer> {
     broadcast({ type: 'match-state', match })
   }
 
-  function endMatch(winner: Team | null): void {
+  function endMatch(winner: Team | null, winnerId: string | null = null): void {
     if (match.phase !== 'LIVE') return
     clearTimeLimit()
-    match = { ...match, phase: 'ENDED', winner }
-    emit(winner ? `Match over — ${winner} wins` : 'Match over — draw')
+    match = { ...match, phase: 'ENDED', winner, winnerId }
+    const who = winnerId ? (peers.get(winnerId)?.profile?.callsign ?? winnerId) : winner
+    emit(who ? `Match over — ${who} wins` : 'Match over — draw')
     broadcastMatchState()
   }
 
@@ -188,6 +200,27 @@ export function createGameServer(opts: GameServerOptions): Promise<GameServer> {
     const { BLUE, RED } = match.teamScores
     if (BLUE === RED) return null
     return BLUE > RED ? 'BLUE' : 'RED'
+  }
+
+  /** FFA: the single pilot with the most kills; null when tied at the top. */
+  function leadingPilot(): string | null {
+    let best: PeerRecord | null = null
+    let tied = false
+    for (const p of peers.values()) {
+      if (!p.profile) continue
+      if (!best || p.kills > best.kills) { best = p; tied = false }
+      else if (p.kills === best.kills) tied = true
+    }
+    return best && !tied ? best.id : null
+  }
+
+  function isFFA(): boolean {
+    return matchConfig.mode === 'FFA'
+  }
+
+  /** Whether two pilots are on one side. Nobody is, in a free-for-all. */
+  function sameSide(a: PeerRecord, b: PeerRecord): boolean {
+    return !isFFA() && teamOf(a) === teamOf(b)
   }
 
   function startMatch(): void {
@@ -206,7 +239,10 @@ export function createGameServer(opts: GameServerOptions): Promise<GameServer> {
     // Whatever the previous match left behind is not this match's.
     clearAI()
     if (matchConfig.timeLimitSec > 0) {
-      timeLimitTimer = setTimeout(() => endMatch(leadingTeam()), matchConfig.timeLimitSec * 1000)
+      timeLimitTimer = setTimeout(
+        () => (isFFA() ? endMatch(null, leadingPilot()) : endMatch(leadingTeam())),
+        matchConfig.timeLimitSec * 1000,
+      )
       if (typeof timeLimitTimer.unref === 'function') timeLimitTimer.unref()
     }
     emit(`Match started — ${matchConfig.mode}, first to ${matchConfig.scoreLimit}`)
@@ -290,6 +326,7 @@ export function createGameServer(opts: GameServerOptions): Promise<GameServer> {
       maxPlayers: maxPeers,
       requiresPassword: serverPassword !== null,
       protocolVersion: PROTOCOL_VERSION,
+      build: sessionBuild,
       match,
       config: matchConfig,
     }
@@ -341,9 +378,13 @@ export function createGameServer(opts: GameServerOptions): Promise<GameServer> {
     }
 
     /** Refuse the join, say why, and close. */
-    const rejectJoin = (reason: JoinRejectionReason, code: number, note: string): void => {
+    const rejectJoin = (
+      reason: JoinRejectionReason, code: number, note: string, sessionBuildId?: string,
+    ): void => {
       emit(`Refused ${peerId}: ${note}`)
-      send(socket, { type: 'join-rejected', reason })
+      send(socket, sessionBuildId === undefined
+        ? { type: 'join-rejected', reason }
+        : { type: 'join-rejected', reason, sessionBuild: sessionBuildId })
       // Let the frame reach the client before the close does.
       setTimeout(() => {
         try { socket.close(code, reason) } catch { /* already closing */ }
@@ -399,6 +440,15 @@ export function createGameServer(opts: GameServerOptions): Promise<GameServer> {
           return
         }
 
+        const rawBuild = msg['build']
+        const claimedBuild = typeof rawBuild === 'string' && rawBuild.length > 0 && rawBuild.length <= 64
+          ? rawBuild
+          : UNKNOWN_BUILD
+        if (sessionBuild !== null && !buildsCompatible(sessionBuild, claimedBuild)) {
+          rejectJoin('build', 4005, `build ${claimedBuild} != session ${sessionBuild}`, sessionBuild)
+          return
+        }
+
         if (serverPassword !== null && msg['password'] !== serverPassword) {
           rejectJoin('bad-password', 4003, 'wrong password')
           return
@@ -414,6 +464,7 @@ export function createGameServer(opts: GameServerOptions): Promise<GameServer> {
         // Sanitize here rather than trusting the sender: the callsign is
         // rendered as text on every other client.
         peer.profile = sanitizeProfile(msg['profile'])
+        if (sessionBuild === null && claimedBuild !== UNKNOWN_BUILD) sessionBuild = claimedBuild
         const who = peer.profile.callsign ?? peerId
         emit(`Player ${who} joined (${peer.profile.aircraftId.toUpperCase()})`)
         send(socket, {
@@ -568,7 +619,7 @@ export function createGameServer(opts: GameServerOptions): Promise<GameServer> {
         // Friendly fire is off, and the server enforces it rather than trusting
         // every client to filter its own target list. An honest client cannot
         // even lock a teammate; this stops a modified one.
-        if (teamOf(sourcePeer) === teamOf(targetPeer)) return
+        if (sameSide(sourcePeer, targetPeer)) return
         broadcast({ type: 'hit', hit }, peerId)
         return
       }
@@ -596,7 +647,7 @@ export function createGameServer(opts: GameServerOptions): Promise<GameServer> {
         // wingman shot it down. Same treatment as self-attribution: the death
         // still counts, it simply has no killer.
         const killerPeer =
-          claimedKiller?.profile && teamOf(claimedKiller) !== teamOf(peer)
+          claimedKiller?.profile && !sameSide(claimedKiller, peer)
             ? claimedKiller
             : undefined
         const killerId = killerPeer ? killerPeer.id : null
@@ -631,7 +682,11 @@ export function createGameServer(opts: GameServerOptions): Promise<GameServer> {
         })
 
         // Team score, and the only thing that ever ends a match on points.
-        if (match.phase === 'LIVE' && killerPeer?.profile) {
+        if (match.phase === 'LIVE' && killerPeer?.profile && isFFA()) {
+          // FFA: the race is personal. Team scores stay at zero.
+          broadcastMatchState()
+          if (killerPeer.kills >= matchConfig.scoreLimit) endMatch(null, killerPeer.id)
+        } else if (match.phase === 'LIVE' && killerPeer?.profile) {
           const side = teamOf(killerPeer)
           match.teamScores[side]++
           broadcastMatchState()
@@ -647,6 +702,8 @@ export function createGameServer(opts: GameServerOptions): Promise<GameServer> {
       if (leaving?.profile) {
         emit(`Player ${peerId} disconnected`)
         broadcast({ type: 'peer-leave', playerId: peerId })
+        // Empty again: the next build to arrive gets to pin it.
+        if (playerCount() === 0) sessionBuild = fixedBuild
       } else {
         emit(`Socket ${peerId} disconnected before join`)
       }
@@ -697,7 +754,7 @@ export function createGameServer(opts: GameServerOptions): Promise<GameServer> {
             clearInterval(heartbeat)
             clearTimeLimit()
             for (const peer of peers.values()) {
-              try { peer.socket.close() } catch { /* noop */ }
+              try { peer.socket.close(1001, 'The host ended the session.') } catch { /* noop */ }
             }
             peers.clear()
             wss.close(() => res())

@@ -11,16 +11,24 @@ import { PostFXManager, type PostFXQuality } from './postfx/PostFXManager'
 import { AWACS } from './avionics/AWACS'
 import { MultiplayerClient } from './network/MultiplayerClient'
 import type { MultiplayerConfig } from './network/MultiplayerTypes'
-import { DEFAULT_TEAM, opposingTeam } from './network/MultiplayerTypes'
+import { DEFAULT_TEAM, MAX_NET_RADAR_TRACKS, opposingTeam } from './network/MultiplayerTypes'
 import type { NetAIEntity } from './network/MultiplayerTypes'
 import { quantizePlayerState } from '../shared/network/serialization'
 import type { MatchState } from './network/MultiplayerTypes'
 import type { AircraftSpec } from './types/aircraft'
 import type { LoadedStore } from './types/weapons'
 import { getAircraftById } from './data/aircraft/catalog'
+import { netStores } from './data/weapons/netStores'
 import type { FlightResult, MissionOutcome, ScenarioDescriptor } from './types/mission'
 import { MissionTracker } from './mission/MissionTracker'
-import { applyPlayerSpawn, spawnScenario } from './mission/ScenarioSpawner'
+import { applyPlayerSpawn, spawnEnemies, spawnScenario } from './mission/ScenarioSpawner'
+import {
+  initialSpawn,
+  respawnPose,
+  spawnSlot,
+  type MultiplayerSpawnInput,
+  type SpawnPose,
+} from './mission/multiplayerSpawn'
 import { FlareEffect } from './scene/FlareEffect'
 import { ChaffEffect } from './scene/ChaffEffect'
 import { stepTrailFields, disposeTrailFields } from './scene/TrailSmoke'
@@ -67,6 +75,20 @@ export interface LobbyRestoreBundle {
   config: MultiplayerConfig
 }
 
+/** A radar's track ids in wire form: translated to network ids, capped, off when the radar is. */
+function radarTrackIds(
+  tracks: ReadonlyArray<{ entityId: string }>,
+  toNetId: (id: string) => string | null,
+): string[] {
+  const out: string[] = []
+  for (const t of tracks) {
+    const id = toNetId(t.entityId)
+    if (id && !out.includes(id)) out.push(id)
+    if (out.length >= MAX_NET_RADAR_TRACKS) break
+  }
+  return out
+}
+
 export class FlightSession {
   private sceneManager: SceneManager
   private cameraManager: CameraManager
@@ -109,6 +131,9 @@ export class FlightSession {
   /** Up once the server declares the match over; blocks a second board. */
   private matchEndScreen: MatchEndScreen | null = null
   private static readonly RESPAWN_DELAY_SEC = 5
+  /** Breather between co-op waves. */
+  private static readonly COOP_WAVE_DELAY_SEC = 15
+  private coopWaveTimerSec = FlightSession.COOP_WAVE_DELAY_SEC
   /** Outbound AI snapshot rate, matching the 20 Hz player state stream. */
   private static readonly AI_SEND_INTERVAL_SEC = 1 / 20
   private frameDt = FIXED_DT
@@ -185,7 +210,8 @@ export class FlightSession {
     this.autoRudder = options.autoRudder
     this.multiplayerConfig = multiplayer
     this.multiplayer = existingMultiplayerClient
-    this.startedOnRunway = Boolean(scenario.playerSpawn.onRunway)
+    // A shelter start is a ground start too: it enables the takeoff objective.
+    this.startedOnRunway = Boolean(scenario.playerSpawn.onRunway || scenario.playerSpawn.inShelter)
 
     // `options` already carries the scenario defaults (seeded in the Loadout
     // screen) plus any player override. Weather must be applied before the scene
@@ -325,7 +351,7 @@ export class FlightSession {
     // F12 toggles debug overlay
     window.addEventListener('keydown', this.onKeyDown)
 
-    // Position spawn from scenario (peer offset applied in startInternal)
+    // Position spawn from scenario (a session's line-up is applied in startInternal)
     applyPlayerSpawn(this.player, scenario)
   }
 
@@ -406,30 +432,65 @@ export class FlightSession {
       this.onMultiplayerFailed?.(mpError)
       return
     }
-    this.applyPeerSpawnOffset()
     // initMultiplayer has resolved by here, so `multiplayer` is settled.
+    // AI is placed relative to the player's position, so it goes in while the
+    // host still sits on the scenario start, before the session spawn moves it.
     const spawnCounts = spawnScenario(this.scenario, this.entityManager, this.player, {
       // Only the host runs AI in a session. Everyone else receives it, so the
       // world is one set of bandits rather than a private copy each.
       suppressAI: this.isMultiplayerLive() && !this.isSessionHost(),
     })
+    const mpSpawn = this.multiplayerSpawnInput()
+    if (mpSpawn) this.applySpawnPose(initialSpawn(mpSpawn))
     this.missionTracker = new MissionTracker(this.scenario, spawnCounts)
     this.sessionStartTime = performance.now()
     this.lastTime = this.sessionStartTime
     this.loop(this.sessionStartTime)
   }
 
-  private applyPeerSpawnOffset(): void {
-    if (!this.localNetworkId) return
-    const match = this.localNetworkId.match(/^peer_(\d+)$/)
-    if (!match) return
-    const peerNum = parseInt(match[1]!, 10)
-    if (peerNum <= 1) return
-    // Each peer beyond the first is offset 600 m east so players spawn in different positions.
-    const eastM = (peerNum - 1) * 600
-    this.player.state.positionNED[1] = eastM
-    // Keep state vector consistent with the new position (sv index 1 = East).
-    this.player.state.sv[1] = eastM
+  /**
+   * Where this pilot sits in the session's line-up, or null outside a live
+   * session. Recomputed at each spawn so teams and arrivals are current.
+   */
+  private multiplayerSpawnInput(): MultiplayerSpawnInput | null {
+    const kind = this.scenario.multiplayer
+    if (!this.isMultiplayerLive() || !this.localNetworkId || kind === 'none') return null
+    const mp = this.multiplayer!
+    const team = mp.getProfile().team ?? DEFAULT_TEAM
+    const freeForAll = this.isFreeForAll()
+    // Versus: a line per side. Co-op and free-for-all: one line-up for everyone.
+    const sharing = mp.getRemoteSnapshots()
+      .filter(s => kind === 'coop' || freeForAll || (s.profile.team ?? DEFAULT_TEAM) === team)
+      .map(s => s.playerId)
+    const spawn = this.scenario.playerSpawn
+    return {
+      kind,
+      freeForAll,
+      team,
+      slot: spawnSlot(this.localNetworkId, sharing),
+      scenarioPositionNED: spawn.positionNED ?? [0, 0, -5000],
+      scenarioVelocityNED: spawn.velocityNED ?? [250, 0, 0],
+    }
+  }
+
+  /**
+   * Every pilot for themselves. Only a versus scenario can be one: co-op is a
+   * side against the host's AI by definition.
+   */
+  private isFreeForAll(): boolean {
+    return this.scenario.multiplayer === 'versus' &&
+      this.multiplayer?.getMatchConfig().mode === 'FFA'
+  }
+
+  private applySpawnPose(pose: SpawnPose): void {
+    const st = this.player.state
+    const [n, e, d] = pose.positionNED
+    const [vn, ve, vd] = pose.velocityNED
+    const q = pose.attitudeQuat
+    st.positionNED = [n, e, d]
+    st.velocityNED = [vn, ve, vd]
+    st.attitudeQuat = [q[0], q[1], q[2], q[3]]
+    st.sv = [n, e, d, vn, ve, vd, q[0], q[1], q[2], q[3], 0, 0, 0]
   }
 
   /**
@@ -613,7 +674,26 @@ export class FlightSession {
     // PlayerAircraft.update() so it can gate the pilot's control inputs.
 
     this.sampleFlightState()
+    this.updateCoopWaves(dt)
     this.updateMissionEnd(dt)
+  }
+
+  /**
+   * Co-op: once the last bandit is down, send another wave after a breather.
+   * Without it a co-op session ran out of things to do minutes into a twelve
+   * minute match. Host only — it owns the AI, and the wave replicates.
+   */
+  private updateCoopWaves(dt: number): void {
+    if (this.scenario.multiplayer !== 'coop' || this.scenario.enemies.length === 0) return
+    if (!this.isSessionHost()) return
+    if (this.entityManager.getEnemyCount() > 0) {
+      this.coopWaveTimerSec = FlightSession.COOP_WAVE_DELAY_SEC
+      return
+    }
+    this.coopWaveTimerSec -= dt
+    if (this.coopWaveTimerSec > 0) return
+    this.coopWaveTimerSec = FlightSession.COOP_WAVE_DELAY_SEC
+    spawnEnemies(this.scenario, this.entityManager, this.player.state.positionNED, this.player.state.velocityNED)
   }
 
   /** Per-tick sortie telemetry + takeoff/landing progress. */
@@ -667,11 +747,16 @@ export class FlightSession {
         landedSafely: this.landedSafely,
       })
 
-      if (evaluation.outcome === 'success') {
+      // In a session the match ends the sortie, for everyone at once. A
+      // scenario's own verdict is reached on one machine only — the host is the
+      // only one that counts AI kills — and acting on it sent the host to the
+      // debrief and took every bandit with it, while the others flew on alone.
+      const sessionOwnsEnd = this.isMultiplayerLive()
+      if (evaluation.outcome === 'success' && !sessionOwnsEnd) {
         this.scheduleMissionEnd('success', 2)
         return
       }
-      if (evaluation.outcome === 'failure') {
+      if (evaluation.outcome === 'failure' && !sessionOwnsEnd) {
         this.scheduleMissionEnd('failure', 2)
         return
       }
@@ -729,36 +814,16 @@ export class FlightSession {
 
     this.player.respawn()
     applyPlayerSpawn(this.player, this.scenario)
-    this.applyPeerSpawnOffset()
-    this.scatterRespawn()
+    const mpSpawn = this.multiplayerSpawnInput()
+    if (mpSpawn) {
+      const enemies = this.entityManager.getHostiles().map(a => a.state.positionNED)
+      this.applySpawnPose(respawnPose(mpSpawn, enemies))
+    }
 
     this.seenInboundMissileIds.clear()
     this.lastDamageSourceId = null
     this.lastDamageAtMs = 0
     this.respawning = false
-  }
-
-  /** Offset the respawn so we do not stack on the killer or on other peers. */
-  private scatterRespawn(): void {
-    const alt = this.player.state.positionNED[2]
-    const heading = Math.random() * Math.PI * 2
-    const north = (Math.random() * 2 - 1) * 3000
-    const east = (Math.random() * 2 - 1) * 3000
-    const speed = 250
-    const velN = speed * Math.cos(heading)
-    const velE = speed * Math.sin(heading)
-    const half = heading / 2
-    const q: [number, number, number, number] = [Math.cos(half), 0, 0, Math.sin(half)]
-
-    this.player.state.positionNED = [north, east, alt]
-    this.player.state.velocityNED = [velN, velE, 0]
-    this.player.state.attitudeQuat = q
-    this.player.state.sv = [
-      north, east, alt,
-      velN, velE, 0,
-      q[0], q[1], q[2], q[3],
-      0, 0, 0,
-    ]
   }
 
   /**
@@ -902,6 +967,7 @@ export class FlightSession {
     // Our own side comes from the profile we joined with, and is re-read each
     // tick so a lobby-side switch takes effect without relaunching the flight.
     this.entityManager.setLocalTeam(this.multiplayer.getProfile().team ?? DEFAULT_TEAM)
+    this.entityManager.setFreeForAll(this.isFreeForAll())
     const radarState = this.player.radar.state
     this.multiplayer.queueState({
       positionNED: [...this.player.state.positionNED] as [number, number, number],
@@ -912,9 +978,13 @@ export class FlightSession {
       structuralFailure: this.player.damage.structuralFailure,
       flaps: this.player.state.flaps,
       fuelDumping: this.player.state.fuelDumping,
+      gearDown: this.player.state.gearDown,
+      speedBrake: this.player.state.speedBrake,
+      stores: netStores(this.player.state.loadedStores),
       radar: {
         mode: radarState.mode,
         sttTargetId: radarState.sttTargetId,
+        trackIds: radarTrackIds(radarState.tracks, id => id),
       },
       missiles: this.player.missiles.getMissiles()
         .filter(m => m.active)
@@ -1038,10 +1108,20 @@ export class FlightSession {
     )
 
     const matchState = this.multiplayer.getMatchState()
+    let ffaScore: { ownKills: number; leaderKills: number } | null = null
+    if (this.isFreeForAll() && matchState.phase === 'LIVE') {
+      const own = this.multiplayer.getScore(this.localNetworkId)?.kills ?? 0
+      let leader = own
+      for (const snap of this.multiplayer.getRemoteSnapshots()) {
+        leader = Math.max(leader, this.multiplayer.getScore(snap.playerId)?.kills ?? 0)
+      }
+      ffaScore = { ownKills: own, leaderKills: leader }
+    }
     this.hud.setMatchStatus(
       matchState.phase === 'LIVE' ? matchState.teamScores : null,
       this.entityManager.getLocalTeam(),
       this.multiplayer.getMatchConfig().scoreLimit,
+      ffaScore,
     )
 
     const ended = this.multiplayer.consumeMatchEnd()
@@ -1083,8 +1163,14 @@ export class FlightSession {
           throttle: ai.state.throttle,
           ejected: ai.state.ejected,
           structuralFailure: ai.damage.structuralFailure,
+          gearDown: ai.state.gearDown,
+          stores: netStores(ai.state.loadedStores),
           // Real radar state, so a pilot the AI has locked gets an RWR warning.
-          radar: { mode: ai.radar.state.mode, sttTargetId: toNetId(ai.radar.state.sttTargetId) },
+          radar: {
+            mode: ai.radar.state.mode,
+            sttTargetId: toNetId(ai.radar.state.sttTargetId),
+            trackIds: radarTrackIds(ai.radar.state.tracks, toNetId),
+          },
           missiles: ai.missiles.getMissiles().map(m => ({
             id: m.id,
             positionNED: [...m.positionNED] as [number, number, number],
@@ -1156,6 +1242,7 @@ export class FlightSession {
         standings: this.collectStandings(),
         ownStats: stats,
         isHost: this.multiplayer.isHost(),
+        freeForAll: this.isFreeForAll(),
       },
       {
         onRematch: () => {
@@ -1179,6 +1266,8 @@ export class FlightSession {
    */
   private shuffleOwnTeam(): void {
     if (!this.multiplayer) return
+    // Co-op is one side against the host's AI, and FFA has no sides at all.
+    if (this.scenario.multiplayer === 'coop' || this.isFreeForAll()) return
     const current = this.multiplayer.getProfile().team ?? DEFAULT_TEAM
     this.multiplayer.updateProfile({ team: opposingTeam(current) })
   }

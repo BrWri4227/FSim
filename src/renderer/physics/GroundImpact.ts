@@ -65,8 +65,14 @@ export interface GroundContactInput {
   impactSpeedMS: number
   groundSpeedMS: number
   rollDeg: number
-  /** Gear extended and not collapsed. */
+  /** Rolling on locked, intact gear right now. */
   gearOk: boolean
+  /**
+   * Whether the wheels took this contact when it began. Grades the impact, so
+   * a gear that collapses during a touchdown is not then re-judged as a belly
+   * landing on the next tick while the jet is still sinking. Defaults to gearOk.
+   */
+  gearOkAtTouchdown?: boolean
 }
 
 /**
@@ -75,7 +81,7 @@ export interface GroundContactInput {
  * gear-up contact, or dragging a wingtip at speed.
  */
 export function isLethalGroundContact(c: GroundContactInput): boolean {
-  const impactLimit = c.gearOk ? GEAR_STRUCTURAL_IMPACT_MS : BELLY_STRUCTURAL_IMPACT_MS
+  const impactLimit = (c.gearOkAtTouchdown ?? c.gearOk) ? GEAR_STRUCTURAL_IMPACT_MS : BELLY_STRUCTURAL_IMPACT_MS
   if (c.impactSpeedMS > impactLimit) return true
   if (!c.gearOk && c.groundSpeedMS > BELLY_MAX_GROUND_SPEED_MS) return true
   if (Math.abs(c.rollDeg) > WINGTIP_STRIKE_ROLL_DEG && c.groundSpeedMS > WINGTIP_STRIKE_MIN_SPEED_MS) return true

@@ -15,6 +15,8 @@ export interface MatchEndOptions {
   ownStats: SortieStatsResult | null
   /** Only the host can start the next one. */
   isHost: boolean
+  /** Free-for-all: a pilot wins, not a team. */
+  freeForAll?: boolean
 }
 
 const TEAM_COLOR: Record<Team, string> = {
@@ -35,6 +37,7 @@ export class MatchEndScreen {
 
   constructor(opts: MatchEndOptions, actions: MatchEndActions) {
     const { match, standings, ownStats, isHost } = opts
+    const ffa = opts.freeForAll === true
 
     this.el = document.createElement('div')
     Object.assign(this.el.style, {
@@ -48,10 +51,17 @@ export class MatchEndScreen {
     })
 
     const title = document.createElement('h1')
-    title.textContent = match.winner ? `${match.winner} TEAM WINS` : 'DRAW'
-    title.style.cssText =
-      `color:${match.winner ? TEAM_COLOR[match.winner] : '#ffaa44'};letter-spacing:6px;` +
-      'font-size:26px;margin:0;text-align:center'
+    if (ffa) {
+      const champ = match.winnerId ? standings.find(r => r.playerId === match.winnerId) : undefined
+      title.textContent = champ ? (champ.isLocal ? 'YOU WIN' : `${champ.name.toUpperCase()} WINS`) : 'DRAW'
+      title.style.cssText =
+        `color:${champ ? '#00ff88' : '#ffaa44'};letter-spacing:6px;font-size:26px;margin:0;text-align:center`
+    } else {
+      title.textContent = match.winner ? `${match.winner} TEAM WINS` : 'DRAW'
+      title.style.cssText =
+        `color:${match.winner ? TEAM_COLOR[match.winner] : '#ffaa44'};letter-spacing:6px;` +
+        'font-size:26px;margin:0;text-align:center'
+    }
     this.el.appendChild(title)
 
     const score = document.createElement('div')
@@ -60,7 +70,8 @@ export class MatchEndScreen {
       `<span style="color:${TEAM_COLOR.BLUE}">BLUE ${match.teamScores.BLUE}</span>` +
       `<span style="color:#446644">—</span>` +
       `<span style="color:${TEAM_COLOR.RED}">${match.teamScores.RED} RED</span>`
-    this.el.appendChild(score)
+    // Team scores mean nothing in a free-for-all; the board below says it all.
+    if (!ffa) this.el.appendChild(score)
 
     const mvp = pickMVP(standings)
     if (mvp) {
@@ -89,7 +100,7 @@ export class MatchEndScreen {
     buttons.style.cssText = 'display:flex;gap:10px;flex-wrap:wrap;justify-content:center;margin-top:6px'
     if (isHost) {
       buttons.appendChild(this.button('REMATCH', actions.onRematch, true))
-      buttons.appendChild(this.button('SHUFFLE TEAMS + REMATCH', actions.onShuffleAndRematch))
+      if (!ffa) buttons.appendChild(this.button('SHUFFLE TEAMS + REMATCH', actions.onShuffleAndRematch))
     } else {
       const waiting = document.createElement('div')
       waiting.textContent = 'Waiting for the host to start the next match…'

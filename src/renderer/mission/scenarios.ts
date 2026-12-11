@@ -47,6 +47,7 @@ export const FREE_FLIGHT: ScenarioDescriptor = {
   objectives: [],
   winConditions: [],
   loseConditions: [],
+  multiplayer: 'versus',
 }
 
 export const TRAFFIC_PATTERN: ScenarioDescriptor = {
@@ -70,6 +71,34 @@ export const TRAFFIC_PATTERN: ScenarioDescriptor = {
   loseConditions: ['player_killed', 'player_ejected'],
   timeOfDay: 'DAY',
   weather: 'CLEAR',
+  // Runway starts: one runway, and respawning means a fresh takeoff each time.
+  multiplayer: 'none',
+}
+
+export const RAMP_START: ScenarioDescriptor = {
+  id: 'ramp_start',
+  name: 'Ramp Start',
+  description: 'Start in a hardened shelter — taxi out, take off, fly the circuit, land.',
+  briefing:
+    'You are parked in shelter 1 on the south-east dispersal. Steer with the rudder ' +
+    'pedals (Q/E) and hold the brakes as you need them. Follow the yellow line out of ' +
+    'the shelter onto taxiway B, turn west to the parallel taxiway A, then south to the ' +
+    'A1 connector. Stop at the red stop bar, line up on RWY 36 and take off. Fly a ' +
+    'left-hand circuit and land back on the runway. The PAPI left of the runway shows ' +
+    'two white and two red on a 3° glide path.',
+  playerSpawn: { inShelter: true },
+  enemies: [],
+  wingmen: [],
+  groundTargets: [],
+  objectives: [
+    { id: 'takeoff', description: 'Taxi out and take off from the runway', type: 'takeoff' },
+    { id: 'land', description: 'Land back on the runway (gear intact)', type: 'land' },
+  ],
+  winConditions: ['primary_objectives_complete'],
+  loseConditions: ['player_killed', 'player_ejected'],
+  timeOfDay: 'DUSK',
+  weather: 'CLEAR',
+  multiplayer: 'none',
 }
 
 export const HEAD_ON_BVR: ScenarioDescriptor = {
@@ -111,6 +140,7 @@ export const HEAD_ON_BVR: ScenarioDescriptor = {
   ],
   winConditions: ['primary_objectives_complete'],
   loseConditions: ['player_killed', 'player_ejected'],
+  multiplayer: 'coop',
 }
 
 export const CAP_WITH_WINGMAN: ScenarioDescriptor = {
@@ -156,6 +186,7 @@ export const CAP_WITH_WINGMAN: ScenarioDescriptor = {
   ],
   winConditions: ['primary_objectives_complete'],
   loseConditions: ['player_killed', 'player_ejected'],
+  multiplayer: 'coop',
 }
 
 export const STRIKE_PACKAGE: ScenarioDescriptor = {
@@ -200,6 +231,8 @@ export const STRIKE_PACKAGE: ScenarioDescriptor = {
   winConditions: ['primary_objectives_complete'],
   loseConditions: ['player_killed', 'player_ejected', 'time_limit'],
   timeLimitSec: 900,
+  // Ground targets are not replicated: only the host would see anything to strike.
+  multiplayer: 'none',
 }
 
 /**
@@ -214,12 +247,13 @@ export const STRIKE_PACKAGE: ScenarioDescriptor = {
 export const DOGFIGHT: ScenarioDescriptor = {
   id: 'dogfight',
   name: 'Dogfight (Multiplayer)',
-  description: 'LAN free-for-all — no AI, no objectives, just the other players.',
+  description: 'Players only — team deathmatch or free-for-all, no AI.',
   briefing:
-    'Free-for-all against the other pilots in the lobby. There are no AI bandits ' +
-    'and no objectives: every contact is a real player. You respawn a few seconds ' +
-    'after being shot down, so the session continues until everyone quits. Hold N ' +
-    'for the scoreboard.',
+    'Every contact is a real player — no AI bandits and no objectives. In team ' +
+    'deathmatch the two sides start 30 km apart, facing each other; in free-for-all ' +
+    'everyone starts on a ring facing the middle and every other pilot is hostile. ' +
+    'You respawn a few seconds after being shot down, and the match ends on the ' +
+    'score or time limit. Hold N for the scoreboard.',
   playerSpawn: {
     positionNED: [0, 0, -5000],
     velocityNED: [250, 0, 0],
@@ -232,10 +266,12 @@ export const DOGFIGHT: ScenarioDescriptor = {
   loseConditions: ['player_killed', 'player_ejected'],
   timeOfDay: 'DAY',
   weather: 'CLEAR',
+  multiplayer: 'versus',
 }
 
 export const SCENARIO_CATALOG: ScenarioDescriptor[] = [
   TRAFFIC_PATTERN,
+  RAMP_START,
   FREE_FLIGHT,
   DOGFIGHT,
   HEAD_ON_BVR,
@@ -245,6 +281,19 @@ export const SCENARIO_CATALOG: ScenarioDescriptor[] = [
 
 export function getScenarioById(id: string): ScenarioDescriptor | null {
   return SCENARIO_CATALOG.find(s => s.id === id) ?? null
+}
+
+/** Scenarios the multiplayer lobby offers. */
+export const MULTIPLAYER_SCENARIOS: readonly ScenarioDescriptor[] =
+  SCENARIO_CATALOG.filter(s => s.multiplayer !== 'none')
+
+/**
+ * The scenario a session flies. Falls back to Dogfight for an unknown id or a
+ * single-player-only one, which an older host build could still have chosen.
+ */
+export function getMultiplayerScenario(id: string | undefined): ScenarioDescriptor {
+  const found = id ? getScenarioById(id) : null
+  return found && found.multiplayer !== 'none' ? found : DOGFIGHT
 }
 
 export const DEFAULT_SCENARIO = HEAD_ON_BVR

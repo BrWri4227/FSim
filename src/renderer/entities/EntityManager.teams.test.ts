@@ -50,6 +50,21 @@ describe('EntityManager team partitioning', () => {
     expect(em.getFriendlies().map(a => a.entityId)).toEqual(['peer_1'])
   })
 
+  it('makes every remote pilot hostile in a free-for-all, whatever their team', () => {
+    const em = makeManager()
+    em.setLocalTeam('BLUE')
+    em.upsertRemotePlayer('peer_1', F16C, netState([1000, 0, -5000]), 'Same team', 'BLUE')
+    em.upsertRemotePlayer('peer_2', MIG29, netState([2000, 0, -5000]), 'Other team', 'RED')
+    em.setFreeForAll(true)
+    expect(em.getHostiles().map(a => a.entityId).sort()).toEqual(['peer_1', 'peer_2'])
+    expect(em.getFriendlies()).toHaveLength(0)
+    // AWACS reads sides through teamOf: nobody may come back as ours.
+    expect(em.teamOf('peer_1')).toBe('RED')
+
+    em.setFreeForAll(false)
+    expect(em.getFriendlies().map(a => a.entityId)).toEqual(['peer_1'])
+  })
+
   it('keeps teammates visible even though they are untargetable', () => {
     // Filtering a teammate out of the hostile list also removes them from the
     // radar and the HUD's enemy pass. getFriendlies is what puts them back, and
