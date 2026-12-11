@@ -112,6 +112,8 @@ export class Aircraft {
   /** Wheels took the current ground contact when it began (see GroundImpact). */
   private contactOnWheels = false
   private shapedAxes = { pitch: 0, roll: 0, yaw: 0 }
+  /** Surface command after the FCS limits: what the stabilators and ailerons actually do. */
+  private fcsAxes = { pitch: 0, roll: 0, yaw: 0 }
   /** G-limiter integrator state (see FCSMemory). */
   private readonly fcsMemory = createFCSMemory()
   /**
@@ -248,7 +250,21 @@ export class Aircraft {
     return groundContact(this.contactHull, this.state.attitudeQuat, this.state.gearPosition, this.state.gearCollapsed)
   }
 
+  /**
+   * Longest physics step (s). A slow frame is split into equal substeps no
+   * longer than this. With one step per frame, a 1/30 s frame let the AoA and
+   * G limiters overcorrect and the next short frame swing back, so the pitch
+   * command (and the tailerons) chattered through every hard turn.
+   */
+  static readonly MAX_PHYSICS_STEP_SEC = 1 / 60
+
   protected integrate(controls: ControlInputs, dt: number): void {
+    const n = Math.min(8, Math.max(1, Math.ceil(dt / Aircraft.MAX_PHYSICS_STEP_SEC - 1e-6)))
+    const h = dt / n
+    for (let i = 0; i < n; i++) this.integrateStep(controls, h)
+  }
+
+  private integrateStep(controls: ControlInputs, dt: number): void {
     this.advanceGear(dt)
     const penalties = computeFlightPenalties(this.damage)
     const storeDrag = computeStoreDrag(this.state.loadedStores)
@@ -266,8 +282,13 @@ export class Aircraft {
     const { flapCL, flapCD, flapCm } = computeFlapAero(this.state.flaps, this.state.iasKts)
     const trim = this.updateAutoTrim(controls.pitch, dt)
     const trimmed = trim !== 0 ? { ...controls, pitch: clamp(controls.pitch + trim, -1, 1) } : controls
-    const limitedControls = applyFCSLimits(trimmed, this.state, this.spec, this.fcsMemory, dt)
-    const fcsControls = this.shapeFlightControls(limitedControls, dt, controls)
+    // Shape the pilot's stick first, then limit. The other way round the
+    // keyboard slew sat inside the G/AoA limiter loop: every cut reached the
+    // surfaces ~0.2 s late, so a hard pull at high q-bar hunted 7 ↔ 10 G with
+    // the stabilators swinging full travel — a bumpy, porpoising turn.
+    const shaped = this.shapeFlightControls(trimmed, dt, controls)
+    const fcsControls = applyFCSLimits(shaped, this.state, this.spec, this.fcsMemory, dt)
+    this.fcsAxes = { pitch: fcsControls.pitch, roll: fcsControls.roll, yaw: fcsControls.yaw }
     const groundClearM = this.groundContactNow().clearanceM
     const terrainElevM = getTerrainHeightAtNED(this.state.positionNED)
     const minAltM = terrainElevM + groundClearM
@@ -637,6 +658,7 @@ export class Aircraft {
     this.shapedAxes.pitch = 0
     this.shapedAxes.roll = 0
     this.shapedAxes.yaw = 0
+    this.fcsAxes = { pitch: 0, roll: 0, yaw: 0 }
     this.pitchTrim = 0
     this.trimNeutralSec = 0
     this.landingMode = false
@@ -671,7 +693,7 @@ export class Aircraft {
 
   /** What the external control surfaces follow: the shaped FCS command axes. */
   protected surfaceCommand(_dt: number): ControlSurfaceCommand {
-    return { ...this.shapedAxes, flaps: this.state.flaps, alphaDeg: this.state.alphaDeg }
+    return { ...this.fcsAxes, flaps: this.state.flaps, alphaDeg: this.state.alphaDeg }
   }
 
   setCockpitViewActive(active: boolean): void {
