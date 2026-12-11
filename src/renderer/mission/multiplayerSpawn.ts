@@ -27,6 +27,10 @@ const RESPAWN_ALONG_M = 3000
 const RESPAWN_CANDIDATES = 8
 /** A co-op respawn lands within this of the scenario start. */
 const COOP_RESPAWN_RADIUS_M = 3000
+/** Free-for-all start ring: everyone faces the middle, ~a minute from the merge. */
+export const FFA_RING_RADIUS_M = 12000
+/** Golden angle: any number of slots spread round the ring without bunching. */
+const GOLDEN_ANGLE_RAD = Math.PI * (3 - Math.sqrt(5))
 
 export interface SpawnPose {
   positionNED: Vec3
@@ -37,8 +41,10 @@ export interface SpawnPose {
 
 export interface MultiplayerSpawnInput {
   kind: Exclude<ScenarioMultiplayerKind, 'none'>
+  /** Versus only: every pilot for themselves, starting on a ring. */
+  freeForAll?: boolean
   team: Team
-  /** 0-based position among the pilots who share this start line. */
+  /** 0-based position among the pilots who share this start line (all pilots in FFA). */
   slot: number
   /** The scenario's own start, used for co-op (AI is placed relative to it). */
   scenarioPositionNED: Vec3
@@ -84,8 +90,24 @@ function sideOf(team: Team): { north: number; heading: number } {
     : { north: VERSUS_HALF_SEPARATION_M, heading: Math.PI }
 }
 
+/** A point on the FFA ring at `angle`, facing the centre. */
+function ringPose(angle: number, altM: number): SpawnPose {
+  const n = FFA_RING_RADIUS_M * Math.cos(angle)
+  const e = FFA_RING_RADIUS_M * Math.sin(angle)
+  return pose(n, e, -altM, angle + Math.PI, SPAWN_SPEED_MS)
+}
+
+function nearestDistance(p: Vec3, others: readonly Vec3[]): number {
+  let nearest = Infinity
+  for (const o of others) nearest = Math.min(nearest, Math.hypot(o[0] - p[0], o[1] - p[1], o[2] - p[2]))
+  return nearest
+}
+
 /** First spawn of a sortie. */
 export function initialSpawn(input: MultiplayerSpawnInput): SpawnPose {
+  if (input.kind === 'versus' && input.freeForAll) {
+    return ringPose(input.slot * GOLDEN_ANGLE_RAD, VERSUS_ALT_M + input.slot * SLOT_STACK_M)
+  }
   if (input.kind === 'versus') {
     const side = sideOf(input.team)
     // East is to the right when facing north, left when facing south. Mirror
@@ -126,6 +148,17 @@ export function respawnPose(
     return pose(n + r * Math.cos(ang), e + r * Math.sin(ang), d, Math.atan2(ve, vn), Math.hypot(vn, ve))
   }
 
+  if (input.freeForAll) {
+    let best: SpawnPose | null = null
+    let bestScore = -Infinity
+    for (let i = 0; i < RESPAWN_CANDIDATES; i++) {
+      const cand = ringPose(rng() * Math.PI * 2, VERSUS_ALT_M + rng() * 1000)
+      const score = nearestDistance(cand.positionNED, enemyPositionsNED)
+      if (score > bestScore) { bestScore = score; best = cand }
+    }
+    return best!
+  }
+
   const side = sideOf(input.team)
   const alongSign = side.heading === 0 ? -1 : 1   // back toward our own rear
   let best: SpawnPose | null = null
@@ -134,10 +167,7 @@ export function respawnPose(
     const n = side.north + alongSign * rng() * RESPAWN_ALONG_M
     const e = (rng() * 2 - 1) * RESPAWN_LATERAL_M
     const d = -(VERSUS_ALT_M + rng() * 1000)
-    let nearest = Infinity
-    for (const p of enemyPositionsNED) {
-      nearest = Math.min(nearest, Math.hypot(p[0] - n, p[1] - e, p[2] - d))
-    }
+    const nearest = nearestDistance([n, e, d], enemyPositionsNED)
     if (nearest > bestScore) {
       bestScore = nearest
       best = pose(n, e, d, side.heading, SPAWN_SPEED_MS)

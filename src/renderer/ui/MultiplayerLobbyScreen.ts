@@ -672,18 +672,20 @@ export class MultiplayerLobbyScreen {
   private rosterPanel(client: MultiplayerClient): HTMLDivElement {
     const box = this.panel('PILOTS')
 
+    const ffa = this.isFreeForAll(client)
     const columns = document.createElement('div')
-    columns.style.cssText = 'display:grid;grid-template-columns:1fr 1fr;gap:12px'
-    for (const team of TEAMS) {
+    columns.style.cssText = `display:grid;grid-template-columns:${ffa ? '1fr' : '1fr 1fr'};gap:12px`
+    for (const team of ffa ? [null] : TEAMS) {
+      const accent = team ? TEAM_ACCENT[team] : '#00ff88'
       const col = document.createElement('div')
-      col.style.cssText = `border:1px solid ${TEAM_ACCENT[team]}44;padding:8px`
+      col.style.cssText = `border:1px solid ${accent}44;padding:8px`
       const head = document.createElement('div')
-      head.textContent = team
-      head.style.cssText = `color:${TEAM_ACCENT[team]};font-size:11px;letter-spacing:2px;margin-bottom:6px`
+      head.textContent = team ?? 'FREE-FOR-ALL'
+      head.style.cssText = `color:${accent};font-size:11px;letter-spacing:2px;margin-bottom:6px`
       col.appendChild(head)
 
       for (const row of this.rosterRows(client)) {
-        if (row.team !== team) continue
+        if (team !== null && row.team !== team) continue
         const line = document.createElement('div')
         line.style.cssText =
           `font-size:11px;margin:3px 0;color:${row.isLocal ? '#00ff44' : '#cceecc'};` +
@@ -698,7 +700,9 @@ export class MultiplayerLobbyScreen {
     box.appendChild(columns)
 
     const note = document.createElement('div')
-    note.textContent = '★ host · friendly fire is off — you cannot lock or hit your own side'
+    note.textContent = ffa
+      ? '★ host · free-for-all — every other pilot is hostile'
+      : '★ host · friendly fire is off — you cannot lock or hit your own side'
     note.style.cssText = 'font-size:10px;color:#446644;margin-top:8px'
     box.appendChild(note)
     return box
@@ -768,13 +772,20 @@ export class MultiplayerLobbyScreen {
     teamLbl.style.cssText = 'font-size:11px;color:#88bb88;min-width:70px'
     teamRow.appendChild(teamLbl)
     const coopTeam = this.coopTeam(client)
+    const ffa = this.isFreeForAll(client)
+    if (ffa) {
+      const ffaNote = document.createElement('span')
+      ffaNote.textContent = 'FREE-FOR-ALL — no sides'
+      ffaNote.style.cssText = 'font-size:11px;color:#00ff88'
+      teamRow.appendChild(ffaNote)
+    }
     if (coopTeam && !client.isHost()) {
       const lockNote = document.createElement('span')
       lockNote.textContent = `CO-OP — you fly ${coopTeam} with the host`
       lockNote.style.cssText = `font-size:11px;color:${TEAM_ACCENT[coopTeam]}`
       teamRow.appendChild(lockNote)
     }
-    for (const team of coopTeam && !client.isHost() ? [] : TEAMS) {
+    for (const team of ffa || (coopTeam && !client.isHost()) ? [] : TEAMS) {
       const active = this.team === team
       teamRow.appendChild(this.toggleButton(team, active, TEAM_ACCENT[team], () => {
         this.team = team
@@ -862,6 +873,38 @@ export class MultiplayerLobbyScreen {
     numberRow('Time limit (min)', Math.round(config.timeLimitSec / 60), 0, 120, v =>
       client.setMatchConfig({ ...config, timeLimitSec: v * 60 }))
 
+    // Mode. Free-for-all only makes sense player against player: co-op is a
+    // side against the host's AI by definition.
+    const versus = this.selectedScenario(client).multiplayer === 'versus'
+    const modeRow = document.createElement('div')
+    modeRow.style.cssText = 'display:flex;align-items:center;gap:8px;margin:6px 0 3px'
+    const modeLbl = document.createElement('span')
+    modeLbl.textContent = 'Mode'
+    modeLbl.style.cssText = 'font-size:11px;color:#88bb88;min-width:120px'
+    modeRow.appendChild(modeLbl)
+    const modes: Array<{ id: 'TDM' | 'FFA'; label: string }> = [
+      { id: 'TDM', label: 'TEAM DEATHMATCH' },
+      { id: 'FFA', label: 'FREE-FOR-ALL' },
+    ]
+    for (const m of modes) {
+      const active = (versus ? config.mode : 'TDM') === m.id
+      const btn = this.toggleButton(m.label, active, '#00ff88', () => {
+        if (!isHost || !versus) return
+        client.setMatchConfig({ ...config, mode: m.id })
+        this.render()
+      })
+      btn.disabled = !isHost || !versus
+      if (btn.disabled && !active) btn.style.opacity = '0.4'
+      modeRow.appendChild(btn)
+    }
+    box.appendChild(modeRow)
+    if (!versus) {
+      const coopModeNote = document.createElement('div')
+      coopModeNote.textContent = 'Co-op scenarios are always one team against the AI.'
+      coopModeNote.style.cssText = 'font-size:10px;color:#446644'
+      box.appendChild(coopModeNote)
+    }
+
     const scenarioLabel = document.createElement('div')
     scenarioLabel.textContent = 'Scenario'
     scenarioLabel.style.cssText = 'font-size:11px;color:#88bb88;margin:8px 0 4px'
@@ -884,7 +927,12 @@ export class MultiplayerLobbyScreen {
         `<div style="font-size:9px;color:#66886e;margin-top:2px">${scenario.briefing ?? ''}</div>`
       if (isHost) {
         card.onclick = () => {
-          client.setMatchConfig({ ...config, scenarioId: scenario.id })
+          // Co-op has no free-for-all: switching to one puts the mode back to teams.
+          client.setMatchConfig({
+            ...config,
+            scenarioId: scenario.id,
+            mode: scenario.multiplayer === 'coop' ? 'TDM' : config.mode,
+          })
           this.render()
         }
       }
@@ -911,6 +959,10 @@ export class MultiplayerLobbyScreen {
    */
   private selectedScenario(client: MultiplayerClient): ScenarioDescriptor {
     return getMultiplayerScenario(client.getMatchConfig().scenarioId)
+  }
+
+  private isFreeForAll(client: MultiplayerClient): boolean {
+    return this.selectedScenario(client).multiplayer === 'versus' && client.getMatchConfig().mode === 'FFA'
   }
 
   /**

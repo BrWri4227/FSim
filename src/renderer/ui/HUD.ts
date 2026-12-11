@@ -93,6 +93,7 @@ export class HUD {
   private scoreboardHeld = false
   /** Team score while a match is LIVE; null in single-player or in the lobby. */
   private matchScores: TeamScores | null = null
+  private ffaScore: { ownKills: number; leaderKills: number } | null = null
   private localTeam: Team = 'BLUE'
   private matchScoreLimit = 0
   /** Smoothed round-trip time to the session, or null in single-player. */
@@ -181,10 +182,18 @@ export class HUD {
    * Without this the score only existed behind a held key, so the kills that
    * decided a match felt no different from the first one of the session.
    */
-  setMatchStatus(scores: TeamScores | null, localTeam: Team, scoreLimit: number): void {
+  setMatchStatus(
+    scores: TeamScores | null,
+    localTeam: Team,
+    scoreLimit: number,
+    /** Free-for-all: own kills against the leader's, in place of team scores. */
+    ffa: { ownKills: number; leaderKills: number } | null = null,
+  ): void {
     const changed =
-      this.matchScores?.BLUE !== scores?.BLUE || this.matchScores?.RED !== scores?.RED
+      this.matchScores?.BLUE !== scores?.BLUE || this.matchScores?.RED !== scores?.RED ||
+      this.ffaScore?.ownKills !== ffa?.ownKills || this.ffaScore?.leaderKills !== ffa?.leaderKills
     this.matchScores = scores
+    this.ffaScore = ffa
     this.localTeam = localTeam
     this.matchScoreLimit = scoreLimit
     if (changed) this.forceRedraw = true
@@ -620,7 +629,10 @@ export class HUD {
     }
 
     if (this.scoreboardHeld) {
-      drawScoreboard(ctx, cx, edgePadY + headingBandH + Math.round(48 * uiScale), this.scoreboardRows, uiScale)
+      drawScoreboard(
+        ctx, cx, edgePadY + headingBandH + Math.round(48 * uiScale), this.scoreboardRows, uiScale,
+        this.ffaScore !== null,
+      )
     }
 
     // Drawn last so nothing paints over them.
@@ -667,6 +679,23 @@ export class HUD {
     const scores = this.matchScores
     if (!scores) return
     const fontPx = Math.round(14 * uiScale)
+
+    if (this.ffaScore) {
+      const { ownKills, leaderKills } = this.ffaScore
+      ctx.save()
+      ctx.font = `bold ${fontPx}px monospace`
+      ctx.textBaseline = 'alphabetic'
+      ctx.textAlign = 'center'
+      ctx.fillStyle = ownKills >= leaderKills ? '#00ff88' : '#cceecc'
+      ctx.fillText(`YOU ${ownKills}  ·  LEADER ${leaderKills}`, cx, y + fontPx)
+      if (this.matchScoreLimit > 0) {
+        ctx.font = `${Math.round(9 * uiScale)}px monospace`
+        ctx.fillStyle = '#66aa88'
+        ctx.fillText(`FIRST TO ${this.matchScoreLimit}`, cx, y + fontPx + Math.round(11 * uiScale))
+      }
+      ctx.restore()
+      return
+    }
 
     ctx.save()
     ctx.font = `bold ${fontPx}px monospace`

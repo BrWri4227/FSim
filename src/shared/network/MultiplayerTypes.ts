@@ -158,6 +158,10 @@ export interface NetPlayerProfile {
 
 /** What the host sets before a match starts. */
 export interface MatchConfig {
+  /**
+   * TDM: two sides, team score to `scoreLimit`. FFA: everyone is hostile to
+   * everyone, and the first pilot to `scoreLimit` kills wins; teams are ignored.
+   */
   mode: 'TDM' | 'FFA'
   /** Team kills that end the match. */
   scoreLimit: number
@@ -186,8 +190,10 @@ export interface MatchState {
   /** Server clock at the moment the match went LIVE; 0 while in the lobby. */
   startedAtMs: number
   teamScores: TeamScores
-  /** Set only in ENDED. Null means a draw. */
+  /** Set only in ENDED, for TDM. Null means a draw (or an FFA match). */
   winner: Team | null
+  /** Set only in ENDED, for FFA: the winning pilot's id, null on a draw. */
+  winnerId?: string | null
 }
 
 /**

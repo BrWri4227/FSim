@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest'
 import {
+  FFA_RING_RADIUS_M,
   SLOT_SPACING_M,
   VERSUS_HALF_SEPARATION_M,
   initialSpawn,
@@ -77,5 +78,32 @@ describe('respawnPose', () => {
     const enemy: [number, number, number] = [-VERSUS_HALF_SEPARATION_M, 6000, -5000]
     const pose = respawnPose(base, [enemy], seq([0, 0, 0, 0, 1, 0, 0.5, 0.5, 0]))
     expect(pose.positionNED[1]).toBeLessThan(0)
+  })
+})
+
+describe('free-for-all', () => {
+  const ffa: MultiplayerSpawnInput = { ...base, freeForAll: true }
+
+  it('puts every pilot on the ring, facing the middle, never in one spot', () => {
+    const poses = [0, 1, 2, 3, 4, 5].map(slot => initialSpawn({ ...ffa, slot }))
+    for (const p of poses) {
+      const [n, e] = p.positionNED
+      expect(Math.hypot(n, e)).toBeCloseTo(FFA_RING_RADIUS_M)
+      // Velocity points back toward the centre.
+      expect(n * p.velocityNED[0] + e * p.velocityNED[1]).toBeLessThan(0)
+    }
+    for (let i = 0; i < poses.length; i++) {
+      for (let j = i + 1; j < poses.length; j++) {
+        const a = poses[i]!.positionNED, b = poses[j]!.positionNED
+        expect(Math.hypot(a[0] - b[0], a[1] - b[1])).toBeGreaterThan(2000)
+      }
+    }
+  })
+
+  it('respawns on the ring, away from the nearest pilot', () => {
+    const other: [number, number, number] = [FFA_RING_RADIUS_M, 0, -5000]  // due north
+    const pose = respawnPose(ffa, [other], seq([0, 0.5, 0.5, 0.5]))
+    expect(Math.hypot(pose.positionNED[0], pose.positionNED[1])).toBeCloseTo(FFA_RING_RADIUS_M)
+    expect(pose.positionNED[0]).toBeLessThan(0)  // the southern half
   })
 })

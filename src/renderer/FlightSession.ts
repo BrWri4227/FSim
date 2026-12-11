@@ -456,18 +456,29 @@ export class FlightSession {
     if (!this.isMultiplayerLive() || !this.localNetworkId || kind === 'none') return null
     const mp = this.multiplayer!
     const team = mp.getProfile().team ?? DEFAULT_TEAM
-    // Versus: a line per side. Co-op: everyone is one formation.
+    const freeForAll = this.isFreeForAll()
+    // Versus: a line per side. Co-op and free-for-all: one line-up for everyone.
     const sharing = mp.getRemoteSnapshots()
-      .filter(s => kind === 'coop' || (s.profile.team ?? DEFAULT_TEAM) === team)
+      .filter(s => kind === 'coop' || freeForAll || (s.profile.team ?? DEFAULT_TEAM) === team)
       .map(s => s.playerId)
     const spawn = this.scenario.playerSpawn
     return {
       kind,
+      freeForAll,
       team,
       slot: spawnSlot(this.localNetworkId, sharing),
       scenarioPositionNED: spawn.positionNED ?? [0, 0, -5000],
       scenarioVelocityNED: spawn.velocityNED ?? [250, 0, 0],
     }
+  }
+
+  /**
+   * Every pilot for themselves. Only a versus scenario can be one: co-op is a
+   * side against the host's AI by definition.
+   */
+  private isFreeForAll(): boolean {
+    return this.scenario.multiplayer === 'versus' &&
+      this.multiplayer?.getMatchConfig().mode === 'FFA'
   }
 
   private applySpawnPose(pose: SpawnPose): void {
@@ -955,6 +966,7 @@ export class FlightSession {
     // Our own side comes from the profile we joined with, and is re-read each
     // tick so a lobby-side switch takes effect without relaunching the flight.
     this.entityManager.setLocalTeam(this.multiplayer.getProfile().team ?? DEFAULT_TEAM)
+    this.entityManager.setFreeForAll(this.isFreeForAll())
     const radarState = this.player.radar.state
     this.multiplayer.queueState({
       positionNED: [...this.player.state.positionNED] as [number, number, number],
@@ -1095,10 +1107,20 @@ export class FlightSession {
     )
 
     const matchState = this.multiplayer.getMatchState()
+    let ffaScore: { ownKills: number; leaderKills: number } | null = null
+    if (this.isFreeForAll() && matchState.phase === 'LIVE') {
+      const own = this.multiplayer.getScore(this.localNetworkId)?.kills ?? 0
+      let leader = own
+      for (const snap of this.multiplayer.getRemoteSnapshots()) {
+        leader = Math.max(leader, this.multiplayer.getScore(snap.playerId)?.kills ?? 0)
+      }
+      ffaScore = { ownKills: own, leaderKills: leader }
+    }
     this.hud.setMatchStatus(
       matchState.phase === 'LIVE' ? matchState.teamScores : null,
       this.entityManager.getLocalTeam(),
       this.multiplayer.getMatchConfig().scoreLimit,
+      ffaScore,
     )
 
     const ended = this.multiplayer.consumeMatchEnd()
@@ -1219,6 +1241,7 @@ export class FlightSession {
         standings: this.collectStandings(),
         ownStats: stats,
         isHost: this.multiplayer.isHost(),
+        freeForAll: this.isFreeForAll(),
       },
       {
         onRematch: () => {
@@ -1242,8 +1265,8 @@ export class FlightSession {
    */
   private shuffleOwnTeam(): void {
     if (!this.multiplayer) return
-    // Co-op is one side against the host's AI; there is nothing to shuffle.
-    if (this.scenario.multiplayer === 'coop') return
+    // Co-op is one side against the host's AI, and FFA has no sides at all.
+    if (this.scenario.multiplayer === 'coop' || this.isFreeForAll()) return
     const current = this.multiplayer.getProfile().team ?? DEFAULT_TEAM
     this.multiplayer.updateProfile({ team: opposingTeam(current) })
   }

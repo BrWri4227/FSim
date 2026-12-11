@@ -144,8 +144,9 @@ for the systemd template unit, TLS with a reverse proxy, and
   (Settings → Network & internet → Wi-Fi/Ethernet → Network profile type).
 - **Closing FSim on the host ends the session for everyone.** For long
   sessions, run a dedicated server instead (below).
-- **Scenarios:** *Dogfight* and *Free Flight* are team versus — the two sides
-  start 30 km apart. *Head-On BVR* and *CAP with Wingman* are co-op against the
+- **Scenarios:** *Dogfight* and *Free Flight* are player versus player. The host
+  picks **Team deathmatch** (two sides start 30 km apart) or **Free-for-all**
+  (everyone on a ring, every other pilot hostile, first to the score limit wins). *Head-On BVR* and *CAP with Wingman* are co-op against the
   host's AI, with a new wave once the last is down. Runway and strike missions
   are single-player only.
 - On a LAN, all players must be on the same subnet. Discovery uses UDP port

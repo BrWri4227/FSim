@@ -751,6 +751,80 @@ describe('GameServer match', () => {
     host.close(); ally.close()
   })
 
+  describe('free-for-all', () => {
+    async function sameTeamPair(port: number, limit: number): Promise<{
+      host: WebSocket; ally: WebSocket; hostId: string; allyId: string
+    }> {
+      const host = await connect(port)
+      host.send(JSON.stringify(joinMsg(BLUE)))
+      const wh = await nextMessageOfType(host, 'welcome')
+      const ally = await connect(port)
+      ally.send(JSON.stringify(joinMsg(BLUE)))
+      const wa = await nextMessageOfType(ally, 'welcome')
+      host.send(JSON.stringify({ type: 'set-match-config', config: { mode: 'FFA', scoreLimit: limit, timeLimitSec: 0 } }))
+      await nextMessageOfType(ally, 'match-config')
+      host.send(JSON.stringify({ type: 'start-match' }))
+      await nextMessageOfType(ally, 'match-state')
+      return { host, ally, hostId: wh['playerId'] as string, allyId: wa['playerId'] as string }
+    }
+
+    it('lets pilots who share a team value shoot each other', async () => {
+      const srv = await startServer()
+      const { host, ally, hostId, allyId } = await sameTeamPair(srv.port, 5)
+      host.send(JSON.stringify({ type: 'state', state: playerState([0, 0, -5000]) }))
+      ally.send(JSON.stringify({ type: 'state', state: playerState([300, 0, -5000]) }))
+      await nextMessageOfType(ally, 'state')
+      await nextMessageOfType(host, 'state')
+      host.send(JSON.stringify({
+        type: 'hit',
+        hit: { sourceId: hostId, targetId: allyId, zone: 'ENGINE', severity: 0.5, weapon: 'GUN' },
+      }))
+      const hit = await nextMessageOfType(ally, 'hit')
+      expect((hit['hit'] as Record<string, unknown>)['sourceId']).toBe(hostId)
+      host.close(); ally.close()
+    })
+
+    it('credits the kill and ends on the first pilot to the score limit', async () => {
+      const srv = await startServer()
+      const { host, ally, hostId } = await sameTeamPair(srv.port, 1)
+      ally.send(JSON.stringify({ type: 'death', killerId: hostId }))
+      const death = await nextMessageOfType(ally, 'death')
+      expect(death['killerId']).toBe(hostId)
+
+      let msg = await nextMessageOfType(ally, 'match-state')
+      while ((msg['match'] as Record<string, unknown>)['phase'] !== 'ENDED') {
+        msg = await nextMessageOfType(ally, 'match-state')
+      }
+      const state = msg['match'] as Record<string, unknown>
+      expect(state['winnerId']).toBe(hostId)
+      expect(state['winner']).toBeNull()
+      expect(state['teamScores']).toEqual({ BLUE: 0, RED: 0 })
+      host.close(); ally.close()
+    })
+
+    it('ends a timed match with the top pilot, or a draw on a tie', async () => {
+      const srv = await startServer()
+      const host = await connect(srv.port)
+      host.send(JSON.stringify(joinMsg(BLUE)))
+      const wh = await nextMessageOfType(host, 'welcome')
+      const other = await connect(srv.port)
+      other.send(JSON.stringify(joinMsg(RED)))
+      await nextMessageOfType(other, 'welcome')
+      host.send(JSON.stringify({ type: 'set-match-config', config: { mode: 'FFA', scoreLimit: 99, timeLimitSec: 1 } }))
+      await nextMessageOfType(other, 'match-config')
+      host.send(JSON.stringify({ type: 'start-match' }))
+      await nextMessageOfType(other, 'match-state')
+      other.send(JSON.stringify({ type: 'death', killerId: wh['playerId'] }))
+
+      let msg = await nextMessageOfType(other, 'match-state')
+      while ((msg['match'] as Record<string, unknown>)['phase'] !== 'ENDED') {
+        msg = await nextMessageOfType(other, 'match-state')
+      }
+      expect((msg['match'] as Record<string, unknown>)['winnerId']).toBe(wh['playerId'])
+      host.close(); other.close()
+    })
+  })
+
   it('stops scoring once the match has ended', async () => {
     const srv = await startServer()
     const { host, other, hostId } = await twoSides(srv.port)

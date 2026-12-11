@@ -186,11 +186,12 @@ export function createGameServer(opts: GameServerOptions): Promise<GameServer> {
     broadcast({ type: 'match-state', match })
   }
 
-  function endMatch(winner: Team | null): void {
+  function endMatch(winner: Team | null, winnerId: string | null = null): void {
     if (match.phase !== 'LIVE') return
     clearTimeLimit()
-    match = { ...match, phase: 'ENDED', winner }
-    emit(winner ? `Match over — ${winner} wins` : 'Match over — draw')
+    match = { ...match, phase: 'ENDED', winner, winnerId }
+    const who = winnerId ? (peers.get(winnerId)?.profile?.callsign ?? winnerId) : winner
+    emit(who ? `Match over — ${who} wins` : 'Match over — draw')
     broadcastMatchState()
   }
 
@@ -199,6 +200,27 @@ export function createGameServer(opts: GameServerOptions): Promise<GameServer> {
     const { BLUE, RED } = match.teamScores
     if (BLUE === RED) return null
     return BLUE > RED ? 'BLUE' : 'RED'
+  }
+
+  /** FFA: the single pilot with the most kills; null when tied at the top. */
+  function leadingPilot(): string | null {
+    let best: PeerRecord | null = null
+    let tied = false
+    for (const p of peers.values()) {
+      if (!p.profile) continue
+      if (!best || p.kills > best.kills) { best = p; tied = false }
+      else if (p.kills === best.kills) tied = true
+    }
+    return best && !tied ? best.id : null
+  }
+
+  function isFFA(): boolean {
+    return matchConfig.mode === 'FFA'
+  }
+
+  /** Whether two pilots are on one side. Nobody is, in a free-for-all. */
+  function sameSide(a: PeerRecord, b: PeerRecord): boolean {
+    return !isFFA() && teamOf(a) === teamOf(b)
   }
 
   function startMatch(): void {
@@ -217,7 +239,10 @@ export function createGameServer(opts: GameServerOptions): Promise<GameServer> {
     // Whatever the previous match left behind is not this match's.
     clearAI()
     if (matchConfig.timeLimitSec > 0) {
-      timeLimitTimer = setTimeout(() => endMatch(leadingTeam()), matchConfig.timeLimitSec * 1000)
+      timeLimitTimer = setTimeout(
+        () => (isFFA() ? endMatch(null, leadingPilot()) : endMatch(leadingTeam())),
+        matchConfig.timeLimitSec * 1000,
+      )
       if (typeof timeLimitTimer.unref === 'function') timeLimitTimer.unref()
     }
     emit(`Match started — ${matchConfig.mode}, first to ${matchConfig.scoreLimit}`)
@@ -594,7 +619,7 @@ export function createGameServer(opts: GameServerOptions): Promise<GameServer> {
         // Friendly fire is off, and the server enforces it rather than trusting
         // every client to filter its own target list. An honest client cannot
         // even lock a teammate; this stops a modified one.
-        if (teamOf(sourcePeer) === teamOf(targetPeer)) return
+        if (sameSide(sourcePeer, targetPeer)) return
         broadcast({ type: 'hit', hit }, peerId)
         return
       }
@@ -622,7 +647,7 @@ export function createGameServer(opts: GameServerOptions): Promise<GameServer> {
         // wingman shot it down. Same treatment as self-attribution: the death
         // still counts, it simply has no killer.
         const killerPeer =
-          claimedKiller?.profile && teamOf(claimedKiller) !== teamOf(peer)
+          claimedKiller?.profile && !sameSide(claimedKiller, peer)
             ? claimedKiller
             : undefined
         const killerId = killerPeer ? killerPeer.id : null
@@ -657,7 +682,11 @@ export function createGameServer(opts: GameServerOptions): Promise<GameServer> {
         })
 
         // Team score, and the only thing that ever ends a match on points.
-        if (match.phase === 'LIVE' && killerPeer?.profile) {
+        if (match.phase === 'LIVE' && killerPeer?.profile && isFFA()) {
+          // FFA: the race is personal. Team scores stay at zero.
+          broadcastMatchState()
+          if (killerPeer.kills >= matchConfig.scoreLimit) endMatch(null, killerPeer.id)
+        } else if (match.phase === 'LIVE' && killerPeer?.profile) {
           const side = teamOf(killerPeer)
           match.teamScores[side]++
           broadcastMatchState()
