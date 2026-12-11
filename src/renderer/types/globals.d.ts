@@ -9,6 +9,13 @@ export interface LanSession {
   maxPlayers: number
 }
 
+/** Auto-update progress, from src/main/updater.ts. */
+export type UpdateStatus =
+  | { state: 'idle' } | { state: 'checking' } | { state: 'none' }
+  | { state: 'downloading'; version: string; percent: number }
+  | { state: 'ready'; version: string }
+  | { state: 'error'; message: string }
+
 declare global {
   interface Window {
     /**
@@ -19,6 +26,12 @@ declare global {
      */
     fsim?: {
       version: string
+      /** Absent on preloads older than 0.2.3. */
+      updates?: {
+        getStatus: () => Promise<UpdateStatus>
+        install: () => Promise<{ ok: boolean }>
+        onStatus: (cb: (status: UpdateStatus) => void) => () => void
+      }
       assets: {
         getAudioBaseUrls: () => Promise<{ urls: string[] }>
       }

@@ -6,6 +6,7 @@ import { startBeacon, startListener, type DiscoveredSession } from './lanDiscove
 import { getPrimaryLanIp as _getPrimaryLanIp } from './lanIp'
 import { pathToFileURL } from 'url'
 import { createGameServer, type GameServer } from '../server/GameServer'
+import { initUpdater } from './updater'
 import { MAX_SESSION_PORT, MIN_SESSION_PORT } from '../shared/network/MultiplayerTypes'
 
 let lanServer: GameServer | null = null
@@ -214,6 +215,7 @@ app.whenReady().then(() => {
   })
 
   createWindow()
+  initUpdater()
   app.on('activate', () => {
     if (BrowserWindow.getAllWindows().length === 0) createWindow()
   })

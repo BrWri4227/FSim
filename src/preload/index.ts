@@ -3,10 +3,25 @@ import { contextBridge, ipcRenderer } from 'electron'
 /** Injected at build time from package.json — see `define` in electron.vite.config.ts. */
 declare const __APP_VERSION__: string
 
+type UpdateStatus =
+  | { state: 'idle' } | { state: 'checking' } | { state: 'none' }
+  | { state: 'downloading'; version: string; percent: number }
+  | { state: 'ready'; version: string }
+  | { state: 'error'; message: string }
+
 interface LanSession { name: string; host: string; port: number; players: number; maxPlayers: number }
 
 contextBridge.exposeInMainWorld('fsim', {
   version: __APP_VERSION__,
+  updates: {
+    getStatus: () => ipcRenderer.invoke('update:get-status') as Promise<UpdateStatus>,
+    install: () => ipcRenderer.invoke('update:install') as Promise<{ ok: boolean }>,
+    onStatus: (cb: (status: UpdateStatus) => void) => {
+      const handler = (_event: unknown, status: UpdateStatus): void => cb(status)
+      ipcRenderer.on('update:status', handler)
+      return () => ipcRenderer.off('update:status', handler)
+    },
+  },
   assets: {
     getAudioBaseUrls: () => ipcRenderer.invoke('assets:get-audio-base-urls') as Promise<{ urls: string[] }>,
   },

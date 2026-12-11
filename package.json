@@ -1,6 +1,6 @@
 {
   "name": "fsim",
-  "version": "0.2.2",
+  "version": "0.2.3",
   "description": "Combat flight simulator — US vs Russian fighters",
   "main": "dist-electron/main/index.js",
   "type": "module",
@@ -15,10 +15,12 @@
     "server": "npm run build:server && node dist-server/server/standalone.js",
     "ci": "npm run typecheck && npm run lint && npm run test",
     "dist": "electron-builder",
-    "dist:win": "electron-builder --win nsis --x64 --config.win.signAndEditExecutable=false",
-    "dist:mac": "electron-builder --mac dmg zip --x64 --publish never && electron-builder --mac dmg zip --arm64 --publish never"
+    "dist:win": "electron-builder --win nsis --x64 --publish never --config.win.signAndEditExecutable=false",
+    "dist:mac": "electron-builder --mac dmg zip --x64 --publish never && electron-builder --mac dmg zip --arm64 --publish never",
+    "release:win": "npm run ci && npm run build && npm run dist:win && node scripts/publish-release.cjs"
   },
   "dependencies": {
+    "electron-updater": "^6.8.11",
     "three": "^0.165.0",
     "ws": "^8.20.0"
   },
@@ -62,6 +64,17 @@
     },
     "dmg": {
       "title": "FSim ${version}"
+    },
+    "publish": [
+      {
+        "provider": "github",
+        "owner": "BrWri4227",
+        "repo": "FSim",
+        "releaseType": "release"
+      }
+    ],
+    "nsis": {
+      "artifactName": "FSim-Setup-${version}.${ext}"
     }
   }
 }
