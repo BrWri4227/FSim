@@ -692,6 +692,20 @@ export class EntityManager {
     return out
   }
 
+  /** Flares from other players and from the host's AI, for the effects. */
+  getAllRemoteFlares(): FlareContact[] {
+    const out: FlareContact[] = []
+    for (const r of this.remotePlayers.values()) out.push(...r.cmds.getActiveFlares())
+    return out
+  }
+
+  /** Chaff from other players and from the host's AI, for the effects. */
+  getAllRemoteChaff(): ChaffCloud[] {
+    const out: ChaffCloud[] = []
+    for (const r of this.remotePlayers.values()) out.push(...r.cmds.getActiveChaffClouds())
+    return out
+  }
+
   getAllAIChaff(): ChaffCloud[] {
     const out: ChaffCloud[] = []
     for (const e of this.enemies)  out.push(...e.cmds.getActiveChaffClouds())

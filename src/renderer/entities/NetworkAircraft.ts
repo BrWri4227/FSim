@@ -10,6 +10,7 @@ import { advanceFlare, advanceChaff, type ChaffCloud } from '../avionics/CMDS'
 import type { FlareContact } from '../types/ir'
 import { RemoteMissileVisual } from '../weapons/RemoteMissileVisual'
 import { ArrivalJitterTracker } from '../network/interpolationDelay'
+import { reconcileAged } from '../network/countermeasureSync'
 import { ExplosionManager } from '../scene/ExplosionEffect'
 import { RemoteControlEstimator, type ControlSurfaceCommand } from '../scene/ControlSurfaces'
 
@@ -155,19 +156,21 @@ export class NetworkAircraft extends Aircraft {
     }
 
     // `countermeasures: null` means "unchanged" — keep aging the clouds we have.
+    // A re-sync updates the copies we have rather than replacing them, so a
+    // flare's smoke trail and a chaff bloom are not restarted every 0.5 s.
     if (net.countermeasures) {
-      this._netFlares = net.countermeasures.flares.map(f => ({
+      this._netFlares = reconcileAged(this._netFlares, net.countermeasures.flares, f => ({
         positionNED: [...f.positionNED] as [number, number, number],
         velocityNED: [...f.velocityNED] as [number, number, number],
         heatSignatureKW: f.heatSignatureKW,
         ageSec: f.ageSec,
-      }))
-      this._netChaffClouds = net.countermeasures.chaffClouds.map(c => ({
+      }), (t, f) => { t.heatSignatureKW = f.heatSignatureKW })
+      this._netChaffClouds = reconcileAged(this._netChaffClouds, net.countermeasures.chaffClouds, c => ({
         positionNED: [...c.positionNED] as [number, number, number],
         velocityNED: [...c.velocityNED] as [number, number, number],
         rcsM2: c.rcsM2,
         ageSec: c.ageSec,
-      }))
+      }), (t, c) => { t.rcsM2 = c.rcsM2 })
     }
   }
 
