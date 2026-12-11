@@ -210,7 +210,8 @@ export class FlightSession {
     this.autoRudder = options.autoRudder
     this.multiplayerConfig = multiplayer
     this.multiplayer = existingMultiplayerClient
-    this.startedOnRunway = Boolean(scenario.playerSpawn.onRunway)
+    // A shelter start is a ground start too: it enables the takeoff objective.
+    this.startedOnRunway = Boolean(scenario.playerSpawn.onRunway || scenario.playerSpawn.inShelter)
 
     // `options` already carries the scenario defaults (seeded in the Loadout
     // screen) plus any player override. Weather must be applied before the scene

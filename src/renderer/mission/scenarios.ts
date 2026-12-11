@@ -75,6 +75,32 @@ export const TRAFFIC_PATTERN: ScenarioDescriptor = {
   multiplayer: 'none',
 }
 
+export const RAMP_START: ScenarioDescriptor = {
+  id: 'ramp_start',
+  name: 'Ramp Start',
+  description: 'Start in a hardened shelter — taxi out, take off, fly the circuit, land.',
+  briefing:
+    'You are parked in shelter 1 on the south-east dispersal. Steer with the rudder ' +
+    'pedals (Q/E) and hold the brakes as you need them. Follow the yellow line out of ' +
+    'the shelter onto taxiway B, turn west to the parallel taxiway A, then south to the ' +
+    'A1 connector. Stop at the red stop bar, line up on RWY 36 and take off. Fly a ' +
+    'left-hand circuit and land back on the runway. The PAPI left of the runway shows ' +
+    'two white and two red on a 3° glide path.',
+  playerSpawn: { inShelter: true },
+  enemies: [],
+  wingmen: [],
+  groundTargets: [],
+  objectives: [
+    { id: 'takeoff', description: 'Taxi out and take off from the runway', type: 'takeoff' },
+    { id: 'land', description: 'Land back on the runway (gear intact)', type: 'land' },
+  ],
+  winConditions: ['primary_objectives_complete'],
+  loseConditions: ['player_killed', 'player_ejected'],
+  timeOfDay: 'DUSK',
+  weather: 'CLEAR',
+  multiplayer: 'none',
+}
+
 export const HEAD_ON_BVR: ScenarioDescriptor = {
   id: 'head_on_bvr',
   name: 'Head-On BVR',
@@ -245,6 +271,7 @@ export const DOGFIGHT: ScenarioDescriptor = {
 
 export const SCENARIO_CATALOG: ScenarioDescriptor[] = [
   TRAFFIC_PATTERN,
+  RAMP_START,
   FREE_FLIGHT,
   DOGFIGHT,
   HEAD_ON_BVR,

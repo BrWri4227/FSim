@@ -70,6 +70,8 @@ export interface ScenarioDescriptor {
     velocityNED?: [number, number, number]
     /** Start on the runway threshold: gear down, flaps takeoff, throttle idle, stationary. */
     onRunway?: boolean
+    /** Start parked in hardened shelter 1, nose at the door: taxi out to the runway. */
+    inShelter?: boolean
   }
   enemies: ScenarioEnemySpawn[]
   wingmen: ScenarioWingmanSpawn[]

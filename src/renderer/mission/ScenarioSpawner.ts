@@ -7,9 +7,10 @@ import { getAircraftById } from '../data/aircraft/catalog'
 import { GROUND_TARGET_SPECS } from '../data/groundTargets/catalog'
 import { R73 } from '../data/weapons/r73'
 import { getStoreDragPenalty } from '../data/weapons/catalog'
-import { RAD2DEG } from '../utils/MathUtils'
-import { getRunwaySpawnNED } from '../scene/Terrain'
+import { RAD2DEG, quatFromEulerZYX } from '../utils/MathUtils'
+import { getRunwaySpawnNED, sampleTerrainHeightM } from '../scene/TerrainHeight'
 import { getGroundClearance } from '../scene/PlaceholderMeshes'
+import { parkingSpots } from '../scene/airbase/AirbaseLayout'
 
 const DEFAULT_IR_STORES: LoadedStore[] = [
   {
@@ -39,6 +40,10 @@ export interface SpawnCounts {
 export function applyPlayerSpawn(player: PlayerAircraft, scenario: ScenarioDescriptor): void {
   const spawn = scenario.playerSpawn
 
+  if (spawn.inShelter) {
+    applyShelterSpawn(player)
+    return
+  }
   if (spawn.onRunway) {
     applyRunwaySpawn(player)
     return
@@ -64,8 +69,24 @@ export function applyPlayerSpawn(player: PlayerAircraft, scenario: ScenarioDescr
 function applyRunwaySpawn(player: PlayerAircraft): void {
   const clearanceM = getGroundClearance(player.spec.id, true)
   const { positionNED } = getRunwaySpawnNED(clearanceM)
-  const q: [number, number, number, number] = [1, 0, 0, 0]  // level, heading north
+  placeOnGround(player, positionNED, [1, 0, 0, 0], 1)  // level, heading north
+}
 
+/** Parked in shelter 1, nose at the door facing the taxi lane: flaps up, idle. */
+function applyShelterSpawn(player: PlayerAircraft): void {
+  const spot = parkingSpots()[0]!
+  const clearanceM = getGroundClearance(player.spec.id, true)
+  const positionNED: Vec3 = [spot.n, spot.e, -(sampleTerrainHeightM(spot.n, spot.e) + clearanceM)]
+  const q = quatFromEulerZYX(spot.headingDeg * Math.PI / 180, 0, 0)
+  placeOnGround(player, positionNED, [q[0], q[1], q[2], q[3]], 0)
+}
+
+function placeOnGround(
+  player: PlayerAircraft,
+  positionNED: Vec3,
+  q: [number, number, number, number],
+  flaps: 0 | 1 | 2,
+): void {
   player.state.positionNED = [...positionNED] as Vec3
   player.state.velocityNED = [0, 0, 0]
   player.state.attitudeQuat = q
@@ -81,7 +102,7 @@ function applyRunwaySpawn(player: PlayerAircraft): void {
   player.state.gearPosition = 1
   player.state.gearCollapsed = false
   player.state.lastTouchdownSinkMS = null
-  player.state.flaps = 1
+  player.state.flaps = flaps
   player.state.throttle = 0
   player.state.speedBrake = false
 }
