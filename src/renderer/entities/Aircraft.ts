@@ -20,6 +20,7 @@ import { getTrailFields, PathEmitter, layContrail, layDamageSmoke, layFuelDump, 
 import { JettisonedStores } from '../scene/JettisonedStores'
 import { drawExternalFuel, externalFuelKg as sumExternalFuel } from '../data/weapons/fuelTanks'
 import { applyFCSLimits, createFCSMemory } from '../avionics/FCS'
+import { FirstPersonAirframe } from './FirstPersonAirframe'
 import { terrainGradient, terrainImpactSpeedMS, isLethalGroundContact } from '../physics/GroundImpact'
 
 /** Water-clamped surface elevation by north/east, for the contact gradient. */
@@ -92,6 +93,11 @@ export class Aircraft {
   protected scene: THREE.Scene
   /** When true the external mesh is hidden (first-person cockpit view). */
   private hideForCockpitView = false
+  /**
+   * Set for the player: in the cockpit view the exterior stays drawn with the
+   * tub cut out of it, so the pilot sees their own wings, nose and stores.
+   */
+  private firstPersonAirframe: FirstPersonAirframe | null = null
   private thrusterEffects: AfterburnerEffect[] = []
   /** Shared scene trail particles (contrails, vapour, damage smoke). */
   private readonly trails: TrailFields
@@ -737,6 +743,12 @@ export class Aircraft {
     this.lodMesh.visible = visible
   }
 
+  /** Draw this jet's own airframe around the cockpit in first person. */
+  protected enableFirstPersonAirframe(): void {
+    const stores = new Set<THREE.Object3D>(this.storeMeshes.values())
+    this.firstPersonAirframe = new FirstPersonAirframe(this.mesh, this.spec.pilotEyePointM, o => stores.has(o))
+  }
+
   protected setExternalMeshLayer(layer: number): void {
     this.mesh.traverse(obj => { obj.layers.set(layer) })
     this.lodMesh.traverse(obj => { obj.layers.set(layer) })
@@ -760,15 +772,18 @@ export class Aircraft {
     // contrail and vapour when looking back or out at the wings.
     this.emitTrails(pos, quat, dt)
 
-    if (this.hideForCockpitView) {
+    const firstPerson = this.hideForCockpitView && this.firstPersonAirframe !== null
+    this.firstPersonAirframe?.setActive(firstPerson)
+    if (this.hideForCockpitView && !firstPerson) {
       this.setExternalMeshesVisible(false)
       return
     }
+    this.firstPersonAirframe?.update(pos, quat)
 
     // LOD: switch to simplified mesh beyond 5 km from camera
     const LOD_DIST = 5000
     let useLOD = false
-    if (_lodCamera) {
+    if (_lodCamera && !firstPerson) {
       useLOD = pos.distanceTo(_lodCamera.position) > LOD_DIST
     }
     // Always sync visibility — early-return from cockpit view leaves both meshes hidden

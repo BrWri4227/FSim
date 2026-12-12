@@ -29,13 +29,13 @@ export class CameraManager {
     this.external.setActive(this.mode === 'EXTERNAL')
   }
 
+  /**
+   * Both views draw the player's exterior: in the cockpit it is cut around the
+   * tub (see FirstPersonAirframe) so the pilot sees their own wings and nose.
+   */
   private applyLayerMask(): void {
-    if (this.mode === 'COCKPIT') {
-      this.camera.layers.set(COCKPIT_VIEW_LAYER)
-    } else {
-      this.camera.layers.enable(COCKPIT_VIEW_LAYER)
-      this.camera.layers.enable(PLAYER_EXTERNAL_LAYER)
-    }
+    this.camera.layers.set(COCKPIT_VIEW_LAYER)
+    this.camera.layers.enable(PLAYER_EXTERNAL_LAYER)
   }
 
   private onKey = (e: KeyboardEvent) => {

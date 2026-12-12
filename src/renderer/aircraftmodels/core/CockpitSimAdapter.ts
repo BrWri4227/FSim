@@ -56,7 +56,7 @@ export function prepareCockpitForSim(aircraftId: string, cockpit: THREE.Group): 
     ? new THREE.Vector3(0.28, 0.34, -0.2)
     : new THREE.Vector3(0.18, 0.34, -0.2)
 
-  const stickPivot = buildPivot(cockpit, stickBase, ['ControlStickShaft', 'ControlStickGrip'])
+  const stickPivot = buildPivot(cockpit, stickBase, ['ControlStickShaft', 'ControlStickGrip', 'StickHatSwitch', 'StickTrigger'])
   const throttlePivot = buildPivot(cockpit, THROTTLE_PIVOT.clone(), ['ThrottleLever', 'ThrottleGrip'])
   const rudderPivots = buildRudderPivots(cockpit)
 

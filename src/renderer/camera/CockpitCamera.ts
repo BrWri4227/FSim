@@ -3,6 +3,11 @@ import type { PlayerAircraft } from '../entities/PlayerAircraft'
 import { nedToThree, nedQuatToThree } from '../utils/MathUtils'
 import { clamp } from '../utils/MathUtils'
 
+const smoothstep = (lo: number, hi: number, x: number): number => {
+  const t = clamp((x - lo) / (hi - lo), 0, 1)
+  return t * t * (3 - 2 * t)
+}
+
 export class CockpitCamera {
   private yaw = 0    // head look yaw, radians
   private pitch = 0  // head look pitch, radians
@@ -21,6 +26,9 @@ export class CockpitCamera {
    */
   private readonly MAX_YAW_ASSISTED   = 2.79    // ±160°
   private readonly MAX_PITCH_ASSISTED = 1.05    // ±60°
+  /** Sideways / upward eye travel at full lean (looking straight aft), metres. */
+  private readonly LEAN_SIDE_M = 0.17
+  private readonly LEAN_UP_M = 0.06
   /** Per-second fraction by which head recenters when freelook is released. */
   private readonly RETURN_RATE = 12
 
@@ -101,6 +109,12 @@ export class CockpitCamera {
     //   Three.z = -NED.fwd   (-ex)
     const [ex, ey, ez] = spec.pilotEyePointM
     const eyeThreeBody = new THREE.Vector3(ey, -ez, -ex)
+    // Craning to look aft, a pilot twists toward that shoulder and comes up off
+    // the seat, which is how they see past the headrest. Zero until the head is
+    // well off the nose, so the HUD and gunsight keep their design eye point.
+    const lean = smoothstep(0.8, 2.4, Math.abs(this.yaw))
+    eyeThreeBody.x += Math.sign(this.yaw) * this.LEAN_SIDE_M * lean
+    eyeThreeBody.y += this.LEAN_UP_M * lean
     eyeThreeBody.applyQuaternion(aircraftQuat)
     const eyeWorld = aircraftPos.clone().add(eyeThreeBody)
 

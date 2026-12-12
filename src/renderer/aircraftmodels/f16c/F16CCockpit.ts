@@ -11,7 +11,7 @@ export class F16CCockpit extends DetailedCockpit {
       ], gauges: [
         { position: [-0.48, 0.70, -1.11] }, { position: [-0.36, 0.68, -1.11] },
         { position: [0.36, 0.68, -1.11] }, { position: [0.48, 0.70, -1.11] },
-      ], sideStick: true, dualThrottle: false, canopyHeight: 1.15, canopyLength: 2.8,
+      ], sideStick: true, dualThrottle: false, windscreenFrame: false, canopyHeight: 1.15, canopyLength: 2.8,
     });
   }
 }
