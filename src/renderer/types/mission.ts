@@ -110,4 +110,10 @@ export interface FlightResult {
    * the one path that has to stay quick.
    */
   fromMatchEnd?: boolean
+  /**
+   * The session is still alive behind the debrief (frozen, not disposed) and
+   * can be resumed with FlightSession.continueFlying(). Set for a solo sortie
+   * that ended in success with the pilot still in the jet.
+   */
+  canContinue?: boolean
 }

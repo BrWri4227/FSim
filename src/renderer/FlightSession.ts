@@ -126,6 +126,12 @@ export class FlightSession {
   private simTimeSec = 0
   private disposed = false
   private completionScheduled = false
+  /**
+   * The pilot finished the mission and chose CONTINUE FLYING on the debrief.
+   * Objectives are no longer evaluated; the sortie stays a success and ends
+   * on abort or when the pilot goes down.
+   */
+  private missionAccomplished = false
   private completionTimer: ReturnType<typeof setTimeout> | null = null
   private respawning = false
   private respawnTimer: ReturnType<typeof setTimeout> | null = null
@@ -739,7 +745,7 @@ export class FlightSession {
       return
     }
 
-    if (this.missionTracker) {
+    if (this.missionTracker && !this.missionAccomplished) {
       const evaluation = this.missionTracker.evaluate({
         elapsedSec: elapsed,
         enemyKills: this.entityManager.enemiesDestroyed,
@@ -917,6 +923,13 @@ export class FlightSession {
 
   private finishMission(outcome: MissionOutcome, fromMatchEnd = false): void {
     if (this.disposed) return
+    // Flying on after completing the mission does not undo it.
+    if (this.missionAccomplished) outcome = 'success'
+    const canContinue =
+      outcome === 'success' &&
+      !fromMatchEnd &&
+      this.multiplayerConfig.mode === 'single' &&
+      !this.player.state.ejected
     const elapsed = this.simTimeSec
     const tracker = this.missionTracker
     const tickState = {
@@ -963,7 +976,28 @@ export class FlightSession {
       objectiveLabels: tracker?.getObjectiveLabels(completedIds) ?? [],
       stats,
       landing,
+      canContinue,
     })
+
+    // Keep the session alive but frozen behind the debrief, so CONTINUE FLYING
+    // can pick up exactly where the pilot left off.
+    if (canContinue && !this.disposed) {
+      this.paused = true
+      this.audioManager.setPaused(true)
+    }
+  }
+
+  /** Debrief "CONTINUE FLYING": resume a completed solo sortie as free flight. */
+  continueFlying(): void {
+    if (this.disposed) return
+    this.missionAccomplished = true
+    this.completionScheduled = false
+    if (this.completionTimer !== null) {
+      clearTimeout(this.completionTimer)
+      this.completionTimer = null
+    }
+    this.paused = false
+    this.audioManager.setPaused(false)
   }
 
   private syncMultiplayer(dt: number): void {
