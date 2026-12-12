@@ -2,6 +2,7 @@
   "name": "fsim",
   "version": "0.2.3",
   "description": "Combat flight simulator — US vs Russian fighters",
+  "author": "BrWri4227",
   "main": "dist-electron/main/index.js",
   "type": "module",
   "scripts": {
@@ -34,6 +35,7 @@
     "electron-builder": "^24.13.3",
     "electron-vite": "^2.3.0",
     "eslint": "^10.3.0",
+    "rcedit": "^4.0.1",
     "typescript": "^5.4.5",
     "vite": "^5.3.1",
     "vitest": "^4.1.5"
@@ -42,6 +44,7 @@
     "appId": "com.fsim.app",
     "productName": "FSim",
     "asar": true,
+    "afterPack": "scripts/after-pack.cjs",
     "asarUnpack": [
       "dist-electron/renderer/sounds/**"
     ],
@@ -60,7 +63,8 @@
       "category": "public.app-category.games",
       "identity": null,
       "hardenedRuntime": false,
-      "gatekeeperAssess": false
+      "gatekeeperAssess": false,
+      "icon": "build/icon.png"
     },
     "dmg": {
       "title": "FSim ${version}"
@@ -75,6 +79,9 @@
     ],
     "nsis": {
       "artifactName": "FSim-Setup-${version}.${ext}"
+    },
+    "win": {
+      "icon": "build/icon.ico"
     }
   }
 }
