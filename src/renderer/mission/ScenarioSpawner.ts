@@ -7,6 +7,7 @@ import type {
 } from '../types/mission'
 import type { EntityManager } from '../entities/EntityManager'
 import type { PlayerAircraft } from '../entities/PlayerAircraft'
+import type { Aircraft } from '../entities/Aircraft'
 import type { Vec3 } from '../types/common'
 import type { LoadedStore } from '../types/weapons'
 import { getAircraftById } from '../data/aircraft/catalog'
@@ -89,7 +90,7 @@ function applyShelterSpawn(player: PlayerAircraft): void {
 }
 
 function placeOnGround(
-  player: PlayerAircraft,
+  player: Aircraft,
   positionNED: Vec3,
   q: [number, number, number, number],
   flaps: 0 | 1 | 2,
@@ -174,6 +175,16 @@ export function spawnScenario(
         ? player.spec
         : getAircraftById(wingman.aircraftId)
     if (!spec) continue
+    if (wingman.onRunway) {
+      // Runway frame: the player is sitting still, so there is no heading to lay it along.
+      const n = ps[0] + wingman.offsetM.forward
+      const e = ps[1] + wingman.offsetM.right
+      const pos: Vec3 = [n, e, -(sampleTerrainHeightM(n, e) + getGroundClearance(spec.id, true))]
+      const wm = entityManager.spawnWingman(spec, [], pos, [0, 0, 0])
+      placeOnGround(wm, pos, [1, 0, 0, 0], 1)
+      wm.behavior = 'TAKEOFF'
+      continue
+    }
     const spawnPos = liftSpawnClearOfTerrain(offsetToWorld(ps, basis, wingman.offsetM))
     entityManager.spawnWingman(spec, [], spawnPos, [...vel] as Vec3)
   }

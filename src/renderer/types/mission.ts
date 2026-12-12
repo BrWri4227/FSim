@@ -78,6 +78,12 @@ export interface ScenarioWingmanSpawn {
   /** Use player's aircraft type when set to `player_match`. */
   aircraftId: string
   offsetM: ScenarioOffsetM
+  /**
+   * Start on the runway with the player (who must also start `onRunway`) and
+   * take off when the player starts rolling. `offsetM` is then in the runway
+   * frame from the player's start point: forward is north, `up` is ignored.
+   */
+  onRunway?: boolean
 }
 
 export interface ScenarioGroundSpawn {

@@ -9,6 +9,7 @@ import { bvrEngage }      from './behaviors/BVREngage'
 import { coverLeader }    from './behaviors/CoverLeader'
 import { evadeMissile, type MissileThreat } from './behaviors/EvadeMissile'
 import { avoidance }      from './behaviors/Avoidance'
+import { takeoff }        from './behaviors/Takeoff'
 import { applyTerrainAvoidance } from './TerrainAvoidance'
 
 const DEFENSIVE_RANGE_M = 8000   // start defending when missile is closer than this
@@ -45,6 +46,8 @@ function findLeadingThreat(self: AIAircraft, threats: MissileThreat[]): MissileT
 
 /** Every behaviour's commands pass through terrain avoidance before they reach the jet. */
 export function runAIBrain(self: AIAircraft, player: Aircraft, dt: number, inboundThreats: MissileThreat[] = []): ControlInputs {
+  // A takeoff is meant to be near the ground; it flies its own climb-out.
+  if (self.behavior === 'TAKEOFF') return takeoff(self, player, dt)
   return applyTerrainAvoidance(self, chooseControls(self, player, dt, inboundThreats))
 }
 
@@ -62,5 +65,6 @@ function chooseControls(self: AIAircraft, player: Aircraft, dt: number, inboundT
     case 'BVR_ENGAGE':     return bvrEngage(self, player, dt)
     case 'WINGMAN_COVER':  return coverLeader(self, player, dt)
     case 'AVOIDANCE':      return avoidance(self, dt)
+    case 'TAKEOFF':        return takeoff(self, player, dt)
   }
 }

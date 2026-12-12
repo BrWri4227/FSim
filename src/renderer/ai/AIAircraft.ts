@@ -12,7 +12,7 @@ import { makeStateVec, quatFromEulerZYX } from '../utils/MathUtils'
 import type * as THREE from 'three'
 import { SPAWN_FIRE_DELAY_SEC } from '../mission/spawnRules'
 
-export type AIBehavior = 'FOLLOW_BEHIND' | 'FOLLOW_IN_FRONT' | 'FLY_STRAIGHT' | 'TURN_CONSTANTLY' | 'BVR_ENGAGE' | 'WINGMAN_COVER' | 'AVOIDANCE'
+export type AIBehavior = 'FOLLOW_BEHIND' | 'FOLLOW_IN_FRONT' | 'FLY_STRAIGHT' | 'TURN_CONSTANTLY' | 'BVR_ENGAGE' | 'WINGMAN_COVER' | 'AVOIDANCE' | 'TAKEOFF'
 export type AISide = 'HOSTILE' | 'WINGMAN'
 
 export class AIAircraft extends Aircraft {
@@ -42,6 +42,10 @@ export class AIAircraft extends Aircraft {
   targetId: string | null = null
   /** Latched terrain pull-up in progress. Owned by `applyTerrainAvoidance`. */
   terrainRecovery = false
+  /** TAKEOFF: brakes released and rolling. */
+  takeoffRolling = false
+  /** What a TAKEOFF wingman switches to once airborne and clear; wingman commands update it. */
+  afterTakeoffBehavior: AIBehavior = 'FOLLOW_BEHIND'
 
   constructor(spec: AircraftSpec, stores: LoadedStore[], scene: THREE.Scene, behavior: AIBehavior, spawnPos: Vec3, spawnVel: Vec3) {
     super(spec, stores, scene)
