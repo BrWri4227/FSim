@@ -48,7 +48,7 @@ export class DebriefScreen {
     _container: HTMLElement,
     stats: FlightResult,
     onRestart: () => void,
-    options?: { primaryButtonLabel?: string }
+    options?: { primaryButtonLabel?: string; onContinue?: () => void }
   ) {
     this.el = document.createElement('div')
     Object.assign(this.el.style, {
@@ -125,13 +125,27 @@ export class DebriefScreen {
       ].join('\n'), '#88bb88'))
     }
 
+    const buttons = document.createElement('div')
+    buttons.style.cssText = 'display:flex;gap:12px;flex-wrap:wrap;justify-content:center;margin-top:4px'
+    const btnStyle = 'padding:12px 40px;font:bold 14px monospace;background:#0a2a0a;color:#00ff88;border:2px solid #00ff88;cursor:pointer;letter-spacing:2px'
+
+    if (options?.onContinue) {
+      const cont = document.createElement('button')
+      cont.textContent = 'CONTINUE FLYING'
+      cont.style.cssText = btnStyle
+      const onContinue = options.onContinue
+      cont.onclick = () => onContinue()
+      buttons.appendChild(cont)
+    }
+
     const btn = document.createElement('button')
     btn.textContent = options?.primaryButtonLabel ?? 'RETURN TO LOADOUT'
-    btn.style.cssText = 'padding:12px 40px;font:bold 14px monospace;background:#0a2a0a;color:#00ff88;border:2px solid #00ff88;cursor:pointer;letter-spacing:2px;margin-top:4px'
+    btn.style.cssText = btnStyle
     btn.onclick = () => {
       onRestart()
     }
-    this.el.appendChild(btn)
+    buttons.appendChild(btn)
+    this.el.appendChild(buttons)
 
     document.body.appendChild(this.el)
   }

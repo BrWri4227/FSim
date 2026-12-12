@@ -222,21 +222,33 @@ export class App {
 
   private enterDebrief(result: FlightResult): void {
     this.state = 'DEBRIEF'
+
+    // A completed solo sortie stays alive (frozen) behind the debrief so the
+    // pilot can keep flying. It is logged only once they actually leave, so
+    // continuing and finishing later records one sortie, not two.
+    if (result.canContinue && this.flightSession) {
+      const session = this.flightSession
+      this.debriefScreen = new DebriefScreen(this.uiOverlay, result, () => {
+        this.flightSession?.dispose()
+        this.flightSession = null
+        this.recordResult(result)
+        this.enterLoadout()
+      }, {
+        primaryButtonLabel: 'RETURN TO LOADOUT',
+        onContinue: () => {
+          this.debriefScreen?.dispose()
+          this.debriefScreen = null
+          this.state = 'FLIGHT'
+          session.continueFlying()
+        },
+      })
+      return
+    }
+
     const bundle = this.flightSession?.dispose({ preserveMultiplayer: true })
     this.flightSession = null
 
-    recordSortie({
-      timestamp: Date.now(),
-      missionName: result.missionName,
-      aircraftName: result.aircraftName,
-      outcome: result.outcome,
-      kills: result.kills,
-      groundKills: result.groundKills,
-      deaths: result.deaths,
-      flightTimeSec: result.flightTimeSec,
-      landingSinkMS: result.landing?.sinkMS ?? null,
-      stats: result.stats ?? EMPTY_SORTIE_STATS,
-    })
+    this.recordResult(result)
 
     this.lobbyRestore = bundle?.client.isConnected() ? bundle : null
     // A LAN sortie goes back to the lobby with the socket intact — that is what
@@ -256,6 +268,21 @@ export class App {
       else this.enterLoadout()
     }, {
       primaryButtonLabel: backToLobby ? 'RETURN TO LOBBY' : 'RETURN TO LOADOUT',
+    })
+  }
+
+  private recordResult(result: FlightResult): void {
+    recordSortie({
+      timestamp: Date.now(),
+      missionName: result.missionName,
+      aircraftName: result.aircraftName,
+      outcome: result.outcome,
+      kills: result.kills,
+      groundKills: result.groundKills,
+      deaths: result.deaths,
+      flightTimeSec: result.flightTimeSec,
+      landingSinkMS: result.landing?.sinkMS ?? null,
+      stats: result.stats ?? EMPTY_SORTIE_STATS,
     })
   }
 }
