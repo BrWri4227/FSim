@@ -30,6 +30,7 @@ export const CONTROLS_REFERENCE: ControlGroup[] = [
       ['Space', 'Fire gun'],
       ['F', 'Fire missile / release bomb'],
       ['C / Y', 'Next / previous weapon'],
+      ['Backspace (tap)', 'Jettison drop tanks only'],
       ['Backspace (hold)', 'Emergency jettison — drop all stores'],
     ],
   },

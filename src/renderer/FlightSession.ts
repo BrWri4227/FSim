@@ -48,6 +48,7 @@ import { saveSettings } from './persistence'
 import { getAGLM } from './scene/Terrain'
 import { applyWeatherPreset, type WeatherPreset } from './physics/WeatherPresets'
 import type { TimeOfDayPreset } from './scene/TimeOfDay'
+import type { PreflightConfig } from './data/preflight'
 
 const FIXED_DT = 1 / 60
 
@@ -60,6 +61,8 @@ export interface FlightOptions {
   weather: WeatherPreset
   masterVolume: number
   postFXQuality: PostFXQuality
+  /** Fuel load, dispenser split, CMDS program and bingo. Omitted: full fuel, stock dispenser. */
+  preflight?: PreflightConfig
 }
 
 export const DEFAULT_FLIGHT_OPTIONS: FlightOptions = {
@@ -247,7 +250,9 @@ export class FlightSession {
       this.audioManager.playExplosionAt(cam.position.distanceTo(worldPos))
     })
 
-    this.player = new PlayerAircraft(spec, stores, this.sceneManager.scene, this.autoRudder, this.glocEnabled)
+    this.player = new PlayerAircraft(
+      spec, stores, this.sceneManager.scene, this.autoRudder, this.glocEnabled, options.preflight,
+    )
     const [bodyMat, finMat] = this.player.missiles.getWarmupMaterials()
     warmupMissileVisuals(
       this.sceneManager.renderer,

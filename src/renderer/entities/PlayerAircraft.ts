@@ -22,6 +22,8 @@ import type { HMSState } from '../types/ir'
 import { defaultDamageState, type DamageZone } from '../types/damage'
 import { getMissileSpec, getStoreDragPenalty, LAUNCHER_DATALINK_MISSILES } from '../data/weapons/catalog'
 import { quatRotateVec } from '../utils/MathUtils'
+import { refillExternalTanks } from '../data/weapons/fuelTanks'
+import { DEFAULT_PREFLIGHT, splitCountermeasures, type PreflightConfig } from '../data/preflight'
 
 export class PlayerAircraft extends Aircraft {
 
@@ -41,6 +43,13 @@ export class PlayerAircraft extends Aircraft {
   readonly gloc = new GLOCModel()
   /** HDG / ALT / VS hold and autothrottle. */
   readonly autopilot = new Autopilot()
+  /**
+   * Total fuel (internal + tanks), as a fraction of internal capacity, at which
+   * the HUD and voice call bingo. Set on the loadout screen.
+   */
+  readonly bingoFuelFraction: number
+  /** Internal fuel loaded on the ground; respawns refuel to this, not to full. */
+  private readonly startFuelKg: number
 
   /** Selected weapon id, `'gun'`, or null before the first resolve. */
   private selectedWeaponId: string | null = null
@@ -65,8 +74,18 @@ export class PlayerAircraft extends Aircraft {
   private onGPWSEvent: ((event: 'PULL_UP' | 'PULL_UP_URGENT') => void) | null = null
   private missileRadarModes = new Map<string, MissileState['guidanceMode']>()
 
-  constructor(spec: AircraftSpec, stores: LoadedStore[], scene: THREE.Scene, autoRudder = true, glocEnabled = true) {
+  constructor(
+    spec: AircraftSpec,
+    stores: LoadedStore[],
+    scene: THREE.Scene,
+    autoRudder = true,
+    glocEnabled = true,
+    preflight: PreflightConfig = DEFAULT_PREFLIGHT,
+  ) {
     super(spec, stores, scene, 'player')
+    this.startFuelKg = spec.mass.fuelCapacityKg * preflight.fuelFraction
+    this.state.fuelKg = this.startFuelKg
+    this.bingoFuelFraction = preflight.bingoFraction
     this.controlLaws = { yawDamper: true, turnCoordination: autoRudder ? 1 : 0, pitchDamper: true, rollDamper: true }
     this.autoTrimEnabled = true
     this.gloc.setEnabled(glocEnabled)
@@ -79,7 +98,10 @@ export class PlayerAircraft extends Aircraft {
     const radarSys = new Radar(spec)
     this.radar = radarSys
     this.rwr = new RWR()
-    this.cmds = new CMDS(spec.cmdsFlareCount, spec.cmdsChaffCount)
+    const cm = splitCountermeasures(spec, preflight.flareShare)
+    this.cmds = new CMDS(cm.flares, cm.chaff)
+    this.cmdsProgrammer.programIndex = preflight.cmdsProgram
+    this.cmdsProgrammer.mode = preflight.cmdsMode
     this.hms = new HMS()
     this.gpws = new GPWS()
     this.targetingPod = new TargetingPod()
@@ -213,6 +235,7 @@ export class PlayerAircraft extends Aircraft {
     // real switches do — they are for getting light, not for attacking.
     if (controls.fuelDumpToggle) this.toggleFuelDump()
     if (controls.jettisonStores) this.jettisonStores()
+    else if (controls.jettisonTanks) this.jettisonFuelTanks()
 
     controls = this.applyAutopilot(controls, dt)
     this.integrate(controls, dt)
@@ -481,6 +504,7 @@ export class PlayerAircraft extends Aircraft {
 
   reloadWeapons(): void {
     for (const store of this.state.loadedStores) store.remainingRounds = 1
+    refillExternalTanks(this.state.loadedStores)
     this.gun.refill()
     this.cmds.reloadCountermeasures()
     this.cmdsProgrammer.reset()
@@ -529,7 +553,7 @@ export class PlayerAircraft extends Aircraft {
     this.state.attitudeQuat = q
     this.state.angularRateBody = [0, 0, 0]
     this.state.ejected = false
-    this.state.fuelKg = this.spec.mass.fuelCapacityKg
+    this.state.fuelKg = this.startFuelKg
     this.state.fuelDumping = false
     this.gloc.reset()
     this.autopilot.disconnect()

@@ -12,6 +12,12 @@ import { loadSettings, saveSettings, loadoutFor, saveLoadoutFor } from '../persi
 import { TIME_OF_DAY, TIME_OF_DAY_PRESETS, type TimeOfDayPreset } from '../scene/TimeOfDay'
 import { WEATHER_PRESETS, WEATHER_PRESET_LABELS, type WeatherPreset } from '../physics/WeatherPresets'
 import { POSTFX_QUALITIES, POSTFX_QUALITY_LABELS, type PostFXQuality } from '../postfx/PostFXManager'
+import { buildTankStore, fuelTankFor, getFuelTankSpec } from '../data/weapons/fuelTanks'
+import {
+  BINGO_FRACTIONS, MIN_FUEL_FRACTION, splitCountermeasures, stockFlareShare, type PreflightConfig,
+} from '../data/preflight'
+import { CMDS_PROGRAMS } from '../avionics/CMDSProgrammer'
+import type { HardpointDef } from '../types/aircraft'
 
 import type { FlightOptions } from '../FlightSession'
 import type { ScenarioDescriptor } from '../types/mission'
@@ -31,6 +37,29 @@ const WEAPON_OPTIONS: Record<string, { label: string; count: number }> = {
   'r73':     { label: 'R-73 Archer',        count: 1 },
   'r77':     { label: 'R-77 Adder',         count: 1 },
   'none':    { label: '(Empty)',             count: 0 }
+}
+
+/** Which tank-capable stations get a drop tank. */
+type TankMode = 'NONE' | 'CENTRE' | 'WINGS' | 'ALL'
+
+const TANK_MODE_LABELS: Record<TankMode, string> = {
+  NONE: 'NONE', CENTRE: 'CENTRELINE', WINGS: 'WINGS', ALL: 'ALL',
+}
+
+const CMDS_PROGRAM_HINTS: readonly string[] = [
+  'one pair / one bundle per press',
+  'dense burst for a missile already close',
+  'spread release to cover a long defensive turn',
+]
+
+function isCentreline(hp: HardpointDef): boolean {
+  return Math.abs(hp.posBodyM[1]) < 0.5
+}
+
+/** Missiles are nation-locked by the catalog; drop tanks by which side builds them. */
+function canCarryStore(nation: 'USA' | 'RUS', storeId: string): boolean {
+  const tank = getFuelTankSpec(storeId)
+  return tank ? tank.nation === nation : canCarryWeapon(nation, storeId)
 }
 
 export class LoadoutScreen {
@@ -53,7 +82,12 @@ export class LoadoutScreen {
   /** Keeps the per-station block open across re-renders once the pilot opens it. */
   private stationsExpanded = false
   private launchError = ''
+  /** Drop tanks layered over whichever preset is selected. */
+  private tankMode: TankMode = 'NONE'
+  private preflight: PreflightConfig
   private scenario: ScenarioDescriptor
+  /** Recomputes the loadout's weight line; the preflight fuel slider calls it too. */
+  private refreshSummary: () => void = () => {}
   private onBack: (() => void) | null
 
   constructor(
@@ -88,6 +122,7 @@ export class LoadoutScreen {
     this.invertPitch = saved.invertPitch
     this.masterVolume = saved.masterVolume
     this.postFXQuality = saved.postFXQuality
+    this.preflight = { ...saved.preflight }
     const savedSpec = saved.lastAircraftId ? getAircraftById(saved.lastAircraftId) : null
     if (savedSpec) this.selectedSpec = savedSpec
     this.timeOfDay = this.scenario.timeOfDay ?? saved.lastTimeOfDay
@@ -144,8 +179,57 @@ export class LoadoutScreen {
     for (const [hpId, weaponId] of entries) {
       // A loadout saved before stores were nation-locked may name the other
       // side's missiles; drop those stations rather than launch with them.
-      if (weaponId !== 'none' && !canCarryWeapon(this.selectedSpec.nation, weaponId)) continue
+      if (weaponId !== 'none' && !canCarryStore(this.selectedSpec.nation, weaponId)) continue
       this.selectedWeaponByHardpoint.set(hpId, weaponId)
+    }
+    this.tankMode = this.deriveTankMode()
+  }
+
+  private tankStations(mode: TankMode): HardpointDef[] {
+    const capable = this.selectedSpec.hardpoints.filter(hp => hp.compatibleTypes.includes('FUEL_TANK'))
+    if (mode === 'NONE') return []
+    if (mode === 'CENTRE') return capable.filter(isCentreline)
+    if (mode === 'WINGS') return capable.filter(hp => !isCentreline(hp))
+    return capable
+  }
+
+  /** The modes this airframe can actually fly: no centreline option on a jet without one. */
+  private availableTankModes(): TankMode[] {
+    const out: TankMode[] = ['NONE']
+    const centre = this.tankStations('CENTRE').length > 0
+    const wings = this.tankStations('WINGS').length > 0
+    if (centre) out.push('CENTRE')
+    if (wings) out.push('WINGS')
+    if (centre && wings) out.push('ALL')
+    return out
+  }
+
+  /** Read the tank mode back off a station map (a saved or hand-edited load). */
+  private deriveTankMode(): TankMode {
+    const hasTank = (hp: HardpointDef): boolean =>
+      getFuelTankSpec(this.selectedWeaponByHardpoint.get(hp.id) ?? '') !== undefined
+    const centre = this.tankStations('CENTRE').some(hasTank)
+    const wings = this.tankStations('WINGS').some(hasTank)
+    return centre && wings ? 'ALL' : centre ? 'CENTRE' : wings ? 'WINGS' : 'NONE'
+  }
+
+  /**
+   * Put tanks on the mode's stations. Stations that held a tank and are no
+   * longer in the mode go back to what the selected preset would load there,
+   * or empty for a custom load.
+   */
+  private applyTankMode(mode: TankMode): void {
+    this.tankMode = mode
+    const tankId = fuelTankFor(this.selectedSpec.nation).id
+    const preset = this.selectedPreset ? buildPreset(this.selectedSpec, this.selectedPreset) : null
+    const wanted = new Set(this.tankStations(mode).map(hp => hp.id))
+    for (const hp of this.selectedSpec.hardpoints) {
+      const current = this.selectedWeaponByHardpoint.get(hp.id) ?? 'none'
+      if (wanted.has(hp.id)) {
+        this.selectedWeaponByHardpoint.set(hp.id, tankId)
+      } else if (getFuelTankSpec(current)) {
+        this.selectedWeaponByHardpoint.set(hp.id, preset?.[hp.id] ?? 'none')
+      }
     }
   }
 
@@ -264,11 +348,44 @@ export class LoadoutScreen {
         for (const [hpId, weaponId] of Object.entries(buildPreset(this.selectedSpec, preset.id))) {
           this.selectedWeaponByHardpoint.set(hpId, weaponId)
         }
+        // Tanks are their own choice: keep them across a preset change.
+        this.applyTankMode(this.tankMode)
         this.render()
       }
       presetRow.appendChild(btn)
     }
     hpSection.appendChild(presetRow)
+
+    // Drop tanks: range for the price of drag, and only on stations that take them.
+    const tankModes = this.availableTankModes()
+    if (tankModes.length > 1) {
+      const tankRow = document.createElement('div')
+      tankRow.style.cssText = 'display:flex;gap:6px;flex-wrap:wrap;align-items:center;margin-bottom:8px'
+      const tankLbl = document.createElement('span')
+      tankLbl.textContent = 'DROP TANKS'
+      tankLbl.style.cssText = 'font-size:10px;color:#88bb88;letter-spacing:1px;min-width:84px'
+      tankRow.appendChild(tankLbl)
+      const tank = fuelTankFor(this.selectedSpec.nation)
+      for (const mode of tankModes) {
+        const b = document.createElement('button')
+        const active = this.tankMode === mode
+        const n = this.tankStations(mode).length
+        b.textContent = mode === 'NONE' ? 'NONE' : `${TANK_MODE_LABELS[mode]} ×${n}`
+        b.title = mode === 'NONE'
+          ? 'Clean jet — no external fuel.'
+          : `${n} × ${tank.displayName}: +${n * tank.fuelKg} kg fuel. Tap Backspace in flight to drop them.`
+        b.style.cssText =
+          `padding:4px 10px;font:10px monospace;background:${active ? '#0f2a1a' : '#0a150a'};` +
+          `color:${active ? '#00ff88' : '#88bb88'};border:1px solid ${active ? '#00ff88' : '#226644'};` +
+          'cursor:pointer;letter-spacing:1px'
+        b.onclick = () => {
+          this.applyTankMode(mode)
+          this.render()
+        }
+        tankRow.appendChild(b)
+      }
+      hpSection.appendChild(tankRow)
+    }
 
     const hint = document.createElement('div')
     hint.style.cssText = 'font-size:10px;color:#446644;margin-bottom:8px'
@@ -297,11 +414,20 @@ export class LoadoutScreen {
     const refreshSummary = (): void => {
       const selection: Record<string, string> = {}
       for (const s of selects) selection[s.hpId] = s.sel.value
-      const { count, massKg, dragPenalty } = summariseStores(selection)
-      summaryEl.textContent =
-        `${count} store${count === 1 ? '' : 's'}   ${Math.round(massKg)} kg   ` +
-        `drag +${dragPenalty.toFixed(4)}`
+      const { count, massKg, dragPenalty, externalFuelKg } = summariseStores(selection)
+      const spec = this.selectedSpec
+      const internalFuelKg = spec.mass.fuelCapacityKg * this.preflight.fuelFraction
+      // Stores mass already includes the fuel in any drop tanks.
+      const grossKg = spec.mass.emptyMassKg + internalFuelKg + massKg
+      const thrustToWeight = spec.engine.maxThrustWetN / (grossKg * 9.80665)
+      const fmt = (kg: number): string => Math.round(kg).toLocaleString('en-US')
+      summaryEl.innerHTML =
+        `<div>${count} store${count === 1 ? '' : 's'}   ${fmt(massKg)} kg   drag +${dragPenalty.toFixed(4)}</div>` +
+        `<div style="margin-top:3px;color:#aaffcc">GROSS ${fmt(grossKg)} kg   ` +
+        `T/W ${thrustToWeight.toFixed(2)}   ` +
+        `FUEL ${fmt(internalFuelKg)}${externalFuelKg > 0 ? ` + ${fmt(externalFuelKg)} ext` : ''} kg</div>`
     }
+    this.refreshSummary = refreshSummary
 
     for (const hp of this.selectedSpec.hardpoints) {
       const row = document.createElement('div')
@@ -327,12 +453,20 @@ export class LoadoutScreen {
         opt.textContent = info.label
         sel.appendChild(opt)
       }
+      if (hp.compatibleTypes.includes('FUEL_TANK')) {
+        const tank = fuelTankFor(this.selectedSpec.nation)
+        const opt = document.createElement('option')
+        opt.value = tank.id
+        opt.textContent = tank.displayName
+        sel.appendChild(opt)
+      }
       const priorWeapon = this.selectedWeaponByHardpoint.get(hp.id)
       if (priorWeapon && Array.from(sel.options).some(opt => opt.value === priorWeapon)) sel.value = priorWeapon
       sel.onchange = () => {
         this.selectedWeaponByHardpoint.set(hp.id, sel.value)
         // Editing a station means this is no longer any of the presets.
         this.selectedPreset = null
+        this.tankMode = this.deriveTankMode()
         hint.textContent = 'Custom load — pick each station below.'
         for (const b of Array.from(presetRow.children) as HTMLButtonElement[]) {
           b.style.background = '#0a150a'
@@ -350,6 +484,8 @@ export class LoadoutScreen {
     hpSection.appendChild(stationDetails)
     refreshSummary()
     this.contentEl.appendChild(hpSection)
+
+    this.contentEl.appendChild(this.buildPreflightSection())
 
     // ── Environment ─────────────────────────────────────────────────────────
     const envSection = document.createElement('div')
@@ -549,6 +685,8 @@ export class LoadoutScreen {
         const stores: LoadedStore[] = selects
           .filter(s => s.sel.value !== 'none')
           .map(s => {
+            const tankStore = buildTankStore(s.hpId, s.sel.value)
+            if (tankStore) return tankStore
             const wSpec = MISSILE_SPECS[s.sel.value]
             if (!wSpec) throw new Error(`Unknown weapon selected: ${s.sel.value}`)
             return {
@@ -575,7 +713,7 @@ export class LoadoutScreen {
           lastWeatherPreset: this.weatherPreset,
           masterVolume: this.masterVolume,
           postFXQuality: this.postFXQuality,
-
+          preflight: this.preflight,
         })
 
         const options: FlightOptions = {
@@ -586,6 +724,7 @@ export class LoadoutScreen {
           weather: this.weatherPreset,
           masterVolume: this.masterVolume,
           postFXQuality: this.postFXQuality,
+          preflight: { ...this.preflight },
         }
         this.onLaunch(this.selectedSpec, stores, multiplayer, null, options)
       } catch (err) {
@@ -596,6 +735,129 @@ export class LoadoutScreen {
       }
     }
     this.contentEl.appendChild(btn)
+  }
+
+  /**
+   * Preflight: what the pilot sets on the ground besides the stores. Open by
+   * default next to the loadout, because every row here changes how the jet
+   * flies or fights — fuel is weight, the dispenser has a fixed number of
+   * slots, and the CMDS program is what one press buys in the first defence.
+   */
+  private buildPreflightSection(): HTMLElement {
+    const spec = this.selectedSpec
+    const pf = this.preflight
+    const section = document.createElement('div')
+    section.style.cssText = 'border:1px solid #226644;padding:12px;width:100%;box-sizing:border-box'
+    section.innerHTML = '<div style="margin-bottom:8px;color:#aaffcc">PREFLIGHT</div>'
+
+    const row = (label: string, hint?: string): HTMLDivElement => {
+      const r = document.createElement('div')
+      r.style.cssText = 'display:flex;align-items:center;gap:8px;margin:5px 0;flex-wrap:wrap'
+      const lbl = document.createElement('span')
+      lbl.textContent = label
+      lbl.style.cssText = 'font-size:11px;color:#88bb88;min-width:110px'
+      if (hint) lbl.title = hint
+      r.appendChild(lbl)
+      section.appendChild(r)
+      return r
+    }
+    const readout = (text: string): HTMLSpanElement => {
+      const el = document.createElement('span')
+      el.textContent = text
+      el.style.cssText = 'font-size:11px;color:#00ff88;min-width:150px'
+      return el
+    }
+    const slider = (min: number, max: number, step: number, value: number): HTMLInputElement => {
+      const el = document.createElement('input')
+      el.type = 'range'
+      el.min = String(min)
+      el.max = String(max)
+      el.step = String(step)
+      el.value = String(value)
+      el.style.cssText = 'flex:1;min-width:120px;max-width:220px;accent-color:#00ff88'
+      return el
+    }
+    const select = (options: Array<[string, string]>, value: string): HTMLSelectElement => {
+      const el = document.createElement('select')
+      el.style.cssText = 'flex:1;min-width:0;max-width:340px;background:#0a150a;color:#00ff88;border:1px solid #226644;font:11px monospace'
+      for (const [v, text] of options) {
+        const opt = document.createElement('option')
+        opt.value = v
+        opt.textContent = text
+        el.appendChild(opt)
+      }
+      el.value = value
+      return el
+    }
+    const note = (text: string): void => {
+      const el = document.createElement('div')
+      el.textContent = text
+      el.style.cssText = 'font-size:10px;color:#446644;margin:-2px 0 4px 118px'
+      section.appendChild(el)
+    }
+    const fmt = (kg: number): string => Math.round(kg).toLocaleString('en-US')
+    const capacity = spec.mass.fuelCapacityKg
+
+    // ── Internal fuel ──
+    const fuelRow = row('Internal fuel', 'Less fuel is a lighter, faster-accelerating jet with less time on station.')
+    const fuelSlider = slider(MIN_FUEL_FRACTION * 100, 100, 5, Math.round(pf.fuelFraction * 100))
+    const fuelOut = readout('')
+    const showFuel = (): void => {
+      fuelOut.textContent = `${Math.round(pf.fuelFraction * 100)}%  ${fmt(capacity * pf.fuelFraction)} kg`
+    }
+    fuelSlider.oninput = () => {
+      pf.fuelFraction = Number(fuelSlider.value) / 100
+      showFuel()
+      this.refreshSummary()
+    }
+    showFuel()
+    fuelRow.append(fuelSlider, fuelOut)
+
+    // ── Bingo ──
+    const bingoRow = row('Bingo fuel', 'Fuel state at which the jet calls BINGO: time to head home.')
+    const bingoSel = select(
+      BINGO_FRACTIONS.map(f => [String(f), `${Math.round(f * 100)}%  (${fmt(capacity * f)} kg)`]),
+      String(pf.bingoFraction),
+    )
+    bingoSel.onchange = () => { pf.bingoFraction = Number(bingoSel.value) }
+    bingoRow.appendChild(bingoSel)
+    note('Counts drop-tank fuel too. Set it higher for a long recovery.')
+
+    // ── Dispenser split ──
+    const cmRow = row('Flare / chaff', 'Same number of dispenser slots either way: pick what the threat needs.')
+    const stock = stockFlareShare(spec)
+    const cmSlider = slider(0, 100, 5, Math.round((pf.flareShare ?? stock) * 100))
+    const cmOut = readout('')
+    const showCm = (): void => {
+      const { flares, chaff } = splitCountermeasures(spec, pf.flareShare)
+      cmOut.textContent = `${flares} flares / ${chaff} chaff${pf.flareShare === null ? '  (stock)' : ''}`
+    }
+    cmSlider.oninput = () => {
+      pf.flareShare = Number(cmSlider.value) / 100
+      showCm()
+    }
+    showCm()
+    cmRow.append(cmSlider, cmOut)
+    note('Flares decoy heat-seekers (R-73, AIM-9X); chaff breaks radar missiles (R-77, AMRAAM).')
+
+    // ── CMDS program and mode ──
+    const progRow = row('CMDS program', 'What one press of Z / X releases. Cycle in flight with [.')
+    const progSel = select(
+      CMDS_PROGRAMS.map((p, i) => [String(i), `${p.name} — ${CMDS_PROGRAM_HINTS[i] ?? ''}`]),
+      String(pf.cmdsProgram),
+    )
+    progSel.onchange = () => { pf.cmdsProgram = Number(progSel.value) }
+    progRow.appendChild(progSel)
+
+    const modeRow = row('CMDS mode', 'Toggle in flight with ].')
+    const modeSel = select(
+      [['MAN', 'MAN — releases only on your keys'], ['SEMI', 'SEMI — missile warning starts the program']],
+      pf.cmdsMode,
+    )
+    modeSel.onchange = () => { pf.cmdsMode = modeSel.value === 'SEMI' ? 'SEMI' : 'MAN' }
+    modeRow.appendChild(modeSel)
+
+    return section
   }
 
   /**

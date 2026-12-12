@@ -7,7 +7,11 @@ export interface LoadedStore {
   category: WeaponCategory
   massKg: number
   dragPenalty: number    // additive CD increment
-  remainingRounds: number  // 1 for missiles, N for guns, 0 for tanks
+  remainingRounds: number  // 1 for missiles and tanks, N for guns; 0 once fired or dropped
+  /** Drop tanks only: fuel left in the tank, kg. Included in `massKg`. */
+  fuelKg?: number
+  /** Drop tanks only: fuel when full, kg. */
+  fuelCapacityKg?: number
 }
 
 export interface IRSeekerSpec {

@@ -69,6 +69,8 @@ export class InputManager {
   /** How long the jettison key has been held (s); stores go at {@link JETTISON_HOLD_SEC}. */
   private jettisonHeldSec = 0
   private jettisonFired = false
+  /** A jettison press seen since the last frame, so a tap shorter than a frame still counts. */
+  private jettisonPressLatched = false
 
   private cameraTogglePrev = false
   private pausePrev = false
@@ -105,19 +107,24 @@ export class InputManager {
   /** Forget every held key, as if all were released. Throttle is kept. */
   releaseAllKeys(): void {
     this.keys.clear()
+    // A key lost to a focus change was not a tap: do not drop tanks for it.
+    this.jettisonHeldSec = 0
+    this.jettisonFired = false
+    this.jettisonPressLatched = false
   }
 
   setInvertPitch(invert: boolean): void { this.opts.invertPitch = invert }
 
   private onKeyDown = (e: KeyboardEvent) => {
     if (e.ctrlKey && (e.code === 'KeyW' || e.code === 'KeyS' || e.code === 'KeyR')) e.preventDefault()
-    this.keys.add(e.code)
+    this.handleKey(e.code, true)
   }
 
-  private onKeyUp = (e: KeyboardEvent) => { this.keys.delete(e.code) }
+  private onKeyUp = (e: KeyboardEvent) => { this.handleKey(e.code, false) }
 
   /** Test seam: feed a key event without a DOM. */
   handleKey(code: string, down: boolean): void {
+    if (down && code === DEFAULT_BINDINGS.jettison && !this.keys.has(code)) this.jettisonPressLatched = true
     if (down) this.keys.add(code)
     else this.keys.delete(code)
   }
@@ -280,7 +287,11 @@ export class InputManager {
     this.fuelDumpPrev = fuelDump
     // Jettison is guarded like the real switch: one stray tap must not throw
     // the whole loadout away, so the key has to be held for a moment.
+    // A tap (released before the hold completes) is the selective switch:
+    // drop tanks only, so they can be punched off before a merge without
+    // losing the missiles.
     let jettisonEdge = false
+    let jettisonTanksEdge = false
     if (this.keys.has(DEFAULT_BINDINGS.jettison)) {
       this.jettisonHeldSec += dt
       if (!this.jettisonFired && this.jettisonHeldSec >= JETTISON_HOLD_SEC) {
@@ -288,9 +299,11 @@ export class InputManager {
         this.jettisonFired = true
       }
     } else {
+      if ((this.jettisonHeldSec > 0 || this.jettisonPressLatched) && !this.jettisonFired) jettisonTanksEdge = true
       this.jettisonHeldSec = 0
       this.jettisonFired = false
     }
+    this.jettisonPressLatched = false
 
     const apMaster = this.keys.has(DEFAULT_BINDINGS.apMaster)
     const apHdg = this.keys.has(DEFAULT_BINDINGS.apHdg)
@@ -332,6 +345,7 @@ export class InputManager {
       ejectRequested: this.keys.has(DEFAULT_BINDINGS.eject),
       fuelDumpToggle: fuelDumpEdge,
       jettisonStores: jettisonEdge,
+      jettisonTanks: jettisonTanksEdge,
       tgpToggle: tgpToggleEdge,
       tgpLock: tgpLockEdge,
       tgpUnlock: tgpUnlockEdge,
