@@ -34,6 +34,15 @@ import { drawFLIRPage } from '../cockpit/MFDPages/FLIRPage'
 import type { LoadedStore } from '../types/weapons'
 import { MISSILE_SPECS } from '../data/weapons/catalog'
 import { computeAtmosphere } from '../physics/Atmosphere'
+import type { MissionWaypoint } from '../types/mission'
+
+/** What the mission panel shows: the objectives of the leg being flown. */
+export interface MissionHudStatus {
+  title: string
+  objectives: { text: string; done: boolean; optional: boolean; detail?: string }[]
+  /** Next waypoint to steer to, drawn in the world as a diamond. */
+  waypoint: MissionWaypoint | null
+}
 import { quatRotateVec, v3len } from '../utils/MathUtils'
 import {
   computeLARInfo,
@@ -89,6 +98,10 @@ export class HUD {
   private killFlashRemainSec = 0
   private static readonly KILL_FLASH_SEC = 1.4
   private killFeed: KillFeedEntry[] = []
+  private missionStatus: MissionHudStatus | null = null
+  /** Phase-change banner: title, radio line, and seconds left on screen. */
+  private phaseBanner: { title: string; message: string; remainSec: number } | null = null
+  private static readonly PHASE_BANNER_SEC = 7
   private scoreboardRows: ScoreboardRow[] = []
   private scoreboardHeld = false
   /** Team score while a match is LIVE; null in single-player or in the lobby. */
@@ -165,6 +178,16 @@ export class HUD {
   notifyDecoySuccess(type: 'FLARE' | 'CHAFF'): void {
     this.decoyFlashRemainSec = 2.0
     this.decoyFlashType = type
+    this.forceRedraw = true
+  }
+
+  setMissionStatus(status: MissionHudStatus | null): void {
+    this.missionStatus = status
+  }
+
+  /** Big centre-top banner when a chained mission moves to its next leg. */
+  notifyPhase(title: string, message: string): void {
+    this.phaseBanner = { title, message, remainSec: HUD.PHASE_BANNER_SEC }
     this.forceRedraw = true
   }
 
@@ -265,6 +288,7 @@ export class HUD {
       this.hitDealtRemainSec > 0 ||
       this.killFlashRemainSec > 0 ||
       this.killFeed.length > 0 ||
+      this.phaseBanner !== null ||
       this.scoreboardHeld
     if (
       !this.forceRedraw &&
@@ -295,6 +319,10 @@ export class HUD {
     }
     if (this.hitDealtRemainSec > 0) this.hitDealtRemainSec = Math.max(0, this.hitDealtRemainSec - dtSec)
     if (this.killFlashRemainSec > 0) this.killFlashRemainSec = Math.max(0, this.killFlashRemainSec - dtSec)
+    if (this.phaseBanner) {
+      this.phaseBanner.remainSec -= dtSec
+      if (this.phaseBanner.remainSec <= 0) this.phaseBanner = null
+    }
     if (this.killFeed.length > 0) {
       for (const entry of this.killFeed) entry.remainSec -= dtSec
       this.killFeed = this.killFeed.filter(e => e.remainSec > 0)
@@ -624,6 +652,22 @@ export class HUD {
       uiScale,
     )
 
+    if (this.missionStatus) {
+      const feedBottom =
+        headingBandH + edgePadY + 4 + flirSize + Math.round(10 * uiScale) +
+        this.killFeed.length * Math.round(15 * uiScale)
+      const panelY = player.targetingPod.state.active || this.killFeed.length > 0
+        ? feedBottom + Math.round(8 * uiScale)
+        : headingBandH + edgePadY + 4
+      this.drawMissionPanel(ctx, W - edgePadX, panelY, uiScale)
+      if (camera && this.missionStatus.waypoint) {
+        this.drawWaypointMarker(ctx, camera, this.missionStatus.waypoint, W, H, uiScale)
+      }
+    }
+    if (this.phaseBanner) {
+      this.drawPhaseBanner(ctx, cx, edgePadY + headingBandH + Math.round(60 * uiScale), uiScale)
+    }
+
     if (this.matchScores) {
       this.drawMatchScore(ctx, cx, edgePadY + headingBandH + Math.round(18 * uiScale), uiScale)
     }
@@ -754,6 +798,95 @@ export class HUD {
   }
 
   /** Expanding ring + callout when something we shot at comes apart. */
+  /** Right-aligned list of the current leg's objectives. */
+  private drawMissionPanel(ctx: CanvasRenderingContext2D, right: number, top: number, uiScale: number): void {
+    const status = this.missionStatus
+    if (!status) return
+    const lineH = Math.round(14 * uiScale)
+    ctx.save()
+    ctx.textAlign = 'right'
+    ctx.textBaseline = 'top'
+    ctx.font = `bold ${Math.round(11 * uiScale)}px monospace`
+    ctx.fillStyle = '#aaffcc'
+    ctx.fillText(status.title, right, top)
+    let y = top + lineH + 2
+    ctx.font = `${Math.round(11 * uiScale)}px monospace`
+    for (const o of status.objectives) {
+      ctx.fillStyle = o.done ? '#448855' : o.optional ? '#99bb99' : '#00ff44'
+      ctx.fillText(`${o.text}${o.optional ? ' (opt)' : ''} ${o.done ? '■' : '□'}`, right, y)
+      y += lineH
+      if (o.detail) {
+        ctx.fillStyle = '#ffe66d'
+        ctx.fillText(o.detail, right, y)
+        y += lineH
+      }
+    }
+    ctx.restore()
+  }
+
+  /** Steering diamond over the next waypoint, at the pilot's own altitude. */
+  private drawWaypointMarker(
+    ctx: CanvasRenderingContext2D,
+    camera: THREE.PerspectiveCamera,
+    wp: MissionWaypoint,
+    W: number,
+    H: number,
+    uiScale: number,
+  ): void {
+    const p = this.player.state.positionNED
+    const screen = this.projectNEDToScreen(camera, [wp.north, wp.east, p[2]], W, H)
+    if (!screen || screen.x < 0 || screen.x > W || screen.y < 0 || screen.y > H) return
+    const r = Math.round(9 * uiScale)
+    ctx.save()
+    ctx.strokeStyle = '#ffe66d'
+    ctx.fillStyle = '#ffe66d'
+    ctx.lineWidth = Math.max(1, Math.round(1.5 * uiScale))
+    ctx.beginPath()
+    ctx.moveTo(screen.x, screen.y - r)
+    ctx.lineTo(screen.x + r, screen.y)
+    ctx.lineTo(screen.x, screen.y + r)
+    ctx.lineTo(screen.x - r, screen.y)
+    ctx.closePath()
+    ctx.stroke()
+    ctx.font = `bold ${Math.round(11 * uiScale)}px monospace`
+    ctx.textAlign = 'center'
+    ctx.textBaseline = 'top'
+    const nm = Math.hypot(wp.north - p[0], wp.east - p[1]) / 1852
+    ctx.fillText(`${wp.label} ${nm.toFixed(1)}`, screen.x, screen.y + r + 3)
+    ctx.restore()
+  }
+
+  private drawPhaseBanner(ctx: CanvasRenderingContext2D, cx: number, y: number, uiScale: number): void {
+    const b = this.phaseBanner
+    if (!b) return
+    const fadeIn = Math.min(1, (HUD.PHASE_BANNER_SEC - b.remainSec) / 0.4)
+    const fadeOut = Math.min(1, b.remainSec / 1.0)
+    ctx.save()
+    ctx.globalAlpha = Math.max(0, Math.min(fadeIn, fadeOut))
+    ctx.textAlign = 'center'
+    ctx.textBaseline = 'top'
+    ctx.font = `bold ${Math.round(18 * uiScale)}px monospace`
+    ctx.fillStyle = '#ffe66d'
+    ctx.fillText(b.title, cx, y)
+    ctx.font = `${Math.round(12 * uiScale)}px monospace`
+    ctx.fillStyle = '#cceecc'
+    // Radio lines can be long: wrap at ~70 characters.
+    const words = b.message.split(' ')
+    let line = ''
+    let ly = y + Math.round(26 * uiScale)
+    for (const w of words) {
+      if ((line + ' ' + w).length > 70 && line) {
+        ctx.fillText(line, cx, ly)
+        ly += Math.round(16 * uiScale)
+        line = w
+      } else {
+        line = line ? `${line} ${w}` : w
+      }
+    }
+    if (line) ctx.fillText(line, cx, ly)
+    ctx.restore()
+  }
+
   private drawKillConfirmation(ctx: CanvasRenderingContext2D, cx: number, cy: number, uiScale: number): void {
     const t = this.killFlashRemainSec / HUD.KILL_FLASH_SEC
     ctx.save()

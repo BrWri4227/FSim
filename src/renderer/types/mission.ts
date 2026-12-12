@@ -12,6 +12,7 @@ export type ObjectiveType =
   | 'all_ground_destroyed'
   | 'takeoff'
   | 'land'
+  | 'reach_waypoint'
 
 export interface MissionObjective {
   id: string
@@ -20,6 +21,42 @@ export interface MissionObjective {
   /** Required count for destroy_* objectives; defaults to all spawned of that type. */
   targetCount?: number
   optional?: boolean
+  /** For `reach_waypoint`: world position (metres north/east of the airbase). */
+  waypoint?: MissionWaypoint
+}
+
+export interface MissionWaypoint {
+  north: number
+  east: number
+  /** Capture radius; default 3 km. */
+  radiusM?: number
+  /** Short HUD label, e.g. "IP" or "CAP". */
+  label: string
+}
+
+/**
+ * One leg of a chained mission. Its spawns only appear once the previous
+ * phase's primary objectives are done, so a long sortie unfolds as a sequence
+ * (take off → push to the IP → strike → fight your way home) instead of the
+ * whole map being live from the first second.
+ */
+export interface MissionPhase {
+  id: string
+  /** Shown on the HUD banner, e.g. "STRIKE". */
+  name: string
+  /** Radio call shown and spoken when the phase begins. */
+  message: string
+  objectives: MissionObjective[]
+  enemies?: ScenarioEnemySpawn[]
+  groundTargets?: ScenarioGroundSpawn[]
+  /**
+   * What the phase's spawn offsets are measured from.
+   * - `player` (default): the player's position and heading when the phase begins.
+   * - `world`: the airbase, facing north — fixed places on the map.
+   */
+  anchor?: 'player' | 'world'
+  /** Breather after the previous phase completes. Default 4 s. */
+  delaySec?: number
 }
 
 export interface ScenarioOffsetM {
@@ -86,6 +123,11 @@ export interface ScenarioDescriptor {
   weather?: WeatherPreset
   /** See [ScenarioMultiplayerKind]. */
   multiplayer: ScenarioMultiplayerKind
+  /**
+   * Chained mission legs. When set, `objectives` is every phase's objectives
+   * in order and the top-level spawns are phase 1's (see `chainedMission`).
+   */
+  phases?: MissionPhase[]
 }
 
 export interface FlightResult {

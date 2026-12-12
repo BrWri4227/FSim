@@ -23,7 +23,8 @@ import { getAircraftById } from './data/aircraft/catalog'
 import { netStores } from './data/weapons/netStores'
 import type { FlightResult, MissionOutcome, ScenarioDescriptor } from './types/mission'
 import { MissionTracker } from './mission/MissionTracker'
-import { applyPlayerSpawn, spawnEnemies, spawnScenario } from './mission/ScenarioSpawner'
+import type { MissionHudStatus } from './ui/HUD'
+import { applyPlayerSpawn, spawnEnemies, spawnPhase, spawnScenario } from './mission/ScenarioSpawner'
 import {
   initialSpawn,
   respawnPose,
@@ -455,6 +456,7 @@ export class FlightSession {
     const mpSpawn = this.multiplayerSpawnInput()
     if (mpSpawn) this.applySpawnPose(initialSpawn(mpSpawn))
     this.missionTracker = new MissionTracker(this.scenario, spawnCounts)
+    this.announcePhase()
     this.sessionStartTime = performance.now()
     this.lastTime = this.sessionStartTime
     this.loop(this.sessionStartTime)
@@ -757,7 +759,11 @@ export class FlightSession {
         startedOnRunway: this.startedOnRunway,
         hasBeenAirborne: this.hasBeenAirborne,
         landedSafely: this.landedSafely,
+        playerPositionNED: this.player.state.positionNED,
       })
+
+      if (evaluation.phaseToStart !== null) this.beginPhase(evaluation.phaseToStart)
+      this.hud.setMissionStatus(this.missionStatusForHud())
 
       // In a session the match ends the sortie, for everyone at once. A
       // scenario's own verdict is reached on one machine only — the host is the
@@ -785,6 +791,57 @@ export class FlightSession {
     // and no way out except the pause menu's abort, if they thought to look.
     if (this.player.state.ejected) {
       this.handlePlayerDown(playerKilled ? 'killed' : 'ejected')
+    }
+  }
+
+  /** Spawn the next leg of a chained mission and hand it to the tracker. */
+  private beginPhase(index: number): void {
+    const tracker = this.missionTracker
+    const phase = this.scenario.phases?.[index]
+    if (!tracker || !phase) return
+    const counts = this.isMultiplayerLive() && !this.isSessionHost()
+      ? { enemies: 0, groundTargets: 0 }
+      : spawnPhase(phase, this.entityManager, this.player)
+    tracker.startPhase(index, counts, {
+      enemyKills: this.entityManager.enemiesDestroyed,
+      groundKills: this.entityManager.groundKillCount,
+    })
+    this.announcePhase()
+  }
+
+  /** Banner + radio call for the phase now being flown. */
+  private announcePhase(): void {
+    const tracker = this.missionTracker
+    const phase = tracker?.currentPhase
+    if (!tracker || !phase) return
+    this.hud.notifyPhase(
+      `PHASE ${tracker.currentPhaseIndex + 1}/${tracker.phaseCount} — ${phase.name.toUpperCase()}`,
+      phase.message,
+    )
+    this.audioManager.speakUtterance(phase.message, { rate: 1.0, pitch: 0.95 })
+  }
+
+  private missionStatusForHud(): MissionHudStatus | null {
+    const tracker = this.missionTracker
+    if (!tracker || tracker.activeObjectives.length === 0) return null
+    const p = this.player.state.positionNED
+    return {
+      title: tracker.currentPhase
+        ? `PHASE ${tracker.currentPhaseIndex + 1}/${tracker.phaseCount} ${tracker.currentPhase.name.toUpperCase()}`
+        : 'OBJECTIVES',
+      objectives: tracker.activeObjectives.map(o => {
+        let detail: string | undefined
+        if (o.type === 'reach_waypoint' && o.waypoint && !tracker.isLatched(o.id)) {
+          const dN = o.waypoint.north - p[0]
+          const dE = o.waypoint.east - p[1]
+          const brg = Math.round(((Math.atan2(dE, dN) * 180) / Math.PI + 360) % 360)
+          detail = `${o.waypoint.label} ${String(brg).padStart(3, '0')}° ${(Math.hypot(dN, dE) / 1852).toFixed(1)}NM`
+        }
+        return { text: o.description, done: tracker.isLatched(o.id), optional: Boolean(o.optional), detail }
+      }),
+      waypoint: tracker.activeObjectives.find(
+        o => o.type === 'reach_waypoint' && o.waypoint && !tracker.isLatched(o.id),
+      )?.waypoint ?? null,
     }
   }
 

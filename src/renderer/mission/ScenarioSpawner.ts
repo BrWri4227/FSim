@@ -1,4 +1,10 @@
-import type { ScenarioDescriptor, ScenarioOffsetM } from '../types/mission'
+import type {
+  MissionPhase,
+  ScenarioDescriptor,
+  ScenarioEnemySpawn,
+  ScenarioGroundSpawn,
+  ScenarioOffsetM,
+} from '../types/mission'
 import type { EntityManager } from '../entities/EntityManager'
 import type { PlayerAircraft } from '../entities/PlayerAircraft'
 import type { Vec3 } from '../types/common'
@@ -171,19 +177,58 @@ export function spawnScenario(
     entityManager.spawnWingman(spec, [], spawnPos, [...vel] as Vec3)
   }
 
-  spawnEnemies(scenario, entityManager, ps, vel)
+  const phase0 = scenario.phases?.[0]
+  if (phase0) return spawnPhase(phase0, entityManager, player)
 
-  for (const gt of scenario.groundTargets) {
-    const spec = GROUND_TARGET_SPECS[gt.targetId]
-    if (!spec) continue
-    const spawnPos = offsetToWorld(ps, basis, { ...gt.offsetM, up: 0 })
-    const headingDeg = gt.headingDeg ?? Math.atan2(basis.uE, basis.uN) * RAD2DEG
-    entityManager.spawnGroundTarget(spec, spawnPos, headingDeg)
-  }
+  spawnEnemies(scenario, entityManager, ps, vel)
+  spawnGroundTargets(scenario.groundTargets, entityManager, ps, basis)
 
   return {
     enemies: scenario.enemies.length,
     groundTargets: scenario.groundTargets.length,
+  }
+}
+
+/** The airbase, facing north: the frame a `world`-anchored phase is laid out in. */
+const WORLD_ORIGIN: Vec3 = [0, 0, -5000]
+const WORLD_HEADING: Vec3 = [250, 0, 0]
+
+/**
+ * Spawn one leg of a chained mission. Enemies keep the player's altitude even
+ * in the world frame, so a bandit pair does not appear at 5 km above a pilot
+ * who is down in the weeds for a strike.
+ */
+export function spawnPhase(
+  phase: MissionPhase,
+  entityManager: EntityManager,
+  player: PlayerAircraft,
+): SpawnCounts {
+  const world = phase.anchor === 'world'
+  const ps = player.state.positionNED
+  const origin: Vec3 = world ? [WORLD_ORIGIN[0], WORLD_ORIGIN[1], ps[2]] : [...ps] as Vec3
+  const pv = player.state.velocityNED
+  // Sitting on the ramp there is no direction of travel to lay a phase along.
+  const moving = Math.hypot(pv[0], pv[1]) > 30
+  const vel: Vec3 = world || !moving ? WORLD_HEADING : [...pv] as Vec3
+  const enemies = phase.enemies ?? []
+  const ground = phase.groundTargets ?? []
+  spawnEnemyList(enemies, entityManager, origin, vel)
+  spawnGroundTargets(ground, entityManager, origin, horizontalBasis(vel))
+  return { enemies: enemies.length, groundTargets: ground.length }
+}
+
+function spawnGroundTargets(
+  list: readonly ScenarioGroundSpawn[],
+  entityManager: EntityManager,
+  origin: readonly [number, number, number],
+  basis: ReturnType<typeof horizontalBasis>,
+): void {
+  for (const gt of list) {
+    const spec = GROUND_TARGET_SPECS[gt.targetId]
+    if (!spec) continue
+    const spawnPos = offsetToWorld(origin, basis, { ...gt.offsetM, up: 0 })
+    const headingDeg = gt.headingDeg ?? Math.atan2(basis.uE, basis.uN) * RAD2DEG
+    entityManager.spawnGroundTarget(spec, spawnPos, headingDeg)
   }
 }
 
@@ -198,9 +243,18 @@ export function spawnEnemies(
   origin: readonly [number, number, number],
   originVel: readonly [number, number, number],
 ): void {
+  spawnEnemyList(scenario.enemies, entityManager, origin, originVel)
+}
+
+function spawnEnemyList(
+  list: readonly ScenarioEnemySpawn[],
+  entityManager: EntityManager,
+  origin: readonly [number, number, number],
+  originVel: readonly [number, number, number],
+): void {
   const ps = origin
   const basis = horizontalBasis(originVel as Vec3)
-  for (const enemy of scenario.enemies) {
+  for (const enemy of list) {
     const spec = getAircraftById(enemy.aircraftId)
     if (!spec) continue
     const spawnPos = offsetToWorld(ps, basis, enemy.offsetM)

@@ -71,6 +71,7 @@ export class MissionSelectScreen {
       card.innerHTML = `
         <div style="font-size:15px;font-weight:bold;color:#aaffcc">${scenario.name}</div>
         <div style="font-size:11px;color:#88bb88;margin-top:6px;line-height:1.4">${scenario.description}</div>
+        ${scenario.phases ? `<div style="font-size:10px;color:#ffe66d;margin-top:6px;letter-spacing:1px">CHAINED · ${scenario.phases.length} PHASES</div>` : ''}
       `
       card.onclick = () => {
         this.selectedScenario = scenario
@@ -86,7 +87,19 @@ export class MissionSelectScreen {
       `<div style="margin-bottom:8px;color:#aaffcc">BRIEFING — ${this.selectedScenario.name.toUpperCase()}</div>` +
       `<div style="font-size:11px;color:#88bb88;line-height:1.6">${this.selectedScenario.briefing}</div>`
 
-    if (this.selectedScenario.objectives.length > 0) {
+    const phases = this.selectedScenario.phases
+    if (phases && phases.length > 0) {
+      const phaseList = phases
+        .map((ph, i) =>
+          `<div style="margin-top:6px;color:#aaffcc">${i + 1}. ${ph.name.toUpperCase()}</div>` +
+          ph.objectives
+            .map(o => `<div style="margin-left:14px">• ${o.description}${o.optional ? ' (optional)' : ''}</div>`)
+            .join(''))
+        .join('')
+      briefing.innerHTML +=
+        `<div style="margin-top:10px;color:#aaffcc;font-size:11px">MISSION PHASES</div>` +
+        `<div style="font-size:11px;color:#88bb88">${phaseList}</div>`
+    } else if (this.selectedScenario.objectives.length > 0) {
       const objList = this.selectedScenario.objectives
         .map(o => `<div style="margin-top:4px">• ${o.description}</div>`)
         .join('')
