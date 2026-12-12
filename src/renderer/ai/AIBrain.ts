@@ -9,6 +9,7 @@ import { bvrEngage }      from './behaviors/BVREngage'
 import { coverLeader }    from './behaviors/CoverLeader'
 import { evadeMissile, type MissileThreat } from './behaviors/EvadeMissile'
 import { avoidance }      from './behaviors/Avoidance'
+import { applyTerrainAvoidance } from './TerrainAvoidance'
 
 const DEFENSIVE_RANGE_M = 8000   // start defending when missile is closer than this
 const DEFENSIVE_TIME_MARGIN_S = 18
@@ -42,7 +43,12 @@ function findLeadingThreat(self: AIAircraft, threats: MissileThreat[]): MissileT
   return worst
 }
 
+/** Every behaviour's commands pass through terrain avoidance before they reach the jet. */
 export function runAIBrain(self: AIAircraft, player: Aircraft, dt: number, inboundThreats: MissileThreat[] = []): ControlInputs {
+  return applyTerrainAvoidance(self, chooseControls(self, player, dt, inboundThreats))
+}
+
+function chooseControls(self: AIAircraft, player: Aircraft, dt: number, inboundThreats: MissileThreat[]): ControlInputs {
   // Defensive override — any inbound missile within the threat envelope preempts
   // the primary behaviour. Resumes once the threat opens or impacts.
   const threat = findLeadingThreat(self, inboundThreats)

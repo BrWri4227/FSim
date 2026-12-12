@@ -17,6 +17,7 @@ import { RAD2DEG, quatFromEulerZYX } from '../utils/MathUtils'
 import { getRunwaySpawnNED, sampleTerrainHeightM } from '../scene/TerrainHeight'
 import { getGroundClearance } from '../scene/PlaceholderMeshes'
 import { parkingSpots } from '../scene/airbase/AirbaseLayout'
+import { liftSpawnClearOfTerrain } from '../ai/TerrainAvoidance'
 
 const DEFAULT_IR_STORES: LoadedStore[] = [
   {
@@ -173,7 +174,7 @@ export function spawnScenario(
         ? player.spec
         : getAircraftById(wingman.aircraftId)
     if (!spec) continue
-    const spawnPos = offsetToWorld(ps, basis, wingman.offsetM)
+    const spawnPos = liftSpawnClearOfTerrain(offsetToWorld(ps, basis, wingman.offsetM))
     entityManager.spawnWingman(spec, [], spawnPos, [...vel] as Vec3)
   }
 
@@ -257,7 +258,9 @@ function spawnEnemyList(
   for (const enemy of list) {
     const spec = getAircraftById(enemy.aircraftId)
     if (!spec) continue
-    const spawnPos = offsetToWorld(ps, basis, enemy.offsetM)
+    // The origin altitude is the player's, which is runway height during a
+    // scramble: without this a wave 45 km north appears inside the hills.
+    const spawnPos = liftSpawnClearOfTerrain(offsetToWorld(ps, basis, enemy.offsetM))
     let spawnVel: Vec3
     if (enemy.headOn) {
       const speed = enemy.speedMS ?? 220

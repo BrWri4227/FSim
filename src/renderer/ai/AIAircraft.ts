@@ -40,6 +40,8 @@ export class AIAircraft extends Aircraft {
   simCulled = false
   /** Who this bandit is currently fighting, kept so it does not flip-flop between pilots. */
   targetId: string | null = null
+  /** Latched terrain pull-up in progress. Owned by `applyTerrainAvoidance`. */
+  terrainRecovery = false
 
   constructor(spec: AircraftSpec, stores: LoadedStore[], scene: THREE.Scene, behavior: AIBehavior, spawnPos: Vec3, spawnVel: Vec3) {
     super(spec, stores, scene)
