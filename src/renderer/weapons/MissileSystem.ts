@@ -14,7 +14,7 @@ import type { MissileSpec } from '../types/weapons'
 import { MISSILE_SPECS, LAUNCHER_DATALINK_MISSILES } from '../data/weapons/catalog'
 import { ExplosionManager } from '../scene/ExplosionEffect'
 import { ThrusterEffect } from '../scene/ThrusterEffect'
-import { getTrailFields, layMissileSmoke, PathEmitter, trailObjects, type TrailFields } from '../scene/TrailSmoke'
+import { getTrailFields, layDetonationCloud, layMissileSmoke, PathEmitter, trailObjects, type TrailFields } from '../scene/TrailSmoke'
 import { missileDragAccel, LAUNCH_IMPULSE_MS, MIN_CONTROL_SPEED_MS, INDUCED_DRAG_FRACTION } from './MissileKinematics'
 import { getTerrainHeightAtNED } from '../scene/Terrain'
 import { buildMissileModel, createMissileModelMaterials, missileModelIds } from './MissileModels'
@@ -643,7 +643,9 @@ export class MissileSystem {
   }
 
   private explode(i: number, m: MissileState): void {
-    this.explosions.spawn(nedToThree(m.positionNED))
+    const pos = nedToThree(m.positionNED)
+    this.explosions.spawn(pos)
+    layDetonationCloud(this.trailFields, pos.x, pos.y, pos.z)
     this.scene.remove(this.meshes[i]!)
     this.thrusters[i]?.dispose()
     this.missiles.splice(i, 1)

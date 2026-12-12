@@ -340,3 +340,54 @@ export function spawnRidingVapor(
     alpha,
   })
 }
+
+/**
+ * The smoke cloud a warhead leaves where it detonates: a dark, ragged burst
+ * that billows out fast, stalls on drag, then hangs and drifts for ~20 s.
+ * Laid into the shared smoke field, so it outlives the missile.
+ */
+export function layDetonationCloud(f: TrailFields, x: number, y: number, z: number): void {
+  if (f.frozen) return
+  // Dense, dark core.
+  for (let k = 0; k < 26; k++) {
+    const shade = rnd(0.12, 0.26)
+    const sp = rnd(8, 26)
+    const th = Math.random() * Math.PI * 2
+    const ph = Math.acos(rnd(-1, 1))
+    f.smoke.spawn({
+      x: x + rnd(-2, 2), y: y + rnd(-2, 2), z: z + rnd(-2, 2),
+      vx: sp * Math.sin(ph) * Math.cos(th),
+      vy: sp * Math.cos(ph),
+      vz: sp * Math.sin(ph) * Math.sin(th),
+      life: rnd(16, 24),
+      fadeIn: 0.08,
+      size0: rnd(8, 12),
+      size1: rnd(38, 52),
+      r: shade, g: shade * 0.97, b: shade * 0.94,
+      alpha: 0.75,
+      drag: 1.6,
+      rise: 0.25,
+    })
+  }
+  // Lighter grey outer wisps, thrown further, so the edge is ragged.
+  for (let k = 0; k < 14; k++) {
+    const shade = rnd(0.4, 0.55)
+    const sp = rnd(22, 45)
+    const th = Math.random() * Math.PI * 2
+    const ph = Math.acos(rnd(-1, 1))
+    f.smoke.spawn({
+      x, y, z,
+      vx: sp * Math.sin(ph) * Math.cos(th),
+      vy: sp * Math.cos(ph),
+      vz: sp * Math.sin(ph) * Math.sin(th),
+      life: rnd(10, 16),
+      fadeIn: 0.15,
+      size0: 4,
+      size1: rnd(24, 34),
+      r: shade, g: shade, b: shade,
+      alpha: 0.4,
+      drag: 2.2,
+      rise: 0.15,
+    })
+  }
+}
