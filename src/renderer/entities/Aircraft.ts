@@ -18,6 +18,7 @@ import { AfterburnerEffect } from '../scene/AfterburnerEffect'
 import { getAfterburnerProfile } from '../data/afterburnerProfiles'
 import { getTrailFields, PathEmitter, layContrail, layDamageSmoke, layFuelDump, layWingtipVapor, spawnRidingVapor, type TrailFields } from '../scene/TrailSmoke'
 import { JettisonedStores } from '../scene/JettisonedStores'
+import { drawExternalFuel, externalFuelKg as sumExternalFuel } from '../data/weapons/fuelTanks'
 import { applyFCSLimits, createFCSMemory } from '../avionics/FCS'
 import { terrainGradient, terrainImpactSpeedMS, isLethalGroundContact } from '../physics/GroundImpact'
 
@@ -163,7 +164,9 @@ export class Aircraft {
       iasKts: 485, altitudeM: 5000, gCurrent: 1, gMax: 1,
       headingDeg: 0, headingRateDegPerSec: 0, pitchDeg: 2, rollDeg: 0, vviMps: 0,
       throttle: 0.3, fuelKg: spec.mass.fuelCapacityKg,
-      loadedStores: [...stores],
+      // Own copies: firing and tank burn mutate stores, and the caller's array
+      // is replayed by Restart Mission.
+      loadedStores: stores.map(s => ({ ...s })),
       totalMassKg: spec.mass.emptyMassKg + spec.mass.fuelCapacityKg,
       onGround: false, ejected: false, invincible: false,
       gearDown: false, gearPosition: 0, gearCollapsed: false, lastTouchdownSinkMS: null,
@@ -467,7 +470,9 @@ export class Aircraft {
       this.state.fuelKg, commandedThrust, this.state.mach,
     )
     const burn = sfc * actualThrustN * dt * penalties.fuelLeakMultiplier
-    this.state.fuelKg = Math.max(0, this.state.fuelKg - burn)
+    // Drop tanks feed first; internal fuel only goes down once they are dry.
+    const fromTanks = drawExternalFuel(this.state.loadedStores, burn)
+    this.state.fuelKg = Math.max(0, this.state.fuelKg - (burn - fromTanks))
     if (this.state.fuelKg <= 0) this.damage.engineFailed = true
 
     // Fuel dump: drains overboard until the dump floor, then closes itself.
@@ -476,6 +481,16 @@ export class Aircraft {
       this.state.fuelKg = Math.max(Math.min(this.state.fuelKg, floor), this.state.fuelKg - FUEL_DUMP_RATE_KG_S * dt)
       if (this.state.fuelKg <= floor) this.state.fuelDumping = false
     }
+  }
+
+  /** Fuel in drop tanks still on the jet, kg. */
+  get externalFuelKg(): number {
+    return sumExternalFuel(this.state.loadedStores)
+  }
+
+  /** Internal plus external fuel, kg — what a bingo call is measured against. */
+  get totalFuelKg(): number {
+    return this.state.fuelKg + this.externalFuelKg
   }
 
   /** Fuel level (kg) at which the dump stops on its own. */
@@ -503,9 +518,10 @@ export class Aircraft {
    * store mesh is handed to the falling-body sim. Inhibited with weight on
    * wheels, like the real interlock. Returns how many stores were released.
    */
-  jettisonStores(): number {
+  jettisonStores(only?: (store: LoadedStore) => boolean): number {
     if (this.state.ejected || this.state.onGround) return 0
-    const live = this.state.loadedStores.filter(s => s.remainingRounds > 0 && s.category !== 'EMPTY')
+    const live = this.state.loadedStores.filter(s =>
+      s.remainingRounds > 0 && s.category !== 'EMPTY' && (!only || only(s)))
     if (live.length === 0) return 0
 
     const pos = nedToThree(this.state.positionNED)
@@ -525,6 +541,11 @@ export class Aircraft {
       storeMesh.visible = false
     }
     return live.length
+  }
+
+  /** Selective jettison: drop tanks only, missiles stay on the rails. */
+  jettisonFuelTanks(): number {
+    return this.jettisonStores(s => s.category === 'FUEL_TANK')
   }
 
   /**

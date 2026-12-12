@@ -11,6 +11,7 @@
  */
 import type { AircraftSpec, WeaponCategory } from '../../types/aircraft'
 import { MISSILE_SPECS, getStoreDragPenalty } from '../weapons/catalog'
+import { getFuelTankSpec } from '../weapons/fuelTanks'
 
 export type LoadoutPreset = 'DOGFIGHT' | 'BALANCED' | 'BVR'
 
@@ -119,8 +120,11 @@ export function buildPreset(spec: AircraftSpec, preset: LoadoutPreset): Record<s
 
 export interface StoresSummary {
   count: number
+  /** Stores mass including any fuel in drop tanks. */
   massKg: number
   dragPenalty: number
+  /** Fuel carried in drop tanks, kg (already counted in `massKg`). */
+  externalFuelKg: number
 }
 
 /** What the selection costs you, for display next to the presets. */
@@ -128,12 +132,21 @@ export function summariseStores(selection: Record<string, string>): StoresSummar
   let count = 0
   let massKg = 0
   let dragPenalty = 0
+  let externalFuelKg = 0
   for (const weaponId of Object.values(selection)) {
+    const tank = getFuelTankSpec(weaponId)
+    if (tank) {
+      count++
+      massKg += tank.emptyMassKg + tank.fuelKg
+      dragPenalty += tank.dragPenalty
+      externalFuelKg += tank.fuelKg
+      continue
+    }
     const missile = MISSILE_SPECS[weaponId]
     if (!missile) continue
     count++
     massKg += missile.massKg
     dragPenalty += getStoreDragPenalty(missile)
   }
-  return { count, massKg, dragPenalty }
+  return { count, massKg, dragPenalty, externalFuelKg }
 }

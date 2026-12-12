@@ -446,6 +446,7 @@ export class HUD {
       player.spec.mass.fuelCapacityKg,
       uiScale,
       state.fuelDumping,
+      player.externalFuelKg,
     )
 
     // Mach — beside the airspeed tape
@@ -1226,7 +1227,9 @@ export class HUD {
       else cues.push({ text: 'MISSILE', warn: true, flash: true, priority: 90 })
     }
     if (fuelFrac < 0.1) cues.push({ text: 'FUEL EMERG', warn: true, flash: true, priority: 80 })
-    else if (fuelFrac < 0.2) cues.push({ text: 'BINGO FUEL', warn: false, flash: true, priority: 40 })
+    // Bingo counts what is left in the drop tanks too; FUEL EMERG is internal only.
+    else if (this.player.totalFuelKg / Math.max(this.player.spec.mass.fuelCapacityKg, 1) <= this.player.bingoFuelFraction)
+      cues.push({ text: 'BINGO FUEL', warn: false, flash: true, priority: 40 })
     // Above the airframe advisories because it explains a trigger pull that did
     // nothing, but below anything that will kill the player in seconds.
     if (this.player.weaponInhibitRemainSec > 0)

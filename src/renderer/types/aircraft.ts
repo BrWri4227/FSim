@@ -171,6 +171,8 @@ export interface ControlInputs {
   fuelDumpToggle: boolean
   /** Emergency jettison of every remaining external store (one-shot, fires after a guarded hold). */
   jettisonStores: boolean
+  /** Selective jettison of drop tanks only (one-shot, a tap of the jettison key). */
+  jettisonTanks?: boolean
   /** TGP / FLIR pod power toggle (one-shot edge). */
   tgpToggle: boolean
   /** TGP auto-lock closest ground target (one-shot edge). */

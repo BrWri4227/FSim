@@ -6,6 +6,7 @@ export function drawFuelGauge(
   fuelCapacityKg: number,
   uiScale: number,
   dumping = false,
+  externalKg = 0,
 ): void {
   const barH = Math.round(80 * uiScale)
   const barW = 12
@@ -48,9 +49,17 @@ export function drawFuelGauge(
   ctx.fillStyle = color
   ctx.fillText(`${pct}%`, x - 1, y + barH + 12)
 
+  // Drop tanks feed first, so the bar sits full while they drain: say so.
+  let lineY = y + barH + 24
+  if (externalKg > 0) {
+    ctx.fillStyle = '#5fe08a'
+    ctx.fillText(`EXT ${Math.round(externalKg)}`, x - 4, lineY)
+    lineY += 12
+  }
+
   // Dump valves open: flash a caution under the readout.
   if (dumping && Math.floor(performance.now() / 500) % 2 === 0) {
     ctx.fillStyle = '#ffaa00'
-    ctx.fillText('DUMP', x - 4, y + barH + 24)
+    ctx.fillText('DUMP', x - 4, lineY)
   }
 }

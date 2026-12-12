@@ -9,6 +9,7 @@ import type { WeatherPreset } from '../physics/WeatherPresets'
 import type { Team } from '../network/MultiplayerTypes'
 import { DEFAULT_SESSION_PORT, DEFAULT_TEAM, isValidSessionPort } from '../network/MultiplayerTypes'
 import type { LoadoutPreset } from '../data/hardpoints/presets'
+import { DEFAULT_PREFLIGHT, sanitizePreflight, type PreflightConfig } from '../data/preflight'
 
 const KEY = 'settings'
 
@@ -49,6 +50,8 @@ export interface PilotSettings {
   /** Loadout preset last chosen in the lobby. */
   lastLoadoutPreset: LoadoutPreset
   loadoutByAircraft: LoadoutMap
+  /** Fuel load, dispenser split, CMDS program and bingo from the loadout screen. */
+  preflight: PreflightConfig
   /** Port last used to host or join. Doubles as the session picker. */
   lastSessionPort: number
   /** Address last joined, so the field is not empty on every visit. */
@@ -75,6 +78,7 @@ export const DEFAULT_SETTINGS: PilotSettings = {
   lastTeam: DEFAULT_TEAM,
   lastLoadoutPreset: 'BALANCED',
   loadoutByAircraft: {},
+  preflight: DEFAULT_PREFLIGHT,
   lastSessionPort: DEFAULT_SESSION_PORT,
   lastJoinHost: '127.0.0.1',
   savedServers: [],
@@ -86,6 +90,7 @@ export function loadSettings(): PilotSettings {
     ...DEFAULT_SETTINGS,
     ...stored,
     loadoutByAircraft: { ...(stored.loadoutByAircraft ?? {}) },
+    preflight: sanitizePreflight(stored.preflight),
     hmdEnabled: typeof stored.hmdEnabled === 'boolean' ? stored.hmdEnabled : DEFAULT_SETTINGS.hmdEnabled,
     // Rebuilt rather than passed through: callers mutate the array they get
     // back, and a reference into DEFAULT_SETTINGS would leak that edit into

@@ -675,11 +675,13 @@ export class AudioManager {
     }
 
     const fuelFraction = state.fuelKg / Math.max(1, player.spec.mass.fuelCapacityKg)
-    if (fuelFraction > BINGO_FUEL_FRACTION + 0.05) {
-      this.bingoFuelCalled = false
-      this.fuelLowCalled = false
-    }
-    if (fuelFraction <= BINGO_FUEL_FRACTION && !this.bingoFuelCalled) {
+    // Bingo is the pilot's own number from the loadout screen, measured against
+    // all the fuel aboard, drop tanks included.
+    const bingo = player.bingoFuelFraction ?? BINGO_FUEL_FRACTION
+    const totalFraction = (player.totalFuelKg ?? state.fuelKg) / Math.max(1, player.spec.mass.fuelCapacityKg)
+    if (totalFraction > bingo + 0.05) this.bingoFuelCalled = false
+    if (fuelFraction > LOW_FUEL_FRACTION + 0.05) this.fuelLowCalled = false
+    if (totalFraction <= bingo && !this.bingoFuelCalled) {
       if (!this.playOnce('bingo_fuel', 0.9)) this.speak('Bingo fuel')
       this.bingoFuelCalled = true
     }
