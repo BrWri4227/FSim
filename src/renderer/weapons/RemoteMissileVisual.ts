@@ -1,7 +1,7 @@
 import * as THREE from 'three'
 import { attachMissileThruster, buildMissileMesh, getSharedMissileMaterials } from './MissileSystem'
 import type { ThrusterEffect } from '../scene/ThrusterEffect'
-import { getTrailFields, layMissileSmoke, PathEmitter, type TrailFields } from '../scene/TrailSmoke'
+import { getTrailFields, layDetonationCloud, layMissileSmoke, PathEmitter, type TrailFields } from '../scene/TrailSmoke'
 import type { ExplosionManager } from '../scene/ExplosionEffect'
 import { nedToThree } from '../utils/MathUtils'
 
@@ -96,7 +96,9 @@ export class RemoteMissileVisual {
 
   /** Detonation flash at the missile's current position. */
   explode(explosions: ExplosionManager): void {
-    explosions.spawn(this.group.position.clone())
+    const p = this.group.position
+    explosions.spawn(p.clone())
+    layDetonationCloud(this.trailFields, p.x, p.y, p.z)
   }
 
   dispose(): void {
