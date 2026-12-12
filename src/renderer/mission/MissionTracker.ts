@@ -1,6 +1,7 @@
 import type {
   MissionObjective,
   MissionOutcome,
+  MissionPhase,
   ScenarioDescriptor,
   WinCondition,
 } from '../types/mission'
@@ -19,54 +20,124 @@ export interface MissionTickState {
   hasBeenAirborne?: boolean
   /** True while the aircraft sits on the runway after a survivable landing. */
   landedSafely?: boolean
+  /** Player position, for `reach_waypoint`. */
+  playerPositionNED?: readonly [number, number, number]
 }
 
 export interface MissionEvaluation {
   outcome: MissionOutcome | null
   completedObjectiveIds: string[]
+  /**
+   * Index of a phase whose turn has come: the caller spawns its entities and
+   * then calls `startPhase`. Null when nothing is waiting.
+   */
+  phaseToStart: number | null
 }
+
+/** Kill counts and spawn totals a phase's objectives are measured against. */
+interface PhaseBaseline {
+  enemyKills: number
+  groundKills: number
+  enemies: number
+  groundTargets: number
+}
+
+export const DEFAULT_WAYPOINT_RADIUS_M = 3000
+const DEFAULT_PHASE_DELAY_SEC = 4
 
 export class MissionTracker {
   private readonly primaryObjectives: MissionObjective[]
   readonly scenario: ScenarioDescriptor
-  private readonly initialEnemyCount: number
-  private readonly initialGroundCount: number
+  private readonly phases: readonly MissionPhase[]
+  private phaseIndex = 0
+  private baseline: PhaseBaseline
+  /** Sim time the current phase's primary objectives were all met, or null. */
+  private phaseDoneAtSec: number | null = null
+  /** Objectives are latched once met: a later kill count cannot un-complete them. */
+  private readonly latched = new Set<string>()
 
   constructor(scenario: ScenarioDescriptor, spawnCounts: { enemies: number; groundTargets: number }) {
     this.scenario = scenario
     this.primaryObjectives = scenario.objectives.filter(o => !o.optional)
-    this.initialEnemyCount = spawnCounts.enemies
-    this.initialGroundCount = spawnCounts.groundTargets
+    this.phases = scenario.phases ?? []
+    this.baseline = {
+      enemyKills: 0,
+      groundKills: 0,
+      enemies: spawnCounts.enemies,
+      groundTargets: spawnCounts.groundTargets,
+    }
+  }
+
+  /** The phase now being flown, or null for a mission without phases. */
+  get currentPhase(): MissionPhase | null {
+    return this.phases[this.phaseIndex] ?? null
+  }
+
+  get currentPhaseIndex(): number {
+    return this.phaseIndex
+  }
+
+  get phaseCount(): number {
+    return this.phases.length
+  }
+
+  /** The objectives the player should be working on right now. */
+  get activeObjectives(): readonly MissionObjective[] {
+    return this.currentPhase?.objectives ?? this.scenario.objectives
+  }
+
+  isLatched(id: string): boolean {
+    return this.latched.has(id)
+  }
+
+  /** Begin phase `index` once the caller has spawned its entities. */
+  startPhase(
+    index: number,
+    spawnCounts: { enemies: number; groundTargets: number },
+    state: Pick<MissionTickState, 'enemyKills' | 'groundKills'>,
+  ): void {
+    this.phaseIndex = index
+    this.phaseDoneAtSec = null
+    this.baseline = {
+      enemyKills: state.enemyKills,
+      groundKills: state.groundKills,
+      enemies: spawnCounts.enemies,
+      groundTargets: spawnCounts.groundTargets,
+    }
   }
 
   evaluate(state: MissionTickState): MissionEvaluation {
-    const completedObjectiveIds = this.evaluateObjectives(state)
+    this.latchObjectives(state)
+    const completedObjectiveIds = this.scenario.objectives
+      .filter(o => this.latched.has(o.id))
+      .map(o => o.id)
+    const phaseToStart = this.nextPhaseDue(state.elapsedSec)
 
     if (this.scenario.loseConditions.length > 0) {
       if (this.scenario.loseConditions.includes('player_ejected') && state.playerEjected) {
-        return { outcome: 'ejected', completedObjectiveIds }
+        return { outcome: 'ejected', completedObjectiveIds, phaseToStart: null }
       }
       if (this.scenario.loseConditions.includes('player_killed') && state.playerKilled) {
-        return { outcome: 'killed', completedObjectiveIds }
+        return { outcome: 'killed', completedObjectiveIds, phaseToStart: null }
       }
       if (
         this.scenario.loseConditions.includes('time_limit') &&
         this.scenario.timeLimitSec !== undefined &&
         state.elapsedSec >= this.scenario.timeLimitSec
       ) {
-        return { outcome: 'failure', completedObjectiveIds }
+        return { outcome: 'failure', completedObjectiveIds, phaseToStart: null }
       }
     }
 
     if (this.scenario.winConditions.length === 0) {
-      return { outcome: null, completedObjectiveIds }
+      return { outcome: null, completedObjectiveIds, phaseToStart }
     }
 
     if (this.checkWin(completedObjectiveIds, state)) {
-      return { outcome: 'success', completedObjectiveIds }
+      return { outcome: 'success', completedObjectiveIds, phaseToStart: null }
     }
 
-    return { outcome: null, completedObjectiveIds }
+    return { outcome: null, completedObjectiveIds, phaseToStart }
   }
 
   getObjectiveLabels(completedIds: readonly string[]): string[] {
@@ -80,33 +151,55 @@ export class MissionTracker {
     return this.primaryObjectives.length
   }
 
-  private evaluateObjectives(state: MissionTickState): string[] {
-    const done: string[] = []
-    for (const obj of this.scenario.objectives) {
-      if (this.isObjectiveComplete(obj, state)) done.push(obj.id)
+  private latchObjectives(state: MissionTickState): void {
+    // Only the current leg is live: a later phase's "destroy 2" must not be
+    // satisfied by kills scored before its bandits even existed.
+    for (const obj of this.activeObjectives) {
+      if (!this.latched.has(obj.id) && this.isObjectiveComplete(obj, state)) this.latched.add(obj.id)
     }
-    return done
+    const phase = this.currentPhase
+    if (phase && this.phaseDoneAtSec === null &&
+        phase.objectives.every(o => o.optional || this.latched.has(o.id))) {
+      this.phaseDoneAtSec = state.elapsedSec
+    }
+  }
+
+  private nextPhaseDue(elapsedSec: number): number | null {
+    if (this.phaseDoneAtSec === null) return null
+    const next = this.phaseIndex + 1
+    const phase = this.phases[next]
+    if (!phase) return null
+    const delay = phase.delaySec ?? DEFAULT_PHASE_DELAY_SEC
+    return elapsedSec - this.phaseDoneAtSec >= delay ? next : null
   }
 
   private isObjectiveComplete(obj: MissionObjective, state: MissionTickState): boolean {
+    const b = this.baseline
     switch (obj.type) {
       case 'destroy_enemies': {
-        const need = obj.targetCount ?? this.initialEnemyCount
-        return state.enemyKills >= need
+        const need = obj.targetCount ?? b.enemies
+        return state.enemyKills - b.enemyKills >= need
       }
       case 'destroy_ground': {
-        const need = obj.targetCount ?? this.initialGroundCount
-        return state.groundKills >= need
+        const need = obj.targetCount ?? b.groundTargets
+        return state.groundKills - b.groundKills >= need
       }
       case 'all_enemies_destroyed':
-        return this.initialEnemyCount > 0 && state.enemiesRemaining === 0
+        return b.enemies > 0 && state.enemiesRemaining === 0
       case 'all_ground_destroyed':
-        return this.initialGroundCount > 0 && state.groundRemaining === 0
+        return b.groundTargets > 0 && state.groundRemaining === 0
       case 'takeoff':
         return Boolean(state.startedOnRunway) && Boolean(state.hasBeenAirborne)
       case 'land':
         // Must have flown first, then be stopped on the runway intact.
         return Boolean(state.hasBeenAirborne) && Boolean(state.landedSafely)
+      case 'reach_waypoint': {
+        const wp = obj.waypoint
+        const p = state.playerPositionNED
+        if (!wp || !p) return false
+        const r = wp.radiusM ?? DEFAULT_WAYPOINT_RADIUS_M
+        return Math.hypot(p[0] - wp.north, p[1] - wp.east) <= r
+      }
       default:
         return false
     }
@@ -128,7 +221,9 @@ export class MissionTracker {
       case 'primary_objectives_complete':
         return this.primaryObjectives.every(o => completedIds.includes(o.id))
       case 'all_enemies_destroyed':
-        return this.initialEnemyCount > 0 && state.enemiesRemaining === 0
+        // In a chained mission "everything" is only known on the last leg.
+        if (this.phases.length > 0 && this.phaseIndex < this.phases.length - 1) return false
+        return this.baseline.enemies > 0 && state.enemiesRemaining === 0
       default:
         return false
     }

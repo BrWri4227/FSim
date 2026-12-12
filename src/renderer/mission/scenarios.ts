@@ -1,4 +1,4 @@
-import type { ScenarioDescriptor } from '../types/mission'
+import type { MissionPhase, ScenarioDescriptor } from '../types/mission'
 
 /**
  * How far ahead a hostile fighter spawns in a PvE scenario.
@@ -235,6 +235,404 @@ export const STRIKE_PACKAGE: ScenarioDescriptor = {
   multiplayer: 'none',
 }
 
+// ── Chained missions ──────────────────────────────────────────────────────────
+//
+// Long sorties built from legs that unlock one after another. Coordinates in
+// `world`-anchored phases are metres from the airbase with forward = north;
+// waypoints are absolute north/east. There is open sea to the north-east
+// (≈45 km N / 40 km E) and high ground straight north around 50 km.
+//
+// There is no rearming between legs, so hostile counts are kept to what a
+// mixed load (4 AAMs, 2 AGM-65s and the gun) can actually finish.
+
+/**
+ * Build a chained scenario: the top-level objective list is every phase's
+ * objectives in order (briefing, debrief and win check read it), and the
+ * spawns live in the phases, starting with phase 1 at mission start.
+ */
+function chainedMission(
+  base: Omit<ScenarioDescriptor, 'objectives' | 'enemies' | 'groundTargets' | 'phases' | 'winConditions'> & {
+    phases: MissionPhase[]
+  },
+): ScenarioDescriptor {
+  return {
+    ...base,
+    enemies: [],
+    groundTargets: [],
+    objectives: base.phases.flatMap(p => p.objectives),
+    winConditions: ['primary_objectives_complete'],
+  }
+}
+
+const BASE_WAYPOINT = { north: 0, east: 0, radiusM: 6000, label: 'BASE' }
+
+export const DEEP_STRIKE: ScenarioDescriptor = chainedMission({
+  id: 'op_long_reach',
+  name: 'Operation Long Reach',
+  description: 'Runway start. Fly to the IP, hit a supply depot, fight off the response, land.',
+  briefing:
+    'A full sortie, from takeoff to landing. Take off from RWY 36 and fly north to the IP. ' +
+    'From there the depot is 10 km further on: armour and a hardened shelter, guarded by ' +
+    'an SA-10. Destroy at least three of the four targets. Expect fighters to be scrambled ' +
+    'to cut you off on the way home. Then return to base and land. Carry AGM-65s and ' +
+    'some air-to-air missiles: there is no rearming between legs.',
+  playerSpawn: { onRunway: true },
+  wingmen: [],
+  phases: [
+    {
+      id: 'depart',
+      name: 'Departure',
+      message: 'Long Reach, cleared for takeoff runway three six. Climb out and head north.',
+      objectives: [{ id: 'lr_takeoff', description: 'Take off from RWY 36', type: 'takeoff' }],
+    },
+    {
+      id: 'ingress',
+      name: 'Ingress',
+      message: 'Proceed to the IP, heading three five zero, twenty five kilometres. Keep it low if you can.',
+      objectives: [{
+        id: 'lr_ip', description: 'Fly to the IP', type: 'reach_waypoint',
+        waypoint: { north: 25000, east: -4000, label: 'IP' },
+      }],
+      delaySec: 6,
+    },
+    {
+      id: 'strike',
+      name: 'Strike',
+      message: 'At the IP. Depot is ten kilometres north. SA-10 is active. Weapons free.',
+      anchor: 'world',
+      groundTargets: [
+        { targetId: 'sa10', offsetM: { forward: 36000, right: -2500 } },
+        { targetId: 't90', offsetM: { forward: 34500, right: -4800 } },
+        { targetId: 't90', offsetM: { forward: 34700, right: -4300 } },
+        { targetId: 'shelter', offsetM: { forward: 35200, right: -3600 } },
+      ],
+      objectives: [
+        { id: 'lr_depot', description: 'Destroy 3 of 4 depot targets', type: 'destroy_ground', targetCount: 3 },
+      ],
+      delaySec: 2,
+    },
+    {
+      id: 'egress',
+      name: 'Egress',
+      message: 'Good hits. Two MiG-29s scrambled from the north, closing fast. Turn and engage.',
+      // From the north, about 40 km beyond the depot.
+      enemies: [
+        { aircraftId: 'mig29', behavior: 'BVR_ENGAGE', offsetM: { forward: 75000, right: -4000 - PAIR_SPLIT_M }, headOn: true },
+        { aircraftId: 'mig29', behavior: 'BVR_ENGAGE', offsetM: { forward: 75000, right: -4000 + PAIR_SPLIT_M }, headOn: true },
+      ],
+      anchor: 'world',
+      objectives: [
+        { id: 'lr_migs', description: 'Destroy both MiG-29s', type: 'destroy_enemies', targetCount: 2 },
+      ],
+      delaySec: 8,
+    },
+    {
+      id: 'rtb',
+      name: 'Recovery',
+      message: 'Splash both. Return to base and land. Runway three six, wind calm.',
+      objectives: [
+        { id: 'lr_rtb', description: 'Return to base', type: 'reach_waypoint', waypoint: BASE_WAYPOINT },
+        { id: 'lr_land', description: 'Land on the runway (gear intact)', type: 'land' },
+      ],
+    },
+  ],
+  loseConditions: ['player_killed', 'player_ejected'],
+  timeOfDay: 'DAY',
+  weather: 'CLEAR',
+  multiplayer: 'none',
+})
+
+export const SEA_LANE: ScenarioDescriptor = chainedMission({
+  id: 'sea_lane',
+  name: 'Sea Lane Interdiction',
+  description: 'Clear the fighter screen, sink two frigates off the coast, then fight your way home.',
+  briefing:
+    'Two frigates are working the shipping lane north-east of the base. Fly to the coast, ' +
+    'deal with the Su-27 screen on the way, then sink both ships. Their air cover will ' +
+    'come after you once the shooting starts. Head home when it is over. Frigates are ' +
+    'tough: bring AGM-65s, and expect to finish the job with the gun.',
+  playerSpawn: { positionNED: [0, 0, -5000], velocityNED: [250, 0, 0] },
+  wingmen: [],
+  phases: [
+    {
+      id: 'transit',
+      name: 'Transit',
+      message: 'Viper, steer zero four five to the coast. Picture is clean for now.',
+      objectives: [{
+        id: 'sl_coast', description: 'Fly to the coast', type: 'reach_waypoint',
+        waypoint: { north: 25000, east: 20000, label: 'COAST' },
+      }],
+    },
+    {
+      id: 'sweep',
+      name: 'Sweep',
+      message: 'Two Su-27s on your nose, forty kilometres. Clear the screen before you go after the ships.',
+      enemies: [
+        { aircraftId: 'su27', behavior: 'BVR_ENGAGE', offsetM: { forward: BVR_SPAWN_RANGE_M, right: -PAIR_SPLIT_M }, headOn: true },
+        { aircraftId: 'su27', behavior: 'BVR_ENGAGE', offsetM: { forward: BVR_SPAWN_RANGE_M, right: PAIR_SPLIT_M }, headOn: true },
+      ],
+      objectives: [
+        { id: 'sl_screen', description: 'Destroy the Su-27 screen', type: 'destroy_enemies', targetCount: 2 },
+      ],
+      delaySec: 3,
+    },
+    {
+      id: 'antiship',
+      name: 'Anti-Ship',
+      message: 'Screen is down. Frigates bearing zero four five, about thirty kilometres. Sink them both.',
+      anchor: 'world',
+      groundTargets: [
+        { targetId: 'frigate', offsetM: { forward: 46000, right: 40000 }, headingDeg: 300 },
+        { targetId: 'frigate', offsetM: { forward: 48500, right: 43000 }, headingDeg: 300 },
+      ],
+      objectives: [
+        { id: 'sl_ships', description: 'Sink both frigates', type: 'destroy_ground', targetCount: 2 },
+      ],
+    },
+    {
+      id: 'response',
+      name: 'Air Response',
+      message: 'Both ships going down. Su-35 pair airborne and hunting you. Defend yourself.',
+      enemies: [
+        { aircraftId: 'su35', behavior: 'BVR_ENGAGE', offsetM: { forward: BVR_SPAWN_RANGE_M, right: -PAIR_SPLIT_M }, headOn: true },
+        { aircraftId: 'su35', behavior: 'BVR_ENGAGE', offsetM: { forward: BVR_SPAWN_RANGE_M, right: PAIR_SPLIT_M }, headOn: true },
+      ],
+      objectives: [
+        { id: 'sl_su35', description: 'Destroy the Su-35 pair', type: 'destroy_enemies', targetCount: 2 },
+      ],
+      delaySec: 10,
+    },
+    {
+      id: 'home',
+      name: 'Return',
+      message: 'Sky is yours. Bring it home.',
+      objectives: [
+        { id: 'sl_rtb', description: 'Return to base', type: 'reach_waypoint', waypoint: BASE_WAYPOINT },
+      ],
+    },
+  ],
+  loseConditions: ['player_killed', 'player_ejected'],
+  timeOfDay: 'DAY',
+  weather: 'CLEAR',
+  multiplayer: 'none',
+})
+
+export const BASE_DEFENSE: ScenarioDescriptor = chainedMission({
+  id: 'base_defense',
+  name: 'Scramble: Base Defense',
+  description: 'Runway scramble. Three attack waves hit the base, each harder than the last.',
+  briefing:
+    'Raid warning. Get airborne off RWY 36 and hold north of the field. Three waves are ' +
+    'coming from the north: MiG-29s first, then Su-27s, then a stealthy Su-57 pair that ' +
+    'AWACS will see before your radar does. Every wave must die before the next one ' +
+    'launches. When the last one is down, land. Carry as many air-to-air missiles as ' +
+    'you can: six bandits and no rearming.',
+  playerSpawn: { onRunway: true },
+  wingmen: [],
+  phases: [
+    {
+      id: 'scramble',
+      name: 'Scramble',
+      message: 'Scramble, scramble. Cleared immediate takeoff runway three six.',
+      objectives: [{ id: 'bd_takeoff', description: 'Get airborne', type: 'takeoff' }],
+    },
+    {
+      id: 'wave1',
+      name: 'Wave 1',
+      message: 'First wave: two MiG-29s from the north, forty kilometres. Engage.',
+      anchor: 'world',
+      enemies: [
+        { aircraftId: 'mig29', behavior: 'BVR_ENGAGE', offsetM: { forward: 45000, right: -PAIR_SPLIT_M }, headOn: true },
+        { aircraftId: 'mig29', behavior: 'BVR_ENGAGE', offsetM: { forward: 45000, right: PAIR_SPLIT_M }, headOn: true },
+      ],
+      objectives: [{ id: 'bd_w1', description: 'Destroy wave 1 (2× MiG-29)', type: 'destroy_enemies', targetCount: 2 }],
+      delaySec: 20,
+    },
+    {
+      id: 'wave2',
+      name: 'Wave 2',
+      message: 'Second wave launching. Two Su-27s, north, high and fast.',
+      anchor: 'world',
+      enemies: [
+        { aircraftId: 'su27', behavior: 'BVR_ENGAGE', offsetM: { forward: 50000, right: -PAIR_SPLIT_M, up: -2000 }, headOn: true, speedMS: 260 },
+        { aircraftId: 'su27', behavior: 'BVR_ENGAGE', offsetM: { forward: 50000, right: PAIR_SPLIT_M, up: -2000 }, headOn: true, speedMS: 260 },
+      ],
+      objectives: [{ id: 'bd_w2', description: 'Destroy wave 2 (2× Su-27)', type: 'destroy_enemies', targetCount: 2 }],
+      delaySec: 15,
+    },
+    {
+      id: 'wave3',
+      name: 'Wave 3',
+      message: 'Final wave. Su-57 pair, low observable. Watch the AWACS calls, your radar will be late.',
+      anchor: 'world',
+      enemies: [
+        { aircraftId: 'su57', behavior: 'BVR_ENGAGE', offsetM: { forward: 45000, right: -3000 }, headOn: true },
+        { aircraftId: 'su57', behavior: 'BVR_ENGAGE', offsetM: { forward: 45000, right: 3000 }, headOn: true },
+      ],
+      objectives: [{ id: 'bd_w3', description: 'Destroy wave 3 (2× Su-57)', type: 'destroy_enemies', targetCount: 2 }],
+      delaySec: 15,
+    },
+    {
+      id: 'recover',
+      name: 'Recovery',
+      message: 'Raid defeated. Recover at the field, runway three six.',
+      objectives: [
+        { id: 'bd_rtb', description: 'Return to base', type: 'reach_waypoint', waypoint: BASE_WAYPOINT },
+        { id: 'bd_land', description: 'Land on the runway (gear intact)', type: 'land' },
+      ],
+    },
+  ],
+  loseConditions: ['player_killed', 'player_ejected'],
+  timeOfDay: 'DUSK',
+  weather: 'CLEAR',
+  multiplayer: 'none',
+})
+
+export const IRON_HAND: ScenarioDescriptor = chainedMission({
+  id: 'iron_hand',
+  name: 'Iron Hand',
+  description: 'Kill two SA-10 sites to open a corridor, strike the armour behind them, get out.',
+  briefing:
+    'Two SA-10 batteries cover an armoured column 30 km north-west. Nothing else goes in ' +
+    'until they are dead. Fly to the push point, take out both SAM sites, then hit the ' +
+    'column behind them. A MiG-29 pair is on alert and will come for you after the ' +
+    'strike. SA-10s shoot from 50 km: use terrain, notch their missiles and keep your ' +
+    'flares ready. Bring AGM-65s.',
+  playerSpawn: { positionNED: [0, 0, -4000], velocityNED: [230, 0, 0] },
+  wingmen: [],
+  phases: [
+    {
+      id: 'push',
+      name: 'Push',
+      message: 'Iron Hand, proceed to the push point, bearing three three zero, fifteen kilometres.',
+      objectives: [{
+        id: 'ih_push', description: 'Fly to the push point', type: 'reach_waypoint',
+        waypoint: { north: 13000, east: -7500, label: 'PUSH' },
+      }],
+    },
+    {
+      id: 'sead',
+      name: 'SEAD',
+      message: 'Two SA-10s up and searching, north-west. Kill both sites.',
+      anchor: 'world',
+      groundTargets: [
+        { targetId: 'sa10', offsetM: { forward: 30000, right: -14000 } },
+        { targetId: 'sa10', offsetM: { forward: 34000, right: -9000 } },
+      ],
+      objectives: [{ id: 'ih_sams', description: 'Destroy both SA-10 sites', type: 'destroy_ground', targetCount: 2 }],
+      delaySec: 2,
+    },
+    {
+      id: 'strike',
+      name: 'Strike',
+      message: 'Corridor open. Armoured column moving out behind the SAM line. Hit them.',
+      anchor: 'world',
+      groundTargets: [
+        { targetId: 't90', offsetM: { forward: 38000, right: -13000 } },
+        { targetId: 't90', offsetM: { forward: 38250, right: -12700 } },
+        { targetId: 't90', offsetM: { forward: 38500, right: -12400 } },
+        { targetId: 'shelter', offsetM: { forward: 39500, right: -11500 } },
+      ],
+      objectives: [
+        { id: 'ih_column', description: 'Destroy 3 targets in the column', type: 'destroy_ground', targetCount: 3 },
+      ],
+      delaySec: 5,
+    },
+    {
+      id: 'alert',
+      name: 'Alert Fighters',
+      message: 'MiG-29 alert pair launched, headed your way. Deal with them.',
+      enemies: [
+        { aircraftId: 'mig29', behavior: 'BVR_ENGAGE', offsetM: { forward: BVR_SPAWN_RANGE_M, right: -PAIR_SPLIT_M }, headOn: true },
+        { aircraftId: 'mig29', behavior: 'BVR_ENGAGE', offsetM: { forward: BVR_SPAWN_RANGE_M, right: PAIR_SPLIT_M }, headOn: true },
+      ],
+      objectives: [{ id: 'ih_migs', description: 'Destroy the MiG-29 pair', type: 'destroy_enemies', targetCount: 2 }],
+      delaySec: 8,
+    },
+    {
+      id: 'egress',
+      name: 'Egress',
+      message: 'Clear of threats. Return to base.',
+      objectives: [{ id: 'ih_rtb', description: 'Return to base', type: 'reach_waypoint', waypoint: BASE_WAYPOINT }],
+    },
+  ],
+  loseConditions: ['player_killed', 'player_ejected'],
+  timeOfDay: 'DAWN',
+  weather: 'CLEAR',
+  multiplayer: 'none',
+})
+
+export const BARRIER_CAP: ScenarioDescriptor = chainedMission({
+  id: 'barrier_cap',
+  name: 'Barrier CAP',
+  description: 'Long patrol with a wingman: two CAP stations, two fights, then land at home.',
+  briefing:
+    'Patrol two CAP stations along the northern border with your wingman. Each station ' +
+    'draws a probe: MiG-29s at the west station, then a Su-35 pair with a Su-57 lead at ' +
+    'the east one. Use wingman commands to split the fight. When the border is quiet, ' +
+    'recover and land at the field. This is the longest sortie: watch your fuel.',
+  playerSpawn: { positionNED: [0, 0, -6000], velocityNED: [230, 0, 0] },
+  wingmen: [{ aircraftId: 'player_match', offsetM: { forward: -80, right: -200 } }],
+  phases: [
+    {
+      id: 'west',
+      name: 'CAP West',
+      message: 'Barrier flight, proceed to CAP West, bearing three two zero.',
+      objectives: [{
+        id: 'bc_west', description: 'Reach CAP West', type: 'reach_waypoint',
+        waypoint: { north: 25000, east: -20000, label: 'CAP-W' },
+      }],
+    },
+    {
+      id: 'probe1',
+      name: 'Probe',
+      message: 'Two MiG-29s probing the border, north of CAP West. Commit.',
+      enemies: [
+        { aircraftId: 'mig29', behavior: 'BVR_ENGAGE', offsetM: { forward: BVR_SPAWN_RANGE_M, right: -PAIR_SPLIT_M }, headOn: true },
+        { aircraftId: 'mig29', behavior: 'BVR_ENGAGE', offsetM: { forward: BVR_SPAWN_RANGE_M, right: PAIR_SPLIT_M }, headOn: true },
+      ],
+      objectives: [{ id: 'bc_probe1', description: 'Destroy both MiG-29s', type: 'destroy_enemies', targetCount: 2 }],
+      delaySec: 10,
+    },
+    {
+      id: 'east',
+      name: 'CAP East',
+      message: 'West is quiet. Reposition to CAP East, bearing zero six zero.',
+      objectives: [{
+        id: 'bc_east', description: 'Reach CAP East', type: 'reach_waypoint',
+        waypoint: { north: 30000, east: 15000, label: 'CAP-E' },
+      }],
+    },
+    {
+      id: 'probe2',
+      name: 'Main Push',
+      message: 'Three contacts inbound on CAP East. Su-57 lead with two Su-35s. This is the real push.',
+      enemies: [
+        { aircraftId: 'su57', behavior: 'BVR_ENGAGE', offsetM: { forward: BVR_SPAWN_RANGE_M + 4000, right: 0 }, headOn: true },
+        { aircraftId: 'su35', behavior: 'BVR_ENGAGE', offsetM: { forward: BVR_SPAWN_RANGE_M, right: -2500 }, headOn: true },
+        { aircraftId: 'su35', behavior: 'BVR_ENGAGE', offsetM: { forward: BVR_SPAWN_RANGE_M, right: 2500 }, headOn: true },
+      ],
+      objectives: [
+        { id: 'bc_push', description: 'Destroy all three bandits', type: 'all_enemies_destroyed' },
+      ],
+      delaySec: 12,
+    },
+    {
+      id: 'recover',
+      name: 'Recovery',
+      message: 'Border secure. Barrier flight, return to base and land.',
+      objectives: [
+        { id: 'bc_rtb', description: 'Return to base', type: 'reach_waypoint', waypoint: BASE_WAYPOINT },
+        { id: 'bc_land', description: 'Land on the runway (gear intact)', type: 'land' },
+      ],
+    },
+  ],
+  loseConditions: ['player_killed', 'player_ejected'],
+  timeOfDay: 'DAY',
+  weather: 'CLEAR',
+  multiplayer: 'none',
+})
+
 /**
  * The multiplayer scenario. No AI, no objectives — the mission is the other
  * players, so there is nothing to complete and no win condition. Everything
@@ -277,6 +675,11 @@ export const SCENARIO_CATALOG: ScenarioDescriptor[] = [
   HEAD_ON_BVR,
   CAP_WITH_WINGMAN,
   STRIKE_PACKAGE,
+  DEEP_STRIKE,
+  IRON_HAND,
+  SEA_LANE,
+  BASE_DEFENSE,
+  BARRIER_CAP,
 ]
 
 export function getScenarioById(id: string): ScenarioDescriptor | null {
