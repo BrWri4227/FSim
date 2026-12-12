@@ -81,6 +81,8 @@ export class SceneManager {
     this.renderer.toneMapping = THREE.ACESFilmicToneMapping
     this.renderer.toneMappingExposure = 1.1
     this.renderer.outputColorSpace = THREE.SRGBColorSpace
+    // The player's exterior is clipped around the cockpit tub in first person.
+    this.renderer.localClippingEnabled = true
 
     this.camera = new THREE.PerspectiveCamera(75, window.innerWidth / window.innerHeight, 0.5, 200000)
 

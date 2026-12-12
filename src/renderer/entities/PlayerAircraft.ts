@@ -70,7 +70,7 @@ export class PlayerAircraft extends Aircraft {
     this.controlLaws = { yawDamper: true, turnCoordination: autoRudder ? 1 : 0, pitchDamper: true, rollDamper: true }
     this.autoTrimEnabled = true
     this.gloc.setEnabled(glocEnabled)
-    // Keep the external placeholder on a dedicated layer so the cockpit camera never renders it.
+    // The exterior has its own layer; in first person it is drawn with the cockpit tub cut out.
     this.setExternalMeshLayer(PLAYER_EXTERNAL_LAYER)
 
     this.gun = new GunSystem(spec.gunSpec, scene)
@@ -86,6 +86,7 @@ export class PlayerAircraft extends Aircraft {
 
     // Auto-load default loadout if stores empty
     if (stores.length === 0) this.applyDefaultLoadout()
+    this.enableFirstPersonAirframe()
   }
 
   /**

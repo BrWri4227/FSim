@@ -95,7 +95,7 @@ export class CockpitController {
 
   /**
    * Short-range lamps, positioned relative to the pilot's eye (the cockpit
-   * group's origin): a warm overhead flood behind the head for the consoles and
+   * group's origin): a warm overhead flood above the head for the consoles and
    * seat, and a pair of cool instrument floods low and outboard for the panel.
    * Their range is clamped to the cockpit so they never light the world.
    */
@@ -107,7 +107,9 @@ export class CockpitController {
       this.floodRig.add(light)
       this.floodLights.push({ light, intensity })
     }
-    add(0xffe6c8, 4.5, 2.6, [0, 0.42, 0.3])     // overhead, behind the head
+    // Overhead, just above the head: far enough from the headrest that the
+    // seat doesn't bloom white when looking aft.
+    add(0xffe6c8, 4.5, 2.6, [0, 0.5, 0.05])
     // Instrument floods sit low and off-centre so the panel is lit
     // at a glancing angle; a lamp near the line of sight puts a specular
     // hotspot on every glossy face that points back at the eye.
