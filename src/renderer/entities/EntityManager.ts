@@ -233,7 +233,11 @@ export class EntityManager {
       : cmd === 'COVER' ? 'WINGMAN_COVER'
       : cmd === 'RTB' ? 'FLY_STRAIGHT'
       : 'FOLLOW_BEHIND'
-    for (const wm of this.wingmen) wm.behavior = next
+    for (const wm of this.wingmen) {
+      // Still on its takeoff roll: take the order once it is airborne.
+      if (wm.behavior === 'TAKEOFF') wm.afterTakeoffBehavior = next
+      else wm.behavior = next
+    }
   }
 
   getLastWingmanCommand(): 'ENGAGE' | 'COVER' | 'RTB' | 'REJOIN' | null {

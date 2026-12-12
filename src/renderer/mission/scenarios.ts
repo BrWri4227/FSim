@@ -426,20 +426,22 @@ export const BASE_DEFENSE: ScenarioDescriptor = chainedMission({
     'coming from the north: MiG-29s first, then Su-27s, then a stealthy Su-57 pair that ' +
     'AWACS will see before your radar does. Every wave must die before the next one ' +
     'launches. When the last one is down, land. Carry as many air-to-air missiles as ' +
-    'you can: six bandits and no rearming.',
+    'you can: six bandits and no rearming. Your wingman is lined up behind you on the ' +
+    'right and rolls when you do. Once airborne: 1 engage, 2 cover, 4 rejoin.',
   playerSpawn: { onRunway: true },
-  wingmen: [],
+  // Staggered element takeoff: 120 m back, right half of the runway.
+  wingmen: [{ aircraftId: 'player_match', offsetM: { forward: -120, right: 15 }, onRunway: true }],
   phases: [
     {
       id: 'scramble',
       name: 'Scramble',
-      message: 'Scramble, scramble. Cleared immediate takeoff runway three six.',
+      message: 'Scramble, scramble. Flight of two, cleared immediate takeoff runway three six.',
       objectives: [{ id: 'bd_takeoff', description: 'Get airborne', type: 'takeoff' }],
     },
     {
       id: 'wave1',
       name: 'Wave 1',
-      message: 'First wave: two MiG-29s from the north, forty kilometres. Engage.',
+      message: 'First wave: two MiG-29s from the north, forty kilometres. Engage, and send your wingman in.',
       anchor: 'world',
       enemies: [
         { aircraftId: 'mig29', behavior: 'BVR_ENGAGE', offsetM: { forward: 45000, right: -PAIR_SPLIT_M }, headOn: true },
