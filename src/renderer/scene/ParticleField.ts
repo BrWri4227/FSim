@@ -24,6 +24,11 @@ export interface ParticleSpawn {
    * the particle lives for many seconds.
    */
   fadeIn?: number
+  /**
+   * Fraction of `life` (0–1) held at full opacity before the fade-out starts.
+   * Defaults to 0: the fade starts at birth, which suits short puffs.
+   */
+  hold?: number
 }
 
 export interface ParticleFieldOptions {
@@ -110,6 +115,7 @@ export class ParticleField {
   private readonly seed: Float32Array
   private readonly twinkle: Float32Array
   private readonly fadeIn: Float32Array
+  private readonly hold: Float32Array
 
   // GPU buffers: live particles first, then this frame's transients.
   private readonly gPos: Float32Array
@@ -140,6 +146,7 @@ export class ParticleField {
     this.seed = new Float32Array(capacity)
     this.twinkle = new Float32Array(capacity)
     this.fadeIn = new Float32Array(capacity)
+    this.hold = new Float32Array(capacity)
 
     this.gPos = new Float32Array(total * 3)
     this.gSize = new Float32Array(total)
@@ -218,6 +225,7 @@ export class ParticleField {
     this.seed[i] = Math.random()
     this.twinkle[i] = p.twinkle ?? 0
     this.fadeIn[i] = Math.max(1e-3, p.fadeIn ?? this.life[i]! * 0.1)
+    this.hold[i] = Math.min(0.95, Math.max(0, p.hold ?? 0))
   }
 
   /** A point drawn this frame only, at a fixed size and opacity. */
@@ -255,7 +263,9 @@ export class ParticleField {
       const t = this.age[i]! / this.life[i]!
       // Quick fade-in so nothing pops, then a long ease-out.
       const fadeIn = Math.min(1, this.age[i]! / this.fadeIn[i]!)
-      const fadeOut = (1 - t) * (1 - t)
+      const h = this.hold[i]!
+      const tf = t <= h ? 0 : (t - h) / (1 - h)
+      const fadeOut = (1 - tf) * (1 - tf)
       this.gPos[i3] = this.pos[i3]!
       this.gPos[i3 + 1] = this.pos[i3 + 1]!
       this.gPos[i3 + 2] = this.pos[i3 + 2]!
@@ -314,6 +324,7 @@ export class ParticleField {
     this.seed[i] = this.seed[last]!
     this.twinkle[i] = this.twinkle[last]!
     this.fadeIn[i] = this.fadeIn[last]!
+    this.hold[i] = this.hold[last]!
   }
 
   dispose(): void {

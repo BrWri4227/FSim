@@ -2,10 +2,22 @@ import type * as THREE from 'three'
 import { CHAFF_LIFE_SEC, type ChaffCloud } from '../avionics/CMDS'
 import { ParticleField } from './ParticleField'
 
-/** Foil dipoles shown per chaff bundle. */
-const GLINTS_PER_BUNDLE = 140
-/** Smoke-like puffs of fine dipoles and packing per bundle. */
-const PUFFS_PER_BUNDLE = 9
+/** Solid foil flakes per bundle: the body of the cloud, visible against sky. */
+const FLECKS_PER_BUNDLE = 380
+/** Sun-glints per bundle: the sparkle on top of the flakes. */
+const GLINTS_PER_BUNDLE = 100
+/** Faint wisps of fine dipoles and packing per bundle: the flakes are the show. */
+const PUFFS_PER_BUNDLE = 6
+/**
+ * How long the cloud stays on screen. Longer than the radar return
+ * ({@link CHAFF_LIFE_SEC}): real dipoles hang in the air well after the
+ * bundle has stopped decoying a seeker, and a lingering cloud reads better.
+ */
+const VISUAL_LIFE_SEC = 16
+/** Fraction of each particle's life shown at full opacity before fading. */
+const FLECK_HOLD = 0.5
+const GLINT_HOLD = 0.4
+const HAZE_HOLD = 0.4
 /** A cloud older than this when first seen has been on screen already. */
 const MAX_BLOOM_AGE_SEC = 1.0
 /**
@@ -17,19 +29,57 @@ const DUPLICATE_BIRTH_SEC = 0.15
 
 /** Matches advanceChaff's velocity loss, so the dipoles travel with the cloud. */
 const CLOUD_DRAG = 0.9
+/**
+ * Extra drag on some flakes. Those slow sooner and are left behind the cloud,
+ * stretching the burst into the streak of spray a real bundle makes.
+ */
+const STREAK_DRAG = 0.8
 /** advanceChaff's settling, as a Three.js (y-up) acceleration. */
 const CLOUD_SETTLE = -2.0
 
+/** A direction uniformly on the unit sphere, flattened a little vertically. */
+function burstDir(flatten: number): [number, number, number] {
+  const u = Math.random() * 2 - 1
+  const th = Math.random() * Math.PI * 2
+  const s = Math.sqrt(1 - u * u)
+  return [s * Math.cos(th), u * flatten, s * Math.sin(th)]
+}
+
+/** How strongly flakes are thrown aft of the jet and down out of the dispenser. */
+const AFT_BIAS = 0.9
+const DOWN_BIAS = 0.55
+
 /**
- * Chaff bundle visuals: a cut bundle bursts into a cloud of foil dipoles that
- * glint as they tumble in the sun, inside a faint grey bloom that spreads and
- * thins over the cloud's life.
+ * A spray direction: a random scatter pushed aft (against `back`, the unit
+ * direction of travel) and down, so the flakes fan out behind and below the
+ * jet in a cone instead of a ball.
+ */
+function sprayDir(fx: number, fy: number, fz: number): [number, number, number] {
+  const [rx, ry, rz] = burstDir(1)
+  const dx = rx - fx * AFT_BIAS
+  const dy = ry - fy * AFT_BIAS - DOWN_BIAS
+  const dz = rz - fz * AFT_BIAS
+  const n = Math.hypot(dx, dy, dz) || 1
+  return [dx / n, dy / n, dz / n]
+}
+
+/**
+ * Chaff bundle visuals: a cut bundle sprays a cone of bright white foil flakes
+ * aft and down from the dispenser, which spreads into a glittering cloud and
+ * hangs in the air long after the jet has gone.
  *
- * Each bundle blooms once, when it first appears; from then on the dipoles are
- * free particles carried with the same drag and settling as the simulated
+ * Three layers, all on the shared {@link ParticleField}:
+ * - flecks: small solid grey-white flakes (normal blending), so the cloud
+ *   still reads against a bright sky where additive light would wash out;
+ * - glints: additive sparkles that twinkle as the dipoles tumble;
+ * - haze: a few faint wisps of fine dipoles; the flakes carry the look.
+ *
+ * Each bundle blooms once, when it first appears; from then on the particles
+ * are free, carried with the same drag and settling as the simulated
  * {@link ChaffCloud}, so the picture and the radar return stay together.
  */
 export class ChaffEffect {
+  private readonly flecks: ParticleField
   private readonly glints: ParticleField
   private readonly haze: ParticleField
   private seen = new WeakSet<ChaffCloud>()
@@ -38,8 +88,9 @@ export class ChaffEffect {
   private timeSec = 0
 
   constructor(scene: THREE.Scene) {
-    this.haze = new ParticleField(scene, 1500, 0, { additive: false, falloff: 1.0 })
-    this.glints = new ParticleField(scene, 12000, 0, { additive: true, falloff: 2.5, minPixels: 1.5 })
+    this.haze = new ParticleField(scene, 5000, 0, { additive: false, falloff: 1.0 })
+    this.flecks = new ParticleField(scene, 40000, 0, { additive: false, falloff: 3.0, minPixels: 1.5 })
+    this.glints = new ParticleField(scene, 20000, 0, { additive: true, falloff: 2.5, minPixels: 2.0 })
   }
 
   update(clouds: readonly ChaffCloud[], dt: number): void {
@@ -53,6 +104,7 @@ export class ChaffEffect {
     const cutoff = this.timeSec - CHAFF_LIFE_SEC
     while (this.recent.length > 0 && this.recent[0]!.birth < cutoff) this.recent.shift()
     this.haze.update(dt, this.timeSec)
+    this.flecks.update(dt, this.timeSec)
     this.glints.update(dt, this.timeSec)
   }
 
@@ -69,55 +121,82 @@ export class ChaffEffect {
     }
     this.recent.push({ birth, x, y, z })
 
-    // Whatever of the life is left, so a late bloom does not outlive the cloud.
-    const lifeLeft = Math.max(0.5, CHAFF_LIFE_SEC - c.ageSec)
+    // Whatever of the visual life is left, so a late bloom ends on time.
+    const lifeLeft = Math.max(0.5, VISUAL_LIFE_SEC - c.ageSec)
+    // Direction of travel; a cloud with no motion just bursts downward.
+    const vmag = Math.hypot(vx, vy, vz)
+    const fx = vmag > 1 ? vx / vmag : 0, fy = vmag > 1 ? vy / vmag : 0, fz = vmag > 1 ? vz / vmag : 0
+
+    for (let i = 0; i < FLECKS_PER_BUNDLE; i++) {
+      const [dx, dy, dz] = sprayDir(fx, fy, fz)
+      // Cube-root keeps the spray filled in rather than a hollow shell.
+      const speed = 5 + 20 * Math.cbrt(Math.random())
+      // Bright white foil, a few flakes edge-on to the sun and a little greyer.
+      const shade = Math.random() < 0.15 ? 0.62 + 0.15 * Math.random() : 0.88 + 0.12 * Math.random()
+      this.flecks.spawn({
+        x, y, z,
+        vx: vx + dx * speed,
+        vy: vy + dy * speed,
+        vz: vz + dz * speed,
+        life: lifeLeft * (0.65 + 0.35 * Math.random()),
+        size0: 0.6,
+        size1: 0.45,
+        r: shade, g: shade, b: Math.min(1, shade * 1.03),
+        alpha: 0.95,
+        drag: CLOUD_DRAG + STREAK_DRAG * Math.random() * Math.random(),
+        rise: CLOUD_SETTLE - Math.random() * 0.8,
+        fadeIn: 0.05,
+        hold: FLECK_HOLD,
+      })
+    }
 
     for (let i = 0; i < GLINTS_PER_BUNDLE; i++) {
-      // Uniform direction, biased to a burst (cube-root keeps it filled in).
-      const u = Math.random() * 2 - 1
-      const th = Math.random() * Math.PI * 2
-      const s = Math.sqrt(1 - u * u)
-      const speed = 3 + 11 * Math.cbrt(Math.random())
-      const silver = 0.75 + 0.25 * Math.random()
+      const [dx, dy, dz] = sprayDir(fx, fy, fz)
+      const speed = 5 + 18 * Math.cbrt(Math.random())
+      const silver = 0.8 + 0.2 * Math.random()
       this.glints.spawn({
         x, y, z,
-        vx: vx + s * Math.cos(th) * speed,
-        vy: vy + u * speed * 0.7,
-        vz: vz + s * Math.sin(th) * speed,
+        vx: vx + dx * speed,
+        vy: vy + dy * speed,
+        vz: vz + dz * speed,
         life: lifeLeft * (0.55 + 0.45 * Math.random()),
-        size0: 0.45,
-        size1: 0.3,
+        size0: 0.6,
+        size1: 0.45,
         r: silver, g: silver, b: Math.min(1, silver + 0.08),
-        alpha: 0.95,
-        drag: CLOUD_DRAG,
+        alpha: 1.0,
+        drag: CLOUD_DRAG + STREAK_DRAG * Math.random() * Math.random(),
         rise: CLOUD_SETTLE - Math.random() * 0.8,
         twinkle: 1,
+        fadeIn: 0.05,
+        hold: GLINT_HOLD,
       })
     }
 
     for (let i = 0; i < PUFFS_PER_BUNDLE; i++) {
-      const u = Math.random() * 2 - 1
-      const th = Math.random() * Math.PI * 2
-      const s = Math.sqrt(1 - u * u)
-      const speed = 2 + 5 * Math.random()
-      const shade = 0.7 + 0.1 * Math.random()
+      const [dx, dy, dz] = sprayDir(fx, fy, fz)
+      const speed = 2 + 8 * Math.random()
+      // Same near-white as flare smoke, so the two countermeasures match.
+      const shade = 0.86 + 0.1 * Math.random()
       this.haze.spawn({
         x, y, z,
-        vx: vx + s * Math.cos(th) * speed,
-        vy: vy + u * speed * 0.6,
-        vz: vz + s * Math.sin(th) * speed,
-        life: lifeLeft * (0.6 + 0.4 * Math.random()),
+        vx: vx + dx * speed,
+        vy: vy + dy * speed,
+        vz: vz + dz * speed,
+        life: lifeLeft * (0.7 + 0.3 * Math.random()),
         size0: 2,
-        size1: 16 + 6 * Math.random(),
-        r: shade, g: shade * 1.02, b: shade * 1.06,
-        alpha: 0.22,
-        drag: CLOUD_DRAG,
+        size1: 18 + 8 * Math.random(),
+        r: shade, g: shade, b: shade * 1.02,
+        alpha: 0.16,
+        drag: CLOUD_DRAG + 0.6 * Math.random(),
         rise: CLOUD_SETTLE,
+        fadeIn: 0.15,
+        hold: HAZE_HOLD,
       })
     }
   }
 
   dispose(): void {
+    this.flecks.dispose()
     this.glints.dispose()
     this.haze.dispose()
   }
