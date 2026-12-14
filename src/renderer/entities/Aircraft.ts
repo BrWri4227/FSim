@@ -15,6 +15,7 @@ import { createControlSurfaceRig, updateControlSurfaceRig, type ControlSurfaceCo
 import { nedToThree, nedQuatToThree, makeStateVec, quatFromEulerZYX, clamp, MESH_BIAS_QUAT, RAD2DEG, DEG2RAD } from '../utils/MathUtils'
 import { applyHit, computeFlightPenalties, overallDamage } from '../systems/DamageModel'
 import { AfterburnerEffect } from '../scene/AfterburnerEffect'
+import { VaporConeEffect, vaporConeStrength } from '../scene/VaporConeEffect'
 import { getAfterburnerProfile } from '../data/afterburnerProfiles'
 import { getTrailFields, PathEmitter, layContrail, layDamageSmoke, layFuelDump, layWingtipVapor, spawnRidingVapor, type TrailFields } from '../scene/TrailSmoke'
 import { JettisonedStores } from '../scene/JettisonedStores'
@@ -38,7 +39,6 @@ let _entityCounter = 0
 const _fwd = new THREE.Vector3()
 const _right = new THREE.Vector3()
 const _up = new THREE.Vector3()
-const _radial = new THREE.Vector3()
 const _p = new THREE.Vector3()
 const _meshQ = new THREE.Quaternion()
 const _storeQ = new THREE.Quaternion()
@@ -112,7 +112,7 @@ export class Aircraft {
   private readonly jettisoned: JettisonedStores
   /** Fractional riding-vapour puffs carried between frames. */
   private wingFogDebt = 0
-  private vaporConeDebt = 0
+  private readonly vaporCone: VaporConeEffect
   /** Hinged stabilators, rudders, ailerons, flaps and LE flaps on the external mesh. */
   private controlSurfaceRig: ControlSurfaceRig
   private storeMeshes = new Map<string, THREE.Group>()  // hardpointId → store mesh
@@ -212,6 +212,13 @@ export class Aircraft {
       this.damageSmokeEmitters.push(new PathEmitter())
     }
     this.trails = getTrailFields(scene)
+    // Fit the vapour cone to the airframe: nose and tail stations along body +X.
+    const box = new THREE.Box3().setFromObject(this.mesh, true)
+    this.vaporCone = new VaporConeEffect(scene, {
+      noseX: box.max.x - this.mesh.position.x,
+      tailX: box.min.x - this.mesh.position.x,
+      spanM: spec.mass.wingspanM,
+    })
     this.jettisoned = new JettisonedStores(scene)
   }
 
@@ -780,6 +787,7 @@ export class Aircraft {
       this.mesh.visible = false
       this.lodMesh.visible = false
       this.resetTrailEmitters()
+      this.vaporCone.hide()
       return
     }
 
@@ -870,6 +878,7 @@ export class Aircraft {
     if (f.frozen) return
     if (st.onGround && st.iasKts < 40) {
       this.resetTrailEmitters()
+      this.vaporCone.hide()
       return
     }
 
@@ -951,24 +960,9 @@ export class Aircraft {
     }
 
     // ── Transonic vapour cone (Prandtl–Glauert condensation), low and humid ─
-    const cone = Math.max(0, 1 - Math.abs(st.mach - 1) / 0.05) * (1 - smoothstep(1500, 5000, alt))
-    if (cone > 0.02) {
-      this.vaporConeDebt += 600 * cone * dt
-      while (this.vaporConeDebt >= 1) {
-        this.vaporConeDebt -= 1
-        const ang = Math.random() * Math.PI * 2
-        const along = Math.random()
-        const r = span * (0.2 + 0.22 * along) * (0.85 + Math.random() * 0.2)
-        const c = Math.cos(ang), sn = Math.sin(ang)
-        _radial.copy(_right).multiplyScalar(c).addScaledVector(_up, sn * 0.85)
-        _p.copy(pos).addScaledVector(_fwd, -0.5 - along * 4).addScaledVector(_radial, r)
-        spawnRidingVapor(f, _p.x, _p.y, _p.z,
-          vx + _radial.x * 2, vy + _radial.y * 2, vz + _radial.z * 2,
-          0.08 + Math.random() * 0.08, 1.8, 2.8, 0.3 * cone)
-      }
-    } else {
-      this.vaporConeDebt = 0
-    }
+    _vel.set(vx, vy, vz)
+    this.vaporCone.update(f, pos, _meshQ, _fwd, _right, _up, _vel,
+      st.mach, vaporConeStrength(st.mach, alt), dt)
   }
 
   /** Returns the minimal radar info the RWR needs. Overridden by NetworkAircraft. */
@@ -984,6 +978,7 @@ export class Aircraft {
 
   dispose(): void {
     for (const thruster of this.thrusterEffects) thruster.dispose()
+    this.vaporCone.dispose()
     this.jettisoned.dispose()
     // Trails live in the shared scene fields and fade out on their own.
     this.scene.remove(this.mesh)

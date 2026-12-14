@@ -86,6 +86,11 @@ export function setTrailLighting(scene: THREE.Scene, light: number, color: THREE
   if (f) applyTint(f, tint)
 }
 
+/** The current smoke tint for the time of day (white if never set). */
+export function trailTint(scene: THREE.Scene): [number, number, number] {
+  return tintByScene.get(scene) ?? [1, 1, 1]
+}
+
 function applyTint(f: TrailFields, t: [number, number, number]): void {
   f.contrail.setTint(t[0], t[1], t[2])
   f.smoke.setTint(t[0], t[1], t[2])
