@@ -4,7 +4,7 @@ import type { MultiplayerConfig } from '../network/MultiplayerTypes'
 import { MultiplayerClient } from '../network/MultiplayerClient'
 import { AIRCRAFT_ROSTER } from '../data/aircraft/catalog'
 import { getAircraftById } from '../data/aircraft/catalog'
-import { MISSILE_SPECS, getStoreDragPenalty, canCarryWeapon } from '../data/weapons/catalog'
+import { getLoadoutStore } from '../data/weapons/groundStores'
 import { deriveAircraftIdentity, BAR_LABELS } from '../data/aircraft/identity'
 import { LOADOUT_PRESETS, buildPreset, summariseStores, type LoadoutPreset } from '../data/hardpoints/presets'
 import { renderControlsReference } from '../input/controlsReference'
@@ -36,6 +36,9 @@ const WEAPON_OPTIONS: Record<string, { label: string; count: number }> = {
   'aim260':  { label: 'AIM-260 JATM',      count: 1 },
   'r73':     { label: 'R-73 Archer',        count: 1 },
   'r77':     { label: 'R-77 Adder',         count: 1 },
+  'agm65':   { label: 'AGM-65 Maverick',    count: 1 },
+  'mk82':    { label: 'Mk-82 (500 lb)',     count: 1 },
+  'gbu12':   { label: 'GBU-12 Paveway II',  count: 1 },
   'none':    { label: '(Empty)',             count: 0 }
 }
 
@@ -59,7 +62,10 @@ function isCentreline(hp: HardpointDef): boolean {
 /** Missiles are nation-locked by the catalog; drop tanks by which side builds them. */
 function canCarryStore(nation: 'USA' | 'RUS', storeId: string): boolean {
   const tank = getFuelTankSpec(storeId)
-  return tank ? tank.nation === nation : canCarryWeapon(nation, storeId)
+  if (tank) return tank.nation === nation
+  // Bombs carry no nation lock; missiles do.
+  const store = getLoadoutStore(storeId)
+  return store !== undefined && (store.nation === undefined || store.nation === nation)
 }
 
 export class LoadoutScreen {
@@ -444,10 +450,10 @@ export class LoadoutScreen {
       // Only show compatible weapons
       for (const [id, info] of Object.entries(WEAPON_OPTIONS)) {
         if (id === 'none') continue
-        const wSpec = MISSILE_SPECS[id]
+        const wSpec = getLoadoutStore(id)
         if (!wSpec) continue
         if (!hp.compatibleTypes.includes(wSpec.category)) continue
-        if (!canCarryWeapon(this.selectedSpec.nation, id)) continue
+        if (!canCarryStore(this.selectedSpec.nation, id)) continue
         const opt = document.createElement('option')
         opt.value = id
         opt.textContent = info.label
@@ -687,14 +693,14 @@ export class LoadoutScreen {
           .map(s => {
             const tankStore = buildTankStore(s.hpId, s.sel.value)
             if (tankStore) return tankStore
-            const wSpec = MISSILE_SPECS[s.sel.value]
+            const wSpec = getLoadoutStore(s.sel.value)
             if (!wSpec) throw new Error(`Unknown weapon selected: ${s.sel.value}`)
             return {
               hardpointId: s.hpId,
               weaponId: s.sel.value,
-              category: wSpec.category as import('../types/aircraft').WeaponCategory,
+              category: wSpec.category,
               massKg: wSpec.massKg,
-              dragPenalty: getStoreDragPenalty(wSpec),
+              dragPenalty: wSpec.dragPenalty,
               remainingRounds: 1
             }
           })

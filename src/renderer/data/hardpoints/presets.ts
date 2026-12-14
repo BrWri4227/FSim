@@ -10,8 +10,8 @@
  * The per-pylon dropdowns still exist underneath for anyone who wants them.
  */
 import type { AircraftSpec, WeaponCategory } from '../../types/aircraft'
-import { MISSILE_SPECS, getStoreDragPenalty } from '../weapons/catalog'
 import { getFuelTankSpec } from '../weapons/fuelTanks'
+import { getLoadoutStore } from '../weapons/groundStores'
 
 export type LoadoutPreset = 'DOGFIGHT' | 'BALANCED' | 'BVR'
 
@@ -142,11 +142,11 @@ export function summariseStores(selection: Record<string, string>): StoresSummar
       externalFuelKg += tank.fuelKg
       continue
     }
-    const missile = MISSILE_SPECS[weaponId]
-    if (!missile) continue
+    const store = getLoadoutStore(weaponId)
+    if (!store) continue
     count++
-    massKg += missile.massKg
-    dragPenalty += getStoreDragPenalty(missile)
+    massKg += store.massKg
+    dragPenalty += store.dragPenalty
   }
   return { count, massKg, dragPenalty, externalFuelKg }
 }
