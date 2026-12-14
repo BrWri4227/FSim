@@ -11,6 +11,7 @@ import * as THREE from 'three'
 import { EntityManager, LOCAL_PLAYER_SOURCE_ID } from './EntityManager'
 import { PlayerAircraft } from './PlayerAircraft'
 import { F16C } from '../data/aircraft/f16c'
+import { getAircraftExplosions } from '../scene/AircraftExplosion'
 import { MIG29 } from '../data/aircraft/mig29'
 
 const DT = 1 / 60
@@ -82,17 +83,22 @@ describe('EntityManager kill credit', () => {
 describe('EntityManager bandit teardown', () => {
   it('removes everything the bandit added to the scene', () => {
     const { scene, player, em } = setup()
-    const before = scene.children.length
+    // The explosion's shared particle pools exist before the bandit does, and
+    // its debris and shockwave are the explosion's, not the bandit's.
+    getAircraftExplosions(scene)
+    const count = (): number => scene.children.filter(o => !o.name.startsWith('Explosion')).length
+    const before = count()
     const ai = em.spawnEnemy(MIG29, [], 'FLY_STRAIGHT', FAR_AWAY, [200, 0, 0])
-    expect(scene.children.length).toBeGreaterThan(before)
+    expect(count()).toBeGreaterThan(before)
 
     ai.damage.structuralFailure = true
     em.update(DT, player)
     // All that is left is its wreck, falling to the ground; nothing of the
     // live bandit (LOD model, glow, missiles) stays behind.
-    expect(scene.children.length).toBe(before + 1)
+    expect(count()).toBe(before + 1)
+    expect(scene.children.some(o => o.name === 'ExplosionDebris')).toBe(true)
     em.dispose()
-    expect(scene.children.length).toBe(before - 0)
+    expect(count()).toBe(before)
   })
 
   it('keeps missiles flying after their shooter is destroyed', () => {

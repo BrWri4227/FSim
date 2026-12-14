@@ -1,6 +1,7 @@
 import * as THREE from 'three'
 import { CockpitCamera } from './CockpitCamera'
 import { ExternalCamera } from './ExternalCamera'
+import { EjectionCamera, type EjectionCameraStyle } from './EjectionCamera'
 import type { PlayerAircraft } from '../entities/PlayerAircraft'
 import { nedToThree, quatConjugate, quatRotateVec } from '../utils/MathUtils'
 
@@ -13,6 +14,9 @@ export class CameraManager {
   private cockpit: CockpitCamera
   private external: ExternalCamera
   private padlockEnabled = false
+  private readonly ejection = new EjectionCamera()
+  /** Set while the pilot is out of the jet: the view follows this instead. */
+  private override: { focus: THREE.Vector3; style: EjectionCameraStyle } | null = null
   readonly camera: THREE.PerspectiveCamera
 
   constructor(camera: THREE.PerspectiveCamera) {
@@ -25,9 +29,32 @@ export class CameraManager {
   }
 
   private applyActiveCamera(): void {
-    this.cockpit.setActive(this.mode === 'COCKPIT')
-    this.external.setActive(this.mode === 'EXTERNAL')
+    this.cockpit.setActive(this.mode === 'COCKPIT' && !this.override)
+    this.external.setActive(this.mode === 'EXTERNAL' && !this.override)
   }
+
+  /**
+   * Hand the view to the ejection camera (the seat, or the wreck) and back.
+   * Null returns to the pilot's chosen cockpit or chase view.
+   */
+  setOverrideFocus(focus: THREE.Vector3 | null, style: EjectionCameraStyle = 'seat'): void {
+    if (!focus) {
+      if (!this.override) return
+      this.override = null
+      this.ejection.end()
+      this.applyActiveCamera()
+      return
+    }
+    if (!this.override || this.override.style !== style) {
+      this.override = { focus, style }
+      this.ejection.begin(this.camera, focus, style)
+      this.applyActiveCamera()
+      return
+    }
+    this.override.focus = focus
+  }
+
+  isOverrideActive(): boolean { return this.override !== null }
 
   /**
    * Both views draw the player's exterior: in the cockpit it is cut around the
@@ -53,6 +80,11 @@ export class CameraManager {
   }
 
   update(player: PlayerAircraft, dt = 0.016): void {
+    if (this.override) {
+      player.setCockpitViewActive(false)
+      this.ejection.update(this.camera, this.override.focus, dt)
+      return
+    }
     player.setCockpitViewActive(this.mode === 'COCKPIT')
     if (this.mode === 'COCKPIT') {
       this.cockpit.update(this.camera, player, dt)
@@ -104,5 +136,6 @@ export class CameraManager {
     window.removeEventListener('keydown', this.onKey)
     this.cockpit.dispose()
     this.external.dispose()
+    this.ejection.dispose()
   }
 }

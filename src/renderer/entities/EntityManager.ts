@@ -15,6 +15,8 @@ import type { PlayerAircraft } from './PlayerAircraft'
 import type { AircraftState } from '../types/aircraft'
 import { NetworkAircraft } from './NetworkAircraft'
 import { JettisonedStores } from '../scene/JettisonedStores'
+import { getAircraftExplosions } from '../scene/AircraftExplosion'
+import { getAGLM } from '../scene/Terrain'
 import { isAirframeLost } from '../types/damage'
 import { nedToThree, nedQuatToThree, MESH_BIAS_QUAT } from '../utils/MathUtils'
 import { GroundTarget } from './GroundTarget'
@@ -306,18 +308,38 @@ export class EntityManager {
    * off, keeps its momentum and falls, rolling slowly, to the ground.
    */
   private leaveWreck(ai: AIAircraft): void {
-    if (ai.simCulled || ai.state.onGround) return
-    const pos = nedToThree(ai.state.positionNED)
-    const quat = nedQuatToThree(ai.state.attitudeQuat)
-    const meshQuat = quat.clone().multiply(MESH_BIAS_QUAT)
-    const v = ai.state.velocityNED
+    if (ai.simCulled) return
+    // A pilot who bailed out leaves a whole jet: it only blows up where it lands.
+    this.wreckAircraft(ai, isAirframeLost(ai.damage))
+  }
+
+  /**
+   * Turn a lost aircraft into wreckage. `blewUp` is an airframe destroyed in
+   * the air: it goes up in a fireball there. Either way, what is left falls,
+   * rolling, and explodes where it hits the ground. An aircraft already on (or
+   * at) the ground just explodes. Also used for the player's own jet.
+   */
+  wreckAircraft(aircraft: Aircraft, blewUp: boolean): void {
+    const pos = nedToThree(aircraft.state.positionNED)
+    const v = aircraft.state.velocityNED
     const vel = new THREE.Vector3(v[1], -v[2], -v[0])
+    const booms = getAircraftExplosions(this.scene)
+    if (aircraft.state.onGround || getAGLM(aircraft.state.positionNED) < 6) {
+      if (blewUp) booms.spawn(pos, { onGround: true })
+      return
+    }
+    if (blewUp) booms.spawn(pos, { velocity: vel })
+    const quat = nedQuatToThree(aircraft.state.attitudeQuat)
+    const meshQuat = quat.clone().multiply(MESH_BIAS_QUAT)
     const fwd = new THREE.Vector3(0, 0, -1).applyQuaternion(quat)
     const right = new THREE.Vector3(1, 0, 0).applyQuaternion(quat)
     // Roll about the long axis, the way a jet with a wing gone goes in.
-    const roll = ai.damage.wingLeftLost ? -1 : ai.damage.wingRightLost ? 1 : Math.random() < 0.5 ? -1 : 1
+    const roll = aircraft.damage.wingLeftLost ? -1 : aircraft.damage.wingRightLost ? 1 : Math.random() < 0.5 ? -1 : 1
     const axis = fwd.multiplyScalar(roll).addScaledVector(right, 0.3)
-    this.wreckage.releaseDebris(ai.mesh, pos, meshQuat, ai.mesh.scale, vel, new THREE.Vector3(), axis, 0.8 + Math.random(), 0.0006)
+    this.wreckage.releaseDebris(
+      aircraft.mesh, pos, meshQuat, aircraft.mesh.scale, vel, new THREE.Vector3(), axis, 0.8 + Math.random(), 0.0006,
+      at => booms.spawn(at, { onGround: true, scale: blewUp ? 0.75 : 1 }),
+    )
   }
 
   private despawnGround(entityId: string): void {

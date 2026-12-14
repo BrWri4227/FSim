@@ -126,6 +126,8 @@ export class HUD {
   /** Local peer id so inbound-missile markers resolve MP shots aimed at `peer_N`. */
   private localNetworkId: string | null = null
   private lastRenderMs = 0
+  /** Set while the pilot is out of the jet; see {@link setEjectionView}. */
+  private ejectionView: { fade: number; hint: string | null } | null = null
   private lastDrawMs = 0
   /** Minimum interval between full HUD repaints (~30 Hz). */
   private static readonly MIN_DRAW_INTERVAL_MS = 1000 / 30
@@ -194,6 +196,39 @@ export class HUD {
     this.decoyFlashRemainSec = 2.0
     this.decoyFlashType = type
     this.forceRedraw = true
+  }
+
+  /**
+   * Out of the jet: the flight symbology goes, leaving only a black fade (for
+   * the descent cut) and a line of hints. Null brings the HUD back.
+   */
+  setEjectionView(view: { fade: number; hint: string | null } | null): void {
+    if (!view && this.ejectionView) this.forceRedraw = true
+    this.ejectionView = view
+  }
+
+  private drawEjectionView(view: { fade: number; hint: string | null }): void {
+    const { canvas: c, ctx } = this
+    const W = c.width / this.pixelScale, H = c.height / this.pixelScale
+    ctx.clearRect(0, 0, W, H)
+    if (view.fade > 0) {
+      ctx.fillStyle = `rgba(0,0,0,${Math.min(1, view.fade)})`
+      ctx.fillRect(0, 0, W, H)
+    }
+    if (!view.hint) return
+    const uiScale = THREE.MathUtils.clamp(Math.min(W / 1920, H / 1080), 0.75, 1.35)
+    ctx.save()
+    ctx.font = `bold ${Math.round(15 * uiScale)}px monospace`
+    ctx.textAlign = 'center'
+    ctx.textBaseline = 'bottom'
+    const w = ctx.measureText(view.hint).width + 20 * uiScale
+    const h = Math.round(24 * uiScale)
+    const y = H - Math.round(48 * uiScale)
+    ctx.fillStyle = 'rgba(0,0,0,0.6)'
+    ctx.fillRect(W / 2 - w / 2, y - h, w, h)
+    ctx.fillStyle = '#a8ffc8'
+    ctx.fillText(view.hint, W / 2, y - 4 * uiScale)
+    ctx.restore()
   }
 
   setMissionStatus(status: MissionHudStatus | null): void {
@@ -318,6 +353,10 @@ export class HUD {
   }
 
   render(camera?: THREE.PerspectiveCamera, cameraMode: CameraMode = 'COCKPIT'): void {
+    if (this.ejectionView) {
+      this.drawEjectionView(this.ejectionView)
+      return
+    }
     this.isExternal = cameraMode === 'EXTERNAL'
     const nowMs = performance.now()
     const needsFlash =
