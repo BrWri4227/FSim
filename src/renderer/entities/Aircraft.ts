@@ -178,13 +178,13 @@ export class Aircraft {
   private landingMode = false
   private engine: EngineDynamicsState = { thrustN: 5000, abLightOffSec: 0 }
 
-  /** Net thrust the integrator applied last tick (N): spool, altitude/Mach lapse and damage included. */
-  private lastThrustN = 0
+  /** Maximum available thrust last tick (N): full afterburner, with altitude/Mach lapse and damage included. */
+  private lastMaxThrustN = 0
 
-  /** Current thrust-to-weight ratio: last tick's net thrust over current total weight. */
+  /** Thrust-to-weight ratio: maximum available thrust (full AB) over current total weight, independent of throttle. */
   thrustToWeight(): number {
     const weightN = this.state.totalMassKg * 9.80665
-    return weightN > 0 ? this.lastThrustN / weightN : 0
+    return weightN > 0 ? this.lastMaxThrustN / weightN : 0
   }
 
   /** Spooled engine thrust (N, before altitude lapse) — what the engine is actually doing, for audio. */
@@ -537,7 +537,10 @@ export class Aircraft {
       this.spec, controls.throttle, this.state.altitudeM, penalties.thrustMultiplier,
       this.state.fuelKg, commandedThrust, this.state.mach,
     )
-    this.lastThrustN = actualThrustN
+    this.lastMaxThrustN = computeActualThrustN(
+      this.spec, 1, this.state.altitudeM, penalties.thrustMultiplier,
+      this.state.fuelKg, this.spec.engine.maxThrustWetN, this.state.mach,
+    )
     const burn = sfc * actualThrustN * dt * penalties.fuelLeakMultiplier
     // Drop tanks feed first; internal fuel only goes down once they are dry.
     const fromTanks = drawExternalFuel(this.state.loadedStores, burn)
