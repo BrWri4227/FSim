@@ -4,7 +4,11 @@ import { PlayerAircraft } from '../entities/PlayerAircraft'
 import { getAircraftById } from '../data/aircraft/catalog'
 import { neutralControls } from '../input/neutralControls'
 import { quatFromEulerZYX } from '../utils/MathUtils'
-import { OVERRIDE_G_FACTOR } from '../systems/OverGModel'
+
+/** The pitch command the stabilators follow, after the FCS limits. */
+function fcsPitch(p: PlayerAircraft): number {
+  return (p as unknown as { fcsAxes: { pitch: number } }).fcsAxes.pitch
+}
 
 /**
  * A held full pull at high q-bar must settle on the placard G, not hunt.
@@ -34,6 +38,41 @@ function pull(id: string, frameDt: (n: number) => number) {
 }
 
 describe('G limiter stability', () => {
+  // Supersonic, pitch rate answers the stabilator far faster than G does. With
+  // too little pitch-rate lead the overshoot backstop limit-cycled: the
+  // stabilators pumped 0.1 ↔ 1.0 about three times a second in a held turn.
+  for (const id of ['f16c', 'fa18c', 'f22', 'su27']) {
+    for (const [name, frameDt] of [
+      ['60 fps', () => 1 / 60],
+      ['uneven frames', (n: number) => (n % 3 === 0 ? 1 / 30 : 1 / 75)],
+    ] as const) {
+      it(`${id} holds the stabilators steady in a sustained supersonic pull (${name})`, () => {
+        const spec = getAircraftById(id)!
+        const p = new PlayerAircraft(spec, [], new THREE.Scene(), true, false)
+        const q = quatFromEulerZYX(0, 2 * Math.PI / 180, 75 * Math.PI / 180)
+        p.state.sv = [0, 0, -3000, 420, 0, 0, q[0], q[1], q[2], q[3], 0, 0, 0]
+        p.state.positionNED = [0, 0, -3000]
+        p.state.velocityNED = [420, 0, 0]
+        p.state.attitudeQuat = q
+        p.state.gearDown = false
+        p.state.gearPosition = 0
+        p.state.onGround = false
+        const stab: number[] = []
+        const g: number[] = []
+        let t = 0
+        for (let n = 0; t < 6; n++) {
+          const dt = frameDt(n)
+          p.update(dt, neutralControls({ throttle: 1, pitch: 1 }), [])
+          t += dt
+          if (t > 2) { stab.push(fcsPitch(p)); g.push(p.state.gCurrent) }
+        }
+        expect(Math.max(...stab) - Math.min(...stab)).toBeLessThan(0.2)
+        expect(Math.max(...g) - Math.min(...g)).toBeLessThan(0.6)
+        expect(Math.max(...g)).toBeLessThan(spec.maxGPositive + 0.4)
+      })
+    }
+  }
+
   for (const id of ['f22', 'f16c', 'fa18c']) {
     for (const [name, frameDt] of [
       ['60 fps', () => 1 / 60],
@@ -70,15 +109,17 @@ describe('G limiter override', () => {
     p.state.onGround = false
     const dt = 1 / 60
     let peak = 0
+    let maxStab = 0
     const tail: number[] = []
     for (let t = 0; t < seconds; t += dt) {
       const flip = (toggleAtSec !== null && Math.abs(t - toggleAtSec) < dt / 2)
         || (toggleBackAtSec !== null && Math.abs(t - toggleBackAtSec) < dt / 2)
       p.update(dt, neutralControls({ throttle: 1, pitch: pitchAt(t), gLimiterToggle: flip }), [])
       peak = Math.max(peak, p.state.gCurrent)
+      if (t > 2) maxStab = Math.max(maxStab, fcsPitch(p))
       if (t > seconds - 1) tail.push(p.state.gCurrent)
     }
-    return { p, peak, tail, limit: spec.maxGPositive, off: !!p.state.gLimiterOff }
+    return { p, peak, maxStab, tail, limit: spec.maxGPositive, off: !!p.state.gLimiterOff }
   }
 
   it('defaults to on', () => {
@@ -87,11 +128,16 @@ describe('G limiter override', () => {
     expect(peak).toBeLessThan(limit + 0.4)
   })
 
-  it('switched off in flight, a held pull goes past the placard G but not past the override ceiling', () => {
-    const { peak, limit, off } = heldPull('f16c', 0.05)
+  it('switched off in flight, a held pull drives the stabilators to full deflection past the placard G', () => {
+    const { peak, maxStab, limit, off } = heldPull('f22', 0.05)
     expect(off).toBe(true)
-    expect(peak).toBeGreaterThan(limit + 1.5)
-    expect(peak).toBeLessThan(limit * OVERRIDE_G_FACTOR + 0.6)
+    expect(maxStab).toBeGreaterThan(0.99)
+    expect(peak).toBeGreaterThan(limit * 1.5)
+  })
+
+  it('switched off, the first instants of a pull are still held to placard', () => {
+    const { peak, limit } = heldPull('f22', 0.05, null, () => 1, 0.6)
+    expect(peak).toBeLessThan(limit + 0.6)
   })
 
   it('switched back on mid-pull, the jet settles back to the limit', () => {
@@ -100,10 +146,10 @@ describe('G limiter override', () => {
     expect(Math.max(...tail)).toBeLessThan(limit + 0.4)
   })
 
-  it('a held pull with the limiter off wears the wings down', () => {
-    const { p } = heldPull('f22', 0.05, null, () => 1, 8)
+  it('a held full-deflection pull wears the wings down without breaking the jet outright', () => {
+    const { p } = heldPull('f22', 0.05, null, () => 1, 6)
     expect(p.damage.zones.WING_LEFT).toBeGreaterThan(0.1)
-    expect(p.damage.zones.WING_LEFT).toBeLessThan(0.4)
+    expect(p.damage.zones.WING_LEFT).toBeLessThan(0.6)
     expect(p.damage.zones.WING_LEFT).toBeCloseTo(p.damage.zones.WING_RIGHT, 6)
     expect(p.damage.structuralFailure).toBe(false)
   })

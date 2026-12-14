@@ -7,48 +7,56 @@ import { clamp } from '../utils/MathUtils'
  * Airframe over-G: what pulling past the placard costs once the G limiter is
  * overridden.
  *
- * Tuned around keyboard play. A keyboard pitch key is binary, so with the
- * limiter off a held key is a full-stick pull: the player cannot choose to sit
- * "a little" over placard, only how long to hold. So:
- *  - The override does not open the envelope to whatever the wing can make. It
- *    raises the limit to {@link OVERRIDE_G_FACTOR} × placard (the F/A-18 paddle
- *    is 7.5 → 10 G, ×1.33), and that extra G is fed in over a held pull
- *    ({@link heldPullOverrideFraction}), so a keyboard jink or a short
- *    defensive yank stays at placard and only a deliberate held pull goes deep.
- *    It applies to sticks too, so keyboard and pad play to the same envelope.
+ * With the limiter off the FCS stops limiting the stick: the stabilators go to
+ * full travel and the jet pulls whatever the wing can make — 14–16 G for the
+ * F-22 and Su-27 at 350–420 m/s. Tuned around keyboard play, where a held pitch
+ * key is always a full-stick pull and the only choice is how long to hold:
+ *  - Authority is fed in over a held pull ({@link heldPullOverrideFraction}):
+ *    the first 0.35 s of a pull is still limited to placard, and full
+ *    deflection takes ~1.85 s. A keyboard jink or a short defensive yank stays
+ *    at placard; only a deliberate held pull goes deep. Sticks get the same
+ *    ramp, so keyboard and pad play to the same envelope.
  *  - Damage is fatigue, not a per-frame threshold: it accumulates with how far
- *    *and* how long the jet is over placard, quadratically in the excess, with
- *    a deadband for the overshoot any hard pull makes. A momentary spike costs
- *    nothing; a sustained max-override pull wears the wings down over seconds.
- *  - Only far past the override ceiling, held, does the airframe fail outright.
+ *    *and* how long the jet is over placard, with a deadband for the overshoot
+ *    any hard pull makes. A momentary spike costs nothing; a held max pull
+ *    wears the wings down over seconds, with OVER G flashing the whole time.
+ *  - Outright structural failure needs 2× placard held for half a second — an
+ *    edge case, not the price of holding the key.
  */
 
-/** With the limiter overridden, the FCS still caps load factor at this × placard. */
+/**
+ * Reference over-G for tuning: the F/A-18's paddle override, 7.5 → 10 G
+ * (×1.33). A held pull here costs a few hundredths of wing per second.
+ */
 export const OVERRIDE_G_FACTOR = 1.33
 
 /** Fractional excess over placard that does no damage: the overshoot any hard keyboard yank makes. */
 const OVER_G_DEADBAND = 0.07
 /**
- * Wing damage per second per (excess past the deadband)². At the override
- * ceiling (0.33 over, 0.26 past the deadband) that is ~0.047/s per wing: a 4 s
- * held max pull at the ceiling takes ~0.19 off each wing (roll authority down
- * a quarter); about 20 s in total there loses the airframe. In practice jets
- * bleed energy and fall off the ceiling, so a real 8 s held pull at 350 m/s
- * costs 0.1–0.25. Halfway to the ceiling costs a quarter as much, so easing off
- * is always worth it.
+ * Wing damage per second = rate × (excess past the deadband)^{@link DAMAGE_EXPONENT}.
+ * At ×1.33 (0.26 past the deadband) ~0.04/s per wing; at a full-deflection
+ * ×1.8 (0.73 past) ~0.15/s, so a 3 s max-deflection hold takes ~0.45 off each
+ * wing (roll authority badly down) and ~6–7 s loses the airframe. Easing off
+ * always cuts the rate by more than the G you give up.
  */
-const WING_DAMAGE_RATE = 0.7
+const WING_DAMAGE_RATE = 0.23
+/**
+ * Steeper than linear so a little over placard is cheap, but not quadratic:
+ * full deflection reaches nearly 2× placard, where a quadratic curve broke the
+ * jet in about two seconds of a held key.
+ */
+const DAMAGE_EXPONENT = 1.3
 /** Fuselage fatigue relative to the wings — the wings go first. */
 const FUSELAGE_SHARE = 0.4
-/** Ultimate load: past this × placard the structure lets go. */
-const ULTIMATE_FACTOR = 1.5
-/** Time (s) beyond ultimate before failure, so a one-frame physics spike can't kill. */
-const ULTIMATE_HOLD_SEC = 0.25
+/** Ultimate load: past this × placard (smoothed), held, the structure lets go. */
+const ULTIMATE_FACTOR = 2.0
+/** Time (s) beyond ultimate before failure, so a transient can't kill. */
+const ULTIMATE_HOLD_SEC = 0.5
 /**
  * The structure is charged on load low-passed over this time constant (s), not
  * per-frame G: limiter hunting at high q-bar and frame-time jitter make brief
  * peaks a couple of G over the mean, which a keyboard player cannot avoid and
- * which would otherwise dominate a quadratic damage curve.
+ * which would otherwise dominate the damage curve.
  */
 const LOAD_TAU_SEC = 0.25
 /** Wing damage rate (/s) worth an OVER G caution — below this it is noise a pilot can't act on. */
@@ -56,7 +64,7 @@ const CAUTION_RATE = 0.003
 
 /** How long a held pull stays at placard before the override starts to feed in (s). */
 const KB_OVERRIDE_DELAY_SEC = 0.35
-/** Time (s) from the delay to the full override ceiling. */
+/** Time (s) from the delay to full, unlimited authority. */
 const KB_OVERRIDE_RAMP_SEC = 1.5
 
 /**
@@ -64,13 +72,21 @@ const KB_OVERRIDE_RAMP_SEC = 1.5
  * (same direction, never released) for `heldSec`. 0 = still at placard.
  */
 export function heldPullOverrideFraction(heldSec: number): number {
-  return clamp((heldSec - KB_OVERRIDE_DELAY_SEC) / KB_OVERRIDE_RAMP_SEC, 0, 1)
+  // Eased in: the authority that matters (well past placard) arrives late in
+  // the hold, so a 1 s defensive yank stays near placard.
+  const x = clamp((heldSec - KB_OVERRIDE_DELAY_SEC) / KB_OVERRIDE_RAMP_SEC, 0, 1)
+  return x * x
 }
 
-/** Positive / negative G limits the FCS holds with the limiter overridden, for a given override fraction. */
+/**
+ * Positive / negative G limits the FCS holds with the limiter overridden, for a
+ * given share of authority released. Opens from placard (0) toward 2× placard,
+ * then unlimited at 1 — the stick goes straight to the surfaces.
+ */
 export function overrideGLimits(spec: AircraftSpec, fraction = 1): { pos: number; neg: number } {
-  const k = 1 + (OVERRIDE_G_FACTOR - 1) * clamp(fraction, 0, 1)
-  return { pos: spec.maxGPositive * k, neg: spec.maxGNegative * k }
+  const f = clamp(fraction, 0, 1)
+  if (f >= 1) return { pos: Infinity, neg: -Infinity }
+  return { pos: spec.maxGPositive * (1 + f), neg: spec.maxGNegative * (1 + f) }
 }
 
 /** How far over its placard the airframe is, as a fraction (0 = within limits). */
@@ -83,7 +99,7 @@ export function overGExcess(g: number, spec: AircraftSpec): number {
 /** Wing damage per second at load factor `g`. */
 export function overGDamageRate(g: number, spec: AircraftSpec): number {
   const e = overGExcess(g, spec) - OVER_G_DEADBAND
-  return e > 0 ? WING_DAMAGE_RATE * e * e : 0
+  return e > 0 ? WING_DAMAGE_RATE * e ** DAMAGE_EXPONENT : 0
 }
 
 export interface OverGMemory {

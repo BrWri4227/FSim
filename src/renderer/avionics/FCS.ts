@@ -13,12 +13,23 @@ import { overrideGLimits } from '../systems/OverGModel'
  * Pitch authority is never fully zeroed — the stick always does something — with
  * a hard backstop only far past the gate to keep departures recoverable.
  *
- * The G limiter can be overridden in flight (state.gLimiterOff). The same loop
- * then holds a raised limit, fed in over a held pull (see OverGModel), instead
- * of the placard — so even a keyboard full-stick yank can't spike to whatever
- * the wing can make, and time past placard is what OverGModel charges for.
+ * The G limiter can be overridden in flight (state.gLimiterOff). Over a held
+ * pull (see OverGModel.heldPullOverrideFraction) the G limit, the soft AoA
+ * limit and the high-AoA lateral trim are all released until the stick goes
+ * straight to the surfaces — full deflection. The first instants of a pull are
+ * still held to placard, so a keyboard yank can't spike the jet, and time past
+ * placard is what OverGModel charges for. Only the deep-stall runaway backstop
+ * stays in.
  */
-const G_LEAD_WEIGHT = 0.25
+/**
+ * Share of the pitch-rate lead (V·q/g) in the predicted G. 0.25 let the
+ * overshoot backstop limit-cycle at high q-bar: supersonic, pitch rate answers
+ * the stabilator far faster than G does, the under-led prediction let each pull
+ * run long, the backstop then cut hard, and the stabilators pumped 0.1 ↔ 1.0 at
+ * ~3 Hz with G bouncing ±1. 0.5 holds a steady stab at every speed with G
+ * within ~0.1 of the old steady values (see GLimiterStability.test).
+ */
+const G_LEAD_WEIGHT = 0.5
 /** Stateless fallback ramp width (G) when no limiter memory is supplied. */
 const G_SOFT_BAND = 1.5
 /** Integral limiter rate: d(ln scale)/dt per G of error (τ ≈ 1/(rate·G) ≈ 0.06 s at 9 G). */
@@ -92,12 +103,16 @@ export function applyFCSLimits(
     alphaLead = Math.max(0, memory.alphaRateDegS * alphaSign) * AOA_LEAD_SEC
   }
 
+  // Limiter overridden: how much of the pilot's raw authority is restored
+  // (0 = fully limited, 1 = straight to the surfaces), fed in over a held pull.
+  const release = state.gLimiterOff ? clamp(memory?.overrideFraction ?? 1, 0, 1) : 0
+
   if (alphaIncreasing) {
     const softBandDeg = 6.0
     const margin = aoaCeilingDeg - (alphaAbs + alphaLead)
     if (margin < softBandDeg) {
       // Floor at 0.15 — never a dead stick.
-      pitch *= clamp(margin / softBandDeg, 0.15, 1)
+      pitch *= lerp(clamp(margin / softBandDeg, 0.15, 1), 1, release)
     }
     // Hard backstop well past the gate: keeps a runaway tumble recoverable.
     if (alphaAbs > aoaCeilingDeg + 15) pitch *= 0.05
@@ -115,10 +130,11 @@ export function applyFCSLimits(
   const gravityN = Math.cos(state.pitchDeg * DEG2RAD) * Math.cos(state.rollDeg * DEG2RAD)
   const gLead = speedMS * state.angularRateBody[1] / 9.80665 + gravityN
   // Partial lead only: in a long pull the AoA keeps creeping up as speed bleeds,
-  // so V·q/g reads ~0.5–1 G high and a full lead would stop the jet short.
+  // so V·q/g reads ~0.5–1 G high and a full lead would stop the jet short; too
+  // little lead and the backstop hunts at high q-bar (see G_LEAD_WEIGHT).
   const gPred = state.gCurrent + G_LEAD_WEIGHT * (gLead - state.gCurrent)
   const limits = state.gLimiterOff
-    ? overrideGLimits(spec, memory?.overrideFraction ?? 1)
+    ? overrideGLimits(spec, release)
     : { pos: spec.maxGPositive, neg: spec.maxGNegative }
   const gUpperMargin = limits.pos - Math.max(state.gCurrent, gPred)
   if (memory && dt > 0) {
@@ -144,8 +160,8 @@ export function applyFCSLimits(
   // but keep most of it so high-alpha rolls still work.
   const aoaFrac = clamp(alphaAbs / Math.max(spec.maxAoADeg, 1), 0, 1)
   const lateralScale = 1 - 0.35 * clamp((aoaFrac - 0.85) / 0.5, 0, 1)
-  roll *= lateralScale
-  yaw *= lateralScale
+  roll *= lerp(lateralScale, 1, release)
+  yaw *= lerp(lateralScale, 1, release)
 
   return { ...controls, pitch, roll, yaw }
 }
