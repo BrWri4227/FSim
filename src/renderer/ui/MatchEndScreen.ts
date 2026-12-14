@@ -18,6 +18,7 @@ export interface MatchEndOptions {
   isHost: boolean
   /** Free-for-all: a pilot wins, not a team. */
   freeForAll?: boolean
+  sessionNotice?: string
 }
 
 const TEAM_COLOR: Record<Team, string> = {
@@ -68,6 +69,13 @@ export class MatchEndScreen {
       title.textContent = `RELAY  ${r.gate}/6  |  ${r.seconds.toFixed(1)} s together  +  ${r.bonus} handoff`
     }
     this.el.appendChild(title)
+    // A departure or expired seat can end a relay before the HUD paints again.
+    if (opts.sessionNotice) {
+      const notice = document.createElement('div')
+      notice.style.color = '#ffcc77'
+      notice.textContent = opts.sessionNotice
+      this.el.appendChild(notice)
+    }
 
     const score = document.createElement('div')
     score.style.cssText = 'font-size:20px;letter-spacing:4px;display:flex;gap:14px;align-items:center'

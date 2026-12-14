@@ -645,7 +645,7 @@ export const BARRIER_CAP: ScenarioDescriptor = chainedMission({
  * bandits. This one is what a LAN dogfight should select.
  */
 export const DOGFIGHT: ScenarioDescriptor = {
-  id: 'dogfight',
+  id: 'dogfight', multiplayerOnly: true,
   name: 'Dogfight (Multiplayer)',
   description: 'Players only — team deathmatch or free-for-all, no AI.',
   briefing:
@@ -706,7 +706,7 @@ export const FRONT: ScenarioDescriptor = {
 }
 
 export const RELAY: ScenarioDescriptor = {
-  ...FREE_FLIGHT, id: 'formation', name: 'Formation Relay', multiplayer: 'coop',
+  ...FREE_FLIGHT, id: 'formation', multiplayerOnly: true, name: 'Formation Relay', multiplayer: 'coop',
   description: 'A two-pilot course through six gates. Host leads first.',
   briefing: 'Two pilots. Keep 100-900 m apart. Both cross each ring, exchange lead after gate 3. Clear south, broken cloud and increasing wind north.',
   playerSpawn: { positionNED: [-9000, 0, -1150], velocityNED: [170, 0, 0] },
@@ -732,6 +732,8 @@ export const SCENARIO_CATALOG: ScenarioDescriptor[] = [
 export function getScenarioById(id: string): ScenarioDescriptor | null {
   return SCENARIO_CATALOG.find(s => s.id === id) ?? null
 }
+
+export const SOLO_SCENARIOS = SCENARIO_CATALOG.filter(s => !s.multiplayerOnly)
 
 /** Scenarios the multiplayer lobby offers. */
 export const MULTIPLAYER_SCENARIOS: readonly ScenarioDescriptor[] =

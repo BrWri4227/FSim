@@ -1,5 +1,7 @@
 import { describe, expect, it } from 'vitest'
-import { LandingRecord, crosswind, landingReview, routeWeather } from './Practice'
+import { LandingRecord, crosswind, landingReview, routeWeather, safeLanding } from './Practice'
+import { DOGFIGHT, FREE_FLIGHT, HEAD_ON_BVR, MULTIPLAYER_SCENARIOS, RELAY, SOLO_SCENARIOS } from './scenarios'
+import { RWY_HALF_W } from '../scene/airbase/AirbaseLayout'
 import { Checklist, type ChecklistTarget } from './Checklist'
 import { Replay } from './Replay'
 import { RUNWAY_ELEV_M, RUNWAY_HALF_LEN_M } from '../scene/TerrainHeight'
@@ -16,7 +18,33 @@ const ground = (n: number, e: number, sink: number): Sample => ({
   gearCollapsed: false, lastTouchdownSinkMS: sink,
 })
 
+it('offers human-only scenarios in multiplayer and keeps solo-capable missions available', () => {
+  for (const mission of [RELAY, DOGFIGHT]) {
+    expect(SOLO_SCENARIOS).not.toContain(mission)
+    expect(MULTIPLAYER_SCENARIOS).toContain(mission)
+  }
+  for (const mission of [FREE_FLIGHT, HEAD_ON_BVR]) expect(SOLO_SCENARIOS).toContain(mission)
+})
+
 describe('landing scorecard', () => {
+  it.each([
+    [-RUNWAY_HALF_LEN_M, -RWY_HALF_W, true],
+    [RUNWAY_HALF_LEN_M, RWY_HALF_W, true],
+    [0, 100, false],
+    [0, -RWY_HALF_W - 0.01, false],
+    [RUNWAY_HALF_LEN_M + 1, 0, false],
+    [-RUNWAY_HALF_LEN_M - 1, 0, false],
+  ] as const)('uses the same limits at touchdown and rollout (%d, %d)', (n, e, inside) => {
+    const record = new LandingRecord()
+    const stop = { ...ground(n, e, 1), iasKts: 45 }
+    record.sample(stop, 0.1)
+    expect(landingReview(record.last!).includes('Outside runway')).toBe(!inside)
+    expect(safeLanding(stop, record.last)).toBe(inside)
+    const center = { ...ground(0, 0, 1), iasKts: 45 }
+    expect(safeLanding(center, record.last)).toBe(inside)
+    expect(safeLanding(stop, { ...record.last!, offsetM: 0, thresholdM: 2500 })).toBe(inside)
+  })
+
   it('records centreline offset, touchdown zone and a bounce', () => {
     const r = new LandingRecord()
     r.sample(air(-RUNWAY_HALF_LEN_M - 800, 4, 60, 3), 0.1)

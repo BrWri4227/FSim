@@ -411,7 +411,7 @@ export class MultiplayerClient {
         code,
         reason,
         wasClean: event.wasClean === true,
-        message: held ? 'Connection lost. Join this address again within 60 seconds to recover your score.' : describeClose(code, reason),
+        message: held ? 'Connection lost. Keep FSim open and rejoin this address within 60 seconds to recover your score. Closing the app clears your seat key.' : describeClose(code, reason),
       }
       for (const listener of [...this.disconnectListeners]) listener(info)
     })
