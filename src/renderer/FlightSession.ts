@@ -647,6 +647,7 @@ export class FlightSession {
     // weapon system's own update().
     stepExplosionPool(this.sceneManager.scene, dt)
     this.player.update(dt, controls, this.entityManager.getHostiles(), this.localNetworkId ?? undefined, this.entityManager.getGroundTargets())
+    this.player.stepJettisoned(dt)
     // Autothrottle drives the lever, so it is where the pilot finds it on disconnect.
     if (this.player.autopilot.spdActive) this.inputManager.setThrottle(this.player.state.throttle)
     this.syncMultiplayer(dt)

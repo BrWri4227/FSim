@@ -754,10 +754,18 @@ export class Aircraft {
     this.lodMesh.traverse(obj => { obj.layers.set(layer) })
   }
 
-  updateMesh(dt = 0.016): void {
-    // Jettisoned stores keep falling whatever happens to the jet.
+  /**
+   * Step the stores thrown off by jettison. Called once per fixed physics tick,
+   * the same clock the jet moves on: the jet's mesh only changes on a tick, so
+   * stepping stores per rendered frame makes them drift against it on displays
+   * faster than the tick rate (ghosting / doubled images). They keep falling
+   * whatever happens to the jet, so this runs even after the pilot ejects.
+   */
+  stepJettisoned(dt: number): void {
     this.jettisoned.update(this.trails.frozen ? 0 : dt)
+  }
 
+  updateMesh(dt = 0.016): void {
     if (this.state.ejected) {
       this.mesh.visible = false
       this.lodMesh.visible = false
