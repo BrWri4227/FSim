@@ -1,5 +1,7 @@
 import type { FlightResult, MissionOutcome } from '../types/mission'
-import { loadLogbook, summariseCareer } from '../persistence'
+import { formatTime, loadLogbook, summariseCareer, type BestResult } from '../persistence'
+import { landingReview } from '../mission/Practice'
+import { viewReplay } from './ReplayViewer'
 import { mToFt } from '../utils/Units'
 
 function debriefTitle(outcome: MissionOutcome): string {
@@ -48,7 +50,14 @@ export class DebriefScreen {
     _container: HTMLElement,
     stats: FlightResult,
     onRestart: () => void,
-    options?: { primaryButtonLabel?: string; onContinue?: () => void }
+    options?: {
+      primaryButtonLabel?: string
+      onContinue?: () => void
+      /** Fly the same setup again: aircraft, stores, conditions and assists. */
+      onRetry?: () => void
+      onChangeAircraft?: () => void
+      personalBest?: BestResult | null
+    }
   ) {
     this.el = document.createElement('div')
     Object.assign(this.el.style, {
@@ -80,6 +89,16 @@ export class DebriefScreen {
     }
     this.el.appendChild(this.panel(summaryLines.join('\n')))
 
+    const best = options?.personalBest
+    if (best) {
+      const line = best.improved
+        ? best.previousSec === null
+          ? `First completion: ${formatTime(stats.flightTimeSec)}. Beat it next time.`
+          : `NEW PERSONAL BEST ${formatTime(stats.flightTimeSec)}  (was ${formatTime(best.previousSec)})`
+        : `This run ${formatTime(stats.flightTimeSec)}   Personal best ${formatTime(best.previousSec ?? stats.flightTimeSec)}`
+      this.el.appendChild(this.panel(line, { color: best.improved ? '#ffe66d' : '#88bb88' }))
+    }
+
     if (stats.objectiveLabels.length > 0) {
       this.el.appendChild(this.panel(stats.objectiveLabels.join('\n'), { small: true, color: '#88bb88' }))
     }
@@ -106,9 +125,10 @@ export class DebriefScreen {
 
     if (stats.landing) {
       this.el.appendChild(this.section('LANDING', [
-        `Touchdown sink: ${Math.round(mToFt(stats.landing.sinkMS) * 60)} ft/min`,
-        `Gear:           ${stats.landing.gearIntact ? 'intact' : 'COLLAPSED'}`,
-        `Grade:          ${landingGrade(stats.landing.sinkMS)}`,
+        `Touchdown sink ${Math.round(mToFt(stats.landing.sinkMS) * 60)} ft/min`,
+        `Gear           ${stats.landing.gearIntact ? 'intact' : 'COLLAPSED'}`,
+        `Grade          ${landingGrade(stats.landing.sinkMS)}`,
+        landingReview(stats.landing),
       ].join('\n')))
     }
 
@@ -137,6 +157,18 @@ export class DebriefScreen {
       cont.onclick = () => onContinue()
       buttons.appendChild(cont)
     }
+
+    const extra = (label: string, action: () => void): void => {
+      const b = document.createElement('button')
+      b.textContent = label
+      b.style.cssText = btnStyle
+      b.onclick = () => action()
+      buttons.appendChild(b)
+    }
+    if (options?.onRetry) extra('RETRY SAME SETUP', options.onRetry)
+    if (options?.onChangeAircraft) extra('CHANGE AIRCRAFT', options.onChangeAircraft)
+    const frames = stats.replay
+    if (frames && frames.length > 1) extra('REPLAY LAST 20 S', () => viewReplay(frames))
 
     const btn = document.createElement('button')
     btn.textContent = options?.primaryButtonLabel ?? 'RETURN TO LOADOUT'

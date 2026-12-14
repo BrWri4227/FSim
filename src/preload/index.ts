@@ -26,6 +26,7 @@ contextBridge.exposeInMainWorld('fsim', {
     getAudioBaseUrls: () => ipcRenderer.invoke('assets:get-audio-base-urls') as Promise<{ urls: string[] }>,
   },
   multiplayer: {
+    setFlightActive: (active: boolean) => ipcRenderer.send('mp:flight-active', active),
     startHost: (port: number) => ipcRenderer.invoke('mp:start-host', port) as Promise<{ ok: true; hostIp: string; port: number }>,
     stopHost: () => ipcRenderer.invoke('mp:stop-host') as Promise<{ ok: true }>,
     getLanIp: () => ipcRenderer.invoke('mp:get-lan-ip') as Promise<{ ip: string }>,

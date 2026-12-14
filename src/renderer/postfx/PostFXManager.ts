@@ -52,7 +52,7 @@ export class PostFXManager {
   private viewportW = 1
   private viewportH = 1
 
-  constructor(renderer: THREE.WebGLRenderer, scene: THREE.Scene, camera: THREE.Camera, quality: PostFXQuality = 'HIGH') {
+  constructor(private renderer: THREE.WebGLRenderer, scene: THREE.Scene, camera: THREE.Camera, quality: PostFXQuality = 'HIGH') {
     this.composer = new EffectComposer(renderer)
     this.composer.addPass(new RenderPass(scene, camera))
 
@@ -121,12 +121,15 @@ export class PostFXManager {
 
   private applyBloomResolution(): void {
     const preset = QUALITY_PRESETS[this.quality]
-    const bloomW = preset.halfResBloom ? Math.max(1, Math.floor(this.viewportW * 0.5)) : this.viewportW
-    const bloomH = preset.halfResBloom ? Math.max(1, Math.floor(this.viewportH * 0.5)) : this.viewportH
-    this.bloomPass.resolution.set(bloomW, bloomH)
+    const scale = this.renderer.getPixelRatio() * (preset.halfResBloom ? 0.5 : 1)
+    const w = Math.max(1, Math.floor(this.viewportW * scale))
+    const h = Math.max(1, Math.floor(this.viewportH * scale))
+    this.bloomPass.resolution.set(w, h)
+    this.bloomPass.setSize(w, h)
   }
 
   dispose(): void {
+    for (const pass of this.composer.passes) pass.dispose()
     this.composer.dispose()
   }
 }

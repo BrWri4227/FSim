@@ -1,7 +1,7 @@
 import type { ServerInfo, ServerMessage } from './MultiplayerTypes'
 import { PROTOCOL_VERSION, buildsCompatible } from './MultiplayerTypes'
 import { APP_BUILD } from '../buildInfo'
-import { resolveSessionUrl } from './MultiplayerClient'
+import { resolveSessionUrl } from './sessionAddress'
 
 /**
  * Ask a session about itself without joining it.

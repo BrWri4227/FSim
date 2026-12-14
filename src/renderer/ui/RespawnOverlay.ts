@@ -1,3 +1,4 @@
+import { pilotText } from './pilotText'
 import type { ScoreboardRow } from './HUDElements/Scoreboard'
 
 export interface RespawnOverlayOptions {
@@ -84,15 +85,13 @@ export class RespawnOverlay {
       this.standingsEl.textContent = 'no scores yet'
       return
     }
-    this.standingsEl.innerHTML = rows
-      .map(r => {
-        const color = r.isLocal ? '#00ff44' : '#88bb88'
-        return (
-          `<div style="display:flex;justify-content:space-between;gap:24px;color:${color};font-size:12px;margin:3px 0">` +
-          `<span>${r.name}</span><span>${r.kills} / ${r.deaths}</span></div>`
-        )
-      })
-      .join('')
+    this.standingsEl.replaceChildren(...rows.map(r => {
+      const line = document.createElement('div')
+      const color = r.isLocal ? '#00ff44' : '#88bb88'
+      line.style.cssText = `display:flex;justify-content:space-between;gap:24px;color:${color};font-size:12px;margin:3px 0`
+      line.append(pilotText(r.name), pilotText(`${r.kills} / ${r.deaths}`))
+      return line
+    }))
   }
 
   dispose(): void {

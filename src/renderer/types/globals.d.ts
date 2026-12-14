@@ -36,6 +36,7 @@ declare global {
         getAudioBaseUrls: () => Promise<{ urls: string[] }>
       }
       multiplayer: {
+        setFlightActive?: (active: boolean) => void
         startHost: (port: number) => Promise<{ ok: true; hostIp: string; port: number }>
         stopHost: () => Promise<{ ok: true }>
         getLanIp: () => Promise<{ ip: string }>

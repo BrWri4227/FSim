@@ -9,6 +9,7 @@
  * Broadcast never crosses a router, which is the point: this only ever finds
  * sessions on the same network. Internet sessions still go by address.
  */
+import { isValidSessionPort } from '../shared/network/MultiplayerTypes'
 import { createSocket, type Socket, type RemoteInfo } from 'dgram'
 import type { NetworkInterfaceInfo } from 'os'
 
@@ -47,7 +48,7 @@ export function decodeBeacon(buf: Buffer): Beacon | null {
   if (typeof o !== 'object' || o === null || o['m'] !== MAGIC) return null
   const { name, port, players, maxPlayers } = o
   if (typeof name !== 'string' || name.length > 64) return null
-  if (typeof port !== 'number' || !Number.isInteger(port) || port < 1 || port > 65535) return null
+  if (!isValidSessionPort(port)) return null
   if (typeof players !== 'number' || typeof maxPlayers !== 'number') return null
   return { name, port, players, maxPlayers }
 }

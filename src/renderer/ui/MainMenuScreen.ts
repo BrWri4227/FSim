@@ -1,7 +1,10 @@
+import { preferences, persist, readLayout } from '../input/PilotPreferences'
+import { pilotOptions } from './PilotOptions'
 import { loadLogbook, summariseCareer } from '../persistence'
 import type { UpdateStatus } from '../types/globals'
 
 export interface MainMenuCallbacks {
+  onPractice: (guided: boolean) => void
   onSinglePlayer: () => void
   onMultiplayer: () => void
 }
@@ -44,8 +47,21 @@ export class MainMenuScreen {
 
     const buttons = document.createElement('div')
     buttons.style.cssText = 'display:flex;flex-direction:column;gap:12px;margin-top:14px'
+    void readLayout()
+    if (!preferences.onboarded) {
+      const first = document.createElement('div')
+      first.style.cssText = 'display:grid;gap:8px'
+      const skip = () => { preferences.onboarded = true; persist(); first.remove() }
+      first.append(
+        this.button('LEARN TO FLY', 'Guided flight through two gates', () => { skip(); cb.onPractice(true) }),
+        this.button('FREE FLIGHT', 'Explore at your own pace', () => { skip(); cb.onPractice(false) }),
+        this.button('SKIP INTRO', 'Choose a mission below', skip),
+      )
+      buttons.append(first)
+    }
     buttons.appendChild(this.button('SINGLE PLAYER', 'Missions and free flight', cb.onSinglePlayer))
     buttons.appendChild(this.button('MULTIPLAYER', 'Host or join a LAN session', cb.onMultiplayer))
+    buttons.append(this.button('PILOT SETTINGS', 'Keys, HUD, audio and preflight', pilotOptions))
     this.el.appendChild(buttons)
 
     // A little continuity between sessions — the logbook already tracks this.

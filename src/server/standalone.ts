@@ -1,8 +1,8 @@
 import { createGameServer } from './GameServer'
 import {
   DEFAULT_SESSION_PORT,
-  MAX_SESSION_PORT,
-  MIN_SESSION_PORT,
+  isValidSessionPort,
+  sessionPortError,
 } from '../shared/network/MultiplayerTypes'
 
 /**
@@ -52,8 +52,8 @@ async function main(): Promise<void> {
   // to every user on the box through `ps`.
   const password = process.env['FSIM_PASSWORD'] ?? argValue('--password')
 
-  if (port < MIN_SESSION_PORT || port > MAX_SESSION_PORT) {
-    console.error(`Port out of range: ${port} (expected ${MIN_SESSION_PORT}-${MAX_SESSION_PORT})`)
+  if (!isValidSessionPort(port)) {
+    console.error(sessionPortError(port))
     process.exit(1)
   }
 

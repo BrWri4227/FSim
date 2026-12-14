@@ -17,7 +17,7 @@ import type { FlareContact } from './types/ir'
 import type { ChaffCloud } from './avionics/CMDS'
 import { quantizePlayerState } from '../shared/network/serialization'
 import type { MatchState } from './network/MultiplayerTypes'
-import type { AircraftSpec } from './types/aircraft'
+import type { AircraftSpec, ControlInputs } from './types/aircraft'
 import type { LoadedStore } from './types/weapons'
 import { getAircraftById } from './data/aircraft/catalog'
 import { netStores } from './data/weapons/netStores'
@@ -50,6 +50,15 @@ import { getAGLM } from './scene/Terrain'
 import { applyWeatherPreset, type WeatherPreset } from './physics/WeatherPresets'
 import type { TimeOfDayPreset } from './scene/TimeOfDay'
 import type { PreflightConfig } from './data/preflight'
+import { LandingRecord, crosswind, routeWeather, type Touchdown } from './mission/Practice'
+import { Replay } from './mission/Replay'
+import { Checklist } from './mission/Checklist'
+import { PreflightChecklist } from './ui/PreflightChecklist'
+import { AirfieldLife, runwayOccupied } from './scene/AirfieldLife'
+import { RUNWAY_ELEV_M, RUNWAY_HALF_LEN_M } from './scene/TerrainHeight'
+import { preferences } from './input/PilotPreferences'
+import { getWeather, setWeather, type WeatherConfig } from './physics/WeatherState'
+import { gateRadius, gates, relayAltitude, type RelayStatus } from '../shared/network/Formation'
 
 const FIXED_DT = 1 / 60
 
@@ -95,6 +104,9 @@ function radarTrackIds(
   }
   return out
 }
+
+/** Lateral distance from the centreline that counts as on the runway for tower calls. */
+const RWY_CALL_HALF_W = 40
 
 export class FlightSession {
   private sceneManager: SceneManager
@@ -160,7 +172,21 @@ export class FlightSession {
   private missionTracker: MissionTracker | null = null
   private missionAbortRequested = false
 
+  // ── Practice and training (gameplay roadmap) ───────────────────────────────
+  private readonly landingRecord = new LandingRecord()
+  private readonly replay: Replay
+  private readonly airfieldLife: AirfieldLife
+  private practiceClockSec = 0
+  private appliedCloudCover: string | null = null
+  private checklistPanel: PreflightChecklist | null = null
+  /** Tower calls already made, so each is heard once per approach. */
+  private towerCalls = new Set<string>()
+  /** Called once, after the first flight frame is drawn (loading screen hand-off). */
+  onFirstFrame: (() => void) | null = null
+  private firstFrameDrawn = false
+
   // ── Pause ──────────────────────────────────────────────────────────────────
+  private awayTimer: ReturnType<typeof setInterval> | null = null
   private paused = false
   private pauseMenu: PauseMenu | null = null
   private onRestart: (() => void) | null
@@ -355,6 +381,18 @@ export class FlightSession {
     this.cockpit = new CockpitController(this.sceneManager.scene, spec)
 
     this.hud = new HUD(hudCanvas, this.player, this.entityManager)
+
+    // Warning captions for muted players (roadmap 6).
+
+    this.audioManager.onCaption = (text, priority) => {
+
+      if (preferences.captions) this.hud.showCaption(text, priority)
+
+    }
+
+    this.replay = new Replay(spec.id, options.timeOfDay)
+
+    this.airfieldLife = new AirfieldLife(this.sceneManager.scene)
     this.debugOverlay = new DebugOverlay(this.player, this.entityManager, this.sceneManager.scene)
     this.debugVisuals = new DebugVisuals(this.sceneManager.scene)
 
@@ -409,6 +447,7 @@ export class FlightSession {
       return
     }
     const isSingle = this.multiplayerConfig.mode === 'single'
+    this.checklistPanel?.setVisible(false)
     this.paused = isSingle
     if (isSingle) this.audioManager.setPaused(true)
     this.pauseMenu = new PauseMenu(
@@ -434,6 +473,7 @@ export class FlightSession {
   private resumeFromPause(): void {
     this.pauseMenu?.dispose()
     this.pauseMenu = null
+    this.checklistPanel?.setVisible(true)
     if (this.paused) {
       this.paused = false
       this.audioManager.setPaused(false)
@@ -446,6 +486,7 @@ export class FlightSession {
 
   private async startInternal(): Promise<void> {
     const mpError = await this.initMultiplayer()
+    if (this.disposed) return
     if (mpError !== null) {
       // Bail before building a world nobody else is in. Continuing here is what
       // used to drop the player into a silent, empty solo sortie.
@@ -464,8 +505,17 @@ export class FlightSession {
     if (mpSpawn) this.applySpawnPose(initialSpawn(mpSpawn))
     this.missionTracker = new MissionTracker(this.scenario, spawnCounts)
     this.announcePhase()
+    this.openChecklist()
     this.sessionStartTime = performance.now()
     this.lastTime = this.sessionStartTime
+    document.addEventListener('visibilitychange', this.onVisibility)
+    if (this.isMultiplayerLive()) {
+      window.fsim?.multiplayer.setFlightActive?.(true)
+      window.addEventListener('blur', this.onVisibility)
+      window.addEventListener('focus', this.onVisibility)
+      this.multiplayer?.refreshNextState()
+    }
+    this.onVisibility()
     this.loop(this.sessionStartTime)
   }
 
@@ -600,9 +650,40 @@ export class FlightSession {
     }) ?? null
   }
 
+  // Solo waits for an explicit Resume. Multiplayer stays live hands-off,
+  // including host AI. Only one of the timer and RAF may advance the world.
+  private onVisibility = (): void => {
+    if (this.disposed) return
+    if (this.multiplayerConfig.mode === 'single') {
+      if (document.hidden && !this.paused && !this.completionScheduled) this.togglePause()
+      return
+    }
+    const away = document.hidden || !document.hasFocus()
+    if (away === (this.awayTimer !== null)) return
+    this.inputManager.releaseAllKeys()
+    this.audioManager.setPaused(away)
+    if (away) {
+      this.awayTimer = setInterval(() => {
+        if (this.disposed || this.awayTimer === null) return
+        this.advance(performance.now())
+        // An unfocused window can still be visible on a second monitor.
+        if (!document.hidden && !this.disposed) this.render()
+      }, 1000 / 30)
+    } else {
+      this.stopAwayTimer()
+      this.multiplayer?.refreshNextState()
+    }
+  }
+
+  private stopAwayTimer(): void {
+    if (this.awayTimer !== null) clearInterval(this.awayTimer)
+    this.awayTimer = null
+  }
+
   private loop = (timestamp: number): void => {
     if (this.disposed) return
     this.rafId = requestAnimationFrame(this.loop)
+    if (this.awayTimer !== null) return
 
     // Poll the controller once per frame — even while paused, so the Menu button
     // can resume and the View button can still swap cameras.
@@ -620,17 +701,26 @@ export class FlightSession {
       return
     }
 
+    this.advance(timestamp)
+    if (!this.disposed) this.render()
+    if (!this.firstFrameDrawn && !this.disposed) {
+      this.firstFrameDrawn = true
+      this.onFirstFrame?.()
+    }
+  }
+
+  private advance(timestamp: number): void {
+    // A queued animation timestamp can precede the final background tick.
+    if (timestamp <= this.lastTime) return
     const dt = Math.min((timestamp - this.lastTime) / 1000, 0.1)
     this.frameDt = dt
     this.lastTime = timestamp
     this.accumulator += dt
 
-    while (this.accumulator >= FIXED_DT) {
+    while (!this.disposed && this.accumulator >= FIXED_DT) {
       this.tick(FIXED_DT)
       this.accumulator -= FIXED_DT
     }
-
-    this.render()
   }
 
   private tick(dt: number): void {
@@ -650,6 +740,7 @@ export class FlightSession {
     stepExplosionPool(this.sceneManager.scene, dt)
     this.player.update(dt, controls, this.entityManager.getHostiles(), this.localNetworkId ?? undefined, this.entityManager.getGroundTargets())
     this.player.stepJettisoned(dt)
+    this.updatePractice(dt, controls)
     // Autothrottle drives the lever, so it is where the pilot finds it on disconnect.
     if (this.player.autopilot.spdActive) this.inputManager.setThrottle(this.player.state.throttle)
     this.syncMultiplayer(dt)
@@ -830,6 +921,19 @@ export class FlightSession {
   }
 
   private missionStatusForHud(): MissionHudStatus | null {
+    const relay = this.relayState()
+    const gate = relay ? gates[relay.gate] : undefined
+    if (relay && gate) {
+      const through = relay.crossed.includes(this.localNetworkId ?? '')
+      return {
+        title: 'FORMATION RELAY',
+        objectives: [{
+          text: `Both pilots through gate ${relay.gate + 1} of ${gates.length}`,
+          done: false, optional: false, detail: through ? 'YOU ARE THROUGH, WAIT FOR WINGMAN' : undefined,
+        }],
+        waypoint: { north: gate[0], east: gate[1], radiusM: gateRadius, altitudeM: relayAltitude, label: `G${relay.gate + 1}` },
+      }
+    }
     const tracker = this.missionTracker
     if (!tracker || tracker.activeObjectives.length === 0) return null
     const p = this.player.state.positionNED
@@ -850,6 +954,116 @@ export class FlightSession {
       waypoint: tracker.activeObjectives.find(
         o => o.type === 'reach_waypoint' && o.waypoint && !tracker.isLatched(o.id),
       )?.waypoint ?? null,
+    }
+  }
+
+  private relayState(): RelayStatus | undefined {
+    return this.isMultiplayerLive() ? this.multiplayer?.getMatchState().relay : undefined
+  }
+
+  /** Optional preflight checklist: solo ground starts only (roadmap 21). */
+  private openChecklist(): void {
+    if (!preferences.checklist || this.multiplayerConfig.mode !== 'single' || !this.startedOnRunway) return
+    const checklist = new Checklist({
+      state: this.player.state,
+      radarMode: () => this.player.radar.state.mode,
+      setRadarOn: () => { this.player.radar.state.mode = 'RWS' },
+      setThrottle: value => this.inputManager.setThrottle(value),
+    })
+    this.checklistPanel = new PreflightChecklist(checklist, () => { this.checklistPanel = null })
+  }
+
+  /** Per-tick practice features: landing record, replay, live weather, airfield, HUD aids. */
+  private updatePractice(dt: number, controls: ControlInputs): void {
+    const s = this.player.state
+    this.landingRecord.sample(s, dt)
+    this.replay.record(this.simTimeSec, s, controls)
+    this.hud.setStickIndicator(controls.pitch, controls.roll, this.inputManager.precisionHeld)
+    this.airfieldLife.update(dt)
+    this.practiceClockSec -= dt
+    if (this.practiceClockSec > 0) return
+    this.practiceClockSec = 0.25
+    const id = this.scenario.id
+    if (id === 'front' || id === 'formation') {
+      // Weather is a function of place and shared match time, so every pilot
+      // flying through the same spot at the same moment sees the same sky.
+      const seconds = this.isMultiplayerLive() ? this.multiplayer!.matchSeconds() : this.simTimeSec
+      this.applyLiveWeather(routeWeather(s.positionNED[0], seconds))
+    } else if (id === 'crosswind') {
+      setWeather(crosswind(this.simTimeSec, preferences.gust))
+    }
+    this.checklistPanel?.update()
+    this.hud.setPracticeLines(this.practiceLines())
+    this.towerRadio()
+  }
+
+  private applyLiveWeather(patch: Partial<WeatherConfig>): void {
+    setWeather(patch)
+    const cover = getWeather().cloudCover
+    if (cover !== this.appliedCloudCover) {
+      this.appliedCloudCover = cover
+      this.sceneManager.refreshWeatherVisuals()
+    } else {
+      this.sceneManager.applyWeatherFog()
+    }
+  }
+
+  private runwayBusy(): boolean {
+    return runwayOccupied(
+      this.entityManager.getAllAircraft().filter(a => !a.state.ejected).map(a => a.state.positionNED),
+    )
+  }
+
+  private practiceLines(): string[] {
+    const lines: string[] = []
+    const s = this.player.state
+    if (this.scenario.id === 'crosswind') {
+      const w = getWeather()
+      lines.push(
+        `WIND ${String(Math.round(w.surfaceWindFromDeg)).padStart(3, '0')}° ${Math.round(w.surfaceWindMS * 1.94384)} KT` +
+        `   GUST PEAK ${Math.round(preferences.gust * 1.94384)} KT`,
+      )
+    }
+    const relay = this.relayState()
+    if (relay) {
+      const inFormation = relay.gap >= 100 && relay.gap <= 900
+      lines.push(`RELAY GATE ${Math.min(relay.gate + 1, gates.length)}/${gates.length}   ${relay.lead === this.localNetworkId ? 'YOU LEAD' : 'YOU FOLLOW'}`)
+      lines.push(`SPACING ${relay.gap} M   ${inFormation ? 'IN FORMATION' : relay.gap < 100 ? 'TOO CLOSE' : 'TOO WIDE'}`)
+      lines.push(`TOGETHER ${Math.round(relay.seconds)} S   HANDOFF BONUS +${relay.bonus}`)
+      if (relay.gate === 2) lines.push('LEAD SWAPS AFTER THIS GATE')
+    }
+    const [n, e] = s.positionNED
+    if (s.gearDown && Math.hypot(n, e) < 15000) lines.push(`RWY 36 ${this.runwayBusy() ? 'OCCUPIED' : 'CLEAR'}`)
+    return lines
+  }
+
+  /** Optional tower and ground crew calls at the home field (roadmap 19). */
+  private towerRadio(): void {
+    if (!preferences.crew) return
+    const s = this.player.state
+    const [n, e, d] = s.positionNED
+    const height = -d - RUNWAY_ELEV_M
+    const say = (key: string, text: string): void => {
+      if (this.towerCalls.has(key)) return
+      this.towerCalls.add(key)
+      this.audioManager.speakUtterance(text)
+      if (preferences.captions) this.hud.showCaption(text.toUpperCase(), 1)
+    }
+    if (height > 900) {
+      // Climbed away: the next approach gets fresh calls.
+      this.towerCalls.delete('final')
+      this.towerCalls.delete('rollout')
+    }
+    if (s.onGround && !this.hasBeenAirborne && this.startedOnRunway && !this.checklistPanel && Math.abs(e) < RWY_CALL_HALF_W) {
+      say('takeoff', 'Tower, runway three six, wind checks, cleared for takeoff')
+    }
+    if (!s.onGround && s.gearDown && n < -1500 && n > -12000 && Math.abs(e) < 600 && height < 600 && s.velocityNED[0] > 0) {
+      say('final', this.runwayBusy()
+        ? 'Tower, runway three six is occupied. Go around'
+        : 'Tower, runway three six, cleared to land')
+    }
+    if (s.onGround && this.hasBeenAirborne && s.iasKts < 40 && Math.abs(e) < RWY_CALL_HALF_W) {
+      say('rollout', 'Ground, welcome back. Exit right and taxi to the apron')
     }
   }
 
@@ -1020,9 +1234,16 @@ export class FlightSession {
       flaresUsed: (spec.cmdsFlareCount ?? 120) - this.player.cmds.flareCount,
       chaffUsed: (spec.cmdsChaffCount ?? 120) - this.player.cmds.chaffCount,
     })
-    const landing =
+    const goArounds = this.landingRecord.goArounds
+    const touchdown = this.landingRecord.last
+    const landing: Touchdown | undefined =
       s.onGround && s.lastTouchdownSinkMS !== null
-        ? { sinkMS: s.lastTouchdownSinkMS, gearIntact: !s.gearCollapsed }
+        ? touchdown
+          ? { ...touchdown, goArounds }
+          : {
+              offsetM: s.positionNED[1], thresholdM: s.positionNED[0] + RUNWAY_HALF_LEN_M, bounces: 0, goArounds,
+              sinkMS: s.lastTouchdownSinkMS, gearIntact: !s.gearCollapsed,
+            }
         : undefined
 
     this.onComplete({
@@ -1041,6 +1262,8 @@ export class FlightSession {
       objectiveLabels: tracker?.getObjectiveLabels(completedIds) ?? [],
       stats,
       landing,
+      goArounds,
+      replay: this.replay.snapshot(),
       canContinue,
     })
 
@@ -1118,17 +1341,23 @@ export class FlightSession {
     })
     this.multiplayer.flushStateSend(dt)
 
-    const snapshots = this.multiplayer.getRemoteSnapshots()
+    this.syncRemotePlayers(this.multiplayer)
+    this.syncSessionEvents(dt)
+  }
+
+  private syncRemotePlayers(client: MultiplayerClient): void {
+    const snapshots = client.getRemoteSnapshots()
 
     // Swap-buffer pattern: reuse two pre-allocated Sets instead of allocating one per tick.
     const prev = this.trackedRemoteIds
     const seen = this._remoteIdSwap
     seen.clear()
     for (const snap of snapshots) {
-      seen.add(snap.playerId)
+      // A lobby member has a roster entry but no aircraft.
       if (!snap.state) continue
       const remoteSpec = getAircraftById(snap.profile.aircraftId)
       if (!remoteSpec) continue
+      seen.add(snap.playerId)
       this.entityManager.upsertRemotePlayer(
         snap.playerId,
         remoteSpec,
@@ -1142,7 +1371,10 @@ export class FlightSession {
     }
     this._remoteIdSwap       = prev   // reclaim for next tick
     this.trackedRemoteIds    = seen
+  }
 
+  private syncSessionEvents(dt: number): void {
+    if (!this.multiplayer) return
     if (this.isSessionHost()) this.publishAI(dt)
     else this.receiveAI()
 
@@ -1499,6 +1731,17 @@ export class FlightSession {
     this.matchEndScreen?.dispose()
     this.matchEndScreen = null
     cancelAnimationFrame(this.rafId)
+    this.stopAwayTimer()
+    this.audioManager.onCaption = undefined
+    this.checklistPanel?.dispose()
+    this.checklistPanel = null
+    this.airfieldLife.dispose()
+    document.removeEventListener('visibilitychange', this.onVisibility)
+    if (this.multiplayerConfig.mode !== 'single') {
+      window.removeEventListener('blur', this.onVisibility)
+      window.removeEventListener('focus', this.onVisibility)
+      window.fsim?.multiplayer.setFlightActive?.(false)
+    }
     if (this.completionTimer !== null) {
       clearTimeout(this.completionTimer)
       this.completionTimer = null

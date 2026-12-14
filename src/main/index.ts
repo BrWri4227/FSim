@@ -7,7 +7,7 @@ import { getPrimaryLanIp as _getPrimaryLanIp } from './lanIp'
 import { pathToFileURL } from 'url'
 import { createGameServer, type GameServer } from '../server/GameServer'
 import { initUpdater } from './updater'
-import { MAX_SESSION_PORT, MIN_SESSION_PORT } from '../shared/network/MultiplayerTypes'
+import { isValidSessionPort, MIN_SESSION_PORT, sessionPortError } from '../shared/network/MultiplayerTypes'
 
 let lanServer: GameServer | null = null
 let lanServerPort = 0
@@ -128,6 +128,20 @@ function createWindow(): void {
 
   win.setMenuBarVisibility(false)
 
+  // Keep the multiplayer clock and heartbeat running when Chromium stops
+  // painting. Restore normal power saving as soon as the flight ends.
+  win.webContents.ipc.on('mp:flight-active', (event, active: unknown) => {
+    const contents = win.webContents
+    if (event.senderFrame !== contents.mainFrame || typeof active !== 'boolean') return
+    const expected = process.env['ELECTRON_RENDERER_URL'] ??
+      pathToFileURL(join(__dirname, '../renderer/index.html')).href
+    if (contents.getURL() !== new URL(expected).href) return
+    contents.setBackgroundThrottling(!active)
+  })
+  win.webContents.on('did-start-navigation', details => {
+    if (details.isMainFrame && !details.isSameDocument) win.webContents.setBackgroundThrottling(true)
+  })
+
   // The menu bar is hidden, so Electron's default fullscreen accelerator is gone.
   // Scoped to this window's input rather than a global shortcut, which would take
   // F11 away from every other application while FSim runs.
@@ -183,13 +197,8 @@ function getAudioBaseUrls(): string[] {
 
 app.whenReady().then(() => {
   ipcMain.handle('mp:start-host', async (_e, port: unknown) => {
-    const p = Number(port)
-    if (!Number.isInteger(p) || p < MIN_SESSION_PORT || p > MAX_SESSION_PORT) {
-      throw new Error(
-        `Invalid port: ${String(port)} (expected ${MIN_SESSION_PORT}-${MAX_SESSION_PORT})`
-      )
-    }
-    return startLanHost(p)
+    if (!isValidSessionPort(port)) throw new Error(sessionPortError(Number(port)))
+    return startLanHost(port)
   })
   ipcMain.handle('mp:stop-host', async () => {
     await stopLanHost()

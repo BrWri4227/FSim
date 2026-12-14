@@ -1,14 +1,15 @@
+import { pilotText } from './pilotText'
 import type { AircraftSpec } from '../types/aircraft'
 import type { ScenarioDescriptor } from '../types/mission'
 import type { MultiplayerConfig, Team } from '../network/MultiplayerTypes'
 import type { LanSession } from '../types/globals'
 import {
   DEFAULT_TEAM,
-  MAX_SESSION_PORT,
-  MIN_SESSION_PORT,
+  sessionPortError,
   TEAMS,
   isValidSessionPort,
 } from '../network/MultiplayerTypes'
+import { resolveSessionUrl, sessionAddressLabel } from '../network/sessionAddress'
 import { JoinRejectedError, MultiplayerClient } from '../network/MultiplayerClient'
 import { describeProbe, probeServer, type ProbeResult } from '../network/probeServer'
 import { AIRCRAFT_ROSTER, getAircraftById } from '../data/aircraft/catalog'
@@ -77,6 +78,7 @@ export class MultiplayerLobbyScreen {
   private port: number
   /** Set while the port field holds something unusable; shown under the row. */
   private portError = ''
+  private portDraft = ''
   private savedServers: SavedServer[]
   /**
    * Password for the session being joined. Held only for this screen's lifetime
@@ -164,10 +166,10 @@ export class MultiplayerLobbyScreen {
     }
 
     if (restore?.client.isConnected()) {
-      this.adoptClient(restore.client, restore.config.mode === 'join' ? 'join' : 'host')
       this.port = restore.config.port
       if (restore.config.mode === 'join') this.joinHost = restore.config.host
       else this.hostLanIp = restore.config.host
+      this.adoptClient(restore.client, restore.config.mode === 'join' ? 'join' : 'host')
       restore.client.returnToLobby()
     }
 
@@ -194,6 +196,7 @@ export class MultiplayerLobbyScreen {
 
   private adoptClient(client: MultiplayerClient, mode: 'host' | 'join'): void {
     this.client = client
+    this.team = client.getProfile().team ?? DEFAULT_TEAM
     this.connected = true
     this.mode = mode
     this.unsubscribeRoster = client.onRosterChanged(() => this.render())
@@ -211,10 +214,23 @@ export class MultiplayerLobbyScreen {
     this.statusTone = 'ok'
     this.statusMessage = mode === 'host'
       ? `Hosting at ${this.hostLanIp}:${this.port} — the session runs on this PC, so closing FSim ends it for everyone`
-      : `Joined ${this.joinHost}:${this.port}`
+      : `Joined ${sessionAddressLabel(this.joinHost, this.port)}`
+  }
+
+  private validAddress(hosting = false): boolean {
+    try {
+      if (this.portError) throw new Error(this.portError)
+      if (!hosting) resolveSessionUrl(this.joinHost, this.port)
+      return true
+    } catch (err) {
+      this.errorMessage = err instanceof Error ? err.message : 'Invalid address.'
+      this.render()
+      return false
+    }
   }
 
   private async connect(mode: 'host' | 'join'): Promise<void> {
+    if (!this.validAddress(mode === 'host')) return
     this.mode = mode
     this.errorMessage = ''
     this.statusTone = 'warn'
@@ -253,6 +269,7 @@ export class MultiplayerLobbyScreen {
           port: this.port,
         },
         this.password.length > 0 ? this.password : undefined,
+        true, // Let the relay balance fresh team joins.
       )
       this.adoptClient(client, mode)
       this.passwordNeeded = false
@@ -297,7 +314,7 @@ export class MultiplayerLobbyScreen {
    * when they press the button — nothing here scans or discovers.
    */
   private async testAddress(): Promise<void> {
-    if (this.probing) return
+    if (this.probing || !this.validAddress()) return
     this.probing = true
     this.probeLine = 'Checking…'
     this.render()
@@ -320,7 +337,7 @@ export class MultiplayerLobbyScreen {
     const results = await Promise.all(entries.map(e => probeServer(e.host, e.port)))
     for (const [i, entry] of entries.entries()) {
       const result = results[i]
-      if (result) this.savedProbes.set(`${entry.host}:${entry.port}`, result)
+      if (result) this.savedProbes.set(sessionAddressLabel(entry.host, entry.port), result)
     }
 
     this.probing = false
@@ -329,7 +346,7 @@ export class MultiplayerLobbyScreen {
 
   /** Short status for a saved row: players and ping, or why it did not answer. */
   private savedRowStatus(entry: SavedServer): { text: string; color: string } {
-    const result = this.savedProbes.get(`${entry.host}:${entry.port}`)
+    const result = this.savedProbes.get(sessionAddressLabel(entry.host, entry.port))
     if (!result) return { text: '', color: '#446644' }
     if (!result.ok) return { text: 'no answer', color: '#886666' }
     const { info, rttMs } = result
@@ -350,9 +367,10 @@ export class MultiplayerLobbyScreen {
 
   private saveCurrentAddress(): void {
     const host = this.joinHost.trim()
-    if (host === '' || !isValidSessionPort(this.port)) return
+    if (!this.validAddress()) return
+    const key = resolveSessionUrl(host, this.port)
     // The same address twice is a no-op rather than a duplicate row.
-    if (this.savedServers.some(e => e.host === host && e.port === this.port)) return
+    if (this.savedServers.some(e => resolveSessionUrl(e.host, e.port) === key)) return
     if (this.savedServers.length >= MAX_SAVED_SERVERS) return
     this.savedServers = [...this.savedServers, { label: '', host, port: this.port }]
     this.persistSavedServers()
@@ -466,8 +484,8 @@ export class MultiplayerLobbyScreen {
 
       const pick = document.createElement('button')
       pick.textContent = entry.label
-        ? `${entry.label} — ${entry.host}:${entry.port}`
-        : `${entry.host}:${entry.port}`
+        ? `${entry.label} — ${sessionAddressLabel(entry.host, entry.port)}`
+        : sessionAddressLabel(entry.host, entry.port)
       pick.disabled = this.connected
       pick.style.cssText =
         'flex:1;text-align:left;padding:3px 6px;font:10px monospace;background:#0a150a;' +
@@ -521,6 +539,13 @@ export class MultiplayerLobbyScreen {
 
     this.contentEl.appendChild(this.connectionPanel())
     if (this.connected && this.client) {
+      const notice = this.client.getNotice()
+      if (notice) {
+        const message = document.createElement('div')
+        message.style.color = '#ffcc77'
+        message.textContent = notice
+        this.contentEl.append(message)
+      }
       this.contentEl.appendChild(this.rosterPanel(this.client))
       this.contentEl.appendChild(this.pilotPanel(this.client))
       this.contentEl.appendChild(this.rulesPanel(this.client))
@@ -570,21 +595,18 @@ export class MultiplayerLobbyScreen {
     portInput.type = 'number'
     portInput.min = '1024'
     portInput.max = '65535'
-    portInput.value = String(this.port)
+    portInput.value = this.portError ? this.portDraft : String(this.port)
     portInput.disabled = this.connected
     portInput.style.cssText =
       'width:90px;background:#0a150a;color:#00ff88;border:1px solid #226644;font:11px monospace;padding:4px'
     portInput.oninput = () => {
-      const parsed = Math.floor(Number(portInput.value))
+      this.portDraft = portInput.value
+      const parsed = Number(portInput.value)
       if (isValidSessionPort(parsed)) {
         this.port = parsed
         this.portError = ''
       } else {
-        // Say why, instead of silently reverting to the last good value and
-        // leaving the player staring at a number the game will not use.
-        this.portError =
-          `Port must be a whole number from ${MIN_SESSION_PORT} to ${MAX_SESSION_PORT}. ` +
-          `Still using ${this.port}.`
+        this.portError = sessionPortError(parsed)
       }
       portErrorEl.textContent = this.portError
     }
@@ -660,9 +682,11 @@ export class MultiplayerLobbyScreen {
     if (this.connected && this.mode === 'host' && this.hostEvents.length > 0) {
       const log = document.createElement('div')
       log.style.cssText = 'margin-top:8px;font-size:10px;color:#66886e;max-height:80px;overflow:auto'
-      log.innerHTML = this.hostEvents
-        .map(e => `<div>${new Date(e.timestamp).toLocaleTimeString()} — ${e.message}</div>`)
-        .join('')
+      for (const event of this.hostEvents) {
+        const entry = document.createElement('div')
+        entry.textContent = `${new Date(event.timestamp).toLocaleTimeString()} \u2014 ${event.message}`
+        log.appendChild(entry)
+      }
       box.appendChild(log)
     }
 
@@ -690,9 +714,10 @@ export class MultiplayerLobbyScreen {
         line.style.cssText =
           `font-size:11px;margin:3px 0;color:${row.isLocal ? '#00ff44' : '#cceecc'};` +
           'display:flex;justify-content:space-between;gap:8px'
-        line.innerHTML =
-          `<span>${row.name}${row.isHost ? ' ★' : ''} — ${row.aircraft}</span>` +
-          `<span style="color:${row.ready ? '#00ff44' : '#886644'}">${row.ready ? 'READY' : '…'}</span>`
+        line.append(
+          pilotText(`${row.name}${row.isHost ? ' \u2605' : ''} \u2014 ${row.aircraft}`),
+          pilotText(row.ready ? 'READY' : '\u2026', row.ready ? '#00ff44' : '#886644'),
+        )
         col.appendChild(line)
       }
       columns.appendChild(col)
@@ -979,6 +1004,11 @@ export class MultiplayerLobbyScreen {
     const box = this.panel('LAUNCH')
     const rows = this.rosterRows(client)
     const allReady = rows.every(r => r.ready)
+    const formation = this.selectedScenario(client).id === 'formation'
+    const needPair = formation && rows.length !== 2
+    const emptySide = client.getMatchConfig().mode === 'TDM' &&
+      this.selectedScenario(client).multiplayer === 'versus' &&
+      TEAMS.some(team => !rows.some(row => row.team === team))
     const isHost = client.isHost()
     const phase = client.getMatchState().phase
 
@@ -991,10 +1021,12 @@ export class MultiplayerLobbyScreen {
 
     if (isHost) {
       const startBtn = this.actionButton(
-        phase === 'LIVE' ? 'MATCH LIVE' : allReady ? 'START MATCH' : 'START ANYWAY',
+        phase === 'LIVE' ? 'MATCH LIVE' : needPair ? 'NEED TWO PILOTS' : emptySide ? 'NEED BOTH TEAMS' : allReady ? 'START MATCH' : 'START ANYWAY',
         () => { client.startMatch(); this.render() },
-        allReady && phase !== 'LIVE',
+        allReady && !emptySide && phase !== 'LIVE',
       )
+      startBtn.disabled = needPair || emptySide || phase === 'LIVE'
+      if (startBtn.disabled) startBtn.style.cursor = 'default'
       startBtn.style.marginLeft = '8px'
       box.appendChild(startBtn)
     }
@@ -1004,16 +1036,23 @@ export class MultiplayerLobbyScreen {
     status.textContent =
       phase === 'LIVE'
         ? 'Match is live — launch when you are ready to fly.'
-        : isHost
-          ? allReady ? 'Everyone is ready.' : 'Waiting for pilots to ready up.'
-          : 'Waiting for the host to start the match.'
+        : emptySide
+          ? 'Team matches need both sides. Switch sides, choose free-for-all or launch practice.'
+          : isHost
+            ? allReady ? 'Everyone is ready.' : 'Waiting for pilots to ready up.'
+            : 'Waiting for the host to start the match.'
     box.appendChild(status)
 
     const launch = document.createElement('button')
-    launch.textContent = 'LAUNCH MISSION'
+    launch.textContent = emptySide && phase !== 'LIVE' ? 'LAUNCH PRACTICE' : 'LAUNCH MISSION'
     launch.style.cssText =
       'padding:14px clamp(24px,6vw,48px);font:bold clamp(14px,2vw,16px) monospace;background:#0a2a0a;' +
       'color:#00ff88;border:2px solid #00ff88;cursor:pointer;letter-spacing:3px;margin-top:12px;display:block'
+    if (formation && phase !== 'LIVE') {
+      launch.disabled = true
+      launch.textContent = 'WAITING FOR RELAY START'
+      launch.style.opacity = '0.5'
+    }
     launch.onclick = () => {
       const scenario = this.selectedScenario(client)
       // Co-op: join the host's side, or the host's bandits ignore this pilot

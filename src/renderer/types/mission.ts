@@ -30,6 +30,7 @@ export interface MissionWaypoint {
   east: number
   /** Capture radius; default 3 km. */
   radiusM?: number
+  altitudeM?: number
   /** Short HUD label, e.g. "IP" or "CAP". */
   label: string
 }
@@ -150,7 +151,9 @@ export interface FlightResult {
   /** Per-sortie telemetry summary (combat + flight envelope). */
   stats?: SortieStatsResult
   /** Present when the sortie ended with the aircraft on the ground after a landing. */
-  landing?: { sinkMS: number; gearIntact: boolean }
+  landing?: import('../mission/Practice').Touchdown
+  goArounds?: number
+  replay?: import('../mission/Replay').ReplayFrame[]
   /**
    * The sortie ended because the *match* did, and the pilot has already seen the
    * end-of-match board. The sortie is still logged, but showing a personal

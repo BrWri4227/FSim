@@ -669,7 +669,52 @@ export const DOGFIGHT: ScenarioDescriptor = {
   multiplayer: 'versus',
 }
 
+export const LEARN: ScenarioDescriptor = chainedMission({
+  id: 'learn', name: 'Learn to Fly', multiplayer: 'none', wingmen: [],
+  description: 'Bank through two gates, hold altitude and return to runway 36.',
+  briefing: 'Start south of the field at 1,800 ft. Steer for the green waypoint diamonds, then slow down and land heading north. Esc opens the controls.',
+  playerSpawn: { positionNED: [-18500, 0, -550], velocityNED: [155, 0, 0] },
+  weather: 'CLEAR', timeOfDay: 'DAY', loseConditions: ['player_killed', 'player_ejected'],
+  phases: [
+    { id: 'bank', name: 'Bank right', message: 'Follow the first ring. Level your wings as it centers.',
+      objectives: [{ id: 'first', type: 'reach_waypoint', description: 'Pass gate one',
+        waypoint: { north: -13800, east: 700, radiusM: 420, altitudeM: 550, label: '01' } }] },
+    { id: 'level', name: 'Return left', message: 'Steer back to the second ring. Keep the altitude tape near 1,800 feet.',
+      objectives: [{ id: 'second', type: 'reach_waypoint', description: 'Pass gate two at 1800 ft',
+        waypoint: { north: -9200, east: 0, radiusM: 350, altitudeM: 550, label: '02' } }] },
+    { id: 'recover', name: 'Landing', message: 'Runway three six straight ahead. Lower gear and flaps, then slow to a stop.',
+      objectives: [{ id: 'stop', type: 'land', description: 'Land on runway 36 and slow down' }] },
+  ],
+})
+
+export const CROSSWIND: ScenarioDescriptor = {
+  ...TRAFFIC_PATTERN, id: 'crosswind', name: 'Crosswind Practice',
+  description: 'Repeat the same short final with adjustable gusts from the west.',
+  briefing: 'Runway 36, gear down and landing flaps set. Watch the windsock and correct drift. Set gust strength below before each attempt.',
+  playerSpawn: { positionNED: [-5400, 0, -218], velocityNED: [85, 0, 4.4] },
+  objectives: [{ id: 'land', description: 'Land on the centerline', type: 'land' }],
+}
+
+export const FRONT: ScenarioDescriptor = {
+  ...FREE_FLIGHT, id: 'front', name: 'Weather Crossing', multiplayer: 'none',
+  description: 'Fly north from clear skies into a moving cloud bank.',
+  briefing: 'Forecast: clear at base, scattered after 5 km, broken near 11 km. Visibility falls to 25 km as southwesterly wind strengthens.',
+  playerSpawn: { positionNED: [0, 0, -1800], velocityNED: [200, 0, 0] },
+  objectives: [{ id: 'front', description: 'Cross the weather front', type: 'reach_waypoint',
+    waypoint: { north: 16000, east: 0, radiusM: 2500, label: 'FRONT' } }],
+  winConditions: ['primary_objectives_complete'], weather: 'CLEAR',
+}
+
+export const RELAY: ScenarioDescriptor = {
+  ...FREE_FLIGHT, id: 'formation', name: 'Formation Relay', multiplayer: 'coop',
+  description: 'A two-pilot course through six gates. Host leads first.',
+  briefing: 'Two pilots. Keep 100-900 m apart. Both cross each ring, exchange lead after gate 3. Clear south, broken cloud and increasing wind north.',
+  playerSpawn: { positionNED: [-9000, 0, -1150], velocityNED: [170, 0, 0] },
+  weather: 'CLEAR', timeOfDay: 'DAY',
+}
+
 export const SCENARIO_CATALOG: ScenarioDescriptor[] = [
+  LEARN, CROSSWIND, FRONT, RELAY,
   TRAFFIC_PATTERN,
   RAMP_START,
   FREE_FLIGHT,

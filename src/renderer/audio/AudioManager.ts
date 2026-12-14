@@ -1,3 +1,4 @@
+import { preferences } from '../input/PilotPreferences'
 import type { ControlInputs } from '../types/aircraft'
 import { getMissileSpec } from '../data/weapons/catalog'
 import { AircraftAudio } from './AircraftAudio'
@@ -204,6 +205,13 @@ export class AudioManager {
 
   // ── Master gain (global volume) ─────────────────────────────────────────
   private masterGain: GainNode
+  private warningBus: GainNode
+  private radioBus: GainNode
+  onCaption?: (message: string, priority: number) => void
+  private channel(key: string): GainNode {
+    if (/^(engine_fire|engine_flameout|pull_up|altitude|flight_controls|bingo_fuel|fuel_low|rwr_)/.test(key)) return this.warningBus
+    return ['splash', 'flare', 'chaff'].includes(key) ? this.radioBus : this.masterGain
+  }
   private masterVolumeValue = 1.0
 
   constructor() {
@@ -223,7 +231,15 @@ export class AudioManager {
     this.masterGain.gain.value = 1.0
     this.masterGain.connect(limiter)
 
-    this.aircraftAudio = new AircraftAudio(this.ctx, this.masterGain)
+    const bus = (volume: number) => {
+      const node = this.ctx.createGain()
+      node.gain.value = volume / 100
+      node.connect(this.masterGain)
+      return node
+    }
+    this.warningBus = bus(preferences.warnings)
+    this.radioBus = bus(preferences.radio)
+    this.aircraftAudio = new AircraftAudio(this.ctx, bus(preferences.engine))
   }
 
   // ── Sound file loading ──────────────────────────────────────────────────
@@ -329,6 +345,9 @@ export class AudioManager {
 
   /** Play a one-shot sound buffer. Returns the source node so you can stop it. */
   private playOnce(key: string, gainOrOpts: number | OneShotOptions = 1.0): AudioBufferSourceNode | null {
+    if (this.channel(key) === this.warningBus && !key.startsWith('rwr_')) {
+      this.onCaption?.(key.replace(/_/g, ' ').toUpperCase(), /fire|pull_up|flameout/.test(key) ? 3 : 2)
+    }
     const buf = this.buffers.get(key)
     if (!buf) return null
     const o: OneShotOptions = typeof gainOrOpts === 'number' ? { gain: gainOrOpts } : gainOrOpts
@@ -353,7 +372,7 @@ export class AudioManager {
       tail.connect(p)
       tail = p
     }
-    tail.connect(this.masterGain)
+    tail.connect(this.channel(key))
     src.start(this.ctx.currentTime + Math.max(0, o.delaySec ?? 0))
     return src
   }
@@ -368,7 +387,7 @@ export class AudioManager {
     const g = this.ctx.createGain()
     g.gain.value = gainVal
     src.connect(g)
-    g.connect(this.masterGain)
+    g.connect(this.channel(key))
     src.start()
     return [src, g]
   }
@@ -682,11 +701,11 @@ export class AudioManager {
     if (totalFraction > bingo + 0.05) this.bingoFuelCalled = false
     if (fuelFraction > LOW_FUEL_FRACTION + 0.05) this.fuelLowCalled = false
     if (totalFraction <= bingo && !this.bingoFuelCalled) {
-      if (!this.playOnce('bingo_fuel', 0.9)) this.speak('Bingo fuel')
+      if (!this.playOnce('bingo_fuel', 0.9)) this.speak('Bingo fuel', true)
       this.bingoFuelCalled = true
     }
     if (fuelFraction <= LOW_FUEL_FRACTION && !this.fuelLowCalled) {
-      if (!this.playOnce('fuel_low', 0.9)) this.speak('Fuel low')
+      if (!this.playOnce('fuel_low', 0.9)) this.speak('Fuel low', true)
       this.fuelLowCalled = true
     }
 
@@ -694,13 +713,13 @@ export class AudioManager {
     const alphaStress = Math.abs(state.alphaDeg) > alphaLimit * 0.92
     const gStress = Math.abs(state.gCurrent) > player.spec.maxGPositive * 0.88
     if ((alphaStress || gStress) && nowSec - this.lastFlightControlsCalloutSec > CALLOUT_COOLDOWN_SEC) {
-      if (!this.playOnce('flight_controls', 0.65)) this.speak('Flight controls')
+      if (!this.playOnce('flight_controls', 0.65)) this.speak('Flight controls', true)
       this.lastFlightControlsCalloutSec = nowSec
     }
 
     const lowAltitude = state.altitudeM < 150 && state.vviMps < -8 && !state.onGround
     if (lowAltitude && nowSec - this.lastAltitudeCalloutSec > CALLOUT_COOLDOWN_SEC) {
-      if (!this.playOnce('altitude', 0.75)) this.speak('Altitude')
+      if (!this.playOnce('altitude', 0.75)) this.speak('Altitude', true)
       this.lastAltitudeCalloutSec = nowSec
     }
   }
@@ -937,6 +956,7 @@ export class AudioManager {
 
   setRWRMode(mode: 'TRACK' | 'LOCK' | 'INCOMING' | null): void {
     if (mode === this.activeRWRMode) return
+    if (mode) this.onCaption?.(mode, mode === 'INCOMING' ? 3 : 2)
     this.activeRWRMode = mode
     this.stopRadarTone()
     if (!mode) return
@@ -1029,7 +1049,7 @@ export class AudioManager {
     osc.frequency.value = freq
     g.gain.value = gain
     osc.connect(g)
-    g.connect(this.masterGain)
+    g.connect(this.warningBus)
     osc.start()
     if (duration > 0) {
       osc.stop(this.ctx.currentTime + duration)
@@ -1083,19 +1103,20 @@ export class AudioManager {
 
   // Speech synthesis is not routed through masterGain and cannot be attenuated
   // by it, so the volume has to be stamped onto each utterance instead.
-  private speak(text: string): void {
+  private speak(text: string, warning = false): void {
+    if (warning) this.onCaption?.(text.toUpperCase(), 3)
     if (this.masterVolumeValue <= 0) return
     const utt  = new SpeechSynthesisUtterance(text)
     utt.rate   = 1.2
     utt.pitch  = 0.9
-    utt.volume = this.masterVolumeValue
+    utt.volume = this.masterVolumeValue * (warning ? preferences.warnings : preferences.radio) / 100
     speechSynthesis.speak(utt)
   }
 
   /** A warning cuts off whatever is being said instead of queueing behind it. */
   private speakUrgent(text: string): void {
     speechSynthesis.cancel()
-    this.speak(text)
+    this.speak(text, true)
   }
 
   /** Public AWACS-style callout — slightly slower / lower pitch than the in-cockpit speak(). */
@@ -1104,7 +1125,7 @@ export class AudioManager {
     const utt  = new SpeechSynthesisUtterance(text)
     utt.rate   = opts.rate ?? 1.05
     utt.pitch  = opts.pitch ?? 1.05
-    utt.volume = this.masterVolumeValue
+    utt.volume = this.masterVolumeValue * preferences.radio / 100
     speechSynthesis.speak(utt)
   }
 }

@@ -1,3 +1,4 @@
+import { preferences } from '../input/PilotPreferences'
 import * as THREE from 'three'
 import type { PlayerAircraft } from '../entities/PlayerAircraft'
 import type { EntityManager } from '../entities/EntityManager'
@@ -104,6 +105,13 @@ export class HUD {
   /** Phase-change banner: title, radio line, and seconds left on screen. */
   private phaseBanner: { title: string; message: string; remainSec: number } | null = null
   private static readonly PHASE_BANNER_SEC = 7
+  /** Short text captions for audio warnings (roadmap 6). Highest priority first. */
+  private captions: Array<{ text: string; priority: number; remainSec: number }> = []
+  private static readonly CAPTION_SEC = 3
+  /** Stick position for the precision-input indicator (roadmap 3). */
+  private stick = { pitch: 0, roll: 0, fine: false }
+  /** Lines for practice activities: formation relay, crosswind, runway status. */
+  private practiceLines: string[] = []
   private scoreboardRows: ScoreboardRow[] = []
   private scoreboardHeld = false
   /** Team score while a match is LIVE; null in single-player or in the lobby. */
@@ -190,6 +198,30 @@ export class HUD {
 
   setMissionStatus(status: MissionHudStatus | null): void {
     this.missionStatus = status
+  }
+
+  /** Show a short caption for a warning that is also heard. Repeats refresh it. */
+  showCaption(text: string, priority: number): void {
+    const existing = this.captions.find(c => c.text === text)
+    if (existing) {
+      existing.remainSec = HUD.CAPTION_SEC
+      existing.priority = Math.max(existing.priority, priority)
+    } else {
+      this.captions.push({ text, priority, remainSec: HUD.CAPTION_SEC })
+    }
+    this.captions.sort((a, b) => b.priority - a.priority)
+    this.captions.length = Math.min(this.captions.length, 3)
+    this.forceRedraw = true
+  }
+
+  setStickIndicator(pitch: number, roll: number, fine: boolean): void {
+    this.stick.pitch = pitch
+    this.stick.roll = roll
+    this.stick.fine = fine
+  }
+
+  setPracticeLines(lines: string[]): void {
+    this.practiceLines = lines
   }
 
   /** Big centre-top banner when a chained mission moves to its next leg. */
@@ -296,6 +328,7 @@ export class HUD {
       this.killFlashRemainSec > 0 ||
       this.killFeed.length > 0 ||
       this.phaseBanner !== null ||
+      this.captions.length > 0 ||
       this.scoreboardHeld
     if (
       !this.forceRedraw &&
@@ -330,12 +363,16 @@ export class HUD {
       this.phaseBanner.remainSec -= dtSec
       if (this.phaseBanner.remainSec <= 0) this.phaseBanner = null
     }
+    if (this.captions.length > 0) {
+      for (const c of this.captions) c.remainSec -= dtSec
+      this.captions = this.captions.filter(c => c.remainSec > 0)
+    }
     if (this.killFeed.length > 0) {
       for (const entry of this.killFeed) entry.remainSec -= dtSec
       this.killFeed = this.killFeed.filter(e => e.remainSec > 0)
     }
 
-    ctx.clearRect(0, 0, c.width, c.height)
+    ctx.clearRect(0, 0, c.width / this.pixelScale, c.height / this.pixelScale)
     ctx.strokeStyle = '#00ff44'
     ctx.fillStyle   = '#00ff44'
     ctx.lineWidth   = 1.5
@@ -343,9 +380,10 @@ export class HUD {
     // Dark halo under every stroke and glyph: green and amber symbology
     // otherwise disappears against sunlit terrain and a bright sky.
     ctx.shadowColor = 'rgba(0, 0, 0, 0.85)'
-    ctx.shadowBlur  = 3
+    ctx.shadowBlur = preferences.outline ? 4 : 0
+    if (!preferences.outline) ctx.shadowColor = 'transparent'
 
-    const W = c.width, H = c.height
+    const W = c.width / this.pixelScale, H = c.height / this.pixelScale
     const cx = W / 2, cy = H / 2
     const uiScale = THREE.MathUtils.clamp(Math.min(W / 1920, H / 1080), 0.75, 1.35)
     const edgePadX = Math.round(THREE.MathUtils.clamp(W * 0.014, 10, 34))
@@ -393,6 +431,20 @@ export class HUD {
 
     if (!this.isExternal) {
       this.drawCockpitSafetyNet(ctx, cx, edgePadY, headingBandH, fuelFrac, selectedWeapon, gunRounds)
+      // Guidance a pilot needs without leaving the cockpit: where to fly next,
+      // the current leg, warning captions and practice cues.
+      if (this.missionStatus) {
+        this.drawMissionPanel(ctx, W - edgePadX, headingBandH + edgePadY + 4, uiScale)
+        if (camera && this.missionStatus.waypoint) {
+          this.drawWaypointMarker(ctx, camera, this.missionStatus.waypoint, W, H, uiScale)
+        }
+      }
+      if (this.phaseBanner) {
+        this.drawPhaseBanner(ctx, cx, edgePadY + headingBandH + Math.round(60 * uiScale), uiScale)
+      }
+      this.drawCaptions(ctx, cx, H * 0.56, uiScale)
+      this.drawStickIndicator(ctx, edgePadX, H * 0.55, uiScale)
+      this.drawPracticeLines(ctx, edgePadX, H * 0.22, uiScale)
       if (camera) {
         if (this.hmd.enabled) {
           this.hmd.draw({
@@ -684,6 +736,8 @@ export class HUD {
     if (this.phaseBanner) {
       this.drawPhaseBanner(ctx, cx, edgePadY + headingBandH + Math.round(60 * uiScale), uiScale)
     }
+    this.drawCaptions(ctx, cx, H - Math.round(110 * uiScale), uiScale)
+    this.drawPracticeLines(ctx, edgePadX, H * 0.22, uiScale)
 
     if (this.matchScores) {
       this.drawMatchScore(ctx, cx, edgePadY + headingBandH + Math.round(18 * uiScale), uiScale)
@@ -770,7 +824,7 @@ export class HUD {
 
     ctx.textAlign = 'right'
     ctx.fillStyle = this.localTeam === 'BLUE' ? '#9ccbff' : '#5f86b5'
-    ctx.fillText(`BLUE ${scores.BLUE}`, cx - gap, y + fontPx)
+    ctx.fillText(`\u25c6 BLUE ${scores.BLUE}`, cx - gap, y + fontPx)
 
     ctx.textAlign = 'center'
     ctx.fillStyle = '#66aa88'
@@ -778,7 +832,7 @@ export class HUD {
 
     ctx.textAlign = 'left'
     ctx.fillStyle = this.localTeam === 'RED' ? '#ffa0a0' : '#b56f6f'
-    ctx.fillText(`${scores.RED} RED`, cx + gap, y + fontPx)
+    ctx.fillText(`${scores.RED} RED \u25c7`, cx + gap, y + fontPx)
 
     if (this.matchScoreLimit > 0) {
       ctx.textAlign = 'center'
@@ -870,6 +924,66 @@ export class HUD {
     ctx.textBaseline = 'top'
     const nm = Math.hypot(wp.north - p[0], wp.east - p[1]) / 1852
     ctx.fillText(`${wp.label} ${nm.toFixed(1)}`, screen.x, screen.y + r + 3)
+    ctx.restore()
+  }
+
+  private drawCaptions(ctx: CanvasRenderingContext2D, cx: number, y: number, uiScale: number): void {
+    if (this.captions.length === 0) return
+    ctx.save()
+    ctx.textAlign = 'center'
+    ctx.textBaseline = 'bottom'
+    ctx.font = `bold ${Math.round(15 * uiScale)}px monospace`
+    let ly = y
+    for (const c of this.captions) {
+      const label = c.priority >= 3 ? `WARNING  ${c.text}` : c.priority === 2 ? `CAUTION  ${c.text}` : c.text
+      const w = ctx.measureText(label).width + 16 * uiScale
+      const h = Math.round(22 * uiScale)
+      ctx.globalAlpha = Math.min(1, c.remainSec / 0.5)
+      ctx.fillStyle = 'rgba(0,0,0,0.7)'
+      ctx.fillRect(cx - w / 2, ly - h, w, h)
+      ctx.fillStyle = c.priority >= 3 ? '#ff5544' : c.priority === 2 ? '#ffc040' : '#a8ffc8'
+      ctx.fillText(label, cx, ly - 3 * uiScale)
+      ly -= h + 4 * uiScale
+    }
+    ctx.restore()
+  }
+
+  /** Small box showing where the keyboard has put the stick. Amber while fine-adjusting. */
+  private drawStickIndicator(ctx: CanvasRenderingContext2D, x: number, y: number, uiScale: number): void {
+    if (this.isExternal) return
+    const size = Math.round(44 * uiScale)
+    const color = this.stick.fine ? '#ffc040' : '#00ff44'
+    ctx.save()
+    ctx.globalAlpha = 0.8
+    ctx.strokeStyle = color
+    ctx.lineWidth = 1
+    ctx.strokeRect(x, y, size, size)
+    ctx.beginPath()
+    ctx.moveTo(x + size / 2, y + 3)
+    ctx.lineTo(x + size / 2, y + size - 3)
+    ctx.moveTo(x + 3, y + size / 2)
+    ctx.lineTo(x + size - 3, y + size / 2)
+    ctx.globalAlpha = 0.3
+    ctx.stroke()
+    ctx.globalAlpha = 1
+    const px = x + size / 2 + this.stick.roll * (size / 2 - 4)
+    const py = y + size / 2 + this.stick.pitch * (size / 2 - 4)
+    ctx.fillStyle = color
+    ctx.fillRect(px - 3, py - 3, 6, 6)
+    ctx.font = `${Math.round(10 * uiScale)}px monospace`
+    ctx.textBaseline = 'top'
+    ctx.fillText(this.stick.fine ? 'STICK  FINE' : 'STICK', x, y + size + 3)
+    ctx.restore()
+  }
+
+  private drawPracticeLines(ctx: CanvasRenderingContext2D, x: number, y: number, uiScale: number): void {
+    if (this.practiceLines.length === 0) return
+    ctx.save()
+    ctx.textAlign = 'left'
+    ctx.textBaseline = 'top'
+    ctx.font = `bold ${Math.round(12 * uiScale)}px monospace`
+    ctx.fillStyle = '#ffe66d'
+    this.practiceLines.forEach((line, i) => ctx.fillText(line, x, y + i * Math.round(16 * uiScale)))
     ctx.restore()
   }
 
@@ -1976,9 +2090,17 @@ export class HUD {
     return { x, y }
   }
 
+  private pixelScale = 1
+
   resize(w: number, h: number): void {
-    this.canvas.width  = w
-    this.canvas.height = h
+    const scale = preferences.hud / 100
+    const ratio = Math.min(window.devicePixelRatio || 1, 2)
+    this.pixelScale = scale * ratio
+    this.canvas.width = Math.round(w * ratio)
+    this.canvas.height = Math.round(h * ratio)
+    this.canvas.style.width = w + 'px'
+    this.canvas.style.height = h + 'px'
+    this.ctx.setTransform(this.pixelScale, 0, 0, this.pixelScale, 0, 0)
     this.forceRedraw = true
   }
 

@@ -1,5 +1,6 @@
 import type { ControlInputs } from '../types/aircraft'
-import { DEFAULT_BINDINGS, DEFAULT_GAMEPAD_BINDINGS, type GamepadBindings } from './ControlMapping'
+import { preferences } from './PilotPreferences'
+import { DEFAULT_GAMEPAD_BINDINGS, type GamepadBindings } from './ControlMapping'
 import {
   GamepadManager,
   DEFAULT_GAMEPAD_AXES,
@@ -108,6 +109,7 @@ export class InputManager {
   /** Forget every held key, as if all were released. Throttle is kept. */
   releaseAllKeys(): void {
     this.keys.clear()
+    this.lastPad = null
     // A key lost to a focus change was not a tap: do not drop tanks for it.
     this.jettisonHeldSec = 0
     this.jettisonFired = false
@@ -125,7 +127,7 @@ export class InputManager {
 
   /** Test seam: feed a key event without a DOM. */
   handleKey(code: string, down: boolean): void {
-    if (down && code === DEFAULT_BINDINGS.jettison && !this.keys.has(code)) this.jettisonPressLatched = true
+    if (down && code === preferences.keys.jettison && !this.keys.has(code)) this.jettisonPressLatched = true
     if (down) this.keys.add(code)
     else this.keys.delete(code)
   }
@@ -175,13 +177,15 @@ export class InputManager {
     return p.down(index) || p.value(index) >= this.gpAxis.triggerThreshold
   }
 
+  get precisionHeld(): boolean { return this.keys.has(preferences.keys.precision) }
+
   getControls(dt: number): ControlInputs {
     const pad = this.lastPad
     let pitch = 0, roll = 0, yaw = 0
 
-    const kPitch = this.axis(DEFAULT_BINDINGS.pitchUp, DEFAULT_BINDINGS.pitchDown)
-    const kRoll  = this.axis(DEFAULT_BINDINGS.rollRight, DEFAULT_BINDINGS.rollLeft)
-    const kYaw   = this.axis(DEFAULT_BINDINGS.yawRight, DEFAULT_BINDINGS.yawLeft)
+    const kPitch = this.axis(preferences.keys.pitchUp, preferences.keys.pitchDown)
+    const kRoll  = this.axis(preferences.keys.rollRight, preferences.keys.rollLeft)
+    const kYaw   = this.axis(preferences.keys.yawRight, preferences.keys.yawLeft)
 
     if (pad) {
       // Left stick → roll / pitch, right stick → yaw / throttle.
@@ -203,41 +207,41 @@ export class InputManager {
       yaw   = kYaw
     }
 
-    if (this.keys.has(DEFAULT_BINDINGS.throttleUp))
+    if (this.keys.has(preferences.keys.throttleUp))
       this.throttle = clamp(this.throttle + 0.25 * dt, 0, 1)
-    if (this.keys.has(DEFAULT_BINDINGS.throttleDown) && this.throttle > 0)
+    if (this.keys.has(preferences.keys.throttleDown) && this.throttle > 0)
       this.throttle = clamp(this.throttle - 0.25 * dt, 0, 1)
 
     if (this.opts.invertPitch) pitch = -pitch
 
     const gb = this.gpBind
-    const fireGun      = this.keys.has(DEFAULT_BINDINGS.fireGun)      || this.padDown(gb.fireGun)
-    const fireMissile  = this.keys.has(DEFAULT_BINDINGS.fireMissile)  || this.padDown(gb.fireMissile)
-    const cycleMissile = this.keys.has(DEFAULT_BINDINGS.cycleMissile) || this.padDown(gb.cycleMissile)
-    const cyclePrev = this.keys.has(DEFAULT_BINDINGS.cyclePrevWeapon)
+    const fireGun      = this.keys.has(preferences.keys.fireGun)      || this.padDown(gb.fireGun)
+    const fireMissile  = this.keys.has(preferences.keys.fireMissile)  || this.padDown(gb.fireMissile)
+    const cycleMissile = this.keys.has(preferences.keys.cycleMissile) || this.padDown(gb.cycleMissile)
+    const cyclePrev = this.keys.has(preferences.keys.cyclePrevWeapon)
     // The pad has no free button to separate them, so its one countermeasure
     // button still dispenses both. The keyboard treats them as distinct
-    // decisions — see the note on DEFAULT_BINDINGS.chaff.
-    const bothCM = this.padDown(gb.countermeasures) || this.keys.has(DEFAULT_BINDINGS.countermeasuresBoth)
-    const flare = this.keys.has(DEFAULT_BINDINGS.flare) || bothCM
-    const chaff = this.keys.has(DEFAULT_BINDINGS.chaff) || bothCM
-    const gear        = this.keys.has(DEFAULT_BINDINGS.gear)            || this.padDown(gb.toggleGear)
-    const flaps       = this.keys.has(DEFAULT_BINDINGS.flaps)           || this.padDown(gb.cycleFlaps)
-    const radarAirGnd = this.keys.has(DEFAULT_BINDINGS.radarAirGround)  || this.padDown(gb.radarAirGround)
-    const radarSelect = this.keys.has(DEFAULT_BINDINGS.radarSelectNext) || this.padDown(gb.radarSelectNext)
-    const radarLock   = this.keys.has(DEFAULT_BINDINGS.radarLockTarget) || this.padDown(gb.radarLockTarget)
-    const radarUnlock = this.keys.has(DEFAULT_BINDINGS.radarUnlock)     || this.padDown(gb.radarUnlock)
-    const tgpToggle   = this.keys.has(DEFAULT_BINDINGS.tgpToggle)       || this.padDown(gb.tgpToggle)
-    const tgpLock     = this.keys.has(DEFAULT_BINDINGS.tgpLock)         || this.padDown(gb.tgpLock)
-    const tgpUnlock   = this.keys.has(DEFAULT_BINDINGS.tgpUnlock)
-    const speedBrake  = this.keys.has(DEFAULT_BINDINGS.speedBrake)      || this.padDown(gb.speedBrake)
-    const brakeHeld   = this.keys.has(DEFAULT_BINDINGS.brake)           || this.padDown(gb.wheelBrake)
-    const wmEngage = this.keys.has(DEFAULT_BINDINGS.wingmanEngage)
-    const wmCover  = this.keys.has(DEFAULT_BINDINGS.wingmanCover)
-    const wmRtb    = this.keys.has(DEFAULT_BINDINGS.wingmanRTB)
-    const wmRejoin = this.keys.has(DEFAULT_BINDINGS.wingmanRejoin)
-    const lookBack = this.keys.has(DEFAULT_BINDINGS.lookBack)
-    const padlock  = this.keys.has(DEFAULT_BINDINGS.padlock)
+    // decisions — see the note on preferences.keys.chaff.
+    const bothCM = this.padDown(gb.countermeasures) || this.keys.has(preferences.keys.countermeasuresBoth)
+    const flare = this.keys.has(preferences.keys.flare) || bothCM
+    const chaff = this.keys.has(preferences.keys.chaff) || bothCM
+    const gear        = this.keys.has(preferences.keys.gear)            || this.padDown(gb.toggleGear)
+    const flaps       = this.keys.has(preferences.keys.flaps)           || this.padDown(gb.cycleFlaps)
+    const radarAirGnd = this.keys.has(preferences.keys.radarAirGround)  || this.padDown(gb.radarAirGround)
+    const radarSelect = this.keys.has(preferences.keys.radarSelectNext) || this.padDown(gb.radarSelectNext)
+    const radarLock   = this.keys.has(preferences.keys.radarLockTarget) || this.padDown(gb.radarLockTarget)
+    const radarUnlock = this.keys.has(preferences.keys.radarUnlock)     || this.padDown(gb.radarUnlock)
+    const tgpToggle   = this.keys.has(preferences.keys.tgpToggle)       || this.padDown(gb.tgpToggle)
+    const tgpLock     = this.keys.has(preferences.keys.tgpLock)         || this.padDown(gb.tgpLock)
+    const tgpUnlock   = this.keys.has(preferences.keys.tgpUnlock)
+    const speedBrake  = this.keys.has(preferences.keys.speedBrake)      || this.padDown(gb.speedBrake)
+    const brakeHeld   = this.keys.has(preferences.keys.brake)           || this.padDown(gb.wheelBrake)
+    const wmEngage = this.keys.has(preferences.keys.wingmanEngage)
+    const wmCover  = this.keys.has(preferences.keys.wingmanCover)
+    const wmRtb    = this.keys.has(preferences.keys.wingmanRTB)
+    const wmRejoin = this.keys.has(preferences.keys.wingmanRejoin)
+    const lookBack = this.keys.has(preferences.keys.lookBack)
+    const padlock  = this.keys.has(preferences.keys.padlock)
 
     // Edge detection for one-shot actions
     const fireMissileEdge = fireMissile && !this.fireMissilePrev
@@ -277,16 +281,16 @@ export class InputManager {
     this.wmCoverPrev = wmCover
     this.wmRtbPrev = wmRtb
     this.wmRejoinPrev = wmRejoin
-    const cmdsProgram = this.keys.has(DEFAULT_BINDINGS.cmdsProgram)
-    const cmdsMode = this.keys.has(DEFAULT_BINDINGS.cmdsMode)
+    const cmdsProgram = this.keys.has(preferences.keys.cmdsProgram)
+    const cmdsMode = this.keys.has(preferences.keys.cmdsMode)
     const cmdsProgramEdge = cmdsProgram && !this.cmdsProgramPrev
     const cmdsModeEdge = cmdsMode && !this.cmdsModePrev
     this.cmdsProgramPrev = cmdsProgram
     this.cmdsModePrev = cmdsMode
-    const fuelDump = this.keys.has(DEFAULT_BINDINGS.fuelDump)
+    const fuelDump = this.keys.has(preferences.keys.fuelDump)
     const fuelDumpEdge = fuelDump && !this.fuelDumpPrev
     this.fuelDumpPrev = fuelDump
-    const gLimiter = this.keys.has(DEFAULT_BINDINGS.gLimiter)
+    const gLimiter = this.keys.has(preferences.keys.gLimiter)
     const gLimiterEdge = gLimiter && !this.gLimiterPrev
     this.gLimiterPrev = gLimiter
     // Jettison is guarded like the real switch: one stray tap must not throw
@@ -296,7 +300,7 @@ export class InputManager {
     // losing the missiles.
     let jettisonEdge = false
     let jettisonTanksEdge = false
-    if (this.keys.has(DEFAULT_BINDINGS.jettison)) {
+    if (this.keys.has(preferences.keys.jettison)) {
       this.jettisonHeldSec += dt
       if (!this.jettisonFired && this.jettisonHeldSec >= JETTISON_HOLD_SEC) {
         jettisonEdge = true
@@ -309,11 +313,11 @@ export class InputManager {
     }
     this.jettisonPressLatched = false
 
-    const apMaster = this.keys.has(DEFAULT_BINDINGS.apMaster)
-    const apHdg = this.keys.has(DEFAULT_BINDINGS.apHdg)
-    const apAlt = this.keys.has(DEFAULT_BINDINGS.apAlt)
-    const apVs = this.keys.has(DEFAULT_BINDINGS.apVs)
-    const apSpd = this.keys.has(DEFAULT_BINDINGS.apSpd)
+    const apMaster = this.keys.has(preferences.keys.apMaster)
+    const apHdg = this.keys.has(preferences.keys.apHdg)
+    const apAlt = this.keys.has(preferences.keys.apAlt)
+    const apVs = this.keys.has(preferences.keys.apVs)
+    const apSpd = this.keys.has(preferences.keys.apSpd)
     const apMasterEdge = apMaster && !this.apMasterPrev
     const apHdgEdge = apHdg && !this.apHdgPrev
     const apAltEdge = apAlt && !this.apAltPrev
@@ -325,10 +329,11 @@ export class InputManager {
     this.apVsPrev = apVs
     this.apSpdPrev = apSpd
 
+    const factor = this.precisionHeld ? 0.35 : 1
     return {
-      pitch,
-      roll,
-      yaw,
+      pitch: pitch * factor,
+      roll: roll * factor,
+      yaw: yaw * factor,
       throttle: this.throttle,
       fireGun,
       fireMissile: fireMissileEdge,
@@ -346,7 +351,7 @@ export class InputManager {
       radarSelectNext: radarSelectEdge,
       radarLockTarget: radarLockEdge,
       radarUnlock: radarUnlockEdge,
-      ejectRequested: this.keys.has(DEFAULT_BINDINGS.eject),
+      ejectRequested: this.keys.has(preferences.keys.eject),
       fuelDumpToggle: fuelDumpEdge,
       gLimiterToggle: gLimiterEdge,
       jettisonStores: jettisonEdge,
@@ -365,9 +370,9 @@ export class InputManager {
       apAlt: apAltEdge,
       apVs: apVsEdge,
       apSpd: apSpdEdge,
-      apHdgBug: this.bugAxis(DEFAULT_BINDINGS.apHdgRight, DEFAULT_BINDINGS.apHdgLeft, dt),
-      apAltBug: this.bugAxis(DEFAULT_BINDINGS.apAltUp, DEFAULT_BINDINGS.apAltDown, dt),
-      apSpdBug: this.bugAxis(DEFAULT_BINDINGS.apSpdUp, DEFAULT_BINDINGS.apSpdDown, dt),
+      apHdgBug: this.bugAxis(preferences.keys.apHdgRight, preferences.keys.apHdgLeft, dt),
+      apAltBug: this.bugAxis(preferences.keys.apAltUp, preferences.keys.apAltDown, dt),
+      apSpdBug: this.bugAxis(preferences.keys.apSpdUp, preferences.keys.apSpdDown, dt),
     }
   }
 

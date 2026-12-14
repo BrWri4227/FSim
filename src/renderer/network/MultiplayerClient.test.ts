@@ -1,3 +1,4 @@
+import { sessionAddressLabel } from './sessionAddress'
 import { describe, expect, it, vi } from 'vitest'
 import {
   MultiplayerClient,
@@ -63,6 +64,19 @@ function wireConnectedClient(
 }
 
 describe('MultiplayerClient state throttling', () => {
+  it('sends a full frame immediately after returning to flight', () => {
+    const { client, sent } = wireConnectedClient()
+    const state = makePlayerState({ stores: [] })
+    client.queueState(state)
+    client.flushStateSend(0.05)
+    client.refreshNextState()
+    client.queueState(state)
+    client.flushStateSend(0.001)
+    expect(sent).toHaveLength(2)
+    expect(sent[1]?.state?.stores).toEqual([])
+    expect(sent[1]?.state?.countermeasures).toEqual(state.countermeasures)
+  })
+
   it('does not send until the 20 Hz interval elapses', () => {
     const { client, sent } = wireConnectedClient(undefined, { primedRadarMode: 'OFF' })
     client.queueState(makePlayerState())
@@ -174,6 +188,23 @@ describe('MultiplayerClient state throttling', () => {
 })
 
 describe('resolveSessionUrl', () => {
+  it.each([6665, 6666, 6669, 10080])('rejects blocked port %i in every address form', port => {
+    expect(() => resolveSessionUrl('localhost', port)).toThrow(/blocked/)
+    expect(() => resolveSessionUrl(`localhost:${port}`, 45454)).toThrow(/blocked/)
+    expect(() => resolveSessionUrl(`wss://localhost:${port}/game`, 45454)).toThrow(/blocked/)
+  })
+
+  it('displays exactly the endpoint used for join and probe', () => {
+    expect(sessionAddressLabel('127.0.0.1:3710', 45454)).toBe('127.0.0.1:3710')
+    expect(sessionAddressLabel('wss://test.example/game', 45454)).toBe('wss://test.example/game')
+  })
+
+  it('keeps secure default ports and routed endpoints intact', () => {
+    expect(resolveSessionUrl('wss://example.org:443/fsim/', 45454)).toBe('wss://example.org/fsim/')
+    expect(resolveSessionUrl('[::1]', 45454)).toBe('ws://[::1]:45454')
+    expect(() => resolveSessionUrl('localhost', 1234.5)).toThrow(/whole number/)
+  })
+
   it('adds ws:// and the port to a bare host', () => {
     expect(resolveSessionUrl('192.168.1.25', 8080)).toBe('ws://192.168.1.25:8080')
   })
