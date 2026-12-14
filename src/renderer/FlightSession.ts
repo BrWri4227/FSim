@@ -1434,7 +1434,7 @@ export class FlightSession {
     this.player.hms.state.enabled = cockpitView
 
     // Sync mesh transforms
-    this.player.updateMesh()
+    this.player.updateMesh(this.frameDt)
     this.entityManager.updateMeshes(playerState.positionNED, this.frameDt)
 
     // In-cockpit 3D HUD / MFD pages
