@@ -21,17 +21,24 @@ describe('over-G model', () => {
     expect(hold(spec.maxGPositive * 1.04, 30).zones.WING_LEFT).toBe(0)
   })
 
-  it('charges more the further over placard, quadratically', () => {
+  it('charges steeply more the further over placard', () => {
     const half = overGDamageRate(spec.maxGPositive * (1 + (OVERRIDE_G_FACTOR - 1) / 2), spec)
     const full = overGDamageRate(spec.maxGPositive * OVERRIDE_G_FACTOR, spec)
     expect(full).toBeGreaterThan(half * 3)
   })
 
-  it('a 4 s hold at the override ceiling dents the wings without breaking them', () => {
+  it('a 4 s hold at ×1.33 dents the wings without breaking them', () => {
     const dmg = hold(spec.maxGPositive * OVERRIDE_G_FACTOR, 4)
     expect(dmg.zones.WING_LEFT).toBeGreaterThan(0.1)
     expect(dmg.zones.WING_LEFT).toBeLessThan(0.3)
     expect(dmg.zones.FUSELAGE).toBeLessThan(dmg.zones.WING_LEFT)
+    expect(dmg.structuralFailure).toBe(false)
+  })
+
+  it('a 3 s full-deflection hold (~×1.8) badly damages the wings but leaves the jet flying', () => {
+    const dmg = hold(spec.maxGPositive * 1.8, 3)
+    expect(dmg.zones.WING_LEFT).toBeGreaterThan(0.3)
+    expect(dmg.zones.WING_LEFT).toBeLessThan(0.7)
     expect(dmg.structuralFailure).toBe(false)
   })
 
@@ -45,11 +52,12 @@ describe('over-G model', () => {
     for (let t = 0; t < 2; t += 1 / 60) applyOverG(dmg, spec.maxGPositive, spec, mem, 1 / 60)
     for (let i = 0; i < 3; i++) applyOverG(dmg, spec.maxGPositive * 2, spec, mem, 1 / 60)
     expect(dmg.structuralFailure).toBe(false)
-    expect(hold(spec.maxGPositive * 1.6, 1.5).structuralFailure).toBe(true)
+    expect(hold(spec.maxGPositive * 1.8, 3).structuralFailure).toBe(false)
+    expect(hold(spec.maxGPositive * 2.2, 1.5).structuralFailure).toBe(true)
   })
 
   it('invincible absorbs it', () => {
-    const dmg = hold(spec.maxGPositive * 1.6, 3, true)
+    const dmg = hold(spec.maxGPositive * 2.2, 3, true)
     expect(dmg.zones.WING_LEFT).toBe(0)
     expect(dmg.structuralFailure).toBe(false)
   })
@@ -57,9 +65,10 @@ describe('over-G model', () => {
   it('the override feeds in over a held pull', () => {
     expect(heldPullOverrideFraction(0.2)).toBe(0)
     expect(heldPullOverrideFraction(1)).toBeGreaterThan(0)
-    expect(heldPullOverrideFraction(1)).toBeLessThan(1)
+    expect(heldPullOverrideFraction(1)).toBeLessThan(0.25)
     expect(heldPullOverrideFraction(5)).toBe(1)
     expect(overrideGLimits(spec, 0).pos).toBe(spec.maxGPositive)
-    expect(overrideGLimits(spec, 1).pos).toBeCloseTo(spec.maxGPositive * OVERRIDE_G_FACTOR)
+    expect(overrideGLimits(spec, 0.5).pos).toBeCloseTo(spec.maxGPositive * 1.5)
+    expect(overrideGLimits(spec, 1).pos).toBe(Infinity)
   })
 })
