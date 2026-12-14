@@ -3,6 +3,7 @@ import type { GroundTargetSpec, GroundTargetState } from '../types/groundTarget'
 import { nedToThree } from '../utils/MathUtils'
 import { SPAWN_FIRE_DELAY_SEC } from '../mission/spawnRules'
 import { getTerrainHeightAtNED } from '../scene/TerrainHeight'
+import { buildGroundTargetModel } from '../scene/GroundTargetModels'
 
 let _gtCounter = 0
 
@@ -53,65 +54,10 @@ export class GroundTarget {
   }
 
   private buildMesh(): THREE.Group {
-    const group = new THREE.Group()
-    const { lengthM, widthM, heightM } = this.spec.meshSize
-    const baseGeo = new THREE.BoxGeometry(lengthM, heightM, widthM)
-    const mat = new THREE.MeshStandardMaterial({ color: this.spec.meshColor, metalness: 0.15, roughness: 0.88 })
-    const body = new THREE.Mesh(baseGeo, mat)
-    body.position.y = heightM / 2
-    body.castShadow = true
-    body.receiveShadow = true
-    group.add(body)
-
-    // Category-specific protrusions for visual recognition
-    if (this.spec.category === 'SAM_SITE') {
-      // Vertical launch tubes pointing up
-      const tubeGeo = new THREE.CylinderGeometry(0.4, 0.4, 5, 8)
-      const tubeMat = new THREE.MeshStandardMaterial({ color: 0x202020, metalness: 0.7, roughness: 0.4 })
-      for (let i = 0; i < 4; i++) {
-        const t = new THREE.Mesh(tubeGeo, tubeMat)
-        const dx = ((i % 2) - 0.5) * 1.6
-        const dz = (Math.floor(i / 2) - 0.5) * 1.6
-        t.position.set(dx, heightM + 2.5, dz)
-        group.add(t)
-      }
-      // Radar dish on top — kept in a pivot group for rotation
-      const dishPivot = new THREE.Group()
-      dishPivot.position.set(0, heightM + 1.5, 0)
-      const dishGeo = new THREE.SphereGeometry(1.2, 12, 6, 0, Math.PI * 2, 0, Math.PI / 2)
-      const dish = new THREE.Mesh(dishGeo, new THREE.MeshStandardMaterial({ color: 0x808080, metalness: 0.6, roughness: 0.4 }))
-      dish.rotation.x = -Math.PI / 6
-      dishPivot.add(dish)
-      // Radar mast
-      const mast = new THREE.Mesh(new THREE.CylinderGeometry(0.15, 0.15, 1.5, 8),
-        new THREE.MeshStandardMaterial({ color: 0x444444, metalness: 0.7, roughness: 0.3 }))
-      mast.position.y = -0.75
-      dishPivot.add(mast)
-      group.add(dishPivot)
-      this.radarDish = dishPivot
-    } else if (this.spec.category === 'ARMOR') {
-      // Tank turret + barrel — in a pivot group for azimuth tracking
-      const turretPivot = new THREE.Group()
-      turretPivot.position.y = heightM + 0.4
-      const turretGeo = new THREE.CylinderGeometry(1.2, 1.4, 0.8, 12)
-      const turret = new THREE.Mesh(turretGeo, mat)
-      turretPivot.add(turret)
-      const barrelGeo = new THREE.CylinderGeometry(0.12, 0.12, 4, 8)
-      barrelGeo.rotateZ(Math.PI / 2)
-      const barrel = new THREE.Mesh(barrelGeo, new THREE.MeshStandardMaterial({ color: 0x1a1a1a, metalness: 0.8, roughness: 0.3 }))
-      barrel.position.set(2, 0, 0)
-      turretPivot.add(barrel)
-      group.add(turretPivot)
-      this.turret = turretPivot
-    } else if (this.spec.category === 'SHIP') {
-      // Superstructure block
-      const ssGeo = new THREE.BoxGeometry(lengthM * 0.3, heightM * 0.6, widthM * 0.7)
-      const ss = new THREE.Mesh(ssGeo, new THREE.MeshPhongMaterial({ color: 0x556070 }))
-      ss.position.set(-lengthM * 0.15, heightM + heightM * 0.3, 0)
-      group.add(ss)
-    }
-
-    return group
+    const model = buildGroundTargetModel(this.spec)
+    this.radarDish = model.radarPivot
+    this.turret = model.turretPivot
+    return model.group
   }
 
   applyDamage(amount: number): void {
@@ -141,14 +87,13 @@ export class GroundTarget {
     // Point tank turret roughly toward target
     if (this.turret && targetNED) {
       const myPos = this.state.positionNED
-      const dx = targetNED[1] - myPos[1]  // east delta
-      const dy = targetNED[0] - myPos[0]  // north delta
-      // Desired world-space azimuth (Three.js Y-axis rotation).
-      // mesh heading is -headingDeg, so we need to account for the parent rotation.
-      const worldAz  = Math.atan2(dx, dy)
-      const parentAz = -this.state.headingDeg * (Math.PI / 180)
-      const localAz  = worldAz - parentAz
-      // Smooth track
+      const dEast = targetNED[1] - myPos[1]
+      const dNorth = targetNED[0] - myPos[0]
+      // Compass bearing to the target, then relative to the hull. The barrel
+      // points down local -Z and a positive Y rotation turns it left, so the
+      // turret's rotation is the negative of the relative bearing.
+      const bearing = Math.atan2(dEast, dNorth)
+      const localAz = -(bearing - this.state.headingDeg * (Math.PI / 180))
       const diff = ((localAz - this.turret.rotation.y + Math.PI * 3) % (Math.PI * 2)) - Math.PI
       this.turret.rotation.y += Math.sign(diff) * Math.min(Math.abs(diff), 0.8 * dt)
     }
