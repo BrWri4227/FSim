@@ -81,6 +81,41 @@ export class TargetingPod {
     return best
   }
 
+  /** Lock a specific live ground target by id (used to slave the pod to the radar). */
+  lockEntity(entityId: string, groundTargets: GroundTarget[]): boolean {
+    if (!this.state.active) return false
+    const gt = groundTargets.find(g => g.entityId === entityId && !g.state.destroyed)
+    if (!gt) return false
+    this.state.lockedEntityId = gt.entityId
+    this.state.designatedNED = [...gt.state.positionNED] as Vec3
+    this.state.tracking = true
+    return true
+  }
+
+  /**
+   * Step the lock to the next live ground target, nearest first, wrapping round.
+   * With no current lock this takes the nearest. Returns the new target, if any.
+   */
+  cycleTarget(ownPositionNED: Vec3, groundTargets: GroundTarget[]): GroundTarget | null {
+    if (!this.state.active) return null
+    const live = groundTargets
+      .filter(g => !g.state.destroyed)
+      .map(g => ({
+        g,
+        d: Math.hypot(
+          g.state.positionNED[0] - ownPositionNED[0],
+          g.state.positionNED[1] - ownPositionNED[1],
+          g.state.positionNED[2] - ownPositionNED[2],
+        ),
+      }))
+      .sort((a, b) => a.d - b.d)
+    if (live.length === 0) return null
+    const idx = live.findIndex(e => e.g.entityId === this.state.lockedEntityId)
+    const next = live[(idx + 1) % live.length]!.g
+    this.lockEntity(next.entityId, groundTargets)
+    return next
+  }
+
   unlock(): void {
     this.state.lockedEntityId = null
     this.state.designatedNED = null

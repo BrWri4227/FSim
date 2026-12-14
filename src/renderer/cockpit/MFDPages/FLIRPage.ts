@@ -1,5 +1,6 @@
 import type { TargetingPodState } from '../../avionics/TargetingPod'
 import type { GroundTarget } from '../../entities/GroundTarget'
+import { quatRotateVec } from '../../utils/MathUtils'
 
 /**
  * Stylized FLIR / TGP page. Renders a greyscale "camera" view based on the pod's
@@ -14,7 +15,11 @@ export function drawFLIRPage(
   pod: TargetingPodState,
   ownPositionNED: [number, number, number],
   groundTargets: GroundTarget[],
+  ownAttitudeQuat: [number, number, number, number],
 ): void {
+  // The gimbal angles are body-relative, so targets must be put in the body frame
+  // too; using raw NED offsets made the view swim whenever the jet moved.
+  const conjQ: [number, number, number, number] = [ownAttitudeQuat[0], -ownAttitudeQuat[1], -ownAttitudeQuat[2], -ownAttitudeQuat[3]]
   // Background
   ctx.fillStyle = '#0a0a0a'
   ctx.fillRect(0, 0, w, h)
@@ -54,8 +59,9 @@ export function drawFLIRPage(
     const range = Math.hypot(dx, dy, dz)
     if (range < 1 || range > 30000) continue
     // Map relative az/el to screen — pod boresight is at center
-    const tgtAz = Math.atan2(dy, dx) * 180 / Math.PI
-    const tgtEl = Math.atan2(dz, Math.hypot(dx, dy)) * 180 / Math.PI
+    const body = quatRotateVec(conjQ, [dx, dy, dz])
+    const tgtAz = Math.atan2(body[1], body[0]) * 180 / Math.PI
+    const tgtEl = Math.atan2(body[2], Math.hypot(body[0], body[1])) * 180 / Math.PI
     const dAz = wrapDeg(tgtAz - pod.gimbalAzDeg)
     const dEl = tgtEl - pod.gimbalElDeg
     if (Math.abs(dAz) > 30 || Math.abs(dEl) > 25) continue

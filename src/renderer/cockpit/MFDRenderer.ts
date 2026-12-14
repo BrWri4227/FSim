@@ -88,7 +88,7 @@ export class MFDRenderer {
         drawDataLinkPage(this.ctx, w, h, dataLink, state.positionNED)
         break
       case 'FLIR':
-        if (pod) drawFLIRPage(this.ctx, w, h, pod, state.positionNED, groundTargets)
+        if (pod) drawFLIRPage(this.ctx, w, h, pod, state.positionNED, groundTargets, state.attitudeQuat)
         else {
           this.ctx.fillStyle = '#0a0a0a'
           this.ctx.fillRect(0, 0, w, h)

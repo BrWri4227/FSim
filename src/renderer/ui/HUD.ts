@@ -504,7 +504,7 @@ export class HUD {
       ctx.beginPath()
       ctx.rect(0, 0, flirSize, flirSize)
       ctx.clip()
-      drawFLIRPage(ctx, flirSize, flirSize, player.targetingPod.state, state.positionNED, this.entityManager.getGroundTargets())
+      drawFLIRPage(ctx, flirSize, flirSize, player.targetingPod.state, state.positionNED, this.entityManager.getGroundTargets(), state.attitudeQuat)
       ctx.restore()
     }
 

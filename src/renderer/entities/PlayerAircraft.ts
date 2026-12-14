@@ -39,6 +39,8 @@ export class PlayerAircraft extends Aircraft {
   readonly hms: HMS
   readonly gpws: GPWS
   readonly targetingPod: TargetingPod
+  private lastRadarLockId: string | null = null
+  private lastRadarSelectedId: string | null = null
   /** Physiological G-LOC model — time-dose oxygen debt, AGSM, incapacitation. */
   readonly gloc = new GLOCModel()
   /** HDG / ALT / VS hold and autothrottle. */
@@ -257,10 +259,17 @@ export class PlayerAircraft extends Aircraft {
     // Targeting pod controls
     if (controls.tgpToggle) this.targetingPod.toggle()
     if (controls.tgpLock) {
-      // Wide cone for keyboard ergonomics — pilot doesn't need pixel-perfect aim
-      this.targetingPod.lockClosest(this.state.positionNED, this.state.attitudeQuat, groundTargets, 90)
+      if (this.targetingPod.state.lockedEntityId) {
+        // Already locked: the boresight is on that target, so re-picking "closest
+        // to boresight" would only ever re-select it. Step to the next one instead.
+        this.targetingPod.cycleTarget(this.state.positionNED, groundTargets)
+      } else {
+        // Wide cone for keyboard ergonomics — pilot doesn't need pixel-perfect aim
+        this.targetingPod.lockClosest(this.state.positionNED, this.state.attitudeQuat, groundTargets, 90)
+      }
     }
     if (controls.tgpUnlock) this.targetingPod.unlock()
+    this.slavePodToRadar(groundTargets)
     this.targetingPod.update(this.state.positionNED, this.state.attitudeQuat, groundTargets)
     this.emitMissileRadarModeTransitions()
 
@@ -544,6 +553,31 @@ export class PlayerAircraft extends Aircraft {
       })
       bombCount++
     }
+  }
+
+  /**
+   * Follow the radar's ground selection. A hard GMTI lock always pulls the pod
+   * onto that target; merely stepping the radar cursor retargets the pod only
+   * when it already holds a lock, so the radar auto-picking its first track never
+   * turns the pod on a target the pilot did not ask for. Edge-triggered, so a
+   * manual TGP unlock or cycle is not undone on the next tick.
+   */
+  private slavePodToRadar(groundTargets: import('./GroundTarget').GroundTarget[]): void {
+    const pod = this.targetingPod
+    if (!pod.state.active || this.radar.state.mode !== 'GMTI') {
+      this.lastRadarLockId = null
+      this.lastRadarSelectedId = null
+      return
+    }
+    const lockId = this.radar.state.sttTargetId
+    const selId = this.radar.state.selectedTrackId
+    if (lockId && lockId !== this.lastRadarLockId) {
+      pod.lockEntity(lockId, groundTargets)
+    } else if (selId && selId !== this.lastRadarSelectedId && pod.state.lockedEntityId) {
+      pod.lockEntity(selId, groundTargets)
+    }
+    this.lastRadarLockId = lockId
+    this.lastRadarSelectedId = selId
   }
 
   resetPosition(): void {
