@@ -13,8 +13,14 @@ import { getTerrainHeightAtNED } from './Terrain'
 const GRAVITY = 9.81
 /** Ejector-cartridge separation speed away from the rack (m/s, body-down). */
 export const EJECTOR_KICK_MS = 4
-/** Drag factor k in a = -k·|v|·v (1/m). ~0.002 gives a ~70 m/s terminal speed. */
-const DRAG_K = 0.002
+/**
+ * Drag factor k in a = -k·|v|·v (1/m). A dense store (tank, bomb) has a high
+ * ballistic coefficient, so it carries the jet's speed for a while and drops
+ * away rather than stopping dead in the air. 0.0002 gives a ~220 m/s terminal
+ * speed: ~6 m behind the jet after 1 s from 250 m/s, vs ~50 m (and ~300 m after
+ * 3 s) at the old 0.002, which made stores streak backward out of frame.
+ */
+const DRAG_K = 0.0002
 /** Nose-down tumble picked up leaving the rack (rad/s). */
 const TUMBLE_RATE = 0.6
 /** Bodies that never find the ground (out over the map edge) are dropped after this. */
