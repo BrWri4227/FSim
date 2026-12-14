@@ -516,6 +516,13 @@ export class HUD {
       player.externalFuelKg,
     )
 
+    // Thrust-to-weight under the engine column: above 1.0 the jet can accelerate going straight up.
+    ctx.save()
+    ctx.font = 'bold 11px monospace'
+    ctx.fillStyle = HUD_GREEN
+    ctx.fillText(`T/W ${player.thrustToWeight().toFixed(2)}`, throttleX, engineY + engineBarH + 28)
+    ctx.restore()
+
     // Mach — beside the airspeed tape
     ctx.fillStyle = HUD_GREEN
     ctx.fillText(`M ${state.mach.toFixed(2)}`, leftInfoX, cy - 66)
