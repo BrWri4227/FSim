@@ -38,6 +38,8 @@ interface FallingStore {
   age: number
   /** Materials were copied for this body and are disposed with it. */
   owned?: boolean
+  /** Called where the body hits the ground (not when it simply times out). */
+  onImpact?: (posWorld: THREE.Vector3, velWorld: THREE.Vector3) => void
 }
 
 /**
@@ -89,6 +91,7 @@ export class JettisonedStores {
     velWorld: THREE.Vector3, kickWorld: THREE.Vector3,
     tumbleAxisWorld: THREE.Vector3, tumbleRate: number,
     dragK = DEBRIS_DRAG_K,
+    onImpact?: (posWorld: THREE.Vector3, velWorld: THREE.Vector3) => void,
   ): void {
     const mesh = source.clone(true)
     mesh.position.copy(posWorld)
@@ -118,7 +121,7 @@ export class JettisonedStores {
     })
     this.scene.add(mesh)
     const vel = velWorld.clone().add(kickWorld)
-    this.bodies.push({ mesh, vel, axis: tumbleAxisWorld.clone().normalize(), rate: tumbleRate, dragK, age: 0, owned: true })
+    this.bodies.push({ mesh, vel, axis: tumbleAxisWorld.clone().normalize(), rate: tumbleRate, dragK, age: 0, owned: true, onImpact })
   }
 
   get count(): number { return this.bodies.length }
@@ -145,6 +148,7 @@ export class JettisonedStores {
 
       const ground = getTerrainHeightAtNED([-b.mesh.position.z, b.mesh.position.x, 0])
       if (b.mesh.position.y <= ground || b.age > MAX_LIFE_SEC) {
+        if (b.mesh.position.y <= ground) b.onImpact?.(b.mesh.position.clone(), b.vel.clone())
         this.removeBody(i)
       }
     }

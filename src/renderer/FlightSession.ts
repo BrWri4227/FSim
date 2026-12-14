@@ -37,11 +37,12 @@ import {
 } from './mission/multiplayerSpawn'
 import { FlareEffect } from './scene/FlareEffect'
 import { ChaffEffect } from './scene/ChaffEffect'
-import { stepTrailFields, disposeTrailFields, getTrailFields, layDetonationCloud } from './scene/TrailSmoke'
+import { stepTrailFields, disposeTrailFields } from './scene/TrailSmoke'
 import { EjectionSequence } from './scene/EjectionSequence'
 import { setLODCamera } from './entities/Aircraft'
 import { warmupMissileVisuals } from './weapons/MissileSystem'
-import { warmupExplosionVisuals, stepExplosionPool, setExplosionAudioHook, ExplosionManager } from './scene/ExplosionEffect'
+import { warmupExplosionVisuals, stepExplosionPool, setExplosionAudioHook } from './scene/ExplosionEffect'
+import { stepAircraftExplosions, disposeAircraftExplosions } from './scene/AircraftExplosion'
 import { CockpitController } from './cockpit/CockpitController'
 import { PodCamera } from './scene/PodCamera'
 import { PauseMenu } from './ui/PauseMenu'
@@ -163,7 +164,6 @@ export class FlightSession {
   private pilotOutHandled = false
   /** Where the jet came apart with the pilot still in it: the death camera watches it. */
   private wreckFocus: THREE.Vector3 | null = null
-  private explosions: ExplosionManager | null = null
   /** Mission end after a forced ejection: the pilot did not get out. */
   private static readonly KILLED_END_DELAY_SEC = 1.5
   /** After the seat lands (or hits the ground), before the debrief. */
@@ -768,6 +768,7 @@ export class FlightSession {
     // (player, AI, SAMs, debug) — step it exactly once per tick here, not inside each
     // weapon system's own update().
     stepExplosionPool(this.sceneManager.scene, dt)
+    stepAircraftExplosions(this.sceneManager.scene, dt)
     this.player.update(dt, controls, this.entityManager.getHostiles(), this.localNetworkId ?? undefined, this.entityManager.getGroundTargets())
     this.player.stepJettisoned(dt)
     this.updatePilotOut(dt)
@@ -1142,24 +1143,19 @@ export class FlightSession {
         })
       } else {
         this.wreckFocus = nedToThree(player.state.positionNED)
-        this.blowUp(this.wreckFocus)
+        this.entityManager.wreckAircraft(player, true)
       }
     }
     this.ejection?.update(dt)
-    const impact = player.consumePilotlessImpact()
-    if (impact) this.blowUp(nedToThree(impact))
-  }
-
-  private blowUp(at: THREE.Vector3): void {
-    this.explosions ??= new ExplosionManager(this.sceneManager.scene)
-    this.explosions.spawn(at)
-    layDetonationCloud(getTrailFields(this.sceneManager.scene), at.x, at.y, at.z)
+    // The empty jet hit the ground (or came apart in the air).
+    if (player.consumePilotlessImpact()) this.entityManager.wreckAircraft(player, true)
   }
 
   /** Back in a jet (multiplayer respawn): clear the seat, chute and death camera away. */
   private clearPilotOut(): void {
     this.ejection?.dispose()
     this.ejection = null
+    disposeAircraftExplosions(this.sceneManager.scene)
     this.wreckFocus = null
     this.pilotOutHandled = false
     this.cameraManager.setOverrideFocus(null)

@@ -29,6 +29,11 @@ export function setExplosionAudioHook(hook: ExplosionAudioHook | null): void {
   explosionAudioHook = hook
 }
 
+/** Play a detonation's sound through the session's hook, without the particle burst. */
+export function playExplosionAudio(worldPos: THREE.Vector3): void {
+  explosionAudioHook?.(worldPos)
+}
+
 function ensureExplosionPool(scene: THREE.Scene): ExplosionSlot[] {
   let pool = explosionPools.get(scene)
   if (pool) return pool
