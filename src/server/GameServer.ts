@@ -1,3 +1,5 @@
+import { randomUUID } from 'node:crypto'
+import { newRelay, scoreRelay } from '../shared/network/Formation'
 import { WebSocketServer, WebSocket } from 'ws'
 import type { WebSocket as WS, RawData } from 'ws'
 import type { IncomingMessage } from 'http'
@@ -15,6 +17,7 @@ import type {
 } from '../shared/network/MultiplayerTypes'
 import {
   DEFAULT_MATCH_CONFIG,
+  DEFAULT_MATCH_SCENARIO_ID,
   DEFAULT_TEAM,
   PROTOCOL_VERSION,
   UNKNOWN_BUILD,
@@ -78,6 +81,7 @@ export interface GameServerOptions {
    * cost of sockets that connect and then say nothing.
    */
   handshakeTimeoutMs?: number
+  reconnectGraceMs?: number
   /** Human-readable lifecycle log sink. */
   onEvent?: (message: string) => void
 }
@@ -132,6 +136,22 @@ export function createGameServer(opts: GameServerOptions): Promise<GameServer> {
   const maxUnjoinedSockets = Math.max(8, maxPeers * 2)
 
   const peers = new Map<string, PeerRecord>()
+  const reservations = new Map<string, {
+    id: string; team: Team; kills: number; deaths: number; until: number; timer: ReturnType<typeof setTimeout>
+  }>()
+  function clearReservations(): void {
+    for (const seat of reservations.values()) clearTimeout(seat.timer)
+    reservations.clear()
+  }
+  function expire(token: string): void {
+    const seat = reservations.get(token)
+    if (!seat) return
+    clearTimeout(seat.timer)
+    reservations.delete(token)
+    broadcast({ type: 'notice', message: seat.id + ' reconnect window closed.' })
+    if (match.relay?.pair.includes(seat.id)) endMatch(null)
+    if (!playerCount() && !reservations.size) sessionBuild = fixedBuild
+  }
   let peerCounter = 0
 
   // ── Match state ────────────────────────────────────────────────────────────
@@ -189,6 +209,7 @@ export function createGameServer(opts: GameServerOptions): Promise<GameServer> {
   function endMatch(winner: Team | null, winnerId: string | null = null): void {
     if (match.phase !== 'LIVE') return
     clearTimeLimit()
+    clearReservations()
     match = { ...match, phase: 'ENDED', winner, winnerId }
     const who = winnerId ? (peers.get(winnerId)?.profile?.callsign ?? winnerId) : winner
     emit(who ? `Match over — ${who} wins` : 'Match over — draw')
@@ -225,9 +246,14 @@ export function createGameServer(opts: GameServerOptions): Promise<GameServer> {
 
   function startMatch(): void {
     if (match.phase === 'LIVE') return
+    const pair = [...peers.values()].filter(p => p.profile).map(p => p.id)
+    const relay = matchConfig.scenarioId === 'formation'
+    if (relay && pair.length !== 2) return
+    clearReservations()
     clearTimeLimit()
     match = {
       phase: 'LIVE',
+      ...(relay ? { relay: newRelay(pair.sort((a, b) => Number(b === hostId) - Number(a === hostId))) } : {}),
       startedAtMs: Date.now(),
       teamScores: emptyTeamScores(),
       winner: null,
@@ -250,6 +276,7 @@ export function createGameServer(opts: GameServerOptions): Promise<GameServer> {
   }
 
   function returnToLobbyPhase(): void {
+    clearReservations()
     clearTimeLimit()
     clearAI()
     match = lobbyMatchState()
@@ -285,7 +312,7 @@ export function createGameServer(opts: GameServerOptions): Promise<GameServer> {
   function broadcast(msg: ServerMessage, exceptPeerId?: string): void {
     const payload = JSON.stringify(msg)
     for (const [peerId, peer] of peers) {
-      if (exceptPeerId && peerId === exceptPeerId) continue
+      if (!peer.profile || peerId === exceptPeerId) continue
       if (peer.socket.readyState === WebSocket.OPEN) peer.socket.send(payload)
     }
   }
@@ -344,7 +371,7 @@ export function createGameServer(opts: GameServerOptions): Promise<GameServer> {
       return
     }
 
-    const peerId = `peer_${++peerCounter}`
+    let peerId = `peer_${++peerCounter}`
     const peer: PeerRecord = {
       id: peerId,
       socket,
@@ -356,6 +383,7 @@ export function createGameServer(opts: GameServerOptions): Promise<GameServer> {
       kills: 0,
       deaths: 0,
     }
+    const resumeToken = randomUUID()
     let lastDeathAtMs = 0
     peers.set(peerId, peer)
     emit(`Socket connection attempt from ${remote} (${peerId})`)
@@ -411,7 +439,7 @@ export function createGameServer(opts: GameServerOptions): Promise<GameServer> {
       if (msg['type'] === 'ping') {
         // Echoed verbatim; the client measures against its own clock, so the
         // two machines never have to agree on the time.
-        if (typeof msg['t'] === 'number') send(socket, { type: 'pong', t: msg['t'] })
+        if (typeof msg['t'] === 'number') send(socket, { type: 'pong', t: msg['t'], serverTime: Date.now() })
         return
       }
 
@@ -454,7 +482,12 @@ export function createGameServer(opts: GameServerOptions): Promise<GameServer> {
           return
         }
 
-        if (playerCount() >= maxPeers) {
+        const token = typeof msg['resumeToken'] === 'string' ? msg['resumeToken'] : ''
+        const seat = reservations.get(token)
+        if (seat && seat.until <= Date.now()) expire(token)
+        const saved = reservations.get(token)
+        const capacity = match.relay && match.phase === 'LIVE' ? 2 : maxPeers
+        if (!saved && playerCount() + reservations.size >= capacity) {
           // 1013 = "Try Again Later".
           rejectJoin('full', 1013, `session full (${maxPeers} players)`)
           return
@@ -463,12 +496,37 @@ export function createGameServer(opts: GameServerOptions): Promise<GameServer> {
         clearHandshakeTimer()
         // Sanitize here rather than trusting the sender: the callsign is
         // rendered as text on every other client.
-        peer.profile = sanitizeProfile(msg['profile'])
+        const profile = sanitizeProfile(msg['profile'])
+        // Assign atomically here so simultaneous joins see each other's choices.
+        const scenario = matchConfig.scenarioId ?? DEFAULT_MATCH_SCENARIO_ID
+        if (msg['autoTeam'] === true && matchConfig.mode === 'TDM' &&
+            (scenario === DEFAULT_MATCH_SCENARIO_ID || scenario === 'free_flight')) {
+          let balance = 0
+          for (const p of peers.values()) {
+            if (p.profile) balance += teamOf(p) === 'BLUE' ? 1 : -1
+          }
+          if (balance !== 0) profile.team = balance > 0 ? 'RED' : 'BLUE'
+        }
+        if (saved) {
+          clearTimeout(saved.timer)
+          reservations.delete(token)
+          peers.delete(peerId)
+          peer.id = peerId = saved.id
+          peer.kills = saved.kills
+          peer.deaths = saved.deaths
+          profile.team = saved.team
+          peers.set(peerId, peer)
+        }
+        peer.profile = profile
         if (sessionBuild === null && claimedBuild !== UNKNOWN_BUILD) sessionBuild = claimedBuild
         const who = peer.profile.callsign ?? peerId
         emit(`Player ${who} joined (${peer.profile.aircraftId.toUpperCase()})`)
         send(socket, {
           type: 'welcome',
+          assignedTeam: teamOf(peer),
+          serverTime: Date.now(),
+          resumeToken,
+          resumed: Boolean(saved),
           playerId: peerId,
           peers: [...peers.values()]
             .filter(p => p.id !== peerId && p.profile !== null)
@@ -488,7 +546,9 @@ export function createGameServer(opts: GameServerOptions): Promise<GameServer> {
         // First to join owns the rules. Sent after the welcome so the new peer
         // already knows who the host is before anyone is told it changed.
         electHost(false)
-        broadcast({ type: 'peer-join', playerId: peerId, profile: peer.profile }, peerId)
+        broadcast({ type: 'peer-join', playerId: peerId, profile: peer.profile,
+          score: { kills: peer.kills, deaths: peer.deaths } }, peerId)
+        if (saved) broadcast({ type: 'notice', message: peerId + ' reconnected. Score restored.' })
         return
       }
 
@@ -695,15 +755,21 @@ export function createGameServer(opts: GameServerOptions): Promise<GameServer> {
       }
     })
 
-    socket.on('close', () => {
+    socket.on('close', code => {
       clearHandshakeTimer()
       const leaving = peers.get(peerId)
       peers.delete(peerId)
       if (leaving?.profile) {
         emit(`Player ${peerId} disconnected`)
         broadcast({ type: 'peer-leave', playerId: peerId })
-        // Empty again: the next build to arrive gets to pin it.
-        if (playerCount() === 0) sessionBuild = fixedBuild
+        if (match.phase === 'LIVE' && code === 1006) {
+          const ms = opts.reconnectGraceMs ?? 60_000
+          const timer = setTimeout(() => expire(resumeToken), ms)
+          reservations.set(resumeToken, { id: peerId, team: teamOf(leaving), kills: leaving.kills,
+            deaths: leaving.deaths, until: Date.now() + ms, timer })
+          broadcast({ type: 'notice', message: peerId + ' dropped. Seat held for ' + Math.ceil(ms / 1000) + 's.' })
+        } else if (match.relay?.pair.includes(peerId)) endMatch(null)
+        if (!playerCount() && !reservations.size) sessionBuild = fixedBuild
       } else {
         emit(`Socket ${peerId} disconnected before join`)
       }
@@ -721,6 +787,21 @@ export function createGameServer(opts: GameServerOptions): Promise<GameServer> {
 
     socket.on('error', () => { /* 'close' handles cleanup */ })
   })
+
+  let lastSample = Date.now()
+  const relayTimer = setInterval(() => {
+    const now = Date.now()
+    const dt = Math.max(0, Math.min(0.5, (now - lastSample) / 1000))
+    lastSample = now
+    if (!match.relay || match.phase !== 'LIVE') return
+    const positions = match.relay.pair.flatMap(id => {
+      const state = peers.get(id)?.state
+      return state && !state.ejected ? [state.positionNED] : []
+    })
+    if (scoreRelay(match.relay, positions, dt)) endMatch(null)
+    else broadcastMatchState()
+  }, 200)
+  relayTimer.unref()
 
   const heartbeat = setInterval(() => {
     for (const peer of peers.values()) {
@@ -752,6 +833,8 @@ export function createGameServer(opts: GameServerOptions): Promise<GameServer> {
         close: () =>
           new Promise<void>(res => {
             clearInterval(heartbeat)
+            clearInterval(relayTimer)
+            clearReservations()
             clearTimeLimit()
             for (const peer of peers.values()) {
               try { peer.socket.close(1001, 'The host ended the session.') } catch { /* noop */ }

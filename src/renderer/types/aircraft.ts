@@ -106,6 +106,13 @@ export interface AircraftSpec {
   aero: AeroTable
   controlEffectiveness: ControlEffectivenessTable
   engine: EngineSpec
+  /**
+   * Engines fitted (default 1). `engine` thrust figures are for the whole jet;
+   * on a twin each engine makes half, and losing one leaves asymmetric thrust.
+   */
+  engineCount?: 1 | 2
+  /** Twin engines: lateral distance (m) from the centreline to each nozzle. */
+  engineLateralArmM?: number
   mass: MassSpec
   hardpoints: HardpointDef[]
   maxAoADeg: number
@@ -114,6 +121,13 @@ export interface AircraftSpec {
    * down. Defaults to {@link DEFAULT_APPROACH_AOA_DEG}.
    */
   approachAoADeg?: number
+  /**
+   * Takeoff/landing control laws, for jets whose flight control computer
+   * switches to gentler gains in the landing configuration. Absent means the
+   * jet has no such mode (mechanical controls with stability augmentation) and
+   * the gear and flaps leave stick response unchanged.
+   */
+  landingLaws?: LandingLaws
   maxGPositive: number
   maxGNegative: number
   gunSpec: GunSpec | null
@@ -254,6 +268,19 @@ export interface AircraftState {
 
   // Raw state vector for RK4
   sv: StateVec
+}
+
+export interface LandingLaws {
+  /**
+   * What selects the mode: the gear handle (F-16 and most fly-by-wire
+   * fighters) or the flaps leaving AUTO/UP (the Hornet's powered-approach mode).
+   */
+  trigger: 'gear' | 'flaps'
+  /**
+   * Share of normal roll command available at full stick (0–1). A gameplay
+   * tuning value for a softer landing response, not a published figure.
+   */
+  rollScale: number
 }
 
 /** On-speed approach AoA (deg) for jets that don't specify their own. */

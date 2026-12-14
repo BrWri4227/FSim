@@ -44,12 +44,24 @@ export function buildsCompatible(a: string, b: string): boolean {
   return a === UNKNOWN_BUILD || b === UNKNOWN_BUILD || a === b
 }
 
+// Fetch port blocking, restricted to the user-selectable range.
+// https://fetch.spec.whatwg.org/#port-blocking
+const blockedPorts = new Set([
+  1719, 1720, 1723, 2049, 3659, 4045, 4190, 5060, 5061, 6000, 6566,
+  6665, 6666, 6667, 6668, 6669, 6679, 6697, 10080,
+])
+
+export function sessionPortError(port: number): string {
+  if (blockedPorts.has(port)) return `Port ${port} is blocked by WebSocket clients. Choose another port.`
+  return `Port must be a whole number from ${MIN_SESSION_PORT} to ${MAX_SESSION_PORT}.`
+}
+
 export function isValidSessionPort(value: unknown): value is number {
   return (
     typeof value === 'number' &&
     Number.isInteger(value) &&
     value >= MIN_SESSION_PORT &&
-    value <= MAX_SESSION_PORT
+    value <= MAX_SESSION_PORT && !blockedPorts.has(value)
   )
 }
 
@@ -186,6 +198,7 @@ export interface TeamScores {
 }
 
 export interface MatchState {
+  relay?: import('./Formation').RelayStatus
   phase: MatchPhase
   /** Server clock at the moment the match went LIVE; 0 while in the lobby. */
   startedAtMs: number
@@ -280,6 +293,12 @@ export interface NetPlayerState {
   gearDown?: boolean
   speedBrake?: boolean
   /**
+   * Parts the jet has lost — wings, fins, engines out or burning — as a
+   * bitmask (renderer `PART_BITS`), so peers draw a one-winged jet with one
+   * wing. Optional; older peers send none and are drawn intact.
+   */
+  damageParts?: number
+  /**
    * Stores still on the rails, so peers draw the jet as it is actually loaded
    * rather than clean. Omitted when unchanged since the last snapshot that
    * carried it, like `countermeasures` — it only changes on a shot.
@@ -301,6 +320,8 @@ export type NetStore = [string, string, string]
 
 /** More stations than any airframe has. */
 export const MAX_NET_STORES = 24
+/** Highest valid `damageParts` bitmask (seven part flags). */
+export const MAX_NET_DAMAGE_PARTS = 127
 
 export interface HitEvent {
   sourceId: string
@@ -332,6 +353,9 @@ export type ClientMessage =
   | { type: 'ping'; t: number }
   | {
       type: 'join'
+      /** Request an initial side assignment. Manual switches remain available. */
+      autoTeam?: boolean
+      resumeToken?: string
       profile: NetPlayerProfile
       /** Only when the server asked for one. Absent on an open server. */
       password?: string
@@ -376,7 +400,8 @@ export type ServerMessage =
   /** Reply to `query`. The socket closes straight after. */
   | { type: 'server-info'; info: ServerInfo }
   /** Echo of a `ping`, carrying its `t` unchanged. */
-  | { type: 'pong'; t: number }
+  | { type: 'notice'; message: string }
+  | { type: 'pong'; t: number; serverTime?: number }
   /**
    * The join did not happen, and why. Sent instead of `welcome`, immediately
    * before the close, so the client can say something specific rather than
@@ -390,6 +415,10 @@ export type ServerMessage =
     }
   | {
       type: 'welcome'
+      assignedTeam?: Team
+      resumeToken?: string
+      resumed?: boolean
+      serverTime?: number
       playerId: string
       peers: Array<{
         playerId: string
@@ -416,6 +445,7 @@ export type ServerMessage =
   | { type: 'match-state'; match: MatchState }
   | {
       type: 'peer-join'
+      score?: NetScore
       playerId: string
       profile: NetPlayerProfile
     }
@@ -469,6 +499,7 @@ export function cloneNetPlayerState(s: NetPlayerState): NetPlayerState {
     fuelDumping: s.fuelDumping,
     gearDown: s.gearDown,
     speedBrake: s.speedBrake,
+    ...(s.damageParts !== undefined ? { damageParts: s.damageParts } : {}),
     ...(s.stores !== undefined ? { stores: s.stores.map(t => [t[0], t[1], t[2]] as NetStore) } : {}),
     radar: {
       mode: s.radar.mode,

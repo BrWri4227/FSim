@@ -50,6 +50,9 @@ export const FA18C: AircraftSpec = {
     CLda: [0.147, 0.140, 0.112, 0.084, 0.056],
     CNdr: [-0.048,-0.046,-0.038,-0.030,-0.022],
   },
+  // Twin engines, nozzle centres 0.52 m either side of the centreline (from the exterior model).
+  engineCount: 2,
+  engineLateralArmM: 0.52,
   engine: {
     // 2× GE F404-GE-402: 57.8 kN dry / 78.7 kN wet each → combined totals below
     maxThrustDryN: 97900,
@@ -67,6 +70,8 @@ export const FA18C: AircraftSpec = {
   },
   hardpoints: FA18C_HARDPOINTS,
   maxAoADeg: 30, approachAoADeg: 8.1, maxGPositive: 7.5, maxGNegative: -3.0,
+  // Powered-approach (PA) laws come in with the flaps, not the gear. The E inherits this.
+  landingLaws: { trigger: 'flaps', rollScale: 0.7 },
   gunSpec: M61A1,
   // M61A1 on top of the nose, ahead of the windscreen, on the centreline.
   gunMuzzleBodyM: [5.2, 0.0, -0.4],

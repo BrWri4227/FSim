@@ -13,7 +13,8 @@
  * so the exact production code path runs here unmodified.
  */
 import { afterEach, describe, expect, it } from 'vitest'
-import { createGameServer, type GameServer } from '../../server/GameServer'
+import type { GameServer } from '../../server/GameServer'
+import { startTestSession } from '../../test/sessionServer'
 import { MultiplayerClient } from './MultiplayerClient'
 import type { NetAIEntity, NetPlayerState, Team } from './MultiplayerTypes'
 
@@ -26,7 +27,7 @@ afterEach(async () => {
 })
 
 async function startServer(): Promise<GameServer> {
-  const srv = await createGameServer({ port: 0, heartbeatIntervalMs: 60_000 })
+  const srv = await startTestSession()
   servers.push(srv)
   return srv
 }
@@ -75,6 +76,34 @@ function pushState(client: MultiplayerClient, pos: [number, number, number]): vo
 }
 
 describe('multiplayer session (client ↔ server, end to end)', () => {
+  it('balances simultaneous automatic joins and preserves manual changes', async () => {
+    const srv = await startServer()
+    const pilots = Array.from({ length: 4 }, () => new MultiplayerClient({ aircraftId: 'f16c', team: 'BLUE' }))
+    clients.push(...pilots)
+    await Promise.all(pilots.map(c => c.connect({ mode: 'join', host: '127.0.0.1', port: srv.port }, undefined, true)))
+    expect(pilots.map(c => c.getProfile().team).sort()).toEqual(['BLUE', 'BLUE', 'RED', 'RED'])
+    const red = pilots.find(c => c.getProfile().team === 'RED')!
+    red.updateProfile({ team: 'BLUE' })
+    await waitFor(() => pilots.every(c => c === red || c.getRemoteSnapshots().some(
+      p => p.playerId === red.getLocalPlayerId() && p.profile.team === 'BLUE',
+    )), 'manual team change was lost')
+  })
+
+  it.each([
+    ['FFA', 'dogfight'],
+    ['TDM', 'head_on_bvr'],
+  ] as const)('leaves automatic join preferences intact in %s / %s', async (mode, scenarioId) => {
+    const srv = await startServer()
+    const host = await joinClient(srv.port, 'Host')
+    host.setMatchConfig({ ...host.getMatchConfig(), mode, scenarioId })
+    await waitFor(() => host.getMatchConfig().mode === mode && host.getMatchConfig().scenarioId === scenarioId, 'rules')
+    const guest = new MultiplayerClient({ aircraftId: 'f16c', team: 'BLUE' })
+    clients.push(guest)
+    await guest.connect({ mode: 'join', host: '127.0.0.1', port: srv.port }, undefined, true)
+    expect(guest.getProfile().team).toBe('BLUE')
+    expect(guest.getRemoteSnapshots()).toHaveLength(1)
+  })
+
   it('lets two players see each other by callsign', async () => {
     const srv = await startServer()
     const alice = await joinClient(srv.port, 'Alice')
@@ -264,7 +293,7 @@ describe('multiplayer session (client ↔ server, end to end)', () => {
   })
 
   it('refuses a join with the wrong password and admits the right one', async () => {
-    const srv = await createGameServer({ port: 0, heartbeatIntervalMs: 60_000, password: 'hunter2' })
+    const srv = await startTestSession({ password: 'hunter2' })
     servers.push(srv)
 
     const wrong = new MultiplayerClient({ aircraftId: 'f16c', callsign: 'Nope' })
@@ -291,7 +320,7 @@ describe('multiplayer session (client ↔ server, end to end)', () => {
   })
 
   it('tells the player when the session goes away underneath them', async () => {
-    const srv = await createGameServer({ port: 0, heartbeatIntervalMs: 60_000 })
+    const srv = await startTestSession()
     const alice = new MultiplayerClient({ aircraftId: 'f16c', callsign: 'Alice' })
     clients.push(alice)
     await alice.connect({ mode: 'join', host: '127.0.0.1', port: srv.port })

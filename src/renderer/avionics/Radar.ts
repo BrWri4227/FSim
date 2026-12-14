@@ -1,3 +1,4 @@
+import { isAirframeLost } from '../types/damage'
 import type { AircraftSpec, AircraftState } from '../types/aircraft'
 import type { RadarState, RadarTrack } from '../types/radar'
 import type { Vec3 } from '../types/common'
@@ -175,11 +176,9 @@ export class Radar {
   }
 
   private isRadarTrackable(target: Aircraft): boolean {
-    return !target.state.ejected &&
-      !target.damage.structuralFailure &&
-      target.damage.zones['ENGINE'] < 1.0 &&
-      target.damage.zones['FUSELAGE'] < 1.0 &&
-      target.damage.zones['COCKPIT'] < 1.0
+    // A jet with an engine or a wing shot away is still in the air and still
+    // on the scope; only a wreck or an empty seat drops off.
+    return !target.state.ejected && !isAirframeLost(target.damage)
   }
 
   selectNextTrack(): void {

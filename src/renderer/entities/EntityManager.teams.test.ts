@@ -9,6 +9,7 @@
  */
 import { describe, expect, it } from 'vitest'
 import * as THREE from 'three'
+import { NetworkAircraft } from './NetworkAircraft'
 import { EntityManager } from './EntityManager'
 import { PlayerAircraft } from './PlayerAircraft'
 import { F16C } from '../data/aircraft/f16c'
@@ -36,6 +37,16 @@ function makeManager(): EntityManager {
 }
 
 describe('EntityManager team partitioning', () => {
+  it('applies new snapshots even when the remote position is unchanged', () => {
+    const jet = new NetworkAircraft(F16C, new THREE.Scene(), 'peer_1')
+    const frame = netState([0, 0, -5000])
+    jet.applyNetworkState(frame)
+    jet.applyNetworkState({ ...frame, throttle: 0.8, gearDown: true })
+    expect(jet.state.throttle).toBe(0.8)
+    expect(jet.state.gearDown).toBe(true)
+    jet.dispose()
+  })
+
   it('defaults the local pilot to BLUE', () => {
     expect(makeManager().getLocalTeam()).toBe('BLUE')
   })

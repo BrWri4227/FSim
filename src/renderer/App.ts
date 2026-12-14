@@ -9,8 +9,10 @@ import type { MultiplayerClient } from './network/MultiplayerClient'
 import type { AircraftSpec, WeaponCategory } from './types/aircraft'
 import type { LoadedStore } from './types/weapons'
 import type { FlightResult, ScenarioDescriptor } from './types/mission'
-import { DEFAULT_SCENARIO } from './mission/scenarios'
-import { loadSettings, recordSortie } from './persistence'
+import { DEFAULT_SCENARIO, FREE_FLIGHT, LEARN } from './mission/scenarios'
+import { loadSettings, recordBest, recordSortie, type BestResult } from './persistence'
+import { LoadingScreen } from './ui/LoadingScreen'
+import { AIRCRAFT_ROSTER, getAircraftById } from './data/aircraft/catalog'
 import { EMPTY_SORTIE_STATS } from './mission/SortieStats'
 import { buildPreset, type LoadoutPreset } from './data/hardpoints/presets'
 import { MISSILE_SPECS, getStoreDragPenalty } from './data/weapons/catalog'
@@ -78,6 +80,8 @@ export class App {
   /** Last flight parameters — replayed by the pause menu's "Restart Mission". */
   private lastFlightArgs: FlightArgs | null = null
   private uiOverlay: HTMLElement
+  /** Painted between LAUNCH and the first flight frame. */
+  private loadingScreen: LoadingScreen | null = null
 
   constructor() {
     this.uiOverlay = document.getElementById('ui-overlay')!
@@ -99,6 +103,8 @@ export class App {
     this.lobbyScreen = null
     this.debriefScreen?.dispose()
     this.debriefScreen = null
+    this.loadingScreen?.dispose()
+    this.loadingScreen = null
   }
 
   private enterMainMenu(): void {
@@ -110,8 +116,28 @@ export class App {
     this.inMultiplayer = false
 
     this.mainMenuScreen = new MainMenuScreen({
+      onPractice: guided => this.startPractice(guided),
       onSinglePlayer: () => this.enterMissionSelect(),
       onMultiplayer: () => this.enterLobby(),
+    })
+  }
+
+  /**
+   * First-use shortcut from the main menu: straight into the cockpit with a
+   * friendly jet and no stores, so a new pilot reaches the air in one click.
+   */
+  private startPractice(guided: boolean): void {
+    const scenario = guided ? LEARN : FREE_FLIGHT
+    this.selectedScenario = scenario
+    this.inMultiplayer = false
+    this.lobbyRestore = null
+    const spec = getAircraftById('f16c') ?? AIRCRAFT_ROSTER[0]!
+    this.enterFlight({
+      spec,
+      stores: [],
+      multiplayer: { mode: 'single', host: '127.0.0.1', port: 45454 },
+      client: null,
+      options: { ...flightOptionsFromSettings(scenario), preflight: loadSettings().preflight },
     })
   }
 
@@ -186,8 +212,20 @@ export class App {
     this.state = 'FLIGHT'
     this.clearScreens()
     this.flightSession?.dispose()
+    this.flightSession = null
     this.lastFlightArgs = args
 
+    // Paint the loading screen before the expensive scene construction, which
+    // blocks the page until the world exists.
+    const loading = new LoadingScreen(this.selectedScenario, args.spec.displayName)
+    this.loadingScreen = loading
+    void loading.painted().then(() => {
+      if (this.loadingScreen !== loading) return
+      this.buildFlight(args, loading)
+    })
+  }
+
+  private buildFlight(args: FlightArgs, loading: LoadingScreen): void {
     this.flightSession = new FlightSession(
       args.spec,
       args.stores,
@@ -208,6 +246,11 @@ export class App {
         this.enterLobby(message)
       }
     )
+    this.flightSession.onFirstFrame = () => {
+      if (this.loadingScreen !== loading) return
+      loading.finish()
+      this.loadingScreen = null
+    }
     this.flightSession.start()
   }
 
@@ -222,19 +265,29 @@ export class App {
 
   private enterDebrief(result: FlightResult): void {
     this.state = 'DEBRIEF'
+    const solo = !this.inMultiplayer
+    let best: BestResult | null = null
+    if (solo && result.outcome === 'success' && !result.fromMatchEnd) {
+      best = recordBest(this.selectedScenario.id, result.aircraftName, result.flightTimeSec)
+    }
+    // One click to fly the same setup again, or to pick another jet for it.
+    const leave = (record: boolean, next: () => void) => () => {
+      this.flightSession?.dispose()
+      this.flightSession = null
+      if (record) this.recordResult(result)
+      next()
+    }
 
     // A completed solo sortie stays alive (frozen) behind the debrief so the
     // pilot can keep flying. It is logged only once they actually leave, so
     // continuing and finishing later records one sortie, not two.
     if (result.canContinue && this.flightSession) {
       const session = this.flightSession
-      this.debriefScreen = new DebriefScreen(this.uiOverlay, result, () => {
-        this.flightSession?.dispose()
-        this.flightSession = null
-        this.recordResult(result)
-        this.enterLoadout()
-      }, {
+      this.debriefScreen = new DebriefScreen(this.uiOverlay, result, leave(true, () => this.enterLoadout()), {
         primaryButtonLabel: 'RETURN TO LOADOUT',
+        personalBest: best,
+        onRetry: leave(true, () => this.restartFlight()),
+        onChangeAircraft: leave(true, () => this.enterLoadout()),
         onContinue: () => {
           this.debriefScreen?.dispose()
           this.debriefScreen = null
@@ -268,6 +321,8 @@ export class App {
       else this.enterLoadout()
     }, {
       primaryButtonLabel: backToLobby ? 'RETURN TO LOBBY' : 'RETURN TO LOADOUT',
+      personalBest: best,
+      ...(solo ? { onRetry: () => this.restartFlight(), onChangeAircraft: () => this.enterLoadout() } : {}),
     })
   }
 

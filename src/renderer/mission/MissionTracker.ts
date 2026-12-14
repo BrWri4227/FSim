@@ -198,7 +198,8 @@ export class MissionTracker {
         const p = state.playerPositionNED
         if (!wp || !p) return false
         const r = wp.radiusM ?? DEFAULT_WAYPOINT_RADIUS_M
-        return Math.hypot(p[0] - wp.north, p[1] - wp.east) <= r
+        const vertical = wp.altitudeM === undefined ? 0 : -p[2] - wp.altitudeM
+        return Math.hypot(p[0] - wp.north, p[1] - wp.east, vertical) <= r
       }
       default:
         return false

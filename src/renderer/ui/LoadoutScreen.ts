@@ -1,3 +1,6 @@
+import { button } from './PilotOptions'
+import { persist, preferences } from '../input/PilotPreferences'
+import { handlingCard } from './HandlingCard'
 import type { AircraftSpec } from '../types/aircraft'
 import type { LoadedStore } from '../types/weapons'
 import type { MultiplayerConfig } from '../network/MultiplayerTypes'
@@ -328,7 +331,25 @@ export class LoadoutScreen {
       }
       grid.appendChild(card)
     }
-    this.contentEl.appendChild(grid)
+    this.contentEl.append(grid, handlingCard(this.selectedSpec))
+    if (this.scenario.id === 'crosswind') {
+      const gust = document.createElement('input')
+      gust.type = 'range'
+      gust.min = '0'
+      gust.max = '12'
+      gust.value = String(preferences.gust)
+      const label = document.createElement('label')
+      const value = document.createElement('span')
+      const update = () => {
+        preferences.gust = Number(gust.value)
+        value.textContent = 'Westerly gust peak ' + gust.value + ' m/s (0 for calm)'
+        persist()
+      }
+      gust.oninput = update
+      update()
+      label.append(value, gust)
+      this.contentEl.append(label)
+    }
 
     // Hardpoints
     const hpSection = document.createElement('div')
@@ -681,6 +702,14 @@ export class LoadoutScreen {
     ctrlSection.appendChild(renderControlsReference())
     this.appendCollapsed(ctrlSection)
 
+    const checklist = button('', () => {
+      preferences.checklist = !preferences.checklist
+      persist()
+      updateChecklist()
+    })
+    const updateChecklist = () => { checklist.textContent = 'PREFLIGHT CHECKLIST   ' + (preferences.checklist ? 'ON' : 'OFF') }
+    updateChecklist()
+    this.contentEl.append(checklist)
     // Launch button
     const btn = document.createElement('button')
     btn.textContent = 'LAUNCH MISSION'

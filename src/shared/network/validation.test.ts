@@ -194,6 +194,15 @@ describe('network validation', () => {
   })
 
   describe('isValidPlayerState', () => {
+    it('accepts an optional lost-parts bitmask and rejects junk', () => {
+      expect(isValidPlayerState(makeState([0, 0, -1000], { damageParts: 0 }))).toBe(true)
+      expect(isValidPlayerState(makeState([0, 0, -1000], { damageParts: 127 }))).toBe(true)
+      expect(isValidPlayerState({ ...makeState([0, 0, -1000]), damageParts: 128 })).toBe(false)
+      expect(isValidPlayerState({ ...makeState([0, 0, -1000]), damageParts: -1 })).toBe(false)
+      expect(isValidPlayerState({ ...makeState([0, 0, -1000]), damageParts: 1.5 })).toBe(false)
+      expect(isValidPlayerState({ ...makeState([0, 0, -1000]), damageParts: '3' })).toBe(false)
+    })
+
     it('accepts a well-formed player state', () => {
       expect(isValidPlayerState(makeState([0, 0, -1000]))).toBe(true)
       // Flaps are optional (older peers omit them) but must be a real handle position.

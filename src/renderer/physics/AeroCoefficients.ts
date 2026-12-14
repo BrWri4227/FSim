@@ -9,6 +9,11 @@ export interface AeroCoeffs {
   CY: number; Cl: number; Cn: number
 }
 
+/** Lateral-directional derivative gains (exported so damage can scale the same terms). */
+export const CLLP_DAMP_GAIN = 1.4
+export const CNR_DAMP_GAIN = 1.6
+export const CNBETA_STAB_GAIN = 1.3
+
 export function computeAeroCoeffs(
   aero: AeroTable,
   alphaDeg: number,
@@ -65,9 +70,6 @@ export function computeAeroCoeffs(
   // damping directly, so these multipliers are reduced toward 1.0×.
   const betaRad = betaDeg * (Math.PI / 180)
   const CY_STAB_GAIN = 1.0
-  const CLLP_DAMP_GAIN = 1.4
-  const CNR_DAMP_GAIN = 1.6
-  const CNBETA_STAB_GAIN = 1.3
   const CL_R_CROSS_DAMP = -0.05
   const CN_P_CROSS_DAMP = -0.03
 

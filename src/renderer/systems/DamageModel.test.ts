@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { applyHit, computeFlightPenalties } from './DamageModel'
+import { applyHit, computeFlightPenalties, updateDamage, WING_LIFT_SHARE } from './DamageModel'
 import { defaultDamageState } from '../types/damage'
 import type { DamageZone } from '../types/damage'
 import { Aircraft } from '../entities/Aircraft'
@@ -33,17 +33,36 @@ describe('DamageModel.applyHit', () => {
     expect(dmg.engineFailed).toBe(true)
   })
 
-  it('marks destroyed when engine zone reaches 1.0', () => {
+  it('a shot-out engine is an engine out, not a kill', () => {
     const dmg = defaultDamageState()
-    expect(applyHit(dmg, 'ENGINE', 1.0)).toBe(true)
+    applyHit(dmg, 'ENGINE', 0.5)
+    expect(applyHit(dmg, 'ENGINE', 0.5)).toBe(false)
+    expect(dmg.zones.ENGINE).toBe(1)
+    expect(dmg.engineFailed).toBe(true)
+    expect(dmg.onFire).toBe(true)
+    expect(dmg.structuralFailure).toBe(false)
+  })
+
+  it('a single engine-bay blast still carries into the fuselage and kills', () => {
+    // Dead-centre missile from below: severity 1.15 on ENGINE, plus fragments.
+    const dmg = defaultDamageState(2)
+    applyHit(dmg, 'ENGINE', 1.15, false, 0)
+    applyHit(dmg, 'FUSELAGE', 0.15)
     expect(dmg.structuralFailure).toBe(true)
   })
 
-  it('marks destroyed on combined engine and fuselage damage', () => {
+  it('one wing gone is not a kill', () => {
     const dmg = defaultDamageState()
-    applyHit(dmg, 'ENGINE', 0.91)
-    expect(applyHit(dmg, 'FUSELAGE', 0.61)).toBe(true)
-    expect(dmg.structuralFailure).toBe(true)
+    expect(applyHit(dmg, 'WING_LEFT', 1.0)).toBe(false)
+    expect(dmg.wingLeftLost).toBe(true)
+    expect(dmg.wingRightLost).toBe(false)
+    expect(dmg.structuralFailure).toBe(false)
+  })
+
+  it('the fins shot away are lost, not a kill', () => {
+    const dmg = defaultDamageState()
+    expect(applyHit(dmg, 'TAIL', 1.0)).toBe(false)
+    expect(dmg.tailLost).toBe(true)
   })
 
   it('marks destroyed when both wings are lost', () => {
@@ -62,7 +81,89 @@ describe('DamageModel.applyHit', () => {
   })
 })
 
+describe('DamageModel twin engines', () => {
+  it('a hit on one engine leaves the other running', () => {
+    const dmg = defaultDamageState(2)
+    applyHit(dmg, 'ENGINE', 0.86, false, 0)
+    expect(dmg.engines[0]!.failed).toBe(true)
+    expect(dmg.engines[1]!.failed).toBe(false)
+    expect(dmg.engineFailed).toBe(false)
+    expect(dmg.zones.ENGINE).toBeCloseTo(0.86)
+  })
+
+  it('a dead engine winds down over a couple of seconds and leaves asymmetric thrust', () => {
+    const dmg = defaultDamageState(2)
+    applyHit(dmg, 'ENGINE', 0.86, false, 0)
+    const now = computeFlightPenalties(dmg, 0.7)
+    expect(now.thrustMultiplier).toBeGreaterThan(0.9)
+    for (let i = 0; i < 10 * 60; i++) updateDamage(dmg, 1 / 60)
+    const later = computeFlightPenalties(dmg, 0.7)
+    expect(later.thrustMultiplier).toBeCloseTo(0.5, 2)
+    // Right engine still pulling: nose yaws left, toward the dead engine.
+    expect(later.thrustYawArmM).toBeCloseTo(-0.35, 2)
+  })
+
+  it('no asymmetric yaw on a single-engine jet', () => {
+    const dmg = defaultDamageState(1)
+    applyHit(dmg, 'ENGINE', 0.5)
+    expect(computeFlightPenalties(dmg, 0.7).thrustYawArmM).toBe(0)
+  })
+
+  it('an engine fire burns its engine out, then goes out, scorching the fuselage', () => {
+    const dmg = defaultDamageState(2)
+    applyHit(dmg, 'ENGINE', 0.7, false, 1)
+    expect(dmg.engines[1]!.onFire).toBe(true)
+    expect(dmg.engines[1]!.failed).toBe(false)
+    let t = 0
+    while (dmg.engines[1]!.onFire && t < 60) { updateDamage(dmg, 1 / 60); t += 1 / 60 }
+    expect(dmg.engines[1]!.failed).toBe(true)
+    expect(dmg.engines[1]!.onFire).toBe(false)
+    expect(t).toBeGreaterThan(8)
+    expect(t).toBeLessThan(20)
+    expect(dmg.zones.FUSELAGE).toBeGreaterThan(0.03)
+    expect(dmg.structuralFailure).toBe(false)
+    expect(dmg.engines[0]!.failed).toBe(false)
+  })
+
+  it('a fire on an already battered fuselage can still finish the jet', () => {
+    const dmg = defaultDamageState(2)
+    applyHit(dmg, 'FUSELAGE', 0.8)
+    applyHit(dmg, 'ENGINE', 0.7, false, 0)
+    for (let i = 0; i < 20 * 60 && !dmg.structuralFailure; i++) updateDamage(dmg, 1 / 60)
+    expect(dmg.structuralFailure).toBe(true)
+  })
+})
+
 describe('DamageModel.computeFlightPenalties', () => {
+  it('a lost wing takes its share of lift and rolls the jet toward the stump', () => {
+    const dmg = defaultDamageState()
+    applyHit(dmg, 'WING_LEFT', 1)
+    const p = computeFlightPenalties(dmg)
+    expect(p.liftMultiplier).toBeCloseTo(1 - WING_LIFT_SHARE / 2)
+    expect(p.asymmetricLiftCl).toBeLessThan(0)          // rolls left
+    expect(p.rollDampingMultiplier).toBeCloseTo(0.5)
+    const right = defaultDamageState()
+    applyHit(right, 'WING_RIGHT', 1)
+    expect(computeFlightPenalties(right).asymmetricLiftCl).toBeCloseTo(-p.asymmetricLiftCl!)
+  })
+
+  it('an intact jet has no lost-part penalties', () => {
+    const p = computeFlightPenalties(defaultDamageState(2), 0.7)
+    expect(p.liftMultiplier).toBe(1)
+    expect(p.asymmetricLiftCl).toBeCloseTo(0, 10)
+    expect(p.thrustYawArmM).toBe(0)
+    expect(p.yawAuthorityMultiplier).toBe(1)
+    expect(p.directionalStabilityMultiplier).toBe(1)
+  })
+
+  it('losing the fins takes the weathercock stability and the rudder', () => {
+    const dmg = defaultDamageState()
+    applyHit(dmg, 'TAIL', 1)
+    const p = computeFlightPenalties(dmg)
+    expect(p.directionalStabilityMultiplier).toBeLessThan(0.3)
+    expect(p.yawAuthorityMultiplier).toBeLessThan(0.2)
+  })
+
   it('zeroes thrust when engineFailed is set', () => {
     const dmg = defaultDamageState()
     applyHit(dmg, 'ENGINE', 0.86)
@@ -109,7 +210,9 @@ describe('DamageModel.computeFlightPenalties', () => {
 type HitTarget = Pick<Aircraft, 'damage' | 'onHitTaken'> & { state: { invincible: boolean } }
 
 function mkTarget(invincible = false): HitTarget {
-  return { damage: defaultDamageState(), state: { invincible }, onHitTaken: null }
+  // dropStoresFromLostWings is the real method's only other dependency: a
+  // target with no stores has nothing to drop.
+  return { damage: defaultDamageState(), state: { invincible }, onHitTaken: null, dropStoresFromLostWings: () => {} } as HitTarget
 }
 
 function applyIncomingHit(t: HitTarget, zone: DamageZone, severity: number, notify?: boolean): boolean {
@@ -134,7 +237,7 @@ describe('Aircraft.applyIncomingHit', () => {
 
   it('returns true when the hit destroys the aircraft', () => {
     const t = mkTarget()
-    expect(applyIncomingHit(t, 'ENGINE', 1.0)).toBe(true)
+    expect(applyIncomingHit(t, 'FUSELAGE', 1.0)).toBe(true)
     expect(t.damage.structuralFailure).toBe(true)
   })
 

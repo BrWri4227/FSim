@@ -2,12 +2,16 @@
  * Persisted pilot preferences — aircraft/loadout choices and flight options that
  * should survive an app restart. Backed by [Storage].
  */
+import { resolveSessionUrl } from '../network/sessionAddress'
+import { sanitizeCallsign } from '../../shared/network/validation'
+import { getAircraftById } from '../data/aircraft/catalog'
+import { getScenarioById } from '../mission/scenarios'
 import { readJSON, writeJSON } from './Storage'
 import type { PostFXQuality } from '../postfx/PostFXManager'
 import type { TimeOfDayPreset } from '../scene/TimeOfDay'
 import type { WeatherPreset } from '../physics/WeatherPresets'
 import type { Team } from '../network/MultiplayerTypes'
-import { DEFAULT_SESSION_PORT, DEFAULT_TEAM, isValidSessionPort } from '../network/MultiplayerTypes'
+import { DEFAULT_SESSION_PORT, DEFAULT_TEAM, isTeam, isValidSessionPort } from '../network/MultiplayerTypes'
 import type { LoadoutPreset } from '../data/hardpoints/presets'
 import { DEFAULT_PREFLIGHT, sanitizePreflight, type PreflightConfig } from '../data/preflight'
 
@@ -84,19 +88,66 @@ export const DEFAULT_SETTINGS: PilotSettings = {
   savedServers: [],
 }
 
-export function loadSettings(): PilotSettings {
-  const stored = readJSON<Partial<PilotSettings>>(KEY, {})
-  return {
-    ...DEFAULT_SETTINGS,
-    ...stored,
-    loadoutByAircraft: { ...(stored.loadoutByAircraft ?? {}) },
-    preflight: sanitizePreflight(stored.preflight),
-    hmdEnabled: typeof stored.hmdEnabled === 'boolean' ? stored.hmdEnabled : DEFAULT_SETTINGS.hmdEnabled,
-    // Rebuilt rather than passed through: callers mutate the array they get
-    // back, and a reference into DEFAULT_SETTINGS would leak that edit into
-    // every later load.
-    savedServers: sanitizeSavedServers(stored.savedServers),
+function isRecord(value: unknown): value is Record<string, unknown> {
+  return !!value && typeof value === 'object' && !Array.isArray(value)
+}
+
+function validHost(value: unknown, port: number): value is string {
+  if (typeof value !== 'string' || value.length > 255) return false
+  try {
+    resolveSessionUrl(value, port)
+    return true
+  } catch {
+    return false
   }
+}
+
+function sanitizeLoadouts(raw: unknown): LoadoutMap {
+  if (!isRecord(raw)) return {}
+  const result: LoadoutMap = {}
+  for (const [id, selection] of Object.entries(raw)) {
+    if (!getAircraftById(id) || !isRecord(selection)) continue
+    result[id] = Object.fromEntries(Object.entries(selection).filter(
+      (entry): entry is [string, string] => typeof entry[1] === 'string' && entry[1].length <= 100,
+    ))
+  }
+  return result
+}
+
+// Migrate partial v1 records field by field. Unknown fields never override defaults.
+function sanitizeSettings(raw: unknown): PilotSettings {
+  const s = isRecord(raw) ? raw : {}
+  const d = DEFAULT_SETTINGS
+  const port = isValidSessionPort(s.lastSessionPort) ? s.lastSessionPort : d.lastSessionPort
+  return {
+    lastAircraftId: typeof s.lastAircraftId === 'string' && getAircraftById(s.lastAircraftId) ? s.lastAircraftId : null,
+    lastScenarioId: typeof s.lastScenarioId === 'string' && getScenarioById(s.lastScenarioId) ? s.lastScenarioId : null,
+    glocEnabled: typeof s.glocEnabled === 'boolean' ? s.glocEnabled : d.glocEnabled,
+    autoRudder: typeof s.autoRudder === 'boolean' ? s.autoRudder : d.autoRudder,
+    invertPitch: typeof s.invertPitch === 'boolean' ? s.invertPitch : d.invertPitch,
+    hmdEnabled: typeof s.hmdEnabled === 'boolean' ? s.hmdEnabled : d.hmdEnabled,
+    masterVolume: typeof s.masterVolume === 'number' && s.masterVolume >= 0 && s.masterVolume <= 1
+      ? s.masterVolume : d.masterVolume,
+    postFXQuality: oneOf(s.postFXQuality, ['HIGH', 'MEDIUM', 'LOW'], d.postFXQuality),
+    lastTimeOfDay: oneOf(s.lastTimeOfDay, ['DAWN', 'DAY', 'DUSK', 'NIGHT'], d.lastTimeOfDay),
+    lastWeatherPreset: oneOf(s.lastWeatherPreset, ['CLEAR', 'SCATTERED', 'BROKEN', 'OVERCAST'], d.lastWeatherPreset),
+    callsign: sanitizeCallsign(s.callsign),
+    lastTeam: isTeam(s.lastTeam) ? s.lastTeam : d.lastTeam,
+    lastLoadoutPreset: oneOf(s.lastLoadoutPreset, ['DOGFIGHT', 'BALANCED', 'BVR'], d.lastLoadoutPreset),
+    loadoutByAircraft: sanitizeLoadouts(s.loadoutByAircraft),
+    preflight: sanitizePreflight(s.preflight),
+    lastSessionPort: port,
+    lastJoinHost: validHost(s.lastJoinHost, port) ? s.lastJoinHost.trim() : d.lastJoinHost,
+    savedServers: sanitizeSavedServers(s.savedServers),
+  }
+}
+
+function oneOf<T extends string>(value: unknown, options: readonly T[], fallback: T): T {
+  return options.find(option => option === value) ?? fallback
+}
+
+export function loadSettings(): PilotSettings {
+  return sanitizeSettings(readJSON<unknown>(KEY, {}))
 }
 
 /**
@@ -109,8 +160,7 @@ function sanitizeSavedServers(raw: unknown): SavedServer[] {
   for (const entry of raw) {
     if (typeof entry !== 'object' || entry === null) continue
     const { label, host, port } = entry as Partial<SavedServer>
-    if (typeof host !== 'string' || host.trim() === '') continue
-    if (!isValidSessionPort(port)) continue
+    if (!isValidSessionPort(port) || !validHost(host, port)) continue
     out.push({
       label: typeof label === 'string' ? label.slice(0, 40) : '',
       host: host.trim().slice(0, 255),
@@ -123,7 +173,7 @@ function sanitizeSavedServers(raw: unknown): SavedServer[] {
 
 /** Shallow-merge a patch into the stored settings and persist. Returns the merged value. */
 export function saveSettings(patch: Partial<PilotSettings>): PilotSettings {
-  const merged = { ...loadSettings(), ...patch }
+  const merged = sanitizeSettings({ ...loadSettings(), ...patch })
   writeJSON(KEY, merged)
   return merged
 }

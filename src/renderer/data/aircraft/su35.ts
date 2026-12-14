@@ -50,6 +50,9 @@ export const SU35: AircraftSpec = {
     CLda: [0.133, 0.126, 0.102, 0.074, 0.049],
     CNdr: [-0.044,-0.042,-0.036,-0.028,-0.020],
   },
+  // Twin engines, nozzle centres 1.16 m either side of the centreline (from the exterior model).
+  engineCount: 2,
+  engineLateralArmM: 1.16,
   engine: {
     // 2× Saturn AL-41F1S: 86.3 kN dry / 142.2 kN wet each → combined totals below
     maxThrustDryN: 172600,
@@ -67,6 +70,8 @@ export const SU35: AircraftSpec = {
   },
   hardpoints: SU35_HARDPOINTS,
   maxAoADeg: 30, maxGPositive: 9.0, maxGNegative: -3.0,
+  // Fly-by-wire landing mode on gear down.
+  landingLaws: { trigger: 'gear', rollScale: 0.6 },
   thrustVectoring: '3d',
   gunSpec: GSH301,
   // GSh-301 in the starboard LERX root, right of the canopy.

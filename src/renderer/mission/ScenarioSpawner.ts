@@ -61,7 +61,14 @@ export function applyPlayerSpawn(player: PlayerAircraft, scenario: ScenarioDescr
 
   const pos = spawn.positionNED ?? player.state.positionNED
   const vel = spawn.velocityNED ?? player.state.velocityNED
-  const q = player.state.attitudeQuat
+  const final = scenario.id === 'crosswind'
+  const q = final ? quatFromEulerZYX(0, 0.075, 0) : player.state.attitudeQuat
+  if (final) {
+    player.state.gearDown = true
+    player.state.gearPosition = 1
+    player.state.flaps = 2
+    player.state.attitudeQuat = q
+  }
 
   player.state.positionNED = [...pos] as Vec3
   player.state.velocityNED = [...vel] as Vec3

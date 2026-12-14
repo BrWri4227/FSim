@@ -4,7 +4,8 @@
  * production path runs here unmodified.
  */
 import { afterEach, describe, expect, it } from 'vitest'
-import { createGameServer, type GameServer } from '../../server/GameServer'
+import type { GameServer } from '../../server/GameServer'
+import { startTestSession } from '../../test/sessionServer'
 import { MultiplayerClient } from './MultiplayerClient'
 import { describeProbe, probeServer } from './probeServer'
 import { PROTOCOL_VERSION } from './MultiplayerTypes'
@@ -18,9 +19,9 @@ afterEach(async () => {
 })
 
 async function startServer(
-  opts: Partial<Parameters<typeof createGameServer>[0]> = {},
+  opts: Parameters<typeof startTestSession>[0] = {},
 ): Promise<GameServer> {
-  const srv = await createGameServer({ port: 0, heartbeatIntervalMs: 60_000, ...opts })
+  const srv = await startTestSession(opts)
   servers.push(srv)
   return srv
 }

@@ -1,12 +1,14 @@
 import type { MultiplayerConfig, NetPlayerProfile, NetPlayerState, ServerMessage, ClientMessage, HitEvent, NetScore, MatchConfig, MatchState, JoinRejectionReason, NetAIEntity } from './MultiplayerTypes'
 
-import { DEFAULT_MATCH_CONFIG, PROTOCOL_VERSION, lobbyMatchState } from './MultiplayerTypes'
+import { DEFAULT_MATCH_CONFIG, PROTOCOL_VERSION, lobbyMatchState, isTeam } from './MultiplayerTypes'
 
 /** The server's `death` broadcast, as handed to the session. */
 export type DeathEvent = Extract<ServerMessage, { type: 'death' }>
 /** The server's `ai-death` broadcast, as handed to the session. */
 export type AIDeathEvent = Extract<ServerMessage, { type: 'ai-death' }>
 import { quantizePlayerState, missileSetKey } from '../../shared/network/serialization'
+import { resolveSessionUrl } from './sessionAddress'
+export { resolveSessionUrl } from './sessionAddress'
 import { APP_BUILD } from '../buildInfo'
 
 const CONNECT_TIMEOUT_MS = 8000
@@ -95,13 +97,6 @@ export function describeJoinRejection(reason: JoinRejectionReason, sessionBuild?
   }
 }
 
-/** Build the WebSocket URL. Accepts a bare host, `host:port`, or a full `ws(s)://` URL. */
-export function resolveSessionUrl(host: string, port: number): string {
-  const trimmed = host.trim().replace(/\/+$/, '')
-  if (/^wss?:\/\//i.test(trimmed)) return trimmed
-  if (/:\d+$/.test(trimmed)) return `ws://${trimmed}`
-  return `ws://${trimmed}:${port}`
-}
 
 interface RemoteSnapshot {
   playerId: string
@@ -109,7 +104,17 @@ interface RemoteSnapshot {
   state: NetPlayerState | null
 }
 
+// Memory only. Do not put admission credentials in settings, URLs or logs.
+const reconnect = new Map<string, { token: string; until: number }>()
 export class MultiplayerClient {
+  private serverOffset = 0
+  private notice = ''
+  private noticeUntil = 0
+  getNotice(): string { return Date.now() < this.noticeUntil ? this.notice : '' }
+  matchSeconds(): number {
+    return this.matchState.phase === 'LIVE'
+      ? Math.max(0, (Date.now() + this.serverOffset - this.matchState.startedAtMs) / 1000) : 0
+  }
   private ws: WebSocket | null = null
   private remotePlayers = new Map<string, RemoteSnapshot>()
   private inboundHits: HitEvent[] = []
@@ -165,16 +170,19 @@ export class MultiplayerClient {
    * so resolving on open reported success for joins that were about to be
    * turned away — the caller then had no error to show.
    */
-  async connect(config: MultiplayerConfig, password?: string): Promise<void> {
+  async connect(config: MultiplayerConfig, password?: string, autoTeam = false): Promise<void> {
     if (config.mode === 'single') return
     const url = resolveSessionUrl(config.host, config.port)
+    const prior = reconnect.get(url)
+    const resumeToken = prior && prior.until > Date.now() ? prior.token : undefined
+    let issuedToken: string | undefined
     const ws = new WebSocket(url)
     this.ws = ws
 
-    // Created here so its listeners are attached before the join goes out, but
-    // awaited at the end of the method: the durable message handler below must
-    // be registered before the welcome arrives, or it misses it and the roster
-    // never populates.
+    // Resolve only after the same message handler installs the roster and
+    // assigned team. Chromium can resume awaiters between event listeners.
+    let acceptWelcome: () => void
+    let refuseJoin: (error: JoinRejectedError) => void
     const handshake = new Promise<void>((resolve, reject) => {
       let settled = false
       const settle = (fn: () => void): void => {
@@ -184,7 +192,6 @@ export class MultiplayerClient {
         ws.removeEventListener('open',  onOpen)
         ws.removeEventListener('error', onError)
         ws.removeEventListener('close', onClose)
-        ws.removeEventListener('message', onHandshakeMessage)
         fn()
       }
 
@@ -197,39 +204,25 @@ export class MultiplayerClient {
 
       const onOpen = (): void => {
         this.connected = true
-        this.send({ type: 'join', profile: this.profile, password, protocolVersion: PROTOCOL_VERSION, build: APP_BUILD })
+        this.send({ type: 'join', profile: this.profile, password, autoTeam, resumeToken, protocolVersion: PROTOCOL_VERSION, build: APP_BUILD })
       }
       const onError = (): void => {
         settle(() => reject(new Error(`Could not reach a session at ${url}. ${UNREACHABLE_HINT}`)))
       }
       // A close before the welcome means the join was refused. If the server
-      // said why, `onHandshakeMessage` has already settled with that reason.
+      // said why, the message handler has already settled with that reason.
       const onClose = (): void => {
         settle(() => {
           this.connected = false
           reject(new Error(`The session at ${url} closed the connection.`))
         })
       }
-      // Only watches for the handshake outcome. The durable handler below sees
-      // every message, this one included, and does the actual bookkeeping.
-      const onHandshakeMessage = (event: MessageEvent): void => {
-        let msg: ServerMessage | null = null
-        try {
-          msg = JSON.parse(String(event.data)) as ServerMessage
-        } catch {
-          return
-        }
-        if (msg?.type === 'welcome') settle(resolve)
-        else if (msg?.type === 'join-rejected') {
-          const { reason, sessionBuild } = msg
-          settle(() => reject(new JoinRejectedError(reason, sessionBuild)))
-        }
-      }
+      acceptWelcome = () => settle(resolve)
+      refuseJoin = error => settle(() => reject(error))
 
       ws.addEventListener('open',    onOpen)
       ws.addEventListener('error',   onError)
       ws.addEventListener('close',   onClose)
-      ws.addEventListener('message', onHandshakeMessage)
     })
 
     this.ws.addEventListener('message', event => {
@@ -246,7 +239,14 @@ export class MultiplayerClient {
         return
       }
 
+      if (msg.type === 'notice') {
+        this.notice = msg.message
+        this.noticeUntil = Date.now() + 8000
+        this.notifyRosterChanged()
+        return
+      }
       if (msg.type === 'pong') {
+        if (msg.serverTime) this.serverOffset = msg.serverTime - (Date.now() + msg.t) / 2
         const sample = Date.now() - msg.t
         // Exponential smoothing: one slow frame should nudge the readout, not
         // redefine it, or the HUD number is unreadable on a normal link.
@@ -257,11 +257,19 @@ export class MultiplayerClient {
       }
 
       if (msg.type === 'join-rejected') {
-        // Handled by the connect() handshake. Nothing to do here.
+        refuseJoin(new JoinRejectedError(msg.reason, msg.sessionBuild))
         return
       }
 
       if (msg.type === 'welcome') {
+        reconnect.delete(url)
+        issuedToken = msg.resumeToken
+        if (msg.serverTime) this.serverOffset = msg.serverTime - Date.now()
+        if (resumeToken && !msg.resumed) {
+          this.notice = 'Previous seat expired. Joined with a new score.'
+          this.noticeUntil = Date.now() + 8000
+        }
+        if (isTeam(msg.assignedTeam)) this.profile = { ...this.profile, team: msg.assignedTeam }
         this.localPlayerId = msg.playerId
         this.remotePlayers.clear()
         this.scores.clear()
@@ -277,6 +285,7 @@ export class MultiplayerClient {
           })
           this.scores.set(peer.playerId, peer.score)
         }
+        acceptWelcome()
         this.notifyRosterChanged()
         return
       }
@@ -287,7 +296,7 @@ export class MultiplayerClient {
           profile: msg.profile,
           state: null,
         })
-        this.scores.set(msg.playerId, { kills: 0, deaths: 0 })
+        this.scores.set(msg.playerId, msg.score ?? { kills: 0, deaths: 0 })
         this.notifyRosterChanged()
         return
       }
@@ -396,11 +405,13 @@ export class MultiplayerClient {
       if (this.closingDeliberately || !wasConnected) return
       const code = event.code
       const reason = String(event.reason ?? '')
+      const held = issuedToken && code === 1006 && this.matchState.phase === 'LIVE'
+      if (held && issuedToken) reconnect.set(url, { token: issuedToken, until: Date.now() + 60_000 })
       const info: DisconnectInfo = {
         code,
         reason,
         wasClean: event.wasClean === true,
-        message: describeClose(code, reason),
+        message: held ? 'Connection lost. Join this address again within 60 seconds to recover your score.' : describeClose(code, reason),
       }
       for (const listener of [...this.disconnectListeners]) listener(info)
     })
@@ -484,6 +495,13 @@ export class MultiplayerClient {
 
   getProfile(): NetPlayerProfile {
     return this.profile
+  }
+
+  /** Send a complete frame after a visibility transition or a lobby round trip. */
+  refreshNextState(): void {
+    this.lastSentRadarMode = null
+    this.lastSentStoresKey = null
+    this.lastCmSignature = ''
   }
 
   /** Queue state for throttled send — call flushStateSend each sim tick. */

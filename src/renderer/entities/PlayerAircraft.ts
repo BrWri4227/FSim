@@ -249,7 +249,9 @@ export class PlayerAircraft extends Aircraft {
 
     controls = this.applyAutopilot(controls, dt)
     this.integrate(controls, dt)
-    this.overGStressed = applyOverG(this.damage, this.state.gCurrent, this.spec, this.overG, dt, this.state.invincible)
+    this.overGStressed = applyOverG(
+      this.damage, this.state.gCurrent, this.spec, this.overG, dt, this.state.invincible, this.state.angularRateBody[0],
+    )
 
     if (this.weaponInhibitRemainSec > 0)
       this.weaponInhibitRemainSec = Math.max(0, this.weaponInhibitRemainSec - dt)
@@ -615,7 +617,7 @@ export class PlayerAircraft extends Aircraft {
    */
   respawn(): void {
     this.resetPosition()
-    this.damage = defaultDamageState()
+    this.damage = defaultDamageState(this.spec.engineCount ?? 1)
     this.reloadWeapons()
     this.voluntaryEject = false
     this.weaponInhibitRemainSec = 0

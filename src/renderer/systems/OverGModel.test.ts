@@ -46,14 +46,46 @@ describe('over-G model', () => {
     expect(hold(spec.maxGNegative * OVERRIDE_G_FACTOR, 4).zones.WING_LEFT).toBeGreaterThan(0.05)
   })
 
-  it('a brief spike past ultimate load is smoothed away; a sustained one breaks the jet', () => {
+  it('a brief spike past ultimate load is smoothed away; a sustained one breaks a wing off', () => {
     const dmg = defaultDamageState()
     const mem = createOverGMemory()
     for (let t = 0; t < 2; t += 1 / 60) applyOverG(dmg, spec.maxGPositive, spec, mem, 1 / 60)
     for (let i = 0; i < 3; i++) applyOverG(dmg, spec.maxGPositive * 2, spec, mem, 1 / 60)
     expect(dmg.structuralFailure).toBe(false)
-    expect(hold(spec.maxGPositive * 1.8, 3).structuralFailure).toBe(false)
-    expect(hold(spec.maxGPositive * 2.2, 1.5).structuralFailure).toBe(true)
+    expect(dmg.wingLeftLost || dmg.wingRightLost).toBe(false)
+    expect(hold(spec.maxGPositive * 1.8, 3).wingLeftLost).toBe(false)
+    const broken = hold(spec.maxGPositive * 2.2, 1.5)
+    // One wing, not the jet: the pilot is left flying what remains.
+    expect(broken.wingLeftLost !== broken.wingRightLost).toBe(true)
+    expect(broken.structuralFailure).toBe(false)
+  })
+
+  it('the wing carrying more load goes first: rolling right loads the rising left wing', () => {
+    const dmg = defaultDamageState()
+    const mem = createOverGMemory()
+    for (let t = 0; t < 1.5; t += 1 / 60) applyOverG(dmg, spec.maxGPositive * 2.2, spec, mem, 1 / 60, false, 1.5)
+    expect(dmg.wingLeftLost).toBe(true)
+    expect(dmg.wingRightLost).toBe(false)
+  })
+
+  it('an already damaged wing is the weaker one', () => {
+    const dmg = defaultDamageState()
+    dmg.zones.WING_RIGHT = 0.5
+    const mem = createOverGMemory()
+    for (let t = 0; t < 1.5; t += 1 / 60) applyOverG(dmg, spec.maxGPositive * 2.2, spec, mem, 1 / 60)
+    expect(dmg.wingRightLost).toBe(true)
+    expect(dmg.wingLeftLost).toBe(false)
+  })
+
+  it('fatigue never takes both wings on the same tick', () => {
+    const dmg = defaultDamageState()
+    dmg.zones.WING_LEFT = 0.999
+    dmg.zones.WING_RIGHT = 0.999
+    const mem = createOverGMemory()
+    mem.loadG = spec.maxGPositive * 1.9
+    applyOverG(dmg, spec.maxGPositive * 1.9, spec, mem, 1 / 60)
+    expect(dmg.wingLeftLost !== dmg.wingRightLost).toBe(true)
+    expect(dmg.structuralFailure).toBe(false)
   })
 
   it('invincible absorbs it', () => {

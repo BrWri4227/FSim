@@ -1,3 +1,4 @@
+import { actions, actionName, keyLabel, preferences } from './PilotPreferences'
 /**
  * Human-readable keyboard reference, shared by the Loadout screen and the
  * in-flight Pause menu. Keep in sync with [DEFAULT_BINDINGS] in ./ControlMapping.
@@ -119,7 +120,23 @@ export function renderControlsReference(): HTMLElement {
   grid.style.cssText =
     'display:grid;grid-template-columns:repeat(auto-fit,minmax(min(220px,100%),1fr));gap:12px'
 
-  for (const group of CONTROLS_REFERENCE) {
+  const mapping = document.createElement('div')
+  mapping.style.cssText = 'grid-column:1/-1;display:grid;grid-template-columns:repeat(auto-fit,minmax(210px,1fr));gap:6px 18px;font-size:11px'
+  for (const a of actions) {
+    const line = document.createElement('div')
+    line.style.cssText = 'display:flex;justify-content:space-between;color:#abdfbd'
+    const key = document.createElement('strong')
+    key.style.color = '#47ff98'
+    key.textContent = keyLabel(preferences.keys[a])
+    line.append(actionName(a), key)
+    mapping.append(line)
+  }
+  grid.append(mapping)
+  const fixed = document.createElement('div')
+  fixed.textContent = 'Esc - pause / Tab - camera / N - scores / I - helmet / F1 and F2 - displays / right drag - look'
+  fixed.style.gridColumn = '1/-1'
+  grid.append(fixed)
+  for (const group of CONTROLS_REFERENCE.filter(g => g.label.startsWith('CONTROLLER'))) {
     const col = document.createElement('div')
     col.style.cssText = 'font-size:11px'
     col.innerHTML =

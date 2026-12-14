@@ -1,7 +1,7 @@
 import type {
   HitEvent, MatchConfig, NetAIEntity, NetPlayerProfile, NetPlayerState, NetRadarState,
 } from './MultiplayerTypes'
-import { DEFAULT_TEAM, MAX_NET_AI_ENTITIES, MAX_NET_RADAR_TRACKS, MAX_NET_STORES, isTeam } from './MultiplayerTypes'
+import { DEFAULT_TEAM, MAX_NET_AI_ENTITIES, MAX_NET_RADAR_TRACKS, MAX_NET_STORES, MAX_NET_DAMAGE_PARTS, isTeam } from './MultiplayerTypes'
 
 export const MAX_MESSAGE_BYTES = 64 * 1024
 export const MAX_INBOUND_DAMAGE_SEVERITY = 1.0
@@ -52,10 +52,17 @@ export function sanitizeCallsign(raw: unknown): string {
     .slice(0, MAX_CALLSIGN_LENGTH)
 }
 
+/** Wire IDs only. Keep the standalone server independent of renderer assets. */
+const aircraftIds = new Set(['f22', 'f35a', 'f16c', 'f15c', 'fa18c', 'fa18e', 'mig29', 'su57', 'su27', 'su35'])
+
+function isAircraftId(value: unknown): boolean {
+  return typeof value === 'string' && aircraftIds.has(value)
+}
+
 export function isValidProfile(p: unknown): p is NetPlayerProfile {
   if (typeof p !== 'object' || p === null) return false
   const o = p as Record<string, unknown>
-  if (!(typeof o['aircraftId'] === 'string' && o['aircraftId'].length > 0 && o['aircraftId'].length <= 64)) {
+  if (!isAircraftId(o['aircraftId'])) {
     return false
   }
   const callsign = o['callsign']
@@ -110,7 +117,7 @@ export function isValidAIEntity(v: unknown): v is NetAIEntity {
   const o = v as Record<string, unknown>
   return (
     typeof o['id'] === 'string' && o['id'].length > 0 && o['id'].length <= 96 &&
-    typeof o['aircraftId'] === 'string' && o['aircraftId'].length > 0 && o['aircraftId'].length <= 64 &&
+    isAircraftId(o['aircraftId']) &&
     isTeam(o['team']) &&
     typeof o['label'] === 'string' && o['label'].length <= MAX_AI_LABEL_LENGTH * 4 &&
     isValidPlayerState(o['state'])
@@ -231,6 +238,8 @@ export function isValidPlayerState(s: unknown): s is NetPlayerState {
     (o['fuelDumping'] === undefined || typeof o['fuelDumping'] === 'boolean') &&
     (o['gearDown'] === undefined || typeof o['gearDown'] === 'boolean') &&
     (o['speedBrake'] === undefined || typeof o['speedBrake'] === 'boolean') &&
+    (o['damageParts'] === undefined || (Number.isInteger(o['damageParts']) &&
+      (o['damageParts'] as number) >= 0 && (o['damageParts'] as number) <= MAX_NET_DAMAGE_PARTS)) &&
     (o['stores'] === undefined || isNetStoreList(o['stores'])) &&
     isValidRadarState(o['radar']) &&
     Array.isArray(o['missiles']) && o['missiles'].length <= MAX_NET_MISSILES &&

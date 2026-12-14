@@ -5,6 +5,7 @@ import type { LoadedStore } from '../types/weapons'
 import { isWeaponCategory } from '../data/weapons/netStores'
 import { DEFAULT_TEAM } from '../network/MultiplayerTypes'
 import { cloneNetPlayerState } from '../../shared/network/MultiplayerTypes'
+import { applyDamageParts } from '../types/damage'
 import { Aircraft } from './Aircraft'
 import { advanceFlare, advanceChaff, type ChaffCloud } from '../avionics/CMDS'
 import type { FlareContact } from '../types/ir'
@@ -32,8 +33,8 @@ export class NetworkAircraft extends Aircraft {
   private _missileVisuals = new Map<string, RemoteMissileVisual>()
   private _explosions: ExplosionManager
   private _snapshotBuffer: TimedSnapshot[] = []
-  /** Last position pushed to the buffer — dedupes the 60 Hz re-delivery of a 20 Hz stream. */
-  private _lastBufferedPos: [number, number, number] | null = null
+  /** Each decoded message has a fresh object, reused by the session between arrivals. */
+  private _lastSnapshot: NetPlayerState | null = null
   /**
    * Per-peer arrival pattern. The render delay follows what this link actually
    * does rather than a constant: a fixed LAN-sized delay is too short for a Pi
@@ -105,23 +106,10 @@ export class NetworkAircraft extends Aircraft {
   }
 
   applyNetworkState(net: NetPlayerState): void {
-    // The session loop hands us the latest known snapshot every sim tick (~60 Hz)
-    // even though new ones only arrive at the send rate (~20 Hz). Ingesting the
-    // duplicates would pack the interpolation buffer with identical frames and
-    // collapse the interpolation window. Position equality is a reliable "same
-    // snapshot" test — two distinct updates from a moving jet never round-trip
-    // to the exact same quantised position.
-    const p = net.positionNED
-    const isDuplicate =
-      this._lastBufferedPos !== null &&
-      this._lastBufferedPos[0] === p[0] &&
-      this._lastBufferedPos[1] === p[1] &&
-      this._lastBufferedPos[2] === p[2]
-    if (isDuplicate) return
-
+    if (this._lastSnapshot === net) return
+    this._lastSnapshot = net
     const arrivedAtMs = performance.now()
     this._jitter.record(arrivedAtMs)
-    this._lastBufferedPos = [p[0], p[1], p[2]]
     this._snapshotBuffer.push({ receivedAtMs: arrivedAtMs, state: cloneNetPlayerState(net) })
     while (this._snapshotBuffer.length > NetworkAircraft.MAX_SNAPSHOTS) {
       this._snapshotBuffer.shift()
@@ -130,6 +118,7 @@ export class NetworkAircraft extends Aircraft {
     this.state.throttle = net.throttle
     this.state.ejected = net.ejected
     this.damage.structuralFailure = net.structuralFailure
+    applyDamageParts(this.damage, net.damageParts ?? 0)
     this.state.flaps = net.flaps ?? 0
     this.state.fuelDumping = net.fuelDumping ?? false
     this.state.gearDown = net.gearDown ?? false

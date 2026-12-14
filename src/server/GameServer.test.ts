@@ -100,6 +100,23 @@ function playerState(pos: [number, number, number]): Record<string, unknown> {
 }
 
 describe('GameServer', () => {
+  it('keeps session traffic private until admission, including during probes', async () => {
+    const srv = await startServer({ password: 'private' })
+    const waiting = await connect(srv.port)
+    const host = await connect(srv.port)
+    const join = JSON.stringify(joinMsg(PROFILE, { password: 'private' }))
+    host.send(join)
+    await nextMessageOfType(host, 'welcome')
+    host.send(JSON.stringify({ type: 'start-match' }))
+    await nextMessageOfType(host, 'match-state')
+    waiting.send(JSON.stringify({ type: 'query' }))
+    expect((await nextMessage(waiting))['type']).toBe('server-info')
+    waiting.send(join)
+    expect((await nextMessage(waiting))['type']).toBe('welcome')
+    host.send(JSON.stringify({ type: 'state', state: playerState([0, 0, -5000]) }))
+    expect((await nextMessage(waiting))['type']).toBe('state')
+  })
+
   it('welcomes a joining player and lists existing peers', async () => {
     const srv = await startServer()
     const a = await connect(srv.port)
@@ -865,5 +882,64 @@ describe('GameServer match', () => {
     expect((applied['config'] as Record<string, unknown>)['scoreLimit']).toBe(3)
 
     other.close()
+  })
+})
+
+describe('GameServer — reconnect grace period', () => {
+  async function liveMatch(srv: GameServer) {
+    const a = await connect(srv.port)
+    a.send(JSON.stringify(joinMsg(PROFILE)))
+    await nextMessageOfType(a, 'welcome')
+    const b = await connect(srv.port)
+    b.send(JSON.stringify(joinMsg(PROFILE)))
+    const wb = await nextMessageOfType(b, 'welcome')
+    a.send(JSON.stringify({ type: 'start-match' }))
+    await nextMessageOfType(b, 'match-state')
+    return { a, b, bId: wb['playerId'] as string, bToken: wb['resumeToken'] as string }
+  }
+
+  async function notice(ws: WebSocket, text: string): Promise<string> {
+    for (let i = 0; i < 20; i++) {
+      const msg = await nextMessageOfType(ws, 'notice')
+      if (String(msg['message']).includes(text)) return String(msg['message'])
+    }
+    throw new Error(`no notice containing "${text}"`)
+  }
+
+  it('restores one identity, once, inside the window', async () => {
+    const srv = await startServer({ reconnectGraceMs: 5_000 })
+    const { a, b, bId, bToken } = await liveMatch(srv)
+    b.terminate()
+    expect(await notice(a, 'Seat held')).toContain(bId)
+
+    const back = await connect(srv.port)
+    back.send(JSON.stringify(joinMsg(PROFILE, { resumeToken: bToken })))
+    const welcome = await nextMessageOfType(back, 'welcome')
+    expect(welcome['playerId']).toBe(bId)
+    expect(welcome['resumed']).toBe(true)
+    expect(await notice(a, 'reconnected')).toContain(bId)
+
+    // The token is spent: a second socket presenting it is a new pilot.
+    const copy = await connect(srv.port)
+    copy.send(JSON.stringify(joinMsg(PROFILE, { resumeToken: bToken })))
+    const second = await nextMessageOfType(copy, 'welcome')
+    expect(second['playerId']).not.toBe(bId)
+    expect(second['resumed']).toBe(false)
+    a.close(); back.close(); copy.close()
+  })
+
+  it('tells everyone when the window closes and forgets the seat', async () => {
+    const srv = await startServer({ reconnectGraceMs: 150 })
+    const { a, b, bId, bToken } = await liveMatch(srv)
+    b.terminate()
+    await notice(a, 'Seat held')
+    expect(await notice(a, 'reconnect window closed')).toContain(bId)
+
+    const late = await connect(srv.port)
+    late.send(JSON.stringify(joinMsg(PROFILE, { resumeToken: bToken })))
+    const welcome = await nextMessageOfType(late, 'welcome')
+    expect(welcome['resumed']).toBe(false)
+    expect(welcome['playerId']).not.toBe(bId)
+    a.close(); late.close()
   })
 })

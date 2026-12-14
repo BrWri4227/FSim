@@ -6,6 +6,23 @@ import { DEFAULT_SESSION_PORT } from '../network/MultiplayerTypes'
 describe('Settings — session address', () => {
   beforeEach(() => setStorageBackend(createMemoryBackend()))
 
+  it.each([null, false, 12, 'bad', []])('recovers invalid settings root %j', value => {
+    writeJSON('settings', value)
+    expect(loadSettings()).toEqual(DEFAULT_SETTINGS)
+  })
+
+  it('recovers invalid fields while preserving valid preferences', () => {
+    writeJSON('settings', {
+      masterVolume: 4, lastSessionPort: 6666, glocEnabled: true, lastTeam: 'GREEN',
+      lastJoinHost: 'ws://host:6667', postFXQuality: {}, callsign: 'Pilot', invertPitch: 'yes',
+      loadoutByAircraft: { f16c: { sample: 'none', invalid: {} }, missing: null },
+      savedServers: [{ host: 'host:6669', port: 45454 }],
+    })
+    expect(loadSettings()).toEqual({
+      ...DEFAULT_SETTINGS, glocEnabled: true, callsign: 'Pilot', loadoutByAircraft: { f16c: { sample: 'none' } },
+    })
+  })
+
   it('defaults to the port both halves of the project agree on', () => {
     expect(loadSettings().lastSessionPort).toBe(DEFAULT_SESSION_PORT)
     expect(DEFAULT_SETTINGS.lastJoinHost).toBe('127.0.0.1')

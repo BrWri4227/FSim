@@ -1,3 +1,4 @@
+import { pilotText } from './pilotText'
 import type { MatchState, Team } from '../network/MultiplayerTypes'
 import type { ScoreboardRow } from './HUDElements/Scoreboard'
 import type { SortieStatsResult } from '../mission/SortieStats'
@@ -62,16 +63,21 @@ export class MatchEndScreen {
         `color:${match.winner ? TEAM_COLOR[match.winner] : '#ffaa44'};letter-spacing:6px;` +
         'font-size:26px;margin:0;text-align:center'
     }
+    if (match.relay) {
+      const r = match.relay
+      title.textContent = `RELAY  ${r.gate}/6  |  ${r.seconds.toFixed(1)} s together  +  ${r.bonus} handoff`
+    }
     this.el.appendChild(title)
 
     const score = document.createElement('div')
     score.style.cssText = 'font-size:20px;letter-spacing:4px;display:flex;gap:14px;align-items:center'
-    score.innerHTML =
-      `<span style="color:${TEAM_COLOR.BLUE}">BLUE ${match.teamScores.BLUE}</span>` +
-      `<span style="color:#446644">—</span>` +
-      `<span style="color:${TEAM_COLOR.RED}">${match.teamScores.RED} RED</span>`
+    score.append(
+      pilotText(`BLUE ${match.teamScores.BLUE}`, TEAM_COLOR.BLUE),
+      pilotText('\u2014', '#446644'),
+      pilotText(`${match.teamScores.RED} RED`, TEAM_COLOR.RED),
+    )
     // Team scores mean nothing in a free-for-all; the board below says it all.
-    if (!ffa) this.el.appendChild(score)
+    if (!ffa && !match.relay) this.el.appendChild(score)
 
     const mvp = pickMVP(standings)
     if (mvp) {
@@ -133,9 +139,10 @@ export class MatchEndScreen {
       line.style.cssText =
         `display:flex;justify-content:space-between;gap:24px;font-size:12px;margin:3px 0;` +
         `color:${row.isLocal ? '#00ff44' : TEAM_COLOR[row.team]}`
-      line.innerHTML =
-        `<span>${row.team === 'BLUE' ? '◆' : '◇'} ${row.name} — ${row.aircraft}</span>` +
-        `<span>${row.kills} / ${row.deaths}</span>`
+      line.append(
+        pilotText(`${row.team === 'BLUE' ? '\u25c6' : '\u25c7'} ${row.name} \u2014 ${row.aircraft}`),
+        pilotText(`${row.kills} / ${row.deaths}`),
+      )
       wrap.appendChild(line)
     }
     if (sorted.length === 0) {

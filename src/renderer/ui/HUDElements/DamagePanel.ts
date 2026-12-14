@@ -22,6 +22,32 @@ function zoneColor(v: number): string {
   return CRIT
 }
 
+const FLAGS_PER_LINE = 3
+
+/**
+ * Warning flags for the panel, most urgent kinds first. A twin names the
+ * engine (L ENG FIRE, R ENG OUT) so the pilot knows which way the jet will
+ * yaw; lost structure is called out by part.
+ */
+export function damageFlags(damage: DamageState): string[] {
+  const flags: string[] = []
+  if (damage.engineCount >= 2) {
+    damage.engines.slice(0, 2).forEach((e, i) => {
+      const side = i === 0 ? 'L' : 'R'
+      if (e.onFire) flags.push(`${side} ENG FIRE`)
+      else if (e.failed) flags.push(`${side} ENG OUT`)
+    })
+  } else {
+    if (damage.onFire) flags.push('FIRE')
+    if (damage.engineFailed) flags.push('ENG FAIL')
+  }
+  if (damage.wingLeftLost) flags.push('L WING LOST')
+  if (damage.wingRightLost) flags.push('R WING LOST')
+  if (damage.tailLost) flags.push('TAIL LOST')
+  if (damage.structuralFailure) flags.push('STRUCT')
+  return flags
+}
+
 /**
  * Per-zone airframe condition readout.
  *
@@ -74,15 +100,15 @@ export function drawDamagePanel(
   })
 
   // Cascade flags — these explain a sudden thrust or handling change.
-  const flags: string[] = []
-  if (damage.onFire) flags.push('FIRE')
-  if (damage.engineFailed) flags.push('ENG FAIL')
-  if (damage.structuralFailure) flags.push('STRUCT')
-
+  const flags = damageFlags(damage)
   if (flags.length > 0) {
     ctx.font = `bold ${Math.round(11 * uiScale)}px monospace`
     ctx.fillStyle = CRIT
-    ctx.fillText(flags.join('  '), x, rowY + cellH + labelH * 2 + Math.round(6 * uiScale))
+    const lineH = Math.round(13 * uiScale)
+    const firstY = rowY + cellH + labelH * 2 + Math.round(6 * uiScale)
+    for (let i = 0; i < flags.length; i += FLAGS_PER_LINE) {
+      ctx.fillText(flags.slice(i, i + FLAGS_PER_LINE).join('  '), x, firstY + (i / FLAGS_PER_LINE) * lineH)
+    }
   }
 
   ctx.restore()

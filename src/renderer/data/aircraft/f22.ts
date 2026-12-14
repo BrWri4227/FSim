@@ -55,6 +55,9 @@ export const F22: AircraftSpec = {
     CLda: [0.150, 0.142, 0.115, 0.085, 0.058],
     CNdr: [-0.048,-0.046,-0.038,-0.030,-0.022],
   },
+  // Twin engines, nozzle centres 0.60 m either side of the centreline (from the exterior model).
+  engineCount: 2,
+  engineLateralArmM: 0.6,
   engine: {
     maxThrustDryN: 232000,
     maxThrustWetN: 312000,
@@ -71,6 +74,8 @@ export const F22: AircraftSpec = {
   },
   hardpoints: F22_HARDPOINTS,
   maxAoADeg: 26, maxGPositive: 9.0, maxGNegative: -3.0,
+  // Fly-by-wire landing mode on gear down.
+  landingLaws: { trigger: 'gear', rollScale: 0.6 },
   thrustVectoring: 'pitch',
   gunSpec: M61A1,
   // M61A2 in the starboard wing-root fairing above the right intake.

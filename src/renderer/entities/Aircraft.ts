@@ -13,14 +13,14 @@ import { getContactHull, groundContact, type ContactHull } from '../scene/Contac
 import { nosewheelYawRate } from '../physics/NosewheelSteering'
 import { createControlSurfaceRig, updateControlSurfaceRig, type ControlSurfaceCommand, type ControlSurfaceRig } from '../scene/ControlSurfaces'
 import { nedToThree, nedQuatToThree, makeStateVec, quatFromEulerZYX, clamp, MESH_BIAS_QUAT, RAD2DEG, DEG2RAD } from '../utils/MathUtils'
-import { applyHit, computeFlightPenalties, overallDamage } from '../systems/DamageModel'
+import { applyHit, computeFlightPenalties, flameOutAllEngines, overallDamage, updateDamage } from '../systems/DamageModel'
 import { AfterburnerEffect } from '../scene/AfterburnerEffect'
 import { VaporConeEffect, vaporConeStrength } from '../scene/VaporConeEffect'
 import { getAfterburnerProfile } from '../data/afterburnerProfiles'
 import { getTrailFields, PathEmitter, layContrail, layDamageSmoke, layFuelDump, layWingtipVapor, spawnRidingVapor, type TrailFields } from '../scene/TrailSmoke'
 import { JettisonedStores } from '../scene/JettisonedStores'
 import { drawExternalFuel, externalFuelKg as sumExternalFuel } from '../data/weapons/fuelTanks'
-import { applyFCSLimits, createFCSMemory } from '../avionics/FCS'
+import { applyFCSLimits, createFCSMemory, landingLawsActive } from '../avionics/FCS'
 import { heldPullOverrideFraction } from '../systems/OverGModel'
 import { FirstPersonAirframe } from './FirstPersonAirframe'
 import { terrainGradient, terrainImpactSpeedMS, isLethalGroundContact } from '../physics/GroundImpact'
@@ -44,6 +44,26 @@ const _meshQ = new THREE.Quaternion()
 const _storeQ = new THREE.Quaternion()
 const _vel = new THREE.Vector3()
 const _down = new THREE.Vector3()
+const _partPos = new THREE.Vector3()
+const _partQuat = new THREE.Quaternion()
+const _partScale = new THREE.Vector3()
+const _kick = new THREE.Vector3()
+const _axis = new THREE.Vector3()
+
+/** Exterior pieces that can come off, by the names AirframeBuilder gives them. */
+type LostPart = 'wingLeft' | 'wingRight' | 'tail'
+const LOST_PART_NAMES: Record<LostPart, RegExp> = {
+  wingLeft: /^LeftWing$/,
+  wingRight: /^RightWing$/,
+  tail: /^(Left|Right)?VerticalTail$/,
+}
+/** How long a torn wing root streams fuel (s). */
+const WING_FUEL_STREAM_SEC = 12
+/**
+ * Stores hang from the wing outboard of this fraction of the span from the
+ * centreline; inboard of it they are on the fuselage or a nacelle and stay.
+ */
+const WING_STORE_SPAN_FRACTION = 0.15
 
 function smoothstep(lo: number, hi: number, x: number): number {
   const t = clamp((x - lo) / (hi - lo), 0, 1)
@@ -110,6 +130,14 @@ export class Aircraft {
   private readonly fuelDumpEmitters = [new PathEmitter(), new PathEmitter()]
   /** Stores thrown off by emergency jettison, still falling. */
   private readonly jettisoned: JettisonedStores
+  /** Pieces of the exterior that can be lost: in the full model, and in the distant one. */
+  private readonly partObjects: Record<LostPart, THREE.Object3D[]> = { wingLeft: [], wingRight: [], tail: [] }
+  private readonly partLodObjects: Record<LostPart, THREE.Object3D[]> = { wingLeft: [], wingRight: [], tail: [] }
+  /** Which parts the meshes currently show as gone. */
+  private readonly partShownLost: Record<LostPart, boolean> = { wingLeft: false, wingRight: false, tail: false }
+  /** Seconds of fuel still to stream from each torn wing root [left, right]. */
+  private readonly wingStreamSec = [0, 0]
+  private readonly wingStreamEmitters = [new PathEmitter(), new PathEmitter()]
   /** Fractional riding-vapour puffs carried between frames. */
   private wingFogDebt = 0
   private readonly vaporCone: VaporConeEffect
@@ -150,6 +178,15 @@ export class Aircraft {
   private landingMode = false
   private engine: EngineDynamicsState = { thrustN: 5000, abLightOffSec: 0 }
 
+  /** Net thrust the integrator applied last tick (N): spool, altitude/Mach lapse and damage included. */
+  private lastThrustN = 0
+
+  /** Current thrust-to-weight ratio: last tick's net thrust over current total weight. */
+  thrustToWeight(): number {
+    const weightN = this.state.totalMassKg * 9.80665
+    return weightN > 0 ? this.lastThrustN / weightN : 0
+  }
+
   /** Spooled engine thrust (N, before altitude lapse) — what the engine is actually doing, for audio. */
   getEngineThrustN(): number {
     return this.engine.thrustN
@@ -184,7 +221,7 @@ export class Aircraft {
       sv,
     }
 
-    this.damage = defaultDamageState()
+    this.damage = defaultDamageState(spec.engineCount ?? 1)
     this.mesh = createPlaceholderAircraftMesh(spec.id, spec.nation)
     scene.add(this.mesh)
     this.controlSurfaceRig = createControlSurfaceRig(this.mesh)
@@ -220,6 +257,14 @@ export class Aircraft {
       spanM: spec.mass.wingspanM,
     })
     this.jettisoned = new JettisonedStores(scene)
+
+    for (const [root, into] of [[this.mesh, this.partObjects], [this.lodMesh, this.partLodObjects]] as const) {
+      root.traverse(obj => {
+        for (const part of Object.keys(LOST_PART_NAMES) as LostPart[]) {
+          if (LOST_PART_NAMES[part].test(obj.name)) into[part].push(obj)
+        }
+      })
+    }
   }
 
   /**
@@ -288,7 +333,7 @@ export class Aircraft {
 
   private integrateStep(controls: ControlInputs, dt: number): void {
     this.advanceGear(dt)
-    const penalties = computeFlightPenalties(this.damage)
+    const penalties = computeFlightPenalties(this.damage, this.spec.engineLateralArmM ?? 0)
     const storeDrag = computeStoreDrag(this.state.loadedStores)
     const massKg    = computeTotalMass(this.spec, this.state.fuelKg, this.state.loadedStores)
 
@@ -340,7 +385,7 @@ export class Aircraft {
 
     // Derived — pass the same shaped controls and flapCL the integrator used so
     // gCurrent includes elevator and flap lift (not just table CL).
-    const d = computeDerivedState(newSV, this.spec, massKg, fcsControls, flapCL)
+    const d = computeDerivedState(newSV, this.spec, massKg, fcsControls, flapCL, penalties.liftMultiplier)
     this.state.alphaDeg   = d.alphaDeg
     this.state.betaDeg    = d.betaDeg
     this.state.mach       = d.mach
@@ -492,11 +537,16 @@ export class Aircraft {
       this.spec, controls.throttle, this.state.altitudeM, penalties.thrustMultiplier,
       this.state.fuelKg, commandedThrust, this.state.mach,
     )
+    this.lastThrustN = actualThrustN
     const burn = sfc * actualThrustN * dt * penalties.fuelLeakMultiplier
     // Drop tanks feed first; internal fuel only goes down once they are dry.
     const fromTanks = drawExternalFuel(this.state.loadedStores, burn)
     this.state.fuelKg = Math.max(0, this.state.fuelKg - (burn - fromTanks))
-    if (this.state.fuelKg <= 0) this.damage.engineFailed = true
+    if (this.state.fuelKg <= 0 && !this.damage.engineFailed) flameOutAllEngines(this.damage)
+
+    // Fires, failing engines winding down, and stores that went with a wing.
+    updateDamage(this.damage, dt, this.state.invincible)
+    this.dropStoresFromLostWings()
 
     // Fuel dump: drains overboard until the dump floor, then closes itself.
     if (this.state.fuelDumping) {
@@ -543,6 +593,11 @@ export class Aircraft {
    */
   jettisonStores(only?: (store: LoadedStore) => boolean): number {
     if (this.state.ejected || this.state.onGround) return 0
+    return this.releaseStores(only)
+  }
+
+  /** Let the matching stores go, interlocks aside (see {@link jettisonStores}). */
+  private releaseStores(only?: (store: LoadedStore) => boolean): number {
     const live = this.state.loadedStores.filter(s =>
       s.remainingRounds > 0 && s.category !== 'EMPTY' && (!only || only(s)))
     if (live.length === 0) return 0
@@ -572,6 +627,24 @@ export class Aircraft {
   }
 
   /**
+   * A wing that comes off takes its pylons with it: those stores leave the jet
+   * (mass, drag and the weapons page follow remainingRounds) and fall away.
+   */
+  private dropStoresFromLostWings(): void {
+    const { wingLeftLost, wingRightLost } = this.damage
+    if (!wingLeftLost && !wingRightLost) return
+    const minY = this.spec.mass.wingspanM * WING_STORE_SPAN_FRACTION
+    const onLostWing = (s: LoadedStore): boolean => {
+      const hp = this.spec.hardpoints.find(h => h.id === s.hardpointId)
+      if (!hp) return false
+      const y = hp.posBodyM[1]
+      return (wingLeftLost && y < -minY) || (wingRightLost && y > minY)
+    }
+    if (!this.state.loadedStores.some(s => s.remainingRounds > 0 && s.category !== 'EMPTY' && onLostWing(s))) return
+    this.releaseStores(onLostWing)
+  }
+
+  /**
    * Neutral-stick pitch hold (rate-command / attitude-hold FBW law). With the
    * stick centred the FCS stops the nose rotating and holds pitch attitude —
    * with bank compensation, so a moderate bank doesn't drop the nose — instead
@@ -587,7 +660,9 @@ export class Aircraft {
     // used to dump the aft trim mid-flare and drop the nose onto the runway.
     // The AoA check below hands the jet back to the pilot near the stall.
     const airborne = !s.onGround && s.iasKts >= AUTO_TRIM_MIN_IAS_KTS
-    const landing = airborne && s.gearDown && Math.abs(s.rollDeg) <= 75
+    // Only jets with takeoff/landing control laws switch to the rate-command
+    // law, on whatever selects them (gear for most, flaps for the Hornet).
+    const landing = airborne && landingLawsActive(this.spec, s) && Math.abs(s.rollDeg) <= 75
     // Bumpless transfer: in landing mode the trim integrator carries the whole
     // command, so fold the pilot's stick into it on entry and back out on exit.
     if (landing !== this.landingMode) {
@@ -620,7 +695,7 @@ export class Aircraft {
   }
 
   /**
-   * Gear-down (landing) pitch law: the stick commands pitch rate and a centred
+   * Landing pitch law (jets with landing control laws only): the stick commands pitch rate and a centred
    * stick holds pitch attitude, as real FBW jets do in the landing mode. The
    * flare is then "raise the nose, let go": the attitude stays put while the
    * speed bleeds, so AoA and drag build gradually and the jet settles onto the
@@ -722,6 +797,7 @@ export class Aircraft {
    */
   applyIncomingHit(zone: DamageZone, severity: number, notify = true): boolean {
     const destroyed = applyHit(this.damage, zone, severity, this.state.invincible)
+    this.dropStoresFromLostWings()
     // No feedback while invincible — applyHit was a no-op, so reporting a hit
     // would tell the player about damage they did not take.
     if (notify && !this.state.invincible) this.onHitTaken?.(zone, severity)
@@ -778,6 +854,11 @@ export class Aircraft {
    * faster than the tick rate (ghosting / doubled images). They keep falling
    * whatever happens to the jet, so this runs even after the pilot ejects.
    */
+  /** Give stores and debris still falling to another owner, so they outlive this aircraft. */
+  handOffFalling(to: JettisonedStores): void {
+    this.jettisoned.transferTo(to)
+  }
+
   stepJettisoned(dt: number): void {
     this.jettisoned.update(this.trails.frozen ? 0 : dt)
   }
@@ -793,6 +874,10 @@ export class Aircraft {
 
     const pos  = nedToThree(this.state.positionNED)
     const quat = nedQuatToThree(this.state.attitudeQuat)
+
+    // Wings and fins that have come off since the last frame break away (and
+    // come back on a respawn, which resets the damage).
+    this.syncLostParts(pos, quat)
 
     // Trails are laid even from the cockpit, so the player can see their own
     // contrail and vapour when looking back or out at the wings.
@@ -830,10 +915,10 @@ export class Aircraft {
       this.lodMesh.quaternion.copy(this.mesh.quaternion)
     }
 
-    // Engine glow: extinguished when engine is failed
-    const thrThrottle = this.damage.engineFailed ? 0 : this.state.throttle
-    for (const thruster of this.thrusterEffects) {
-      thruster.update(thrThrottle, this.spec.engine.afterburnerThrottleMin, dt)
+    // Engine glow: each nozzle goes dark with its own engine.
+    for (let i = 0; i < this.thrusterEffects.length; i++) {
+      const out = this.nozzleEngineFailed(i)
+      this.thrusterEffects[i]!.update(out ? 0 : this.state.throttle, this.spec.engine.afterburnerThrottleMin, dt)
     }
 
     // Visual damage: tint mesh based on accumulated damage
@@ -860,7 +945,71 @@ export class Aircraft {
     }
   }
 
+  /**
+   * Engine behind nozzle `i`. Twins draw one nozzle per engine, left first
+   * (createNozzlePoints sorts them); anything else shares the jet's state.
+   */
+  private nozzleEngine(i: number): import('../types/damage').EngineDamage | null {
+    if (this.damage.engineCount < 2 || this.nozzleLocal.length < 2) return null
+    return this.damage.engines[Math.min(i, 1)]!
+  }
+
+  private nozzleEngineFailed(i: number): boolean {
+    const e = this.nozzleEngine(i)
+    return this.damage.engineFailed || (e !== null && e.failed)
+  }
+
+  /** Hide what has come off, release it as tumbling debris, and restore it after a reset. */
+  private syncLostParts(pos: THREE.Vector3, quat: THREE.Quaternion): void {
+    const lost: Record<LostPart, boolean> = {
+      wingLeft: this.damage.wingLeftLost,
+      wingRight: this.damage.wingRightLost,
+      tail: this.damage.tailLost,
+    }
+    for (const part of Object.keys(lost) as LostPart[]) {
+      if (lost[part] === this.partShownLost[part]) continue
+      this.partShownLost[part] = lost[part]
+      const side = part === 'wingLeft' ? 0 : part === 'wingRight' ? 1 : -1
+      if (!lost[part]) {
+        for (const o of this.partObjects[part]) o.visible = true
+        for (const o of this.partLodObjects[part]) o.visible = true
+        if (side >= 0) this.wingStreamSec[side] = 0
+        continue
+      }
+      for (const o of this.partLodObjects[part]) o.visible = false
+      if (side >= 0) this.wingStreamSec[side] = WING_FUEL_STREAM_SEC
+      if (this.partObjects[part].length === 0) continue
+
+      // Pose the exterior where the jet is now (in cockpit view it may not
+      // have been moved), so the debris starts exactly where the part was.
+      _meshQ.copy(quat).multiply(MESH_BIAS_QUAT)
+      this.mesh.position.copy(pos)
+      this.mesh.quaternion.copy(_meshQ)
+      this.mesh.updateMatrixWorld(true)
+      const v = this.state.velocityNED
+      _vel.set(v[1], -v[2], -v[0])
+      _right.set(1, 0, 0).applyQuaternion(quat)
+      _up.set(0, 1, 0).applyQuaternion(quat)
+      _fwd.set(0, 0, -1).applyQuaternion(quat)
+      if (side >= 0) {
+        // Torn off outboard and up, rolling over about the jet's long axis.
+        const out = side === 0 ? -1 : 1
+        _kick.copy(_right).multiplyScalar(out * 6).addScaledVector(_up, 4)
+        _axis.copy(_fwd).multiplyScalar(out).addScaledVector(_right, 0.4 * (Math.random() - 0.5))
+      } else {
+        _kick.copy(_up).multiplyScalar(5).addScaledVector(_fwd, -3)
+        _axis.copy(_right).addScaledVector(_up, 0.5 * (Math.random() - 0.5))
+      }
+      for (const o of this.partObjects[part]) {
+        o.matrixWorld.decompose(_partPos, _partQuat, _partScale)
+        this.jettisoned.releaseDebris(o, _partPos, _partQuat, _partScale, _vel, _kick, _axis, 3 + Math.random() * 3)
+        o.visible = false
+      }
+    }
+  }
+
   private resetTrailEmitters(): void {
+    for (const e of this.wingStreamEmitters) e.reset()
     for (const e of this.contrailEmitters) e.reset()
     for (const e of this.damageSmokeEmitters) e.reset()
     for (const e of this.wingtipEmitters) e.reset()
@@ -893,21 +1042,33 @@ export class Aircraft {
 
     // ── Engine: contrails and damage smoke ──────────────────────────────────
     const dmg = this.damage
-    const engineOut = dmg.engineFailed || st.fuelKg <= 0
     // Persistent contrails need the cold (below about -40 °C) air of the upper troposphere.
-    const contrail = engineOut ? 0 : smoothstep(7800, 8800, alt)
-    const burning = dmg.onFire || dmg.structuralFailure
-    const engDmg = dmg.zones.ENGINE
-    const smokeLevel = burning ? 1
-      : dmg.engineFailed ? 0.7
-      : engDmg > 0.35 ? 0.2 + 0.8 * (engDmg - 0.35) / 0.65
-      : 0
+    const coldAir = smoothstep(7800, 8800, alt)
     for (let i = 0; i < this.nozzleLocal.length; i++) {
+      // Per engine on a twin: one nozzle can burn or trail smoke while the other runs clean.
+      const eng = this.nozzleEngine(i)
+      const engineOut = this.nozzleEngineFailed(i) || st.fuelKg <= 0
+      const contrail = engineOut ? 0 : coldAir
+      const burning = dmg.structuralFailure || (eng ? eng.onFire : dmg.onFire)
+      const engDmg = eng ? eng.damage : dmg.zones.ENGINE
+      const smokeLevel = burning ? 1
+        : engineOut && engDmg > 0.35 ? 0.7
+        : engDmg > 0.35 ? 0.2 + 0.8 * (engDmg - 0.35) / 0.65
+        : 0
       _p.copy(this.nozzleLocal[i]!).applyQuaternion(_meshQ).add(pos)
       if (contrail > 0.01) layContrail(f, this.contrailEmitters[i]!, _p.x, _p.y, _p.z, contrail)
       else this.contrailEmitters[i]!.reset()
       if (smokeLevel > 0) layDamageSmoke(f, this.damageSmokeEmitters[i]!, _p.x, _p.y, _p.z, vx, vy, vz, smokeLevel, burning)
       else this.damageSmokeEmitters[i]!.reset()
+    }
+
+    // ── Torn wing root: fuel streaming from the ruptured wing tanks ─────────
+    for (let side = 0; side < 2; side++) {
+      if (this.wingStreamSec[side]! <= 0) { this.wingStreamEmitters[side]!.reset(); continue }
+      this.wingStreamSec[side] = Math.max(0, this.wingStreamSec[side]! - dt)
+      const s = side === 0 ? -1 : 1
+      _p.copy(pos).addScaledVector(_right, s * this.spec.mass.wingspanM * 0.14).addScaledVector(_fwd, -1.5)
+      layFuelDump(f, this.wingStreamEmitters[side]!, _p.x, _p.y, _p.z)
     }
 
     const span = this.spec.mass.wingspanM

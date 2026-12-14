@@ -14,6 +14,9 @@ import type { Aircraft } from './Aircraft'
 import type { PlayerAircraft } from './PlayerAircraft'
 import type { AircraftState } from '../types/aircraft'
 import { NetworkAircraft } from './NetworkAircraft'
+import { JettisonedStores } from '../scene/JettisonedStores'
+import { isAirframeLost } from '../types/damage'
+import { nedToThree, nedQuatToThree, MESH_BIAS_QUAT } from '../utils/MathUtils'
 import { GroundTarget } from './GroundTarget'
 import type { GroundTargetSpec } from '../types/groundTarget'
 import type { DamageZone, NetPlayerState, Team } from '../network/MultiplayerTypes'
@@ -94,6 +97,8 @@ export class EntityManager {
   private lastHitBy = new Map<string, { sourceId: string; atSec: number }>()
   /** Missile systems whose launcher is gone, stepped until their rounds expire. */
   private orphanMissiles: OrphanMissiles[] = []
+  /** Airframes of AI that went down, falling and tumbling until they reach the ground. */
+  private readonly wreckage: JettisonedStores
 
   /** Rebuilt lazily by getHostiles/getFriendlies on the next call. */
   private invalidateContactCaches(): void {
@@ -104,6 +109,7 @@ export class EntityManager {
   constructor(scene: THREE.Scene, player: PlayerAircraft) {
     this.scene  = scene
     this.player = player
+    this.wreckage = new JettisonedStores(scene)
     this.debugMissiles = new MissileSystem(scene)
     this.samMissiles = new MissileSystem(scene)
     // SAM and debug shots at the player count as decoyed incoming missiles too.
@@ -287,10 +293,31 @@ export class EntityManager {
    * mid-air. Missiles already launched keep flying as orphans.
    */
   private retireAI(ai: AIAircraft): void {
+    this.leaveWreck(ai)
+    ai.handOffFalling(this.wreckage)
     const system = ai.retireKeepingMissiles()
     if (system.getMissiles().length > 0) {
       this.orphanMissiles.push({ system, lastState: ai.state, side: ai.side })
     }
+  }
+
+  /**
+   * A downed AI does not vanish: its airframe, minus whatever already came
+   * off, keeps its momentum and falls, rolling slowly, to the ground.
+   */
+  private leaveWreck(ai: AIAircraft): void {
+    if (ai.simCulled || ai.state.onGround) return
+    const pos = nedToThree(ai.state.positionNED)
+    const quat = nedQuatToThree(ai.state.attitudeQuat)
+    const meshQuat = quat.clone().multiply(MESH_BIAS_QUAT)
+    const v = ai.state.velocityNED
+    const vel = new THREE.Vector3(v[1], -v[2], -v[0])
+    const fwd = new THREE.Vector3(0, 0, -1).applyQuaternion(quat)
+    const right = new THREE.Vector3(1, 0, 0).applyQuaternion(quat)
+    // Roll about the long axis, the way a jet with a wing gone goes in.
+    const roll = ai.damage.wingLeftLost ? -1 : ai.damage.wingRightLost ? 1 : Math.random() < 0.5 ? -1 : 1
+    const axis = fwd.multiplyScalar(roll).addScaledVector(right, 0.3)
+    this.wreckage.releaseDebris(ai.mesh, pos, meshQuat, ai.mesh.scale, vel, new THREE.Vector3(), axis, 0.8 + Math.random(), 0.0006)
   }
 
   private despawnGround(entityId: string): void {
@@ -410,7 +437,7 @@ export class EntityManager {
 
   /** Fire BVR or WVR weapons based on range and brain request. */
   private handleAIFireRequest(ai: AIAircraft, target: Aircraft, controls: import('../types/aircraft').ControlInputs): void {
-    if (!controls.fireMissile) return
+    if (!controls.fireMissile || ai.isCrippled()) return
     const dx = target.state.positionNED[0] - ai.state.positionNED[0]
     const dy = target.state.positionNED[1] - ai.state.positionNED[1]
     const dz = target.state.positionNED[2] - ai.state.positionNED[2]
@@ -436,6 +463,11 @@ export class EntityManager {
 
   update(dt: number, player: PlayerAircraft): void {
     this.simTimeSec += dt
+    // Falling stores and debris shed by other aircraft (the player steps its own).
+    this.wreckage.update(dt)
+    for (const ai of this.enemies) ai.stepJettisoned(dt)
+    for (const wm of this.wingmen) wm.stepJettisoned(dt)
+    for (const rp of this.remotePlayers.values()) rp.stepJettisoned(dt)
     // Update debug missiles — pass player aircraft so 'player' target resolves correctly
     this.debugMissiles.update(dt, player.state, this.getHostiles(), player as unknown as Aircraft, undefined, this.groundTargets)
 
@@ -449,13 +481,9 @@ export class EntityManager {
 
     for (let i = this.enemies.length - 1; i >= 0; i--) {
       const ai = this.enemies[i]!
-      if (
-        ai.state.ejected ||
-        ai.damage.structuralFailure ||
-        ai.damage.zones['ENGINE']   >= 1.0 ||
-        ai.damage.zones['FUSELAGE'] >= 1.0 ||
-        ai.damage.zones['COCKPIT']  >= 1.0
-      ) {
+      // A shot-out engine or a lost wing is not a kill by itself: the AI
+      // flies on (or bails out — see AIAircraft.isCrippled) until it is.
+      if (ai.state.ejected || isAirframeLost(ai.damage)) {
         this.despawn(ai.entityId)
         continue
       }
@@ -829,6 +857,7 @@ export class EntityManager {
     this.orphanMissiles.length = 0
     this.lastHitBy.clear()
     this.debugMissiles.dispose()
+    this.wreckage.dispose()
     this.samMissiles.dispose()
   }
 }

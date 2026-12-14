@@ -50,6 +50,9 @@ export const SU27: AircraftSpec = {
     CLda: [0.126, 0.119, 0.095, 0.067, 0.046],
     CNdr: [-0.042,-0.040,-0.034,-0.026,-0.018],
   },
+  // Twin engines, nozzle centres 1.16 m either side of the centreline (from the exterior model).
+  engineCount: 2,
+  engineLateralArmM: 1.16,
   engine: {
     // 2× Lyulka AL-31F: 74.5 kN dry / 122.6 kN wet each → combined totals below
     maxThrustDryN: 149000,
@@ -67,6 +70,8 @@ export const SU27: AircraftSpec = {
   },
   hardpoints: SU27_HARDPOINTS,
   maxAoADeg: 30, maxGPositive: 9.0, maxGNegative: -3.0,
+  // Pitch is fly-by-wire with a takeoff/landing mode; roll stays mechanical with augmentation, so roll is unchanged.
+  landingLaws: { trigger: 'gear', rollScale: 1 },
   gunSpec: GSH301,
   // GSh-301 in the starboard LERX root, right of the canopy.
   gunMuzzleBodyM: [2.6, 1.3, -0.5],
