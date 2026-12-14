@@ -33,6 +33,7 @@ export function neutralControls(overrides: Partial<ControlInputs> = {}): Control
     radarUnlock: false,
     ejectRequested: false,
     fuelDumpToggle: false,
+    gLimiterToggle: false,
     jettisonStores: false,
     tgpToggle: false,
     tgpLock: false,

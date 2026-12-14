@@ -66,6 +66,7 @@ export class InputManager {
   /** Seconds each autopilot bug key has been held, for auto-repeat. */
   private bugHeldSec = new Map<string, number>()
   private fuelDumpPrev = false
+  private gLimiterPrev = false
   /** How long the jettison key has been held (s); stores go at {@link JETTISON_HOLD_SEC}. */
   private jettisonHeldSec = 0
   private jettisonFired = false
@@ -285,6 +286,9 @@ export class InputManager {
     const fuelDump = this.keys.has(DEFAULT_BINDINGS.fuelDump)
     const fuelDumpEdge = fuelDump && !this.fuelDumpPrev
     this.fuelDumpPrev = fuelDump
+    const gLimiter = this.keys.has(DEFAULT_BINDINGS.gLimiter)
+    const gLimiterEdge = gLimiter && !this.gLimiterPrev
+    this.gLimiterPrev = gLimiter
     // Jettison is guarded like the real switch: one stray tap must not throw
     // the whole loadout away, so the key has to be held for a moment.
     // A tap (released before the hold completes) is the selective switch:
@@ -344,6 +348,7 @@ export class InputManager {
       radarUnlock: radarUnlockEdge,
       ejectRequested: this.keys.has(DEFAULT_BINDINGS.eject),
       fuelDumpToggle: fuelDumpEdge,
+      gLimiterToggle: gLimiterEdge,
       jettisonStores: jettisonEdge,
       jettisonTanks: jettisonTanksEdge,
       tgpToggle: tgpToggleEdge,

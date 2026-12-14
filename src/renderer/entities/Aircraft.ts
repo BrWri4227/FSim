@@ -20,6 +20,7 @@ import { getTrailFields, PathEmitter, layContrail, layDamageSmoke, layFuelDump, 
 import { JettisonedStores } from '../scene/JettisonedStores'
 import { drawExternalFuel, externalFuelKg as sumExternalFuel } from '../data/weapons/fuelTanks'
 import { applyFCSLimits, createFCSMemory } from '../avionics/FCS'
+import { heldPullOverrideFraction } from '../systems/OverGModel'
 import { FirstPersonAirframe } from './FirstPersonAirframe'
 import { terrainGradient, terrainImpactSpeedMS, isLethalGroundContact } from '../physics/GroundImpact'
 
@@ -124,6 +125,9 @@ export class Aircraft {
   private fcsAxes = { pitch: 0, roll: 0, yaw: 0 }
   /** G-limiter integrator state (see FCSMemory). */
   private readonly fcsMemory = createFCSMemory()
+  /** How long the pilot has held the current pull (or push) without letting go (s). */
+  private pitchHeldSec = 0
+  private pitchHeldSign = 0
   /**
    * Stability augmentation run inside the integrator. Every jet gets the yaw
    * damper and turn coordinator (the AI never uses the rudder, so this is what
@@ -298,6 +302,12 @@ export class Aircraft {
     // surfaces ~0.2 s late, so a hard pull at high q-bar hunted 7 ↔ 10 G with
     // the stabilators swinging full travel — a bumpy, porpoising turn.
     const shaped = this.shapeFlightControls(trimmed, dt, controls)
+    // Limiter override feeds in over a held pull, judged on the pilot's raw
+    // stick: a released or reversed key starts again from placard.
+    const pitchSign = Math.abs(controls.pitch) > 0.05 ? Math.sign(controls.pitch) : 0
+    this.pitchHeldSec = pitchSign !== 0 && pitchSign === this.pitchHeldSign ? this.pitchHeldSec + dt : 0
+    this.pitchHeldSign = pitchSign
+    this.fcsMemory.overrideFraction = heldPullOverrideFraction(this.pitchHeldSec)
     const fcsControls = applyFCSLimits(shaped, this.state, this.spec, this.fcsMemory, dt)
     this.fcsAxes = { pitch: fcsControls.pitch, roll: fcsControls.roll, yaw: fcsControls.yaw }
     const groundClearM = this.groundContactNow().clearanceM

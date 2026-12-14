@@ -22,6 +22,7 @@ export const CONTROLS_REFERENCE: ControlGroup[] = [
       ['B', 'Wheel brakes (hold)'],
       ['H', 'Speed brake toggle'],
       ['Delete', 'Fuel dump on / off (stops at the dump floor)'],
+      ['\\', 'G-limiter override on / off (pull past the placard G; watch for G-LOC)'],
     ],
   },
   {

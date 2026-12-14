@@ -23,6 +23,7 @@ import { defaultDamageState, type DamageZone } from '../types/damage'
 import { getMissileSpec, getStoreDragPenalty, LAUNCHER_DATALINK_MISSILES } from '../data/weapons/catalog'
 import { quatRotateVec } from '../utils/MathUtils'
 import { refillExternalTanks } from '../data/weapons/fuelTanks'
+import { applyOverG, createOverGMemory } from '../systems/OverGModel'
 import { DEFAULT_PREFLIGHT, splitCountermeasures, type PreflightConfig } from '../data/preflight'
 
 export class PlayerAircraft extends Aircraft {
@@ -45,6 +46,10 @@ export class PlayerAircraft extends Aircraft {
   readonly gloc = new GLOCModel()
   /** HDG / ALT / VS hold and autothrottle. */
   readonly autopilot = new Autopilot()
+  /** Airframe over-G fatigue state (see OverGModel). */
+  private overG = createOverGMemory()
+  /** The airframe took over-G fatigue this tick — drives the OVER G caution. */
+  overGStressed = false
   /**
    * Total fuel (internal + tanks), as a fraction of internal capacity, at which
    * the HUD and voice call bingo. Set on the loadout screen.
@@ -147,6 +152,7 @@ export class PlayerAircraft extends Aircraft {
         cmdsCycleProgram: false, cmdsCycleMode: false,
         ejectRequested: false,
         fuelDumpToggle: false,
+        gLimiterToggle: false,
         jettisonStores: false,
       }
     }
@@ -237,11 +243,13 @@ export class PlayerAircraft extends Aircraft {
     // Fuel dump and emergency jettison work with the master arm safe, as the
     // real switches do — they are for getting light, not for attacking.
     if (controls.fuelDumpToggle) this.toggleFuelDump()
+    if (controls.gLimiterToggle) this.state.gLimiterOff = !this.state.gLimiterOff
     if (controls.jettisonStores) this.jettisonStores()
     else if (controls.jettisonTanks) this.jettisonFuelTanks()
 
     controls = this.applyAutopilot(controls, dt)
     this.integrate(controls, dt)
+    this.overGStressed = applyOverG(this.damage, this.state.gCurrent, this.spec, this.overG, dt, this.state.invincible)
 
     if (this.weaponInhibitRemainSec > 0)
       this.weaponInhibitRemainSec = Math.max(0, this.weaponInhibitRemainSec - dt)
@@ -590,6 +598,9 @@ export class PlayerAircraft extends Aircraft {
     this.state.ejected = false
     this.state.fuelKg = this.startFuelKg
     this.state.fuelDumping = false
+    this.state.gLimiterOff = false
+    this.overG = createOverGMemory()
+    this.overGStressed = false
     this.gloc.reset()
     this.autopilot.disconnect()
     this.autopilotPitchRateCmd = 0

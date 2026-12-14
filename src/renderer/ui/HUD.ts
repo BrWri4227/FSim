@@ -423,6 +423,14 @@ export class HUD {
       agsmStrain: player.gloc.state.agsmStrain,
       incapacitated: player.gloc.state.incapacitated,
     })
+    if (state.gLimiterOff) {
+      // Under the G readout and physio bar, so the number it explains is right above it.
+      ctx.save()
+      ctx.fillStyle = HUD_AMBER
+      ctx.font = 'bold 11px monospace'
+      ctx.fillText('G-LIM OFF', gMeterX, cy + 80 + 40)
+      ctx.restore()
+    }
 
     // Engine column — throttle and fuel bars stand just outboard of the
     // airspeed tape, out of the centre of the screen.
@@ -1234,6 +1242,9 @@ export class HUD {
     // nothing, but below anything that will kill the player in seconds.
     if (this.player.weaponInhibitRemainSec > 0)
       cues.push({ text: 'NO LOCK', warn: false, flash: false, priority: 50 })
+    // The airframe is taking fatigue right now: ease off. Below anything that
+    // kills in seconds, above the advisories.
+    if (this.player.overGStressed) cues.push({ text: 'OVER G', warn: true, flash: true, priority: 60 })
     if (s.alphaDeg > 25) cues.push({ text: 'AOA', warn: false, flash: false, priority: 30 })
     if (s.gearDown && s.iasKts > 300) cues.push({ text: 'GEAR', warn: false, flash: false, priority: 20 })
 
