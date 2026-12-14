@@ -81,6 +81,8 @@ export const F16C: AircraftSpec = {
   hardpoints: F16C_HARDPOINTS,
   maxAoADeg: 27,
   approachAoADeg: 13,
+  // Gear handle down selects the FLCS takeoff/landing gains.
+  landingLaws: { trigger: 'gear', rollScale: 0.6 },
   maxGPositive: 9.0,
   maxGNegative: -3.0,
   gunSpec: M61A1,

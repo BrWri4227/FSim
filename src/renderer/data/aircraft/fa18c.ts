@@ -67,6 +67,8 @@ export const FA18C: AircraftSpec = {
   },
   hardpoints: FA18C_HARDPOINTS,
   maxAoADeg: 30, approachAoADeg: 8.1, maxGPositive: 7.5, maxGNegative: -3.0,
+  // Powered-approach (PA) laws come in with the flaps, not the gear. The E inherits this.
+  landingLaws: { trigger: 'flaps', rollScale: 0.7 },
   gunSpec: M61A1,
   // M61A1 on top of the nose, ahead of the windscreen, on the centreline.
   gunMuzzleBodyM: [5.2, 0.0, -0.4],

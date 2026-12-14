@@ -71,6 +71,8 @@ export const F22: AircraftSpec = {
   },
   hardpoints: F22_HARDPOINTS,
   maxAoADeg: 26, maxGPositive: 9.0, maxGNegative: -3.0,
+  // Fly-by-wire landing mode on gear down.
+  landingLaws: { trigger: 'gear', rollScale: 0.6 },
   thrustVectoring: 'pitch',
   gunSpec: M61A1,
   // M61A2 in the starboard wing-root fairing above the right intake.
