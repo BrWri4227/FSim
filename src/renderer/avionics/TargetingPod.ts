@@ -158,7 +158,7 @@ function clampEl(e: number): number {
 }
 
 /** Convert pod gimbal angles to a unit body-frame vector pointing at the look-at point. */
-function bodyVecFromGimbal(azDeg: number, elDeg: number): Vec3 {
+export function bodyVecFromGimbal(azDeg: number, elDeg: number): Vec3 {
   const az = azDeg * Math.PI / 180
   const el = elDeg * Math.PI / 180
   // Body +x = nose, +y = right, +z = down. Az rotates +x toward +y; el tilts toward +z.

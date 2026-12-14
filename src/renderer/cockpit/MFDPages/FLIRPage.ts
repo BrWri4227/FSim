@@ -1,6 +1,7 @@
 import type { TargetingPodState } from '../../avionics/TargetingPod'
 import type { GroundTarget } from '../../entities/GroundTarget'
 import { quatRotateVec } from '../../utils/MathUtils'
+import type { PodImage } from '../../scene/PodCamera'
 
 /**
  * Stylized FLIR / TGP page. Renders a greyscale "camera" view based on the pod's
@@ -16,6 +17,7 @@ export function drawFLIRPage(
   ownPositionNED: [number, number, number],
   groundTargets: GroundTarget[],
   ownAttitudeQuat: [number, number, number, number],
+  image: PodImage | null = null,
 ): void {
   // The gimbal angles are body-relative, so targets must be put in the body frame
   // too; using raw NED offsets made the view swim whenever the jet moved.
@@ -33,6 +35,12 @@ export function drawFLIRPage(
     return
   }
 
+  if (image) {
+    drawCameraView(ctx, w, h, pod, image)
+    return
+  }
+
+  // No camera frame yet: fall back to a symbolic view.
   // Greyscale "scene gradient" — dark sky top, lighter ground bottom
   const grad = ctx.createLinearGradient(0, 0, 0, h)
   grad.addColorStop(0, '#1a1a1a')
@@ -104,6 +112,42 @@ export function drawFLIRPage(
   if (pod.lockedEntityId) {
     ctx.textAlign = 'center'
     ctx.fillStyle = '#00ff44'
+    ctx.fillText('LOCK', w / 2, h - 6)
+  }
+}
+
+/** The pod's rendered camera picture with its symbology on top. */
+function drawCameraView(ctx: CanvasRenderingContext2D, w: number, h: number, pod: TargetingPodState, image: PodImage): void {
+  ctx.imageSmoothingEnabled = true
+  ctx.drawImage(image.canvas, 0, 0, w, h)
+
+  const sym = pod.tracking ? '#00ff44' : '#aaaa00'
+  ctx.strokeStyle = sym
+  ctx.lineWidth = 1.5
+  // Crosshair with a gap in the middle so it does not hide the target.
+  const c = 0.5, gap = 10, arm = 26
+  ctx.beginPath()
+  ctx.moveTo(w * c - arm, h * c); ctx.lineTo(w * c - gap, h * c)
+  ctx.moveTo(w * c + gap, h * c); ctx.lineTo(w * c + arm, h * c)
+  ctx.moveTo(w * c, h * c - arm); ctx.lineTo(w * c, h * c - gap)
+  ctx.moveTo(w * c, h * c + gap); ctx.lineTo(w * c, h * c + arm)
+  ctx.stroke()
+  if (pod.lockedEntityId) {
+    // The pod holds the locked target on boresight, so the track box sits centred.
+    const b = Math.max(18, w * 0.12)
+    ctx.strokeRect(w / 2 - b / 2, h / 2 - b / 2, b, b)
+  }
+
+  ctx.font = '10px monospace'
+  ctx.fillStyle = sym
+  ctx.textAlign = 'left'
+  ctx.fillText('FLIR WHOT', 4, 12)
+  ctx.fillText(image.fovDeg < 3 ? 'NARO' : 'WIDE', 4, 24)
+  ctx.textAlign = 'right'
+  ctx.fillText(`AZ ${pod.gimbalAzDeg.toFixed(0).padStart(4, ' ')}°`, w - 4, 12)
+  ctx.fillText(`EL -${pod.gimbalElDeg.toFixed(0).padStart(2, ' ')}°`, w - 4, 24)
+  if (pod.lockedEntityId) {
+    ctx.textAlign = 'center'
     ctx.fillText('LOCK', w / 2, h - 6)
   }
 }

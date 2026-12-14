@@ -13,6 +13,7 @@ import { drawEWPage }    from './MFDPages/EWPage'
 import { drawStoresPage } from './MFDPages/StoresPage'
 import { drawDataLinkPage } from './MFDPages/DataLinkPage'
 import { drawFLIRPage } from './MFDPages/FLIRPage'
+import type { PodImage } from '../scene/PodCamera'
 
 type MFDPage = 'RADAR' | 'EW' | 'STORES' | 'DATALINK' | 'FLIR'
 const PAGES: MFDPage[] = ['RADAR', 'EW', 'STORES', 'DATALINK', 'FLIR']
@@ -24,6 +25,7 @@ export class MFDRenderer {
   private texture: THREE.CanvasTexture
   readonly mesh:   THREE.Mesh
   private pageIdx: number
+  private flirImage: PodImage | null = null
 
   constructor(initialPage: MFDPage, quadMesh: THREE.Mesh) {
     this.canvas  = document.createElement('canvas')
@@ -41,6 +43,8 @@ export class MFDRenderer {
     mat.color.set(0xffffff)
     mat.needsUpdate = true
   }
+
+  setFlirImage(image: PodImage | null): void { this.flirImage = image }
 
   cycleForward(): void { this.pageIdx = (this.pageIdx + 1) % PAGES.length }
   cycleBackward(): void { this.pageIdx = (this.pageIdx - 1 + PAGES.length) % PAGES.length }
@@ -88,7 +92,7 @@ export class MFDRenderer {
         drawDataLinkPage(this.ctx, w, h, dataLink, state.positionNED)
         break
       case 'FLIR':
-        if (pod) drawFLIRPage(this.ctx, w, h, pod, state.positionNED, groundTargets, state.attitudeQuat)
+        if (pod) drawFLIRPage(this.ctx, w, h, pod, state.positionNED, groundTargets, state.attitudeQuat, this.flirImage)
         else {
           this.ctx.fillStyle = '#0a0a0a'
           this.ctx.fillRect(0, 0, w, h)

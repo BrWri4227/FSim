@@ -39,6 +39,7 @@ import { setLODCamera } from './entities/Aircraft'
 import { warmupMissileVisuals } from './weapons/MissileSystem'
 import { warmupExplosionVisuals, stepExplosionPool, setExplosionAudioHook } from './scene/ExplosionEffect'
 import { CockpitController } from './cockpit/CockpitController'
+import { PodCamera } from './scene/PodCamera'
 import { PauseMenu } from './ui/PauseMenu'
 import { RespawnOverlay } from './ui/RespawnOverlay'
 import { MatchEndScreen } from './ui/MatchEndScreen'
@@ -116,6 +117,7 @@ export class FlightSession {
   private flareEffect: FlareEffect
   private chaffEffect: ChaffEffect
   private cockpit: CockpitController
+  private podCamera = new PodCamera()
 
   private rafId = 0
   private lastTime = 0
@@ -1461,6 +1463,13 @@ export class FlightSession {
     this.sceneManager.updateSky(this.sceneManager.camera)
     this.sceneManager.updateSunFollow(this.sceneManager.camera.position)
 
+    // Targeting pod camera: rendered before the main pass, shown on the FLIR pages.
+    const flir = this.podCamera.render(
+      this.sceneManager.renderer, this.sceneManager.scene, this.player, this.entityManager.getGroundTargets(),
+    )
+    this.hud.setFlirImage(flir)
+    this.cockpit.setFlirImage(flir)
+
     // G-effect post processing — greyout / blackout / redout from the G-LOC model
     const gloc = this.player.gloc.state
     this.postFX.setGEffect({ greyout: gloc.greyout, blackout: gloc.blackout, redout: gloc.redout })
@@ -1513,6 +1522,7 @@ export class FlightSession {
     this.chaffEffect.dispose()
     disposeTrailFields(this.sceneManager.scene)
     this.cockpit.dispose()
+    this.podCamera.dispose()
     this.postFX.dispose()
     this.sceneManager.dispose()
     this.audioManager.dispose()

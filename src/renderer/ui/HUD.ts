@@ -31,6 +31,7 @@ import {
 } from './HUDElements/TargetGeometry'
 import type { CameraMode } from '../camera/CameraManager'
 import { drawFLIRPage } from '../cockpit/MFDPages/FLIRPage'
+import type { PodImage } from '../scene/PodCamera'
 import type { LoadedStore } from '../types/weapons'
 import { MISSILE_SPECS } from '../data/weapons/catalog'
 import { computeAtmosphere } from '../physics/Atmosphere'
@@ -77,6 +78,7 @@ const GUN_FUNNEL_ENTER_FLASH_SEC = 0.45
 
 export class HUD {
   private canvas: HTMLCanvasElement
+  private flirImage: PodImage | null = null
   private ctx: CanvasRenderingContext2D
   private player: PlayerAircraft
   private entityManager: EntityManager
@@ -152,6 +154,11 @@ export class HUD {
     prevTier: null,
     enterFlashSec: 0,
     pulsePhase: 0,
+  }
+
+  /** Latest targeting-pod camera frame, or null while the pod is off. */
+  setFlirImage(image: PodImage | null): void {
+    this.flirImage = image
   }
 
   constructor(canvas: HTMLCanvasElement, player: PlayerAircraft, entityManager: EntityManager) {
@@ -512,7 +519,7 @@ export class HUD {
       ctx.beginPath()
       ctx.rect(0, 0, flirSize, flirSize)
       ctx.clip()
-      drawFLIRPage(ctx, flirSize, flirSize, player.targetingPod.state, state.positionNED, this.entityManager.getGroundTargets(), state.attitudeQuat)
+      drawFLIRPage(ctx, flirSize, flirSize, player.targetingPod.state, state.positionNED, this.entityManager.getGroundTargets(), state.attitudeQuat, this.flirImage)
       ctx.restore()
     }
 

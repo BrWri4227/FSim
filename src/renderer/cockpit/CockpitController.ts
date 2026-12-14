@@ -6,6 +6,7 @@ import type { DataLinkContact } from '../types/radar'
 import { createPlaceholderCockpit } from './PlaceholderCockpits'
 import { GlassHUD } from './GlassHUD'
 import { MFDRenderer } from './MFDRenderer'
+import type { PodImage } from '../scene/PodCamera'
 import { nedToThree, nedQuatToThree } from '../utils/MathUtils'
 import { COCKPIT_VIEW_LAYER } from '../camera/CameraLayers'
 import { F15CCockpit } from '../aircraftmodels/f15c/F15CCockpit'
@@ -120,6 +121,12 @@ export class CockpitController {
 
   private setFloodLit(lit: boolean): void {
     for (const { light, intensity } of this.floodLights) light.intensity = lit ? intensity : 0
+  }
+
+  /** Hand the targeting-pod camera frame to both MFDs' FLIR pages. */
+  setFlirImage(image: PodImage | null): void {
+    this.mfdLeft?.setFlirImage(image)
+    this.mfdRight?.setFlirImage(image)
   }
 
   cycleLeftMFD(): void { this.mfdLeft?.cycleForward() }
