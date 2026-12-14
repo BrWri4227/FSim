@@ -4,7 +4,8 @@ import type { EntityManager } from '../entities/EntityManager'
 import type { Aircraft } from '../entities/Aircraft'
 import type { AircraftState } from '../types/aircraft'
 import { mToFt } from '../utils/Units'
-import { getAGLM } from '../scene/Terrain'
+import { getAGLM, getTerrainHeightAtNED } from '../scene/Terrain'
+import type { GroundTarget } from '../entities/GroundTarget'
 import { drawHeadingTape } from '../ui/HUDElements/HeadingTape'
 import { drawAttitudeIndicator } from '../ui/HUDElements/AttitudeIndicator'
 import { boresightAngles, HudProjection } from '../ui/HUDElements/angleProject'
@@ -19,7 +20,7 @@ import {
   computeLARInfo,
   computeMissileLeadSolution,
   getMissileSeekerLimitDeg,
-  collectMissileTTI,
+  collectWeaponTTI,
   selectedAAMissileSpec,
   recommendedLoftDeg,
 } from '../ui/HUDElements/TargetingComputer'
@@ -164,11 +165,17 @@ export class GlassHUD {
     // ── DLZ column (right inner edge) ──────────────────────────────────────
     this.drawDLZ(c, player, entityManager)
 
-    // ── Own-missile time-to-impact (lower-right) ────────────────────────────
-    const tti = collectMissileTTI(
+    // ── Own-weapon time-to-impact (lower-right): missiles and bombs ─────────
+    const ground = entityManager.getGroundTargets()
+    const tti = collectWeaponTTI(
       player.missiles.getMissiles(),
-      id => entityManager.getHostiles().find(e => e.entityId === id)?.state ?? null,
-    ).slice(0, 3)
+      player.bombs.getBombs().map(b => ({
+        positionNED: b.positionNED, velocityNED: b.velocityNED, guided: b.spec.laserGuided === true,
+      })),
+      id => entityManager.getHostiles().find(e => e.entityId === id)?.state
+        ?? ground.find(g => g.entityId === id)?.state ?? null,
+      (n, e) => getTerrainHeightAtNED([n, e, 0]),
+    ).slice(0, 4)
     c.font = 'bold 12px monospace'
     for (let i = 0; i < tti.length; i++) {
       const e = tti[i]!
@@ -176,9 +183,12 @@ export class GlassHUD {
       c.fillStyle = e.pitbull ? PITBULL : GREEN
       // Right column under the vertical speed; the left column holds Mach / G.
       c.textAlign = 'right'
-      c.fillText(`${e.pitbull ? 'A' : 'M'}${i + 1} ${t}s`, HUD_W - 16, P.cy + 50 + i * 14)
+      c.fillText(`${e.symbol}${i + 1} ${t}s`, HUD_W - 16, P.cy + 50 + i * 14)
       c.textAlign = 'left'
     }
+
+    // ── Targeting pod line of sight ────────────────────────────────────────
+    this.drawTGPMarker(c, player, ground)
 
     // ── RWR missile-launch banner ──────────────────────────────────────────
     if (rwr.threats.some(t => t.type === 'MISSILE') && (Math.floor(performance.now() / 250) & 1) === 0) {
@@ -281,6 +291,35 @@ export class GlassHUD {
       c.textAlign = 'center'
       c.fillText('SHOOT', x, y - 16)
     }
+    c.restore()
+  }
+
+  /** Diamond where the targeting pod is looking; filled when it holds a lock. */
+  private drawTGPMarker(c: CanvasRenderingContext2D, player: PlayerAircraft, ground: readonly GroundTarget[]): void {
+    const s = player.state
+    const look = player.targetingPod.lookPointNED(s.positionNED, s.attitudeQuat, ground)
+    if (!look) return
+    const P = this.proj
+    const a = boresightAngles(s.positionNED, s.attitudeQuat, look)
+    const locked = player.targetingPod.state.lockedEntityId !== null
+    const onGlass = a.ahead && P.inFov(a.azDeg, a.elDeg, 0.5)
+    const pt = onGlass ? P.toPx(a.azDeg, a.elDeg) : P.clampToEdge(a.ahead ? a.azDeg : a.azDeg * 6, a.elDeg)
+    const r = 7
+    c.save()
+    c.strokeStyle = GREEN
+    c.fillStyle = GREEN
+    c.lineWidth = 1.6
+    c.beginPath()
+    c.moveTo(pt.x, pt.y - r); c.lineTo(pt.x + r, pt.y); c.lineTo(pt.x, pt.y + r); c.lineTo(pt.x - r, pt.y); c.closePath()
+    c.stroke()
+    if (locked) {
+      c.beginPath()
+      c.arc(pt.x, pt.y, 2, 0, Math.PI * 2)
+      c.fill()
+    }
+    c.font = 'bold 10px monospace'
+    c.textAlign = 'center'
+    c.fillText('TGP', pt.x, pt.y + r + 11)
     c.restore()
   }
 

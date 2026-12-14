@@ -203,7 +203,7 @@ export class BombSystem {
     }
   }
 
-  getBombs(): ReadonlyArray<{ positionNED: Vec3; velocityNED: Vec3 }> {
+  getBombs(): ReadonlyArray<{ positionNED: Vec3; velocityNED: Vec3; spec: BombSpec }> {
     return this.bombs
   }
 

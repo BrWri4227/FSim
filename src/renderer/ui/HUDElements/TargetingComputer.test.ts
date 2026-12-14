@@ -90,3 +90,44 @@ describe('selectedAAMissileSpec', () => {
     expect(selectedAAMissileSpec(stores, 'aim9x')).toBeNull()
   })
 })
+
+describe('estimateBombTTI', () => {
+  const flat = () => 0
+
+  it('matches free fall from rest', async () => {
+    const { estimateBombTTI } = await import('./TargetingComputer')
+    // h = 1000 m from rest: t = sqrt(2h/g) ≈ 14.28 s
+    expect(estimateBombTTI([0, 0, -1000], [200, 0, 0], flat)).toBeCloseTo(Math.sqrt(2000 / 9.80665), 2)
+  })
+
+  it('is shorter when already falling and zero once down', async () => {
+    const { estimateBombTTI } = await import('./TargetingComputer')
+    const fromRest = estimateBombTTI([0, 0, -1000], [200, 0, 0], flat)!
+    expect(estimateBombTTI([0, 0, -1000], [200, 0, 60], flat)!).toBeLessThan(fromRest)
+    expect(estimateBombTTI([0, 0, 0.5], [200, 0, 10], flat)).toBe(0)
+  })
+
+  it('times the fall to the terrain at the impact point, not sea level', async () => {
+    const { estimateBombTTI } = await import('./TargetingComputer')
+    const hill = (n: number) => (n > 1000 ? 500 : 0)
+    // Released 1000 m up heading north at 200 m/s: lands well past 1 km north, on the 500 m hill.
+    expect(estimateBombTTI([0, 0, -1000], [200, 0, 0], hill)!).toBeCloseTo(Math.sqrt(1000 / 9.80665), 1)
+  })
+})
+
+describe('collectWeaponTTI', () => {
+  it('lists bombs alongside missiles, soonest first, with their mode', async () => {
+    const { collectWeaponTTI } = await import('./TargetingComputer')
+    const out = collectWeaponTTI(
+      [],
+      [
+        { positionNED: [0, 0, -2000], velocityNED: [200, 0, 0], guided: true },
+        { positionNED: [0, 0, -500], velocityNED: [200, 0, 0], guided: false },
+      ],
+      () => null,
+      () => 0,
+    )
+    expect(out.map(e => `${e.symbol}${e.mode}`)).toEqual(['BBAL', 'BLGB'])
+    expect(out[0]!.timeToImpactSec!).toBeLessThan(out[1]!.timeToImpactSec!)
+  })
+})

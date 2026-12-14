@@ -297,3 +297,83 @@ export function collectMissileTTI(
   })
   return entries
 }
+
+/** A bomb in flight, as the TTI readout needs it. */
+export interface BombTTIInput {
+  positionNED: readonly [number, number, number]
+  velocityNED: readonly [number, number, number]
+  /** Laser-guided (steering toward a designated point) rather than ballistic. */
+  guided: boolean
+}
+
+/**
+ * Seconds until a falling bomb reaches the ground, from its current position
+ * and velocity under gravity. Drag is ignored, so the figure runs slightly
+ * short at long fall times. The terrain height is re-read at the predicted
+ * impact point so a bomb lobbed onto a hillside is not timed to sea level.
+ */
+export function estimateBombTTI(
+  posNED: readonly [number, number, number],
+  velNED: readonly [number, number, number],
+  groundHeightM: (northM: number, eastM: number) => number,
+): number | null {
+  const g = 9.80665
+  let n = posNED[0], e = posNED[1]
+  let t = 0
+  for (let i = 0; i < 3; i++) {
+    const h = -posNED[2] - groundHeightM(n, e)
+    if (h <= 0) return 0
+    const vz = velNED[2]  // + down
+    t = (-vz + Math.sqrt(vz * vz + 2 * g * h)) / g
+    n = posNED[0] + velNED[0] * t
+    e = posNED[1] + velNED[1] * t
+  }
+  return Number.isFinite(t) ? t : null
+}
+
+export type WeaponTTIKind = 'AAM' | 'AGM' | 'BOMB'
+
+export interface WeaponTTIEntry {
+  kind: WeaponTTIKind
+  /** A = pitbull AAM, M = AAM, G = air-to-ground missile, B = bomb. */
+  symbol: 'A' | 'M' | 'G' | 'B'
+  /** Short guidance state: PB / TRK / MEM for missiles, LGB / BAL for bombs. */
+  mode: string
+  pitbull: boolean
+  timeToImpactSec: number | null
+}
+
+/** Every own weapon in flight — air-to-air, air-to-ground and bombs — soonest first. */
+export function collectWeaponTTI(
+  missiles: readonly MissileState[],
+  bombs: readonly BombTTIInput[],
+  findTarget: (entityId: string) => TargetState | null,
+  groundHeightM: (northM: number, eastM: number) => number,
+): WeaponTTIEntry[] {
+  const entries: WeaponTTIEntry[] = collectMissileTTI(missiles, findTarget).map(m => {
+    const ground = m.missile.spec.category === 'AGM_MISSILE'
+    const coasting = m.missile.guidanceMode === 'COAST'
+    return {
+      kind: ground ? 'AGM' : 'AAM',
+      symbol: ground ? 'G' : m.pitbull ? 'A' : 'M',
+      mode: m.pitbull ? 'PB' : coasting ? 'MEM' : 'TRK',
+      pitbull: m.pitbull,
+      timeToImpactSec: m.timeToImpactSec,
+    }
+  })
+  for (const b of bombs) {
+    entries.push({
+      kind: 'BOMB',
+      symbol: 'B',
+      mode: b.guided ? 'LGB' : 'BAL',
+      pitbull: false,
+      timeToImpactSec: estimateBombTTI(b.positionNED, b.velocityNED, groundHeightM),
+    })
+  }
+  entries.sort((a, b) => {
+    if (a.timeToImpactSec === null) return b.timeToImpactSec === null ? 0 : 1
+    if (b.timeToImpactSec === null) return -1
+    return a.timeToImpactSec - b.timeToImpactSec
+  })
+  return entries
+}

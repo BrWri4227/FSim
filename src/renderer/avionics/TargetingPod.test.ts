@@ -54,3 +54,20 @@ describe('TargetingPod', () => {
     expect(pod.state.lockedEntityId).toBe('t')
   })
 })
+
+describe('TargetingPod.lookPointNED', () => {
+  it('is null while off, the locked target when locked, else down the gimbal', () => {
+    const pod = new TargetingPod()
+    const own: [number, number, number] = [0, 0, -3000]
+    const t = [gt('t', 5000, 200)]
+    expect(pod.lookPointNED(own, level, t)).toBeNull()
+    pod.toggle()
+    pod.state.gimbalAzDeg = 0
+    pod.state.gimbalElDeg = 0
+    const ahead = pod.lookPointNED(own, level, t)!
+    expect(ahead[0]).toBeGreaterThan(4000)
+    expect(Math.abs(ahead[1])).toBeLessThan(1)
+    pod.lockEntity('t', t)
+    expect(pod.lookPointNED(own, level, t)).toEqual([5000, 200, 0])
+  })
+})

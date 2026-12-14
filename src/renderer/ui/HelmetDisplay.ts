@@ -78,6 +78,7 @@ export class HelmetDisplay {
     this.drawContacts(f)
     this.drawInboundMissiles(f)
     this.drawLockedTarget(f)
+    this.drawTGPMarker(f)
 
     if (!throughHud) {
       this.drawAimingCross(f)
@@ -257,6 +258,38 @@ export class HelmetDisplay {
    * box with range and closure; off screen it becomes an arrow from the aiming
    * cross with the angle to turn the head, so the pilot can find it again.
    */
+  /**
+   * Targeting-pod line of sight when it falls outside the glass HUD (looking
+   * down through the canopy at a ground target, say). Inside the glass the
+   * HUD draws it.
+   */
+  private drawTGPMarker(f: HelmetDisplayFrame): void {
+    const { ctx, player, entityManager, W, H } = f
+    const s = player.state
+    const look = player.targetingPod.lookPointNED(s.positionNED, s.attitudeQuat, entityManager.getGroundTargets())
+    if (!look || this.insideGlass(f, look)) return
+    const p = this.projectToScreen(f, look)
+    const margin = 24
+    if (!p || p.x < margin || p.x > W - margin || p.y < margin || p.y > H - margin) return
+    const locked = player.targetingPod.state.lockedEntityId !== null
+    const r = 9
+    ctx.strokeStyle = HMD_GREEN
+    ctx.fillStyle = HMD_GREEN
+    ctx.lineWidth = 1.6
+    ctx.beginPath()
+    ctx.moveTo(p.x, p.y - r); ctx.lineTo(p.x + r, p.y); ctx.lineTo(p.x, p.y + r); ctx.lineTo(p.x - r, p.y); ctx.closePath()
+    ctx.stroke()
+    if (locked) {
+      ctx.beginPath()
+      ctx.arc(p.x, p.y, 2.2, 0, Math.PI * 2)
+      ctx.fill()
+    }
+    ctx.font = 'bold 10px monospace'
+    ctx.textAlign = 'center'
+    ctx.fillText('TGP', p.x, p.y + r + 11)
+    ctx.textAlign = 'left'
+  }
+
   private drawLockedTarget(f: HelmetDisplayFrame): void {
     const { ctx, player, entityManager, W, H } = f
     const sttId = player.radar.getSttTargetId()

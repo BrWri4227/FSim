@@ -21,7 +21,7 @@ import { overallDamage } from '../systems/DamageModel'
 import type { DamageZone } from '../types/damage'
 import type { Team, TeamScores } from '../network/MultiplayerTypes'
 import { FLAP_PLACARD_KTS } from '../physics/FlapModel'
-import { getAGLM } from '../scene/Terrain'
+import { getAGLM, getTerrainHeightAtNED } from '../scene/Terrain'
 import {
   computeRelativeKinematics,
   resolveShootCue,
@@ -51,8 +51,8 @@ import {
   computeMissileOptimalLaunchAngleDeg,
   recommendedLoftDeg,
   getMissileSeekerLimitDeg,
-  collectMissileTTI,
-  type MissileTTIEntry,
+  collectWeaponTTI,
+  type WeaponTTIEntry,
 } from './HUDElements/TargetingComputer'
 import { HelmetDisplay } from './HelmetDisplay'
 
@@ -72,7 +72,7 @@ const HUD_PITBULL = '#ffe66d'
 /** Teammate markers. Distinct from HUD_BLUE so a wingman is not read as a missile. */
 const HUD_FRIENDLY = '#4d9dff'
 
-const MAX_HUD_TTI_LINES = 3
+const MAX_HUD_TTI_LINES = 4
 /** Duration of the gun-funnel "just entered a firing zone" attention flash. */
 const GUN_FUNNEL_ENTER_FLASH_SEC = 0.45
 
@@ -654,6 +654,7 @@ export class HUD {
     // The gunsight does not need a radar lock.
     if (camera) this.drawGunFunnel(ctx, camera, W, H)
     if (camera) this.drawSituationalMarkers(ctx, camera, W, H)
+    if (camera) this.drawTGPMarker(ctx, camera, W, H)
 
     // Landing aids — AoA indexer (gear down) + radar altitude (low)
     drawLandingAids(ctx, cx, cy, uiScale, state, getAGLM(state.positionNED), player.spec.approachAoADeg)
@@ -1868,7 +1869,7 @@ export class HUD {
   }
 
   private drawMissileTTIPanel(ctx: CanvasRenderingContext2D, x: number, y: number): void {
-    const ttiEntries = this.collectMissileTTIInfo()
+    const ttiEntries = this.collectWeaponTTIInfo()
     if (ttiEntries.length === 0) return
 
     const panelW = 146
@@ -1880,29 +1881,84 @@ export class HUD {
     ctx.lineWidth = 1.2
     ctx.font = '11px monospace'
     ctx.strokeRect(x, y, panelW, panelH)
-    ctx.fillText('MSL TTI', x + 6, y + 12)
+    ctx.fillText('WPN TTI', x + 6, y + 12)
 
     const visible = ttiEntries.slice(0, MAX_HUD_TTI_LINES)
     for (let i = 0; i < visible.length; i++) {
       const entry = visible[i]!
-      const sym = entry.pitbull ? 'A' : 'M'
-      const mode = entry.pitbull ? 'PB' : entry.missile.guidanceMode === 'COAST' ? 'MEM' : 'TRK'
-      const ttiTxt = entry.timeToImpactSec === null || entry.timeToImpactSec === undefined
+      const ttiTxt = entry.timeToImpactSec === null
         ? '--.-'
         : Math.max(0, Math.min(99.9, entry.timeToImpactSec)).toFixed(1)
       ctx.fillStyle = entry.pitbull ? HUD_PITBULL : HUD_GREEN
-      ctx.fillText(`${sym}${i + 1} ${ttiTxt}s ${mode}`, x + 6, y + 26 + i * 14)
+      ctx.fillText(`${entry.symbol}${i + 1} ${ttiTxt}s ${entry.mode}`, x + 6, y + 26 + i * 14)
     }
 
     ctx.restore()
   }
 
-  private collectMissileTTIInfo(): MissileTTIEntry[] {
+  /** Own missiles (air and ground) and bombs in flight, soonest impact first. */
+  private collectWeaponTTIInfo(): WeaponTTIEntry[] {
     const enemies = this.entityManager.getHostiles()
-    return collectMissileTTI(
+    const ground = this.entityManager.getGroundTargets()
+    return collectWeaponTTI(
       this.player.missiles.getMissiles(),
-      id => enemies.find(e => e.entityId === id)?.state ?? null,
+      this.player.bombs.getBombs().map(b => ({
+        positionNED: b.positionNED, velocityNED: b.velocityNED, guided: b.spec.laserGuided === true,
+      })),
+      id => enemies.find(e => e.entityId === id)?.state ?? ground.find(g => g.entityId === id)?.state ?? null,
+      (n, e) => getTerrainHeightAtNED([n, e, 0]),
     )
+  }
+
+  /**
+   * Diamond where the targeting pod is looking, filled when it holds a lock.
+   * Off the HUD it sits on the edge, pointing the way to slew.
+   */
+  private drawTGPMarker(ctx: CanvasRenderingContext2D, camera: THREE.PerspectiveCamera, W: number, H: number): void {
+    const s = this.player.state
+    const look = this.player.targetingPod.lookPointNED(
+      s.positionNED, s.attitudeQuat, this.entityManager.getGroundTargets(),
+    )
+    if (!look) return
+    const locked = this.player.targetingPod.state.lockedEntityId !== null
+    const ndc = new THREE.Vector3(look[1], -look[2], -look[0]).project(camera)
+    const behind = ndc.z > 1
+    let x = (ndc.x + 1) * 0.5 * W
+    let y = (1 - ndc.y) * 0.5 * H
+    const margin = 40
+    const onScreen = !behind && x > margin && x < W - margin && y > margin && y < H - margin
+    if (!onScreen) {
+      // Push to the HUD edge along the direction from centre.
+      let dx = ndc.x, dy = -ndc.y
+      if (behind) { dx = -dx; dy = -dy }
+      if (dx === 0 && dy === 0) dy = 1
+      const hx = W / 2 - margin, hy = H / 2 - margin
+      const k = Math.min(hx / Math.max(Math.abs(dx), 1e-6), hy / Math.max(Math.abs(dy), 1e-6))
+      x = W / 2 + dx * k
+      y = H / 2 + dy * k
+    }
+
+    const r = 8
+    ctx.save()
+    ctx.strokeStyle = HUD_GREEN
+    ctx.fillStyle = HUD_GREEN
+    ctx.lineWidth = 1.6
+    ctx.beginPath()
+    ctx.moveTo(x, y - r); ctx.lineTo(x + r, y); ctx.lineTo(x, y + r); ctx.lineTo(x - r, y); ctx.closePath()
+    ctx.stroke()
+    if (locked) {
+      ctx.beginPath()
+      ctx.arc(x, y, 2.2, 0, Math.PI * 2)
+      ctx.fill()
+    }
+    ctx.font = '10px monospace'
+    ctx.textAlign = 'center'
+    ctx.fillText('TGP', x, y + r + 11)
+    if (locked) {
+      const rangeNm = Math.hypot(look[0] - s.positionNED[0], look[1] - s.positionNED[1], look[2] - s.positionNED[2]) / 1852
+      ctx.fillText(`${rangeNm.toFixed(1)}NM`, x, y + r + 22)
+    }
+    ctx.restore()
   }
 
   private projectNEDToScreen(

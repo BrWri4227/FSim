@@ -116,6 +116,26 @@ export class TargetingPod {
     return next
   }
 
+  /**
+   * A world point on the pod's line of sight, for HUD symbology: the locked
+   * target itself, or a point a few kilometres down the gimbal direction.
+   * Null while the pod is off.
+   */
+  lookPointNED(
+    ownPositionNED: Vec3,
+    ownAttitudeQuat: [number, number, number, number],
+    groundTargets: readonly GroundTarget[],
+  ): Vec3 | null {
+    if (!this.state.active) return null
+    if (this.state.lockedEntityId) {
+      const t = groundTargets.find(g => g.entityId === this.state.lockedEntityId)
+      if (t) return [...t.state.positionNED] as Vec3
+    }
+    const d = quatRotateVec(ownAttitudeQuat, bodyVecFromGimbal(this.state.gimbalAzDeg, this.state.gimbalElDeg))
+    const r = 5000
+    return [ownPositionNED[0] + d[0] * r, ownPositionNED[1] + d[1] * r, ownPositionNED[2] + d[2] * r]
+  }
+
   unlock(): void {
     this.state.lockedEntityId = null
     this.state.designatedNED = null
