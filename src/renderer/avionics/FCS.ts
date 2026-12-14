@@ -1,5 +1,6 @@
 import type { ControlInputs, AircraftSpec, AircraftState } from '../types/aircraft'
 import { clamp, lerp, DEG2RAD } from '../utils/MathUtils'
+import { overrideGLimits } from '../systems/OverGModel'
 
 /**
  * Flight Control System — "carefree handling" AoA/G limiter.
@@ -11,6 +12,11 @@ import { clamp, lerp, DEG2RAD } from '../utils/MathUtils'
  *    off high-alpha nose-pointing (cobra, J-turn, high-AoA snaps).
  * Pitch authority is never fully zeroed — the stick always does something — with
  * a hard backstop only far past the gate to keep departures recoverable.
+ *
+ * The G limiter can be overridden in flight (state.gLimiterOff). The same loop
+ * then holds a raised limit, fed in over a held pull (see OverGModel), instead
+ * of the placard — so even a keyboard full-stick yank can't spike to whatever
+ * the wing can make, and time past placard is what OverGModel charges for.
  */
 const G_LEAD_WEIGHT = 0.25
 /** Stateless fallback ramp width (G) when no limiter memory is supplied. */
@@ -31,10 +37,16 @@ export interface FCSMemory {
   /** Last tick's AoA (deg) and filtered AoA rate (deg/s) for the limiter's lead. */
   prevAlphaDeg: number | null
   alphaRateDegS: number
+  /**
+   * With the limiter overridden: 0..1 share of the override G margin available
+   * (0 = placard, 1 = full override). Set each tick by the owner from how long
+   * the pull has been held.
+   */
+  overrideFraction: number
 }
 
 export function createFCSMemory(): FCSMemory {
-  return { gScale: 1, prevAlphaDeg: null, alphaRateDegS: 0 }
+  return { gScale: 1, prevAlphaDeg: null, alphaRateDegS: 0, overrideFraction: 1 }
 }
 
 /** AoA limiter lead time (s): limit on where AoA will be, not where it is. */
@@ -105,7 +117,10 @@ export function applyFCSLimits(
   // Partial lead only: in a long pull the AoA keeps creeping up as speed bleeds,
   // so V·q/g reads ~0.5–1 G high and a full lead would stop the jet short.
   const gPred = state.gCurrent + G_LEAD_WEIGHT * (gLead - state.gCurrent)
-  const gUpperMargin = spec.maxGPositive - Math.max(state.gCurrent, gPred)
+  const limits = state.gLimiterOff
+    ? overrideGLimits(spec, memory?.overrideFraction ?? 1)
+    : { pos: spec.maxGPositive, neg: spec.maxGNegative }
+  const gUpperMargin = limits.pos - Math.max(state.gCurrent, gPred)
   if (memory && dt > 0) {
     if (controls.pitch > 0) {
       memory.gScale = clamp(memory.gScale * Math.exp(G_LIMIT_RATE * gUpperMargin * dt), 0.03, 1)
@@ -120,7 +135,7 @@ export function applyFCSLimits(
   } else if (gUpperMargin < G_SOFT_BAND && controls.pitch > 0) {
     pitch *= clamp(gUpperMargin / G_SOFT_BAND, 0.1, 1.0)
   }
-  const gLowerMargin = Math.min(state.gCurrent, gPred) - spec.maxGNegative
+  const gLowerMargin = Math.min(state.gCurrent, gPred) - limits.neg
   if (gLowerMargin < 2.0 && controls.pitch < 0) {
     pitch *= clamp(gLowerMargin / 2.0, 0.1, 1.0)
   }

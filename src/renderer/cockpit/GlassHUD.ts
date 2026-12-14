@@ -113,6 +113,7 @@ export class GlassHUD {
     c.fillText(`${Math.round(s.iasKts)}`, 16, boxY + 5)
     c.fillText(`M ${s.mach.toFixed(2)}`, 12, boxY + 32)
     c.fillText(`${s.gCurrent.toFixed(1)}G`, 12, boxY + 50)
+    if (s.gLimiterOff) c.fillText('G-LIM OFF', 12, boxY + 68)
 
     // Radar altitude (height above terrain, less ~5 ft gear height) while in
     // range, else barometric.

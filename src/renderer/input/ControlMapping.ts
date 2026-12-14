@@ -32,6 +32,8 @@ export interface KeyBindings {
   eject:      string
   /** Toggle the fuel dump valves. */
   fuelDump:   string
+  /** G-limiter override switch: on / off in flight. */
+  gLimiter:   string
   /** Emergency jettison of all external stores (guarded: hold to release). */
   jettison:   string
   tgpToggle:  string
@@ -91,6 +93,9 @@ export const DEFAULT_BINDINGS: KeyBindings = {
   // and weapon keys, so neither can be hit by a stray finger mid-fight.
   fuelDump:     'Delete',
   jettison:     'Backspace',
+  // Beside the CMDS keys, clear of the stick hand: overriding the limiter is a
+  // deliberate act, not something a stray finger should do mid-turn.
+  gLimiter:     'Backslash',
   tgpToggle:    'KeyP',
   tgpLock:      'KeyO',
   tgpUnlock:    'KeyK',

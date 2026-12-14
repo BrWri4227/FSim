@@ -169,6 +169,8 @@ export interface ControlInputs {
   ejectRequested: boolean
   /** Start / stop dumping internal fuel (one-shot edge). */
   fuelDumpToggle: boolean
+  /** Flip the FCS G-limiter override switch (one-shot edge). */
+  gLimiterToggle?: boolean
   /** Emergency jettison of every remaining external store (one-shot, fires after a guarded hold). */
   jettisonStores: boolean
   /** Selective jettison of drop tanks only (one-shot, a tap of the jettison key). */
@@ -242,6 +244,11 @@ export interface AircraftState {
   brakeHeld: boolean
   /** Fuel dump valves open: fuel streams overboard until the dump floor. */
   fuelDumping: boolean
+  /**
+   * G-limiter override engaged: the FCS no longer caps load factor at the
+   * placard G (the AoA limiter still runs). Unset / false = limiter on.
+   */
+  gLimiterOff?: boolean
   ejected: boolean
   invincible: boolean
 
