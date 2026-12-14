@@ -21,7 +21,8 @@ import type { RWRState } from '../types/radar'
 import type { HMSState } from '../types/ir'
 import { defaultDamageState, type DamageZone } from '../types/damage'
 import { getMissileSpec, getStoreDragPenalty, LAUNCHER_DATALINK_MISSILES } from '../data/weapons/catalog'
-import { quatRotateVec } from '../utils/MathUtils'
+import { quatRotateVec, nedToThree, nedQuatToThree, MESH_BIAS_QUAT } from '../utils/MathUtils'
+import { neutralControls } from '../input/neutralControls'
 import { refillExternalTanks } from '../data/weapons/fuelTanks'
 import { applyOverG, createOverGMemory } from '../systems/OverGModel'
 import { DEFAULT_PREFLIGHT, splitCountermeasures, type PreflightConfig } from '../data/preflight'
@@ -76,6 +77,18 @@ export class PlayerAircraft extends Aircraft {
   private ejectKeyPrev = false
   /** True when the player initiated ejection (survived bailout); false for forced eject. */
   voluntaryEject = false
+  /**
+   * After a voluntary ejection the empty jet flies on, trimmed nose-down and
+   * rolling off, until it hits the ground. False once it has crashed (or after
+   * a forced ejection, when the airframe is already gone).
+   */
+  pilotless = false
+  /** Where the empty jet hit the ground, waiting for the session to blow it up. */
+  private pendingImpactNED: [number, number, number] | null = null
+  /** The canopy taken off the airframe at ejection; restored on respawn. */
+  private jettisonedCanopy: THREE.Object3D | null = null
+  /** Throttle the jet was left at when the pilot went out. */
+  private pilotlessThrottle = 0
   private onMissileLaunch: ((category: 'IR_MISSILE' | 'ARH_MISSILE') => void) | null = null
   private onMissileRadarStateChange: ((missileId: string, mode: MissileState['guidanceMode']) => void) | null = null
   private onGPWSEvent: ((event: 'PULL_UP' | 'PULL_UP_URGENT') => void) | null = null
@@ -224,7 +237,10 @@ export class PlayerAircraft extends Aircraft {
   }
 
   update(dt: number, controls: ControlInputs, enemies: Aircraft[], ownNetId?: string, groundTargets: import('./GroundTarget').GroundTarget[] = []): void {
-    if (this.state.ejected) return
+    if (this.state.ejected) {
+      if (this.pilotless) this.flyPilotless(dt)
+      return
+    }
 
     if (this.damage.structuralFailure || this.damage.zones['COCKPIT'] >= 1.0) {
       this.eject(false)
@@ -519,7 +535,64 @@ export class PlayerAircraft extends Aircraft {
     this.state.ejected = true
     this.damage.ejected = true
     this.voluntaryEject = voluntary
-    console.log('EJECT EJECT EJECT')
+    // A forced ejection means the airframe is already lost (broken up, flown
+    // into the ground, cockpit destroyed): there is nothing left to fly on.
+    this.pilotless = voluntary && !this.damage.structuralFailure
+    this.pilotlessThrottle = this.state.onGround ? 0 : Math.min(this.state.throttle, 0.6)
+    this.autopilot.disconnect()
+    this.autoTrimEnabled = false
+    this.state.fuelDumping = false
+  }
+
+  /** The empty jet after the pilot has gone: hands off, drifting into a descending roll. */
+  private flyPilotless(dt: number): void {
+    const airborne = !this.state.onGround
+    this.integrate(neutralControls({
+      throttle: this.pilotlessThrottle,
+      pitch: airborne ? -0.12 : 0,
+      roll: airborne ? 0.06 : 0,
+      brakeHeld: !airborne,
+    }), dt)
+    // Left on the runway it just rolls to a stop; it is only lost if it crashes.
+    if (this.damage.structuralFailure) {
+      this.pilotless = false
+      this.pendingImpactNED = [...this.state.positionNED] as [number, number, number]
+    }
+  }
+
+  /** Where the empty jet crashed since the last call, if it did. */
+  consumePilotlessImpact(): [number, number, number] | null {
+    const p = this.pendingImpactNED
+    this.pendingImpactNED = null
+    return p
+  }
+
+  /**
+   * Take the canopy off the airframe for the ejection sequence: hides it on the
+   * jet and returns it with its current world transform. The transform comes
+   * from the flight state, since the exterior mesh is not moved in cockpit view.
+   */
+  takeCanopy(): { source: THREE.Object3D; position: THREE.Vector3; quaternion: THREE.Quaternion; scale: THREE.Vector3 } | null {
+    const canopy = this.mesh.getObjectByName('Canopy')
+    if (!canopy) return null
+    const rel = new THREE.Matrix4()
+    for (let o: THREE.Object3D | null = canopy; o && o !== this.mesh; o = o.parent) {
+      o.updateMatrix()
+      rel.premultiply(o.matrix)
+    }
+    const root = new THREE.Matrix4().compose(
+      nedToThree(this.state.positionNED),
+      nedQuatToThree(this.state.attitudeQuat).multiply(MESH_BIAS_QUAT),
+      this.mesh.scale,
+    )
+    const world = root.multiply(rel)
+    const position = new THREE.Vector3()
+    const quaternion = new THREE.Quaternion()
+    const scale = new THREE.Vector3()
+    world.decompose(position, quaternion, scale)
+    canopy.visible = false
+    this.jettisonedCanopy = canopy
+    return { source: canopy, position, quaternion, scale }
   }
 
   reloadWeapons(): void {
@@ -598,6 +671,12 @@ export class PlayerAircraft extends Aircraft {
     this.state.attitudeQuat = q
     this.state.angularRateBody = [0, 0, 0]
     this.state.ejected = false
+    this.pilotless = false
+    this.pendingImpactNED = null
+    this.autoTrimEnabled = true
+    // Back on the airframe, hidden again if we are sitting under it in first person.
+    if (this.jettisonedCanopy) this.jettisonedCanopy.visible = !(this.firstPersonAirframe?.isActive() ?? false)
+    this.jettisonedCanopy = null
     this.state.fuelKg = this.startFuelKg
     this.state.fuelDumping = false
     this.state.gLimiterOff = false
@@ -633,6 +712,17 @@ export class PlayerAircraft extends Aircraft {
     this.state.speedBrake = false
     this.state.flaps = 0
     this.state.invincible = false
+  }
+
+  updateMesh(dt = 0.016): void {
+    super.updateMesh(dt)
+    // Leaving first person shows the canopy again; once it is gone, it stays gone.
+    if (this.jettisonedCanopy) this.jettisonedCanopy.visible = false
+  }
+
+  /** The empty jet stays in the world until it crashes. */
+  protected drawnAfterEjection(): boolean {
+    return this.pilotless
   }
 
   getRWRState(): RWRState { return this.rwr.state }

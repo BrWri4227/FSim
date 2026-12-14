@@ -118,7 +118,7 @@ export class Aircraft {
    * Set for the player: in the cockpit view the exterior stays drawn with the
    * tub cut out of it, so the pilot sees their own wings, nose and stores.
    */
-  private firstPersonAirframe: FirstPersonAirframe | null = null
+  protected firstPersonAirframe: FirstPersonAirframe | null = null
   private thrusterEffects: AfterburnerEffect[] = []
   /** Shared scene trail particles (contrails, vapour, damage smoke). */
   private readonly trails: TrailFields
@@ -863,8 +863,13 @@ export class Aircraft {
     this.jettisoned.update(this.trails.frozen ? 0 : dt)
   }
 
+  /** Whether the airframe is still drawn after the pilot has ejected. */
+  protected drawnAfterEjection(): boolean {
+    return false
+  }
+
   updateMesh(dt = 0.016): void {
-    if (this.state.ejected) {
+    if (this.state.ejected && !this.drawnAfterEjection()) {
       this.mesh.visible = false
       this.lodMesh.visible = false
       this.resetTrailEmitters()

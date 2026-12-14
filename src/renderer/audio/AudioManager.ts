@@ -419,15 +419,17 @@ export class AudioManager {
   ): void {
     this.resume()
     const st = player.state
+    // Once the pilot is out, the empty jet flying on is not heard from the seat.
+    const pilotOut = st.ejected
     this.aircraftAudio.update({
       spec: player.spec,
       thrustN: player.getEngineThrustN(),
-      engineRunning: !player.damage.engineFailed && st.fuelKg > 0 && !st.ejected,
-      iasKts: st.iasKts,
-      alphaDeg: st.alphaDeg,
-      dragDevicesOut: (st.gearDown && !st.onGround) || st.speedBrake,
+      engineRunning: !player.damage.engineFailed && st.fuelKg > 0 && !pilotOut,
+      iasKts: pilotOut ? 0 : st.iasKts,
+      alphaDeg: pilotOut ? 0 : st.alphaDeg,
+      dragDevicesOut: !pilotOut && ((st.gearDown && !st.onGround) || st.speedBrake),
     })
-    this.updateSystemCallouts(player)
+    if (!pilotOut) this.updateSystemCallouts(player)
 
     // Gun
     if (controls) {

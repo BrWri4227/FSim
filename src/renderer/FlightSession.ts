@@ -1,3 +1,5 @@
+import * as THREE from 'three'
+import { nedToThree } from './utils/MathUtils'
 import { SceneManager } from './scene/SceneManager'
 import { CameraManager } from './camera/CameraManager'
 import { PlayerAircraft } from './entities/PlayerAircraft'
@@ -35,10 +37,11 @@ import {
 } from './mission/multiplayerSpawn'
 import { FlareEffect } from './scene/FlareEffect'
 import { ChaffEffect } from './scene/ChaffEffect'
-import { stepTrailFields, disposeTrailFields } from './scene/TrailSmoke'
+import { stepTrailFields, disposeTrailFields, getTrailFields, layDetonationCloud } from './scene/TrailSmoke'
+import { EjectionSequence } from './scene/EjectionSequence'
 import { setLODCamera } from './entities/Aircraft'
 import { warmupMissileVisuals } from './weapons/MissileSystem'
-import { warmupExplosionVisuals, stepExplosionPool, setExplosionAudioHook } from './scene/ExplosionEffect'
+import { warmupExplosionVisuals, stepExplosionPool, setExplosionAudioHook, ExplosionManager } from './scene/ExplosionEffect'
 import { CockpitController } from './cockpit/CockpitController'
 import { PodCamera } from './scene/PodCamera'
 import { PauseMenu } from './ui/PauseMenu'
@@ -153,6 +156,18 @@ export class FlightSession {
   private missionAccomplished = false
   private completionTimer: ReturnType<typeof setTimeout> | null = null
   private respawning = false
+  // ── Ejection ───────────────────────────────────────────────────────────────
+  /** Canopy, seat and parachute after a pull of the handle; null otherwise. */
+  private ejection: EjectionSequence | null = null
+  /** The ejection (or the loss of the jet) has been seen and acted on. */
+  private pilotOutHandled = false
+  /** Where the jet came apart with the pilot still in it: the death camera watches it. */
+  private wreckFocus: THREE.Vector3 | null = null
+  private explosions: ExplosionManager | null = null
+  /** Mission end after a forced ejection: the pilot did not get out. */
+  private static readonly KILLED_END_DELAY_SEC = 1.5
+  /** After the seat lands (or hits the ground), before the debrief. */
+  private static readonly EJECTION_END_DELAY_SEC = 0.8
   private respawnTimer: ReturnType<typeof setTimeout> | null = null
   private respawnOverlay: RespawnOverlay | null = null
   /** Up once the server declares the match over; blocks a second board. */
@@ -439,6 +454,11 @@ export class FlightSession {
     if (e.code === 'F2') {
       e.preventDefault()
       this.cockpit.cycleRightMFD()
+      return
+    }
+    if ((e.code === 'Enter' || e.code === 'NumpadEnter') && this.ejection?.canSkip) {
+      e.preventDefault()
+      this.ejection.skip()
       return
     }
     if (e.code === 'Escape' && !this.completionScheduled) {
@@ -750,6 +770,7 @@ export class FlightSession {
     stepExplosionPool(this.sceneManager.scene, dt)
     this.player.update(dt, controls, this.entityManager.getHostiles(), this.localNetworkId ?? undefined, this.entityManager.getGroundTargets())
     this.player.stepJettisoned(dt)
+    this.updatePilotOut(dt)
     this.updatePractice(dt, controls)
     // Autothrottle drives the lever, so it is where the pilot finds it on disconnect.
     if (this.player.autopilot.spdActive) this.inputManager.setThrottle(this.player.state.throttle)
@@ -822,6 +843,8 @@ export class FlightSession {
   /** Per-tick sortie telemetry + takeoff/landing progress. */
   private sampleFlightState(): void {
     const s = this.player.state
+    // After a pull of the handle the jet flies on empty: nothing it does is the pilot's.
+    if (s.ejected) return
     const elapsed = this.simTimeSec
     const aglM = getAGLM(s.positionNED)
 
@@ -986,6 +1009,7 @@ export class FlightSession {
   /** Per-tick practice features: landing record, replay, live weather, airfield, HUD aids. */
   private updatePractice(dt: number, controls: ControlInputs): void {
     const s = this.player.state
+    if (s.ejected) return
     this.landingRecord.sample(s, dt)
     this.replay.record(this.simTimeSec, s, controls)
     this.hud.setStickIndicator(controls.pitch, controls.roll, this.inputManager.precisionHeld)
@@ -1086,7 +1110,60 @@ export class FlightSession {
       this.beginRespawn(outcome)
       return
     }
-    this.scheduleMissionEnd(outcome, 4)
+    // Called every tick until the end is scheduled, so an ejection simply
+    // waits here until the seat is on the ground.
+    const ejection = this.ejection
+    if (ejection) {
+      if (!ejection.finished) return
+      // Out too low, too fast or upside down: the seat hit the ground first.
+      const fate = ejection.outcome === 'killed' ? 'killed' : 'ejected'
+      this.scheduleMissionEnd(fate, FlightSession.EJECTION_END_DELAY_SEC)
+      return
+    }
+    this.scheduleMissionEnd(outcome, outcome === 'killed' ? FlightSession.KILLED_END_DELAY_SEC : 4)
+  }
+
+  /**
+   * The moment the pilot leaves the jet, start what the player watches next:
+   * the ejection sequence for a pulled handle, or the jet blowing up with the
+   * pilot still in it. Then step both until the sortie ends or a respawn.
+   */
+  private updatePilotOut(dt: number): void {
+    const player = this.player
+    if (player.state.ejected && !this.pilotOutHandled) {
+      this.pilotOutHandled = true
+      if (player.voluntaryEject) {
+        this.ejection = new EjectionSequence(this.sceneManager.scene, {
+          positionNED: [...player.state.positionNED] as [number, number, number],
+          velocityNED: [...player.state.velocityNED] as [number, number, number],
+          attitudeQuat: [...player.state.attitudeQuat] as [number, number, number, number],
+          pilotEyePointM: player.spec.pilotEyePointM,
+          canopy: player.takeCanopy(),
+        })
+      } else {
+        this.wreckFocus = nedToThree(player.state.positionNED)
+        this.blowUp(this.wreckFocus)
+      }
+    }
+    this.ejection?.update(dt)
+    const impact = player.consumePilotlessImpact()
+    if (impact) this.blowUp(nedToThree(impact))
+  }
+
+  private blowUp(at: THREE.Vector3): void {
+    this.explosions ??= new ExplosionManager(this.sceneManager.scene)
+    this.explosions.spawn(at)
+    layDetonationCloud(getTrailFields(this.sceneManager.scene), at.x, at.y, at.z)
+  }
+
+  /** Back in a jet (multiplayer respawn): clear the seat, chute and death camera away. */
+  private clearPilotOut(): void {
+    this.ejection?.dispose()
+    this.ejection = null
+    this.wreckFocus = null
+    this.pilotOutHandled = false
+    this.cameraManager.setOverrideFocus(null)
+    this.hud.setEjectionView(null)
   }
 
   private beginRespawn(outcome: 'killed' | 'ejected'): void {
@@ -1113,6 +1190,7 @@ export class FlightSession {
     this.respawnOverlay?.dispose()
     this.respawnOverlay = null
 
+    this.clearPilotOut()
     this.player.respawn()
     applyPlayerSpawn(this.player, this.scenario)
     const mpSpawn = this.multiplayerSpawnInput()
@@ -1671,7 +1749,16 @@ export class FlightSession {
 
   private render(): void {
     const playerState = this.player.state
-    const cockpitView = this.cameraManager.getMode() === 'COCKPIT'
+    // Out of the jet, the view follows the seat (or watches the wreck) instead.
+    const ejection = this.ejection
+    if (ejection) this.cameraManager.setOverrideFocus(ejection.focus, 'seat')
+    else if (this.wreckFocus) this.cameraManager.setOverrideFocus(this.wreckFocus, 'wreck')
+    const pilotOut = this.cameraManager.isOverrideActive()
+    this.hud.setEjectionView(pilotOut ? {
+      fade: ejection?.fade ?? 0,
+      hint: ejection?.canSkip && !this.completionScheduled ? 'ENTER  SKIP TO DEBRIEF' : null,
+    } : null)
+    const cockpitView = this.cameraManager.getMode() === 'COCKPIT' && !pilotOut
     this.player.setCockpitViewActive(cockpitView)
     this.audioManager.setCockpitView(cockpitView)
     this.cameraManager.setPadlockTarget(this.resolvePadlockTargetNED(), playerState)
@@ -1716,7 +1803,9 @@ export class FlightSession {
 
     // G-effect post processing — greyout / blackout / redout from the G-LOC model
     const gloc = this.player.gloc.state
-    this.postFX.setGEffect({ greyout: gloc.greyout, blackout: gloc.blackout, redout: gloc.redout })
+    this.postFX.setGEffect(pilotOut
+      ? { greyout: 0, blackout: 0, redout: 0 }
+      : { greyout: gloc.greyout, blackout: gloc.blackout, redout: gloc.redout })
     this.postFX.render()
 
     // Canvas HUD
@@ -1775,6 +1864,8 @@ export class FlightSession {
     this.debugVisuals.dispose()
     this.flareEffect.dispose()
     this.chaffEffect.dispose()
+    this.ejection?.dispose()
+    this.ejection = null
     disposeTrailFields(this.sceneManager.scene)
     this.cockpit.dispose()
     this.podCamera.dispose()
