@@ -16,6 +16,7 @@ import type { NetAIEntity, NetCountermeasureState } from './network/MultiplayerT
 import type { FlareContact } from './types/ir'
 import type { ChaffCloud } from './avionics/CMDS'
 import { quantizePlayerState } from '../shared/network/serialization'
+import { encodeDamageParts } from './types/damage'
 import type { MatchState } from './network/MultiplayerTypes'
 import type { AircraftSpec, ControlInputs } from './types/aircraft'
 import type { LoadedStore } from './types/weapons'
@@ -209,6 +210,12 @@ export class FlightSession {
    * scratch taken minutes earlier does not steal the credit from terrain.
    */
   private static readonly KILL_CREDIT_WINDOW_MS = 10_000
+  /**
+   * The window when the hit left the jet past saving — a wing or the fins
+   * shot off, or no engine — and the pilot may ride it down for a long time
+   * before the ground or the ejection seat settles it.
+   */
+  private static readonly CRIPPLED_KILL_CREDIT_WINDOW_MS = 90_000
 
   private onComplete: (result: FlightResult) => void
   /**
@@ -571,7 +578,10 @@ export class FlightSession {
   private resolveKillerId(): string | null {
     if (!this.lastDamageSourceId) return null
     const ageMs = performance.now() - this.lastDamageAtMs
-    if (ageMs > FlightSession.KILL_CREDIT_WINDOW_MS) return null
+    const d = this.player.damage
+    const crippled = d.wingLeftLost || d.wingRightLost || d.tailLost || (d.engineFailed && this.player.state.fuelKg > 0)
+    const windowMs = crippled ? FlightSession.CRIPPLED_KILL_CREDIT_WINDOW_MS : FlightSession.KILL_CREDIT_WINDOW_MS
+    if (ageMs > windowMs) return null
     return this.lastDamageSourceId
   }
 
@@ -1308,6 +1318,7 @@ export class FlightSession {
       fuelDumping: this.player.state.fuelDumping,
       gearDown: this.player.state.gearDown,
       speedBrake: this.player.state.speedBrake,
+      damageParts: encodeDamageParts(this.player.damage),
       stores: netStores(this.player.state.loadedStores),
       radar: {
         mode: radarState.mode,
@@ -1501,6 +1512,7 @@ export class FlightSession {
           ejected: ai.state.ejected,
           structuralFailure: ai.damage.structuralFailure,
           gearDown: ai.state.gearDown,
+          damageParts: encodeDamageParts(ai.damage),
           stores: netStores(ai.state.loadedStores),
           // Real radar state, so a pilot the AI has locked gets an RWR warning.
           radar: {

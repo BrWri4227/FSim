@@ -88,7 +88,11 @@ describe('EntityManager bandit teardown', () => {
 
     ai.damage.structuralFailure = true
     em.update(DT, player)
-    expect(scene.children.length).toBe(before)
+    // All that is left is its wreck, falling to the ground; nothing of the
+    // live bandit (LOD model, glow, missiles) stays behind.
+    expect(scene.children.length).toBe(before + 1)
+    em.dispose()
+    expect(scene.children.length).toBe(before - 0)
   })
 
   it('keeps missiles flying after their shooter is destroyed', () => {

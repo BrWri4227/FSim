@@ -150,7 +150,9 @@ describe('G limiter override', () => {
     const { p } = heldPull('f22', 0.05, null, () => 1, 6)
     expect(p.damage.zones.WING_LEFT).toBeGreaterThan(0.1)
     expect(p.damage.zones.WING_LEFT).toBeLessThan(0.6)
-    expect(p.damage.zones.WING_LEFT).toBeCloseTo(p.damage.zones.WING_RIGHT, 6)
+    // Near-symmetric: only the small roll-rate share (the rising wing carries
+    // a bit more) separates them, never enough to roll the jet off.
+    expect(p.damage.zones.WING_LEFT).toBeCloseTo(p.damage.zones.WING_RIGHT, 2)
     expect(p.damage.structuralFailure).toBe(false)
   })
 

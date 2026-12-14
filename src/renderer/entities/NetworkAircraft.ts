@@ -5,6 +5,7 @@ import type { LoadedStore } from '../types/weapons'
 import { isWeaponCategory } from '../data/weapons/netStores'
 import { DEFAULT_TEAM } from '../network/MultiplayerTypes'
 import { cloneNetPlayerState } from '../../shared/network/MultiplayerTypes'
+import { applyDamageParts } from '../types/damage'
 import { Aircraft } from './Aircraft'
 import { advanceFlare, advanceChaff, type ChaffCloud } from '../avionics/CMDS'
 import type { FlareContact } from '../types/ir'
@@ -117,6 +118,7 @@ export class NetworkAircraft extends Aircraft {
     this.state.throttle = net.throttle
     this.state.ejected = net.ejected
     this.damage.structuralFailure = net.structuralFailure
+    applyDamageParts(this.damage, net.damageParts ?? 0)
     this.state.flaps = net.flaps ?? 0
     this.state.fuelDumping = net.fuelDumping ?? false
     this.state.gearDown = net.gearDown ?? false

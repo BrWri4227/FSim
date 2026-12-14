@@ -293,6 +293,12 @@ export interface NetPlayerState {
   gearDown?: boolean
   speedBrake?: boolean
   /**
+   * Parts the jet has lost — wings, fins, engines out or burning — as a
+   * bitmask (renderer `PART_BITS`), so peers draw a one-winged jet with one
+   * wing. Optional; older peers send none and are drawn intact.
+   */
+  damageParts?: number
+  /**
    * Stores still on the rails, so peers draw the jet as it is actually loaded
    * rather than clean. Omitted when unchanged since the last snapshot that
    * carried it, like `countermeasures` — it only changes on a shot.
@@ -314,6 +320,8 @@ export type NetStore = [string, string, string]
 
 /** More stations than any airframe has. */
 export const MAX_NET_STORES = 24
+/** Highest valid `damageParts` bitmask (seven part flags). */
+export const MAX_NET_DAMAGE_PARTS = 127
 
 export interface HitEvent {
   sourceId: string
@@ -491,6 +499,7 @@ export function cloneNetPlayerState(s: NetPlayerState): NetPlayerState {
     fuelDumping: s.fuelDumping,
     gearDown: s.gearDown,
     speedBrake: s.speedBrake,
+    ...(s.damageParts !== undefined ? { damageParts: s.damageParts } : {}),
     ...(s.stores !== undefined ? { stores: s.stores.map(t => [t[0], t[1], t[2]] as NetStore) } : {}),
     radar: {
       mode: s.radar.mode,

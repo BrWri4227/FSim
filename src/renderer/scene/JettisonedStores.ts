@@ -31,8 +31,20 @@ interface FallingStore {
   vel: THREE.Vector3
   /** Tumble axis (world), fixed at release. */
   axis: THREE.Vector3
+  /** Tumble rate about `axis` (rad/s). */
+  rate: number
+  /** Drag factor k in a = -k·|v|·v (1/m). */
+  dragK: number
   age: number
+  /** Materials were copied for this body and are disposed with it. */
+  owned?: boolean
 }
+
+/**
+ * A light, broad piece of structure (a wing, a fin) sheds speed far faster
+ * than a store: ~70 m/s terminal speed, so it falls away behind the jet.
+ */
+const DEBRIS_DRAG_K = 0.002
 
 const _q = new THREE.Quaternion()
 
@@ -61,10 +73,62 @@ export class JettisonedStores {
     mesh.traverse(o => { o.layers.set(0) })
     this.scene.add(mesh)
     const vel = velWorld.clone().addScaledVector(downWorld, EJECTOR_KICK_MS)
-    this.bodies.push({ mesh, vel, axis: rightWorld.clone().normalize(), age: 0 })
+    this.bodies.push({ mesh, vel, axis: rightWorld.clone().normalize(), rate: TUMBLE_RATE, dragK: DRAG_K, age: 0 })
+  }
+
+  /**
+   * Break a piece of structure off the airframe (a wing or a fin): a copy of
+   * `source` is placed at its current world transform and sent tumbling on
+   * the jet's velocity plus `kickWorld`, while the original is hidden by the
+   * caller. Materials are copied, so the debris neither inherits later damage
+   * tint nor the cockpit-view clipping planes of the jet it came off.
+   */
+  releaseDebris(
+    source: THREE.Object3D,
+    posWorld: THREE.Vector3, quatWorld: THREE.Quaternion, scaleWorld: THREE.Vector3,
+    velWorld: THREE.Vector3, kickWorld: THREE.Vector3,
+    tumbleAxisWorld: THREE.Vector3, tumbleRate: number,
+    dragK = DEBRIS_DRAG_K,
+  ): void {
+    const mesh = source.clone(true)
+    mesh.position.copy(posWorld)
+    mesh.quaternion.copy(quatWorld)
+    mesh.scale.copy(scaleWorld)
+    mesh.visible = true
+    // Children keep their visibility: stores already fired and parts already
+    // lost stay gone on the copy.
+    mesh.traverse(o => {
+      o.layers.set(0)
+      // Structure only: no engine flame, glow sprites or lights come along.
+      if (o instanceof THREE.Light || o instanceof THREE.Sprite || o instanceof THREE.Points || o instanceof THREE.Line) {
+        o.visible = false
+        return
+      }
+      if (o instanceof THREE.Mesh) {
+        const first = Array.isArray(o.material) ? o.material[0] : o.material
+        if (!(first instanceof THREE.MeshStandardMaterial)) { o.visible = false; return }
+        const copy = (m: THREE.Material): THREE.Material => {
+          const c = m.clone()
+          c.clippingPlanes = null
+          if (c instanceof THREE.MeshStandardMaterial) c.emissive.setRGB(0.05, 0.02, 0)
+          return c
+        }
+        o.material = Array.isArray(o.material) ? o.material.map(copy) : copy(o.material)
+      }
+    })
+    this.scene.add(mesh)
+    const vel = velWorld.clone().add(kickWorld)
+    this.bodies.push({ mesh, vel, axis: tumbleAxisWorld.clone().normalize(), rate: tumbleRate, dragK, age: 0, owned: true })
   }
 
   get count(): number { return this.bodies.length }
+
+  /** Hand every falling body to `other` (same scene), e.g. when the jet that dropped them is removed. */
+  transferTo(other: JettisonedStores): void {
+    if (other === this) return
+    other.bodies.push(...this.bodies)
+    this.bodies.length = 0
+  }
 
   update(dt: number): void {
     if (dt <= 0) return
@@ -72,23 +136,37 @@ export class JettisonedStores {
       const b = this.bodies[i]!
       b.age += dt
       const speed = b.vel.length()
-      b.vel.multiplyScalar(Math.max(0, 1 - DRAG_K * speed * dt))
+      b.vel.multiplyScalar(Math.max(0, 1 - b.dragK * speed * dt))
       b.vel.y -= GRAVITY * dt
       b.mesh.position.addScaledVector(b.vel, dt)
       // Pitch nose-down about the jet's lateral axis as the store falls away.
-      _q.setFromAxisAngle(b.axis, -TUMBLE_RATE * dt)
+      _q.setFromAxisAngle(b.axis, -b.rate * dt)
       b.mesh.quaternion.premultiply(_q)
 
       const ground = getTerrainHeightAtNED([-b.mesh.position.z, b.mesh.position.x, 0])
       if (b.mesh.position.y <= ground || b.age > MAX_LIFE_SEC) {
-        this.scene.remove(b.mesh)
-        this.bodies.splice(i, 1)
+        this.removeBody(i)
       }
     }
   }
 
-  dispose(): void {
-    for (const b of this.bodies) this.scene.remove(b.mesh)
-    this.bodies.length = 0
+  private removeBody(i: number): void {
+    const b = this.bodies[i]!
+    this.scene.remove(b.mesh)
+    if (b.owned) disposeMaterials(b.mesh)
+    this.bodies.splice(i, 1)
   }
+
+  dispose(): void {
+    for (let i = this.bodies.length - 1; i >= 0; i--) this.removeBody(i)
+  }
+}
+
+/** Debris owns its copied materials (geometry stays shared with the airframe). */
+function disposeMaterials(root: THREE.Object3D): void {
+  root.traverse(o => {
+    if (!(o instanceof THREE.Mesh)) return
+    const mats = Array.isArray(o.material) ? o.material : [o.material]
+    for (const m of mats) m.dispose()
+  })
 }

@@ -20,8 +20,9 @@ import { clamp } from '../utils/MathUtils'
  *    *and* how long the jet is over placard, with a deadband for the overshoot
  *    any hard pull makes. A momentary spike costs nothing; a held max pull
  *    wears the wings down over seconds, with OVER G flashing the whole time.
- *  - Outright structural failure needs 2× placard held for half a second — an
- *    edge case, not the price of holding the key.
+ *  - Past ultimate load (2× placard held for half a second) a wing breaks
+ *    off — an edge case, not the price of holding the key. The jet keeps
+ *    flying on what is left (see DamageModel / FlightModel).
  */
 
 /**
@@ -114,9 +115,29 @@ export function createOverGMemory(): OverGMemory {
 }
 
 /**
+ * How a symmetric pull's load splits between the wings. Rolling while pulling
+ * loads the rising wing harder (its angle of attack goes up), and a wing that
+ * is already damaged is weaker — so one wing always lets go first.
+ * Returns [left, right] multipliers on the fatigue rate.
+ */
+function wingLoadShare(dmg: DamageState, rollRateRadS: number): [number, number] {
+  const roll = clamp(rollRateRadS / 1.5, -1, 1)
+  // +p rolls right: the left wing rises and takes more of the load.
+  const left = (1 + 0.25 * roll) * (1 + 0.5 * dmg.zones.WING_LEFT)
+  const right = (1 - 0.25 * roll) * (1 + 0.5 * dmg.zones.WING_RIGHT)
+  return [left, right]
+}
+
+/**
  * Apply one tick of over-G fatigue for instantaneous load factor `g`. Returns
  * true when the airframe is being stressed enough to warn about (the OVER G
  * caution). `invincible` absorbs the damage but still reports the stress.
+ *
+ * Over-stress breaks a wing off, not the whole jet: past ultimate load the
+ * more heavily loaded wing fails outright, and fatigue never takes both wings
+ * on the same tick. Losing a wing unloads the jet (half the lift is gone), so
+ * the other one survives unless the pilot keeps pulling on it.
+ * `rollRateRadS` (body p) decides which wing is carrying more.
  */
 export function applyOverG(
   dmg: DamageState,
@@ -125,6 +146,7 @@ export function applyOverG(
   mem: OverGMemory,
   dt: number,
   invincible = false,
+  rollRateRadS = 0,
 ): boolean {
   if (dt > 0) mem.loadG += (g - mem.loadG) * (1 - Math.exp(-dt / LOAD_TAU_SEC))
   const load = mem.loadG
@@ -133,15 +155,29 @@ export function applyOverG(
   const rate = overGDamageRate(load, spec)
   if (invincible || dt <= 0) return rate > CAUTION_RATE
 
+  const [shareL, shareR] = wingLoadShare(dmg, rollRateRadS)
   if (mem.pastUltimateSec >= ULTIMATE_HOLD_SEC) {
-    dmg.structuralFailure = true
+    // The weaker or harder-loaded wing goes; if one is already gone, the other.
+    const leftGoes = dmg.wingLeftLost ? false : dmg.wingRightLost ? true : shareL >= shareR
+    applyHit(dmg, leftGoes ? 'WING_LEFT' : 'WING_RIGHT', 1)
+    applyHit(dmg, 'FUSELAGE', 0.1)
+    mem.pastUltimateSec = 0
     return true
   }
   if (rate <= 0) return false
+  const leftWasLost = dmg.wingLeftLost, rightWasLost = dmg.wingRightLost
+  const wasStructural = dmg.structuralFailure
   // Both wings together (symmetric pull), so the jet doesn't start rolling
   // off on its own; the fuselage follows more slowly.
-  applyHit(dmg, 'WING_LEFT', rate * dt)
-  applyHit(dmg, 'WING_RIGHT', rate * dt)
+  if (!leftWasLost) applyHit(dmg, 'WING_LEFT', rate * shareL * dt)
+  if (!rightWasLost) applyHit(dmg, 'WING_RIGHT', rate * shareR * dt)
+  // Never both wings on one tick: the one carrying less holds on, unloaded by
+  // the other's failure.
+  if (!leftWasLost && !rightWasLost && dmg.wingLeftLost && dmg.wingRightLost) {
+    if (shareL >= shareR) { dmg.wingRightLost = false; dmg.zones.WING_RIGHT = 0.97 }
+    else { dmg.wingLeftLost = false; dmg.zones.WING_LEFT = 0.97 }
+    dmg.structuralFailure = wasStructural
+  }
   applyHit(dmg, 'FUSELAGE', rate * FUSELAGE_SHARE * dt)
   return rate > CAUTION_RATE
 }

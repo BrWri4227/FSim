@@ -1,7 +1,7 @@
 import type {
   HitEvent, MatchConfig, NetAIEntity, NetPlayerProfile, NetPlayerState, NetRadarState,
 } from './MultiplayerTypes'
-import { DEFAULT_TEAM, MAX_NET_AI_ENTITIES, MAX_NET_RADAR_TRACKS, MAX_NET_STORES, isTeam } from './MultiplayerTypes'
+import { DEFAULT_TEAM, MAX_NET_AI_ENTITIES, MAX_NET_RADAR_TRACKS, MAX_NET_STORES, MAX_NET_DAMAGE_PARTS, isTeam } from './MultiplayerTypes'
 
 export const MAX_MESSAGE_BYTES = 64 * 1024
 export const MAX_INBOUND_DAMAGE_SEVERITY = 1.0
@@ -238,6 +238,8 @@ export function isValidPlayerState(s: unknown): s is NetPlayerState {
     (o['fuelDumping'] === undefined || typeof o['fuelDumping'] === 'boolean') &&
     (o['gearDown'] === undefined || typeof o['gearDown'] === 'boolean') &&
     (o['speedBrake'] === undefined || typeof o['speedBrake'] === 'boolean') &&
+    (o['damageParts'] === undefined || (Number.isInteger(o['damageParts']) &&
+      (o['damageParts'] as number) >= 0 && (o['damageParts'] as number) <= MAX_NET_DAMAGE_PARTS)) &&
     (o['stores'] === undefined || isNetStoreList(o['stores'])) &&
     isValidRadarState(o['radar']) &&
     Array.isArray(o['missiles']) && o['missiles'].length <= MAX_NET_MISSILES &&

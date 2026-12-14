@@ -157,6 +157,12 @@ export class AudioManager {
   private bingoFuelCalled = false
   private fuelLowCalled = false
   private engineFireCalled = false
+  /** Per engine on a twin: fire already called [left, right]. */
+  private readonly engineSideFireCalled = [false, false]
+  /** Engines already called out as failed. */
+  private prevEnginesOut = 0
+  /** Lost parts already called out. */
+  private readonly partsCalled = { wingLeft: false, wingRight: false, tail: false }
   private lastFlightControlsCalloutSec = -Infinity
   private lastAltitudeCalloutSec = -Infinity
 
@@ -679,18 +685,48 @@ export class AudioManager {
     const damage = player.damage
     const nowSec = this.ctx.currentTime
 
-    if (damage.engineFailed && !this.prevEngineFailed) {
-      this.play('ENGINE_FLAMEOUT')
+    const engines = damage.engines
+    const twin = (damage.engineCount ?? 1) >= 2 && engines !== undefined
+    if (twin) {
+      // Twin: each engine is its own emergency — a flameout tone each time
+      // one quits, and a fire call naming the side that is burning.
+      const out = (engines[0]!.failed ? 1 : 0) + (engines[1]!.failed ? 1 : 0)
+      if (out > this.prevEnginesOut) this.play('ENGINE_FLAMEOUT')
+      this.prevEnginesOut = out
+      for (let i = 0; i < 2; i++) {
+        const fire = engines[i]!.onFire
+        if (fire && !this.engineSideFireCalled[i]) {
+          const side = i === 0 ? 'left' : 'right'
+          if (!this.playOnce(`engine_fire_${side}`, 0.9)) this.speakUrgent(`${i === 0 ? 'Left' : 'Right'} engine fire`)
+          this.engineSideFireCalled[i] = true
+        } else if (!fire) {
+          this.engineSideFireCalled[i] = false
+        }
+      }
+    } else {
+      if (damage.engineFailed && !this.prevEngineFailed) {
+        this.play('ENGINE_FLAMEOUT')
+      }
+      if (damage.onFire && !this.engineFireCalled) {
+        if (!this.playOnce('engine_fire_left', 0.9) && !this.playOnce('engine_fire_right', 0.9)) {
+          this.speakUrgent('Engine fire')
+        }
+        this.engineFireCalled = true
+      } else if (!damage.onFire) {
+        this.engineFireCalled = false
+      }
     }
     this.prevEngineFailed = damage.engineFailed
 
-    if (damage.onFire && !this.engineFireCalled) {
-      if (!this.playOnce('engine_fire_left', 0.9) && !this.playOnce('engine_fire_right', 0.9)) {
-        this.speakUrgent('Engine fire')
-      }
-      this.engineFireCalled = true
-    } else if (!damage.onFire) {
-      this.engineFireCalled = false
+    // Structure coming off is called once; a respawn (fresh damage) re-arms it.
+    const parts = [
+      ['wingLeft', damage.wingLeftLost, 'Left wing lost'],
+      ['wingRight', damage.wingRightLost, 'Right wing lost'],
+      ['tail', damage.tailLost, 'Tail damage, loss of control'],
+    ] as const
+    for (const [key, lost, call] of parts) {
+      if (lost && !this.partsCalled[key]) this.speakUrgent(call)
+      this.partsCalled[key] = !!lost
     }
 
     const fuelFraction = state.fuelKg / Math.max(1, player.spec.mass.fuelCapacityKg)

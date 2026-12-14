@@ -46,6 +46,21 @@ export class AIAircraft extends Aircraft {
   takeoffRolling = false
   /** What a TAKEOFF wingman switches to once airborne and clear; wingman commands update it. */
   afterTakeoffBehavior: AIBehavior = 'FOLLOW_BEHIND'
+  /**
+   * Seconds until a crippled AI pilot ejects, counting down once the jet is
+   * past saving; null while it is still worth flying.
+   */
+  private bailOutSec: number | null = null
+
+  /**
+   * Past saving for an AI pilot: a wing or the fins gone, or no engine left.
+   * (A twin on one engine fights on.) The AI has no dead-stick landing, so it
+   * rides the jet down for a moment and then gets out.
+   */
+  isCrippled(): boolean {
+    const d = this.damage
+    return d.wingLeftLost || d.wingRightLost || d.tailLost || (d.engineFailed && this.state.fuelKg > 0)
+  }
 
   constructor(spec: AircraftSpec, stores: LoadedStore[], scene: THREE.Scene, behavior: AIBehavior, spawnPos: Vec3, spawnVel: Vec3) {
     super(spec, stores, scene)
@@ -109,7 +124,18 @@ export class AIAircraft extends Aircraft {
 
   update(controls: ControlInputs, dt: number, gunTargets: Aircraft[] = []): void {
     if (this.state.ejected) return
+    const crippled = this.isCrippled()
+    if (crippled) {
+      // Hands off the gun; the pilot is fighting the jet, then leaving it.
+      controls = { ...controls, fireGun: false }
+      this.bailOutSec ??= 1.5 + Math.random() * 2.5
+      this.bailOutSec -= dt
+    }
     this.integrate(controls, dt)
+    if (crippled && this.bailOutSec !== null && this.bailOutSec <= 0) {
+      this.state.ejected = true
+      return
+    }
     this.cmds.update(dt)
     if (this.bvrFireCooldownSec > 0) this.bvrFireCooldownSec = Math.max(0, this.bvrFireCooldownSec - dt)
     if (this.wvrFireCooldownSec > 0) this.wvrFireCooldownSec = Math.max(0, this.wvrFireCooldownSec - dt)

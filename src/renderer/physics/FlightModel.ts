@@ -2,7 +2,7 @@ import type { AircraftSpec, ControlInputs } from '../types/aircraft'
 import type { StateVec } from '../types/common'
 import type { FlightPenalties } from '../types/damage'
 import { computeAtmosphere, thrustLapseFromDensity } from './Atmosphere'
-import { computeAeroCoeffs } from './AeroCoefficients'
+import { computeAeroCoeffs, CLLP_DAMP_GAIN, CNR_DAMP_GAIN, CNBETA_STAB_GAIN } from './AeroCoefficients'
 import { computeControlDeltas } from './ControlEffectiveness'
 import { groundEffectDeltas } from './GroundEffect'
 import { flapInducedDragCD } from './FlapModel'
@@ -82,6 +82,8 @@ const ROLL_DAMPER_GAIN = 6
 const YAW_DAMPER_GAIN = 60
 /** Turn coordinator gain: rudder rad per rad of sideslip. */
 const TURN_COORD_GAIN = 1.1
+/** Share of the turn coordinator left while the engines are making unequal thrust. */
+const ENGINE_OUT_COORD_FRACTION = 0.25
 /** Pitch damper gain, non-dimensional: elevator rad per unit q̂ (= q·c/2V) of alpha-rate. */
 const PITCH_DAMPER_GAIN = 28
 
@@ -123,6 +125,10 @@ function computeDerivativeInto(
   // Rudder sign: CNdr < 0 (standard convention, +δr = trailing edge left = nose
   // left), so right pedal (+yaw) is a negative deflection.
   const yawRadCmd   = -controls.yaw   * maxYawRad
+  // Lost parts (DamageModel): wing lift, roll damping, fin stability and rudder.
+  const liftMult = penalties.liftMultiplier ?? 1
+  const rollAuth = penalties.rollAuthorityMultiplier
+  const yawAuth = penalties.yawAuthorityMultiplier ?? 1
 
   // Gravity in body frame — specialized conjugate-rotate for gNED=[0,0,G0] (no allocations)
   const gBody_x = 2 * G0 * (qz * qx - qw * qy)
@@ -157,7 +163,11 @@ function computeDerivativeInto(
       const rErrHat = (r - rCoord) * bSpan / (2 * vRef)
       rudder += clamp(YAW_DAMPER_GAIN * rErrHat, -0.6 * maxYawRad, 0.6 * maxYawRad) * assist
     }
-    rudder -= TURN_COORD_GAIN * laws.turnCoordination * betaRad * assist
+    // The turn coordinator trims out sideslip from manoeuvring, not from a dead
+    // engine: on a twin flying on one, holding the slip off is the pilot's
+    // rudder, as it is in the real jets.
+    const coordGain = (penalties.thrustYawArmM ?? 0) !== 0 ? ENGINE_OUT_COORD_FRACTION : 1
+    rudder -= TURN_COORD_GAIN * laws.turnCoordination * coordGain * betaRad * assist
 
     // Inertial roll-coupling cancellation. A fast roll spins the airframe's
     // mass about the body x-axis, and the product of inertia (Ixz) plus the
@@ -179,7 +189,8 @@ function computeDerivativeInto(
     if (laws.rollDamper) {
       const rollNeutral = 1 - clamp(Math.abs(controls.roll) / 0.15, 0, 1)
       const pHat = p * bSpan / (2 * vRef)
-      aileron -= clamp(ROLL_DAMPER_GAIN * pHat, -0.6 * maxRollRad, 0.6 * maxRollRad) * rollNeutral
+      // Scaled with the ailerons left: a missing wing took its aileron with it.
+      aileron -= clamp(ROLL_DAMPER_GAIN * pHat, -0.6 * maxRollRad, 0.6 * maxRollRad) * rollNeutral * rollAuth
     }
     rollDamped = clamp(aileron, -maxRollRad, maxRollRad)
 
@@ -188,7 +199,7 @@ function computeDerivativeInto(
       // Alpha rate: pitch rate minus the rate at which the velocity vector is
       // already turning (from ẇ = a_z + q·u − p·v = 0). Damping only this part
       // removes the short-period overshoot without reducing steady pull G.
-      const CLnoCtl = aeroCoeffs.CL + flapCL
+      const CLnoCtl = (aeroCoeffs.CL + flapCL) * liftMult
       const alphaR = alphaDeg * DEG2RAD
       const FzLift = (-aeroCoeffs.CD * Math.sin(alphaR) - CLnoCtl * Math.cos(alphaR)) * atm.dynamicPressurePa * spec.mass.wingAreaM2
       const qSteady = (-(FzLift / massKg + gBody_z) + p * kin.v_b) / uBody
@@ -206,19 +217,36 @@ function computeDerivativeInto(
     rollDamped = clamp(rollRadCmd - (0.05 * betaRad * stabilityAssist), -maxRollRad, maxRollRad)
     yawDamped = clamp(yawRadCmd - (0.26 * betaRad * stabilityAssist), -maxYawRad, maxYawRad)
   }
-  const ctrlDeltas = computeControlDeltas(spec.controlEffectiveness, mach, pitchDamped, rollDamped, yawDamped)
+  const ctrlDeltas = computeControlDeltas(spec.controlEffectiveness, mach, pitchDamped, rollDamped, yawDamped * yawAuth)
 
   // Ground effect: within a span of the runway the ground blocks the downwash,
   // cutting induced drag and adding lift — the cushion a jet floats on in the flare.
-  const clFree = aeroCoeffs.CL + ctrlDeltas.dCL + flapCL
+  const clWing = aeroCoeffs.CL + flapCL
+  const clFree = clWing * liftMult + ctrlDeltas.dCL
   const ge = groundEffectDeltas((-sv[2]!) - minAltM, spec.mass.wingspanM, spec.mass.wingAreaM2, clFree, alphaDeg)
   const CL = clFree + ge.dCL
   const flapCDi = flapInducedDragCD(aeroCoeffs.CL, flapCL, spec.mass.wingspanM, spec.mass.wingAreaM2)
   const CD = Math.max(0, aeroCoeffs.CD + storeDragCD + flapCD + flapCDi + ge.dCD)
   const Cm = aeroCoeffs.Cm + ctrlDeltas.dCm + flapCm
   const CY = aeroCoeffs.CY
-  const Cl = aeroCoeffs.Cl + ctrlDeltas.dCl
-  const Cn = aeroCoeffs.Cn + ctrlDeltas.dCn
+  let Cl = aeroCoeffs.Cl + ctrlDeltas.dCl
+  let Cn = aeroCoeffs.Cn + ctrlDeltas.dCn
+
+  // ─── Lost / damaged parts ───────────────────────────────────────────────────
+  // One wing short: the other one's lift rolls the jet toward the stump, in
+  // proportion to the lift being asked for — so it can be held level fast and
+  // lightly loaded, and rolls off as the speed bleeds or the pilot pulls.
+  const asymLiftCl = penalties.asymmetricLiftCl ?? 0
+  if (asymLiftCl !== 0) Cl += asymLiftCl * clWing
+  const rollDampMult = penalties.rollDampingMultiplier ?? 1
+  const dirStabMult = penalties.directionalStabilityMultiplier ?? 1
+  if (rollDampMult !== 1 || dirStabMult !== 1) {
+    const vHat = 2 * Math.max(vt, 1)
+    const pHatA = p * bSpan / vHat
+    const rHatA = r * bSpan / vHat
+    Cl += (rollDampMult - 1) * spec.aero.Clp * CLLP_DAMP_GAIN * pHatA
+    Cn += (dirStabMult - 1) * (spec.aero.Cnbeta * CNBETA_STAB_GAIN * betaRad + spec.aero.Cnr * CNR_DAMP_GAIN * rHatA)
+  }
 
   const S    = spec.mass.wingAreaM2
   const b    = spec.mass.wingspanM
@@ -233,8 +261,9 @@ function computeDerivativeInto(
   const Fz_aero = (-CD * sinA - CL * cosA) * qBar * S
 
   // Thrust — lagged engine output; zero when fuel exhausted (flame-out)
-  const thrustN = fuelKg <= 0 ? 0 :
-    actualThrustN * thrustLapse(spec, atm.densityKgM3, mach, actualThrustN) * penalties.thrustMultiplier
+  const thrustAllN = fuelKg <= 0 ? 0 :
+    actualThrustN * thrustLapse(spec, atm.densityKgM3, mach, actualThrustN)
+  const thrustN = thrustAllN * penalties.thrustMultiplier
 
   const Fx_total = Fx_aero + thrustN
 
@@ -262,6 +291,11 @@ function computeDerivativeInto(
   // unscaled it would slowly wind the nose up while parked.
   const cgPitch = massKg * G0 * (cgBodyM[2] * Math.cos(alphaRad) - cgBodyM[0] * Math.sin(alphaRad))
   M += cgPitch * c * 0.015 * clamp(qBar / 3000, 0, 1)
+
+  // Asymmetric thrust: one engine out (or down on power) on a twin yaws the
+  // nose toward the dead engine — what the pilot holds off with rudder.
+  const thrustYawArmM = penalties.thrustYawArmM ?? 0
+  if (thrustYawArmM !== 0) N += thrustAllN * thrustYawArmM
 
   // ─── Landing-gear ground reaction ───────────────────────────────────────────
   // Near the ground the gear behaves as a spring-damper that holds a level rest
@@ -541,6 +575,7 @@ export function computeDerivedState(
   massKg: number,
   controls?: ControlInputs,
   flapCL = 0,
+  liftMultiplier = 1,
 ) {
   const kin = computeFlightKinematics(sv)
   const { altM, vz, qw, qx, qy, qz, pRate, qRate, rRate, speedMS, atm, mach, alphaDeg, betaDeg, vt } = kin
@@ -560,12 +595,12 @@ export function computeDerivedState(
 
   // Total CL: match what the integrator used (base + elevator delta + flap).
   // When controls are not supplied fall back to table-only (used by non-physics callers).
-  let totalCL = aeroCoeffs.CL
+  let totalCL = aeroCoeffs.CL * liftMultiplier
   if (controls) {
     const maxPitchRad = 28 * DEG2RAD
     const pitchRad = clamp(-pitchStickToElevator(spec, controls.pitch) * maxPitchRad, -maxPitchRad, maxPitchRad)
     const ctrlDeltas = computeControlDeltas(spec.controlEffectiveness, mach, pitchRad, 0, 0)
-    totalCL += ctrlDeltas.dCL + flapCL
+    totalCL += ctrlDeltas.dCL + flapCL * liftMultiplier
   }
 
   // Body-frame aerodynamic z-force (negative = lift, per wind-axis → body rotation).

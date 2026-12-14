@@ -50,6 +50,9 @@ export const SU27: AircraftSpec = {
     CLda: [0.126, 0.119, 0.095, 0.067, 0.046],
     CNdr: [-0.042,-0.040,-0.034,-0.026,-0.018],
   },
+  // Twin engines, nozzle centres 1.16 m either side of the centreline (from the exterior model).
+  engineCount: 2,
+  engineLateralArmM: 1.16,
   engine: {
     // 2× Lyulka AL-31F: 74.5 kN dry / 122.6 kN wet each → combined totals below
     maxThrustDryN: 149000,

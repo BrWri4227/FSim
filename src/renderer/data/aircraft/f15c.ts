@@ -50,6 +50,9 @@ export const F15C: AircraftSpec = {
     CLda: [0.123, 0.116, 0.091, 0.063, 0.042],
     CNdr: [-0.044,-0.042,-0.036,-0.028,-0.020],
   },
+  // Twin engines, nozzle centres 0.66 m either side of the centreline (from the exterior model).
+  engineCount: 2,
+  engineLateralArmM: 0.66,
   engine: {
     // 2× F100-PW-220E: 79.2 kN dry / 106.0 kN wet each → combined totals below
     maxThrustDryN: 129400,

@@ -50,6 +50,9 @@ export const MIG29: AircraftSpec = {
     CLda: [0.133, 0.126, 0.098, 0.070, 0.046],
     CNdr: [-0.046,-0.044,-0.036,-0.028,-0.020],
   },
+  // Twin engines, nozzle centres 1.00 m either side of the centreline (from the exterior model).
+  engineCount: 2,
+  engineLateralArmM: 1.0,
   engine: {
     // 2× Klimov RD-33 Ser.3: 49.4 kN dry / 81.4 kN wet each → combined totals below
     maxThrustDryN: 98800,

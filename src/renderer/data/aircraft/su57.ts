@@ -55,6 +55,9 @@ export const SU57: AircraftSpec = {
     CLda: [0.138, 0.130, 0.106, 0.078, 0.052],
     CNdr: [-0.046,-0.044,-0.036,-0.028,-0.020],
   },
+  // Twin engines, nozzle centres 1.45 m either side of the centreline (from the exterior model).
+  engineCount: 2,
+  engineLateralArmM: 1.45,
   engine: {
     maxThrustDryN: 176600,
     maxThrustWetN: 294200,

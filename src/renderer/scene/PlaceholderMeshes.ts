@@ -592,13 +592,19 @@ export function buildDistantAircraftMesh(aircraftId: string, nation: 'USA' | 'RU
 
   const wingSpan = isFlanker ? 9.0 : aircraftId === 'f22' ? 8.5 : 7.5
   const wingSweep = isStealth ? 1.2 : 0.5
-  const wing = new THREE.Mesh(new THREE.BoxGeometry(3.5, 0.12, wingSpan), mat)
-  wing.position.set(wingSweep, -0.05, 0)
-  wing.castShadow = true
-  g.add(wing)
+  // Two halves (local +Z is the right wing) so a wing lost in combat can go
+  // missing on the distant model too.
+  for (const side of [1, -1] as const) {
+    const half = new THREE.Mesh(new THREE.BoxGeometry(3.5, 0.12, wingSpan / 2), mat)
+    half.name = side > 0 ? 'RightWing' : 'LeftWing'
+    half.position.set(wingSweep, -0.05, side * wingSpan / 4)
+    half.castShadow = true
+    g.add(half)
+  }
 
   if (isSingleTail) {
     const tail = new THREE.Mesh(new THREE.BoxGeometry(1.2, 1.4, 0.12), mat)
+    tail.name = 'VerticalTail'
     tail.position.set(-fuseLen / 2 + 0.8, 0.65, 0)
     tail.castShadow = true
     g.add(tail)
@@ -606,6 +612,7 @@ export function buildDistantAircraftMesh(aircraftId: string, nation: 'USA' | 'RU
     const tailSpacing = isWideTwin ? 0.55 : 0.35
     for (const side of [1, -1] as const) {
       const tail = new THREE.Mesh(new THREE.BoxGeometry(1.2, 1.2, 0.12), mat)
+      tail.name = side > 0 ? 'RightVerticalTail' : 'LeftVerticalTail'
       tail.position.set(-fuseLen / 2 + 0.8, 0.55, side * tailSpacing)
       if (aircraftId === 'fa18c' || aircraftId === 'f22' || aircraftId === 'f35a') {
         tail.rotation.x = side * 0.3

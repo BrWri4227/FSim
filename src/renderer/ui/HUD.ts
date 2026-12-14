@@ -685,7 +685,9 @@ export class HUD {
     }
 
     // ── Airframe damage readout (upper-left, clear of the wingman badge) ─────
-    if (overallDamage(player.damage) > 0.01 || player.damage.onFire || player.damage.engineFailed) {
+    const dmg = player.damage
+    if (overallDamage(dmg) > 0.01 || dmg.onFire || dmg.engines.some(e => e.failed) ||
+        dmg.wingLeftLost || dmg.wingRightLost || dmg.tailLost) {
       const dmgY = edgePadY + headingBandH + (this.entityManager.getWingmen().length > 0 ? 46 : 26)
       drawDamagePanel(ctx, edgePadX, dmgY, player.damage, uiScale)
     }

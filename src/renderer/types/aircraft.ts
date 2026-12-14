@@ -106,6 +106,13 @@ export interface AircraftSpec {
   aero: AeroTable
   controlEffectiveness: ControlEffectivenessTable
   engine: EngineSpec
+  /**
+   * Engines fitted (default 1). `engine` thrust figures are for the whole jet;
+   * on a twin each engine makes half, and losing one leaves asymmetric thrust.
+   */
+  engineCount?: 1 | 2
+  /** Twin engines: lateral distance (m) from the centreline to each nozzle. */
+  engineLateralArmM?: number
   mass: MassSpec
   hardpoints: HardpointDef[]
   maxAoADeg: number

@@ -50,6 +50,9 @@ export const FA18C: AircraftSpec = {
     CLda: [0.147, 0.140, 0.112, 0.084, 0.056],
     CNdr: [-0.048,-0.046,-0.038,-0.030,-0.022],
   },
+  // Twin engines, nozzle centres 0.52 m either side of the centreline (from the exterior model).
+  engineCount: 2,
+  engineLateralArmM: 0.52,
   engine: {
     // 2× GE F404-GE-402: 57.8 kN dry / 78.7 kN wet each → combined totals below
     maxThrustDryN: 97900,
