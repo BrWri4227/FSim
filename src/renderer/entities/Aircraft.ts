@@ -20,7 +20,7 @@ import { getAfterburnerProfile } from '../data/afterburnerProfiles'
 import { getTrailFields, PathEmitter, layContrail, layDamageSmoke, layFuelDump, layWingtipVapor, spawnRidingVapor, type TrailFields } from '../scene/TrailSmoke'
 import { JettisonedStores } from '../scene/JettisonedStores'
 import { drawExternalFuel, externalFuelKg as sumExternalFuel } from '../data/weapons/fuelTanks'
-import { applyFCSLimits, createFCSMemory } from '../avionics/FCS'
+import { applyFCSLimits, createFCSMemory, landingLawsActive } from '../avionics/FCS'
 import { heldPullOverrideFraction } from '../systems/OverGModel'
 import { FirstPersonAirframe } from './FirstPersonAirframe'
 import { terrainGradient, terrainImpactSpeedMS, isLethalGroundContact } from '../physics/GroundImpact'
@@ -149,6 +149,15 @@ export class Aircraft {
   /** Gear-down pitch law engaged last tick (for bumpless mode changes). */
   private landingMode = false
   private engine: EngineDynamicsState = { thrustN: 5000, abLightOffSec: 0 }
+
+  /** Net thrust the integrator applied last tick (N): spool, altitude/Mach lapse and damage included. */
+  private lastThrustN = 0
+
+  /** Current thrust-to-weight ratio: last tick's net thrust over current total weight. */
+  thrustToWeight(): number {
+    const weightN = this.state.totalMassKg * 9.80665
+    return weightN > 0 ? this.lastThrustN / weightN : 0
+  }
 
   /** Spooled engine thrust (N, before altitude lapse) — what the engine is actually doing, for audio. */
   getEngineThrustN(): number {
@@ -492,6 +501,7 @@ export class Aircraft {
       this.spec, controls.throttle, this.state.altitudeM, penalties.thrustMultiplier,
       this.state.fuelKg, commandedThrust, this.state.mach,
     )
+    this.lastThrustN = actualThrustN
     const burn = sfc * actualThrustN * dt * penalties.fuelLeakMultiplier
     // Drop tanks feed first; internal fuel only goes down once they are dry.
     const fromTanks = drawExternalFuel(this.state.loadedStores, burn)
@@ -587,7 +597,9 @@ export class Aircraft {
     // used to dump the aft trim mid-flare and drop the nose onto the runway.
     // The AoA check below hands the jet back to the pilot near the stall.
     const airborne = !s.onGround && s.iasKts >= AUTO_TRIM_MIN_IAS_KTS
-    const landing = airborne && s.gearDown && Math.abs(s.rollDeg) <= 75
+    // Only jets with takeoff/landing control laws switch to the rate-command
+    // law, on whatever selects them (gear for most, flaps for the Hornet).
+    const landing = airborne && landingLawsActive(this.spec, s) && Math.abs(s.rollDeg) <= 75
     // Bumpless transfer: in landing mode the trim integrator carries the whole
     // command, so fold the pilot's stick into it on entry and back out on exit.
     if (landing !== this.landingMode) {
@@ -620,7 +632,7 @@ export class Aircraft {
   }
 
   /**
-   * Gear-down (landing) pitch law: the stick commands pitch rate and a centred
+   * Landing pitch law (jets with landing control laws only): the stick commands pitch rate and a centred
    * stick holds pitch attitude, as real FBW jets do in the landing mode. The
    * flare is then "raise the nose, let go": the attitude stays put while the
    * speed bleeds, so AoA and drag build gradually and the jet settles onto the

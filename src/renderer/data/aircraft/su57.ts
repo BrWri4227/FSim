@@ -71,6 +71,8 @@ export const SU57: AircraftSpec = {
   },
   hardpoints: SU57_HARDPOINTS,
   maxAoADeg: 30, maxGPositive: 9.0, maxGNegative: -3.0,
+  // Fly-by-wire landing mode on gear down.
+  landingLaws: { trigger: 'gear', rollScale: 0.6 },
   thrustVectoring: '3d',
   gunSpec: GSH301,
   // GSh-301 in the starboard wing-root / LEVCON fairing.

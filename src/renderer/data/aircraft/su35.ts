@@ -67,6 +67,8 @@ export const SU35: AircraftSpec = {
   },
   hardpoints: SU35_HARDPOINTS,
   maxAoADeg: 30, maxGPositive: 9.0, maxGNegative: -3.0,
+  // Fly-by-wire landing mode on gear down.
+  landingLaws: { trigger: 'gear', rollScale: 0.6 },
   thrustVectoring: '3d',
   gunSpec: GSH301,
   // GSh-301 in the starboard LERX root, right of the canopy.

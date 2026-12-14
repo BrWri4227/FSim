@@ -67,6 +67,8 @@ export const SU27: AircraftSpec = {
   },
   hardpoints: SU27_HARDPOINTS,
   maxAoADeg: 30, maxGPositive: 9.0, maxGNegative: -3.0,
+  // Pitch is fly-by-wire with a takeoff/landing mode; roll stays mechanical with augmentation, so roll is unchanged.
+  landingLaws: { trigger: 'gear', rollScale: 1 },
   gunSpec: GSH301,
   // GSh-301 in the starboard LERX root, right of the canopy.
   gunMuzzleBodyM: [2.6, 1.3, -0.5],

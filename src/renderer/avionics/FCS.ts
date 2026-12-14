@@ -60,6 +60,20 @@ export function createFCSMemory(): FCSMemory {
   return { gScale: 1, prevAlphaDeg: null, alphaRateDegS: 0, overrideFraction: 1 }
 }
 
+/**
+ * True while the jet's takeoff/landing control laws are engaged: gear down for
+ * most fly-by-wire fighters, flaps out of UP for the Hornet's powered approach.
+ * Always false for jets without such a mode.
+ */
+export function landingLawsActive(
+  spec: Pick<AircraftSpec, 'landingLaws'>,
+  state: Pick<AircraftState, 'gearDown' | 'flaps'>,
+): boolean {
+  const laws = spec.landingLaws
+  if (!laws) return false
+  return laws.trigger === 'gear' ? state.gearDown : state.flaps > 0
+}
+
 /** AoA limiter lead time (s): limit on where AoA will be, not where it is. */
 const AOA_LEAD_SEC = 0.18
 
@@ -83,10 +97,12 @@ export function applyFCSLimits(
   // Speed-scheduled AoA ceiling. lowSpeedFrac: 0 above 250 kt, 1 below ~90 kt.
   const lowSpeedFrac = clamp((250 - state.iasKts) / 160, 0, 1)
   const postStallGateDeg = Math.min(72, spec.maxAoADeg * 2.3)
-  // Gear down selects the landing gains: the post-stall gate stays shut, so a
+  // Landing laws (fly-by-wire jets only): the post-stall gate stays shut, so a
   // flare pull is held at the placard AoA (mushing, high-drag, still flying)
   // instead of opening up to the cobra gate and dropping the jet into a stall.
-  const aoaCeilingDeg = state.gearDown
+  // Jets without such a mode behave the same with the gear up or down.
+  const landing = landingLawsActive(spec, state)
+  const aoaCeilingDeg = landing
     ? spec.maxAoADeg
     : lerp(spec.maxAoADeg, postStallGateDeg, lowSpeedFrac)
 
@@ -162,6 +178,11 @@ export function applyFCSLimits(
   const lateralScale = 1 - 0.35 * clamp((aoaFrac - 0.85) / 0.5, 0, 1)
   roll *= lerp(lateralScale, 1, release)
   yaw *= lerp(lateralScale, 1, release)
+
+  // Landing gains ask for a gentler roll at full stick. The surfaces keep their
+  // full travel; the same input simply commands less of it. Not released by the
+  // G-limiter override, which is a pitch-axis switch.
+  if (landing) roll *= spec.landingLaws!.rollScale
 
   return { ...controls, pitch, roll, yaw }
 }
