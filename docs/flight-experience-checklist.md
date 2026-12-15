@@ -9,12 +9,12 @@ Aim for Accessible, Balanced and Simulation presets with individual overrides.
 - [ ] 1. Refine progressive keyboard input and release smoothing.
 - [ ] 2. Allow separate pitch, roll and yaw response curves.
 - [ ] 3. Adapt precision for formation and landing, retaining manual control.
-- [ ] 4. Improve automatic trim as speed and configuration change.
-- [ ] 5. Offer assisted roll arrest when releasing the controls.
-- [ ] 6. Offer coordinated turn assistance.
-- [ ] 7. Give throttle detents visible and audible cues.
-- [ ] 8. Add fine, predictable throttle steps.
-- [ ] 9. Allow mouse wheel throttle control.
+- [x] 4. Improve automatic trim as speed and configuration change.
+- [x] 5. Offer assisted roll arrest when releasing the controls.
+- [x] 6. Offer coordinated turn assistance.
+- [x] 7. Give throttle detents visible and audible cues.
+- [x] 8. Add fine, predictable throttle steps.
+- [x] 9. Allow mouse wheel throttle control.
 - [ ] 10. Show requested input alongside actual stick deflection in the existing indicator.
 
 ## 2. Aircraft weight and energy
@@ -131,3 +131,15 @@ Press **Insert** in flight to open the map. Click a point to fly directly there 
 - Coach adds situational hints for sideslip, gear speed and descent. Quiet hides approach guidance. The optional solo ground checklist adds a simplified power and engine startup sequence based on the selected aircraft's engine count. Skip to Ready remains available.
 - **Insert** offers landing replay after a solo touchdown. Debrief includes full-flight playback, the most recent 20 seconds and the landing clip when available. Recordings stay in memory for the current sortie and debrief. Long flights are sampled less frequently after 30 minutes. Replay reconstructs the player's aircraft and path, without other traffic or recorded audio.
 - **Hangar** opens from the main menu. Choose a model, drag to orbit, scroll to zoom, or use Ground View and WASD to walk around. Escape returns to the menu.
+
+## 9. Weapon impact presentation
+
+- [x] 61. Give cannon, missile, and bomb impacts distinct visual signatures.
+- [x] 62. Differentiate impacts on water, soil, runway pavement, and aircraft skin.
+- [ ] 63. Convey existing aircraft damage through handling and cockpit feedback.
+- [ ] 64. Give near misses a distinct sound.
+- [ ] 65. Bookmark impacts on the replay timeline.
+- [ ] 66. Add a post-flight damage inspection with links to replay moments.
+- [ ] 67. Keep visible damage consistent across cockpit, chase, multiplayer, and replay views.
+- [ ] 68. Give distant impacts a sense of scale through sound delay and cockpit mixing.
+- [ ] 69. Give spray, dust, smoke, and scorch marks distinct settling times.

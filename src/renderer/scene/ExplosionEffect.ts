@@ -1,5 +1,24 @@
 import * as THREE from 'three'
 
+import { getTerrainHeightAtNED, WATER_LEVEL_M } from './TerrainHeight'
+import { FIELDS } from './Fields'
+import { buildAirbaseLayout } from './airbase/AirbaseLayout'
+
+type Family = 'cannon' | 'missile' | 'bomb'
+type Surface = 'air' | 'skin' | 'water' | 'pavement' | 'soil'
+const pavement = buildAirbaseLayout().pavements
+export function impactSurface(n: number, e: number): Surface {
+  if (getTerrainHeightAtNED([n, e, 0]) <= WATER_LEVEL_M) return 'water'
+  if (pavement.some(r => n >= r.n0 && n <= r.n1 && e >= r.e0 && e <= r.e1) ||
+      FIELDS.some(f => Math.abs(n - f.north) <= f.half && Math.abs(e - f.east) <= 30)) return 'pavement'
+  return 'soil'
+}
+const profiles = {
+  cannon: { count: 10, size: 0.7, speed: 11, life: 0.32 },
+  missile: { count: 68, size: 2.5, speed: 57, life: 1.15 },
+  bomb: { count: 100, size: 5, speed: 34, life: 2.25 },
+}
+const colors = { air: 0xff8b30, skin: 0xffd782, water: 0xc1eaf9, pavement: 0xa29c91, soil: 0xb39670 }
 const EXPLOSION_PARTICLE_COUNT = 100
 const EXPLOSION_POOL_SIZE = 20
 
@@ -9,6 +28,7 @@ interface ExplosionSlot {
   positions: Float32Array
   velocities: Float32Array
   mat: THREE.PointsMaterial
+  surface: Surface
   age: number
   lifetime: number
   active: boolean
@@ -62,7 +82,7 @@ function ensureExplosionPool(scene: THREE.Scene): ExplosionSlot[] {
       positions,
       velocities,
       mat,
-      age: 0,
+      surface: 'air', age: 0,
       lifetime: 2.2,
       active: false,
     })
@@ -90,7 +110,7 @@ export function stepExplosionPool(scene: THREE.Scene, dt: number): void {
     exp.age += dt
     const t = exp.age / exp.lifetime
     const pos = exp.positions
-    for (let i = 0; i < EXPLOSION_PARTICLE_COUNT; i++) {
+    for (let i = 0; i < exp.geo.drawRange.count; i++) {
       const vi = i * 3
       pos[vi]!     += (exp.velocities[vi]     ?? 0) * dt
       pos[vi + 1]! += (exp.velocities[vi + 1] ?? 0) * dt - 9.8 * dt * exp.age
@@ -98,7 +118,7 @@ export function stepExplosionPool(scene: THREE.Scene, dt: number): void {
     }
     exp.geo.attributes['position']!.needsUpdate = true
     exp.mat.opacity = Math.max(0, 1 - t)
-    exp.mat.color.setHSL(0.08 - t * 0.06, 1.0, 0.55 - t * 0.2)
+    if (exp.surface !== 'water' && t > 0.12) exp.mat.color.setHex(colors[exp.surface])
 
     if (exp.age >= exp.lifetime) {
       exp.active = false
@@ -132,38 +152,47 @@ export class ExplosionManager {
     ensureExplosionPool(scene)
   }
 
-  spawn(worldPos: THREE.Vector3): void {
+  spawn(worldPos: THREE.Vector3, family: Family = 'missile', surface: Surface = 'air'): void {
     const pool = ensureExplosionPool(this.scene)
     let slot = pool.find(s => !s.active)
     if (!slot) {
+      if (family === 'cannon') return
       slot = pool[0]!
       for (const s of pool) {
         if (s.age / s.lifetime > slot.age / slot.lifetime) slot = s
       }
     }
 
-    for (let i = 0; i < EXPLOSION_PARTICLE_COUNT; i++) {
+    const profile = profiles[family]
+    slot.surface = surface
+    slot.lifetime = profile.life
+    slot.mat.size = profile.size
+    slot.mat.blending = surface === 'air' || surface === 'skin' ? THREE.AdditiveBlending : THREE.NormalBlending
+    slot.geo.setDrawRange(0, profile.count)
+    for (let i = 0; i < profile.count; i++) {
       const vi = i * 3
       slot.positions[vi]     = worldPos.x
       slot.positions[vi + 1] = worldPos.y
       slot.positions[vi + 2] = worldPos.z
-      const speed = 20 + Math.random() * 50
+      const speed = profile.speed * (0.3 + Math.random())
       const theta = Math.random() * Math.PI * 2
       const phi   = Math.random() * Math.PI
       slot.velocities[vi]     = speed * Math.sin(phi) * Math.cos(theta)
-      slot.velocities[vi + 1] = speed * Math.cos(phi) + 12
+      slot.velocities[vi + 1] = surface === 'air' || surface === 'skin'
+        ? speed * Math.cos(phi)
+        : speed * (surface === 'water' ? 1.4 : 0.65) * Math.abs(Math.cos(phi))
       slot.velocities[vi + 2] = speed * Math.sin(phi) * Math.sin(theta)
     }
 
     slot.geo.attributes['position']!.needsUpdate = true
     slot.mat.opacity = 1
-    slot.mat.color.setHex(0xff7700)
+    slot.mat.color.setHex(surface === 'water' ? colors.water : 0xffe0aa)
     slot.age = 0
     slot.active = true
     slot.particles.position.set(0, 0, 0)
     slot.particles.visible = true
 
-    explosionAudioHook?.(worldPos)
+    if (family !== 'cannon') explosionAudioHook?.(worldPos)
 
     // No PointLight — adding one per detonation recompiles every lit MeshStandardMaterial.
   }

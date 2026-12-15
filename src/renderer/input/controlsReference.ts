@@ -1,107 +1,36 @@
-import { actions, actionName, keyLabel, preferences } from './PilotPreferences'
-/**
- * Human-readable keyboard reference, shared by the Loadout screen and the
- * in-flight Pause menu. Keep in sync with [DEFAULT_BINDINGS] in ./ControlMapping.
- */
+import { actionName, keyLabel, preferences, type Action } from './PilotPreferences'
 
 export interface ControlGroup {
   label: string
-  bindings: Array<[key: string, description: string]>
+  actions: Action[]
 }
 
-export const CONTROLS_REFERENCE: ControlGroup[] = [
+// Keep the editable and read-only keyboards in the same order. Resolve keys
+// when drawing so the reference follows remaps and the local keyboard layout.
+export const keyboardGroups: ControlGroup[] = [
+  { label: 'Flight controls', actions: ['pitchUp', 'pitchDown', 'rollLeft', 'rollRight', 'yawLeft', 'yawRight', 'precision'] },
+  { label: 'Power & landing', actions: ['throttleUp', 'throttleDown', 'gear', 'flaps', 'brake', 'speedBrake'] },
+  { label: 'Aircraft systems', actions: ['gLimiter', 'fuelDump', 'jettison', 'eject'] },
+  { label: 'Autopilot modes', actions: ['apMaster', 'apHdg', 'apAlt', 'apVs', 'apSpd'] },
+  { label: 'Autopilot targets', actions: ['apHdgLeft', 'apHdgRight', 'apAltDown', 'apAltUp', 'apSpdDown', 'apSpdUp'] },
+  { label: 'Wingmen', actions: ['wingmanEngage', 'wingmanCover', 'wingmanRTB', 'wingmanRejoin'] },
+  { label: 'Radar & avionics', actions: ['radarAirGround', 'radarSelectNext', 'radarLockTarget', 'radarUnlock', 'tgpToggle', 'tgpLock', 'tgpUnlock'] },
+  { label: 'Weapons', actions: ['fireGun', 'fireMissile', 'cycleMissile', 'cyclePrevWeapon'] },
+  { label: 'Countermeasures', actions: ['flare', 'chaff', 'countermeasuresBoth', 'cmdsProgram', 'cmdsMode'] },
+  { label: 'Camera', actions: ['lookBack', 'padlock'] },
+]
+
+const referenceOnly: Array<{ label: string; bindings: [string, string][] }> = [
+  { label: 'View & displays', bindings: [
+    ['Tab', 'Switch camera'], ['Right drag', 'Free look'], ['Wheel', 'Chase distance'],
+    ['Insert', 'Flight panel & map'], ['I', 'Helmet display'], ['F1 / F2', 'Left / right display'],
+  ] },
+  { label: 'Radio & session', bindings: [
+    ['Home', 'Cycle tower request'], ['End', 'Send request'], ['N (hold)', 'Scoreboard'],
+    ['Esc', 'Pause menu'], ['F11', 'Fullscreen'], ['F12', 'Debug overlay'],
+  ] },
   {
-    label: 'FLIGHT',
-    bindings: [
-      ['W / S', 'Pitch down / up'],
-      ['A / D', 'Roll left / right'],
-      ['Q / E', 'Yaw left / right'],
-      ['Shift', 'Throttle up'],
-      ['Ctrl', 'Throttle down'],
-      ['G', 'Landing gear toggle'],
-      ['V', 'Flaps cycle (UP → TO → LDG)'],
-      ['B', 'Wheel brakes (hold)'],
-      ['H', 'Speed brake toggle'],
-      ['Delete', 'Fuel dump on / off (stops at the dump floor)'],
-      ['\\', 'G-limiter override on / off (pull past the placard G; watch for G-LOC)'],
-    ],
-  },
-  {
-    label: 'WEAPONS',
-    bindings: [
-      ['Space', 'Fire gun'],
-      ['F', 'Fire missile / release bomb'],
-      ['C / Y', 'Next / previous weapon'],
-      ['Backspace (tap)', 'Jettison drop tanks only'],
-      ['Backspace (hold)', 'Emergency jettison — drop all stores'],
-    ],
-  },
-  {
-    label: 'COUNTERMEASURES',
-    bindings: [
-      ['Z', 'Flares — defeat an IR missile'],
-      ['X', 'Chaff — defeat a radar missile'],
-      ['Caps Lock', 'Flares + chaff — run the full program'],
-      ['[', 'Next CMDS program (single / burst / long)'],
-      [']', 'CMDS mode — MAN, or SEMI to auto-dispense on missile warning'],
-    ],
-  },
-  {
-    label: 'RADAR / AVIONICS',
-    bindings: [
-      ['R', 'Air ⇄ ground: radar and weapons'],
-      ['T', 'Radar select next track'],
-      ['L', 'Lock selected target (STT)'],
-      ['U', 'Unlock STT'],
-      ['P / O / K', 'TGP power / lock / unlock'],
-    ],
-  },
-  {
-    label: 'VIEW',
-    bindings: [
-      ['Home / End', 'Cycle / send tower request (ground crew radio)'],
-      ['Insert', 'Flight panel, map and camera'],
-      ['Tab', 'Toggle cockpit / external camera'],
-      ['J (hold)', 'Look back over your shoulder'],
-      ['M', 'Padlock the locked bandit'],
-      ['Right-drag', 'Free look'],
-    ],
-  },
-  {
-    label: 'AUTOPILOT',
-    bindings: [
-      ['5', 'Autopilot — hold heading + altitude / disconnect all'],
-      ['6 / 7', 'Heading hold / altitude hold'],
-      ['8 / 9', 'Vertical-speed hold / speed hold (autothrottle)'],
-      [', / .', 'Heading bug left / right'],
-      ['- / =', 'Altitude bug (or VS bug in VS mode) down / up'],
-      ["; / '", 'Speed bug slower / faster'],
-      ['Stick / throttle', 'Moving the stick or throttle disconnects that axis'],
-    ],
-  },
-  {
-    label: 'WINGMEN',
-    bindings: [
-      ['1', 'Engage — attack your target'],
-      ['2', 'Cover me'],
-      ['3', 'Return to base'],
-      ['4', 'Rejoin formation'],
-    ],
-  },
-  {
-    label: 'MISC',
-    bindings: [
-      ['N (hold)', 'Scoreboard'],
-      ['I', 'Toggle helmet display (HMD, cockpit view)'],
-      ['F1 / F2', 'Cycle left / right MFD page'],
-      ['F11', 'Toggle fullscreen'],
-      ['F12', 'Toggle debug overlay'],
-      ['Esc', 'Pause menu'],
-      ['` (backtick)', 'Eject'],
-    ],
-  },
-  {
-    label: 'CONTROLLER (Xbox / PlayStation)',
+    label: 'Controller · Xbox / PlayStation',
     bindings: [
       ['Left stick', 'Roll / pitch'],
       ['Right stick', 'Yaw (X) · throttle (push up / pull down)'],
@@ -111,47 +40,68 @@ export const CONTROLS_REFERENCE: ControlGroup[] = [
       ['D-pad', 'Radar air/ground · select · unlock · lock'],
       ['L3 / R3', 'TGP power / TGP lock'],
       ['View / Menu', 'Camera toggle / pause'],
-      ['Mouse (right-drag)', 'Cockpit freelook'],
     ],
   },
 ]
 
-/** Build the controls-reference grid as a detached element. */
-export function renderControlsReference(): HTMLElement {
-  const grid = document.createElement('div')
-  grid.style.cssText =
-    'display:grid;grid-template-columns:repeat(auto-fit,minmax(min(220px,100%),1fr));gap:12px'
+export const quickGroups: ControlGroup[] = [
+  { label: 'Flight', actions: ['pitchUp', 'pitchDown', 'precision'] },
+  { label: 'Steering', actions: ['rollLeft', 'rollRight', 'yawLeft', 'yawRight'] },
+  { label: 'Power & landing', actions: ['throttleUp', 'throttleDown', 'gear', 'flaps'] },
+]
 
-  const mapping = document.createElement('div')
-  mapping.style.cssText = 'grid-column:1/-1;display:grid;grid-template-columns:repeat(auto-fit,minmax(210px,1fr));gap:6px 18px;font-size:11px'
-  for (const a of actions) {
-    const line = document.createElement('div')
-    line.style.cssText = 'display:flex;justify-content:space-between;color:#abdfbd'
-    const key = document.createElement('strong')
-    key.style.color = '#47ff98'
-    key.textContent = keyLabel(preferences.keys[a])
-    line.append(actionName(a), key)
-    mapping.append(line)
+type KeyButton = (action: Action) => HTMLButtonElement
+
+export function renderControlsReference(editKey?: KeyButton, quick = false): HTMLElement {
+  const grid = document.createElement('div')
+  const width = quick ? 188 : editKey ? 265 : 245
+  grid.style.cssText = 'display:grid;grid-template-columns:repeat(auto-fit,minmax(min(' + width +
+    'px,100%),1fr));gap:12px;font:12px/1.45 monospace;text-align:left;width:100%'
+
+  function section(label: string): HTMLElement {
+    const card = document.createElement('section')
+    card.style.cssText = 'min-width:0;padding:10px 12px;background:#081c15;border:1px solid #23533d;border-radius:5px'
+    const heading = document.createElement('h3')
+    heading.style.cssText = 'margin:0 0 5px;color:#8dffbe;font:bold 12px monospace;letter-spacing:1px;text-transform:uppercase'
+    heading.textContent = label
+    card.append(heading)
+    grid.append(card)
+    return card
   }
-  grid.append(mapping)
-  const fixed = document.createElement('div')
-  fixed.textContent = 'Esc - pause / Insert - flight panel / Tab - camera / N - scores / I - helmet / F1 and F2 - displays / right drag - look / Home - cycle tower request / End - send'
-  fixed.style.gridColumn = '1/-1'
-  grid.append(fixed)
-  for (const group of CONTROLS_REFERENCE.filter(g => g.label.startsWith('CONTROLLER'))) {
-    const col = document.createElement('div')
-    col.style.cssText = 'font-size:11px'
-    col.innerHTML =
-      `<div style="color:#aaffcc;margin-bottom:4px;letter-spacing:1px">${group.label}</div>` +
-      group.bindings
-        .map(
-          ([key, desc]) =>
-            `<div style="display:flex;justify-content:space-between;gap:8px;margin:2px 0">` +
-            `<span style="color:#00ff88;min-width:100px">${key}</span>` +
-            `<span style="color:#88bb88">${desc}</span></div>`
-        )
-        .join('')
-    grid.appendChild(col)
+
+  function row(card: HTMLElement, name: string, binding: string | HTMLButtonElement): void {
+    const line = document.createElement('div')
+    line.style.cssText = 'display:flex;align-items:center;justify-content:space-between;gap:8px;border-top:1px solid #17392c;color:#c6e6d3;padding:4px 0;overflow-wrap:anywhere'
+    const key = typeof binding === 'string' ? document.createElement('kbd') : binding
+    if (typeof binding === 'string') {
+      key.style.cssText = 'padding:1px 5px;background:#103324;border:1px solid #286048;border-radius:3px;color:#7dffae;font:bold 11px monospace;text-align:center;flex-shrink:0;max-width:48%'
+      key.textContent = binding
+    } else {
+      key.style.padding = '5px 9px'
+      key.setAttribute('aria-label', name + ', ' + key.textContent)
+    }
+    line.append(name, key)
+    card.append(line)
+  }
+
+  for (const group of quick ? quickGroups : keyboardGroups) {
+    const card = section(group.label)
+    for (const action of group.actions) {
+      row(card, actionName(action), editKey ? editKey(action) : keyLabel(preferences.keys[action]))
+    }
+  }
+  if (!editKey && !quick) {
+    for (const group of referenceOnly) {
+      const card = section(group.label)
+      if (group.label.startsWith('Controller')) {
+        card.style.gridColumn = '1 / -1'
+        card.style.display = 'grid'
+        card.style.gridTemplateColumns = 'repeat(auto-fit,minmax(min(290px,100%),1fr))'
+        card.style.columnGap = '24px'
+        card.querySelector('h3')!.style.gridColumn = '1 / -1'
+      }
+      for (const [key, name] of group.bindings) row(card, name, key)
+    }
   }
   return grid
 }

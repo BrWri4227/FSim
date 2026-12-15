@@ -30,7 +30,7 @@ export class PauseMenu {
       background: 'rgba(0,0,0,0.72)',
       color: '#00ff88', fontFamily: 'monospace',
       display: 'flex', flexDirection: 'column',
-      alignItems: 'center', justifyContent: 'center',
+      alignItems: 'center', justifyContent: 'safe center', overflowY: 'auto',
       zIndex: '9500', gap: '14px',
     })
 
@@ -94,7 +94,7 @@ export class PauseMenu {
 
     this.controlsPanel = document.createElement('div')
     this.controlsPanel.style.cssText =
-      'display:none;border:1px solid #226644;padding:14px;max-width:760px;width:90vw;' +
+      'display:none;border:1px solid #226644;padding:14px;max-width:960px;width:90vw;' +
       'max-height:46vh;overflow:auto;background:#060d06'
     this.controlsPanel.appendChild(renderControlsReference())
     this.el.appendChild(this.controlsPanel)

@@ -31,6 +31,7 @@ export const JETTISON_HOLD_SEC = 0.5
 
 export class InputManager {
   private keys = new Set<string>()
+  private fineThrottleKeys = new Set<string>()
   private throttle = 0.3
   private opts: InputOptions
 
@@ -109,6 +110,7 @@ export class InputManager {
   /** Forget every held key, as if all were released. Throttle is kept. */
   releaseAllKeys(): void {
     this.keys.clear()
+    this.fineThrottleKeys.clear()
     this.lastPad = null
     // A key lost to a focus change was not a tap: do not drop tanks for it.
     this.jettisonHeldSec = 0
@@ -128,6 +130,12 @@ export class InputManager {
   /** Test seam: feed a key event without a DOM. */
   handleKey(code: string, down: boolean): void {
     if (down && code === preferences.keys.jettison && !this.keys.has(code)) this.jettisonPressLatched = true
+    const direction = Number(code === preferences.keys.throttleUp) - Number(code === preferences.keys.throttleDown)
+    if (down && direction && this.precisionHeld && !this.keys.has(code)) {
+      this.stepThrottle(direction)
+      this.fineThrottleKeys.add(code)
+    }
+    if (!down) this.fineThrottleKeys.delete(code)
     if (down) this.keys.add(code)
     else this.keys.delete(code)
   }
@@ -207,9 +215,9 @@ export class InputManager {
       yaw   = kYaw
     }
 
-    if (this.keys.has(preferences.keys.throttleUp))
+    if (!this.fineThrottleKeys.has(preferences.keys.throttleUp) && this.keys.has(preferences.keys.throttleUp))
       this.throttle = clamp(this.throttle + 0.25 * dt, 0, 1)
-    if (this.keys.has(preferences.keys.throttleDown) && this.throttle > 0)
+    if (!this.fineThrottleKeys.has(preferences.keys.throttleDown) && this.keys.has(preferences.keys.throttleDown) && this.throttle > 0)
       this.throttle = clamp(this.throttle - 0.25 * dt, 0, 1)
 
     if (this.opts.invertPitch) pitch = -pitch
@@ -390,6 +398,8 @@ export class InputManager {
     this.pausePrev = pauseDown
     return { cameraToggle, pauseToggle }
   }
+
+  stepThrottle(steps: number): void { this.setThrottle(this.throttle + steps / 100) }
 
   setThrottle(v: number): void { this.throttle = clamp(v, 0, 1) }
 

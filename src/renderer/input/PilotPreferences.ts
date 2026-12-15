@@ -10,7 +10,7 @@ const initial = {
   keys: defaults, hud: 100, outline: true, captions: true, engine: 80, radio: 85, warnings: 100,
   speedFov: false, chase: 'Standard', approach: 'Cruise', guidance: true, flareCue: true,
   motion: 55, vibration: 35, reducedMotion: false, stabilize: true, pilotBody: false, canopy: true, energy: true,
-  crew: true, checklist: false, gust: 5, onboarded: false,
+  rollArrest: false, wheelThrottle: false, crew: true, checklist: false, gust: 5, onboarded: false,
 }
 export type Preferences = typeof initial
 export function validKey(code: string): boolean {
@@ -22,7 +22,7 @@ export function restore(raw: unknown): Preferences {
   const x = raw as Partial<Preferences>
   if (x.chase && ['Close', 'Standard', 'Wide'].includes(x.chase)) prefs.chase = x.chase
   if (x.approach && FIELDS.some(field => field.name === x.approach)) prefs.approach = x.approach
-  for (const key of ['speedFov', 'guidance', 'flareCue', 'reducedMotion', 'stabilize', 'pilotBody', 'canopy', 'energy', 'outline', 'captions', 'crew', 'checklist', 'onboarded'] as const) {
+  for (const key of ['rollArrest', 'wheelThrottle', 'speedFov', 'guidance', 'flareCue', 'reducedMotion', 'stabilize', 'pilotBody', 'canopy', 'energy', 'outline', 'captions', 'crew', 'checklist', 'onboarded'] as const) {
     if (typeof x[key] === 'boolean') prefs[key] = x[key]
   }
   for (const key of ['motion', 'vibration', 'hud', 'engine', 'radio', 'warnings', 'gust'] as const) {
@@ -54,7 +54,19 @@ export async function readLayout(): Promise<void> {
 export function rememberLabel(event: KeyboardEvent): void {
   if (event.key.length === 1 && event.key.trim()) labels.set(event.code, event.key.toUpperCase())
 }
+const actionLabels: Partial<Record<Action, string>> = {
+  precision: 'Precision (hold)', gear: 'Landing gear', brake: 'Wheel brakes (hold)',
+  gLimiter: 'G-limiter override', cmdsMode: 'CMDS mode', cmdsProgram: 'CMDS program',
+  wingmanRTB: 'Return to base', wingmanEngage: 'Engage', wingmanCover: 'Cover me', wingmanRejoin: 'Rejoin',
+  apMaster: 'Autopilot master', apHdg: 'Heading hold', apAlt: 'Altitude hold', apVs: 'Vertical speed hold',
+  apSpd: 'Speed hold', apHdgLeft: 'Heading left', apHdgRight: 'Heading right',
+  apAltDown: 'Altitude / VS down', apAltUp: 'Altitude / VS up', apSpdDown: 'Speed down', apSpdUp: 'Speed up',
+  lookBack: 'Look back (hold)', tgpToggle: 'TGP power', tgpLock: 'TGP lock', tgpUnlock: 'TGP unlock',
+  radarAirGround: 'Air / ground', radarSelectNext: 'Next track', radarLockTarget: 'Lock target',
+  countermeasuresBoth: 'Both', cycleMissile: 'Next weapon', cyclePrevWeapon: 'Previous weapon',
+}
+
 export function actionName(action: Action): string {
-  return action.replace(/([A-Z])/g, ' $1').replace(/^./, c => c.toUpperCase())
+  return actionLabels[action] ?? action.replace(/([A-Z])/g, ' $1').replace(/^./, c => c.toUpperCase())
 }
 

@@ -34,6 +34,19 @@ function harness(getPad: () => GamepadLike | null) {
 }
 
 describe('InputManager — no controller', () => {
+  it('applies one fine throttle step per press, including taps between ticks', () => {
+    const im = harness(() => null)
+    im.handleKey('ShiftRight', true)
+    im.handleKey('ShiftLeft', true)
+    im.handleKey('ShiftLeft', true)
+    expect(im.getControls(0.5).throttle).toBeCloseTo(0.31)
+    im.handleKey('ShiftLeft', false)
+    im.handleKey('ControlLeft', true)
+    im.handleKey('ControlLeft', false)
+    expect(im.getControls(DT).throttle).toBeCloseTo(0.30)
+    im.dispose()
+  })
+
   it('reports a neutral frame from a fresh manager', () => {
     const im = new InputManager({ gamepad: new GamepadManager({ getGamepads: () => [], target: null }) })
     im.beginFrame()

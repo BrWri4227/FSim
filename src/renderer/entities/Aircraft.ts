@@ -168,6 +168,7 @@ export class Aircraft {
   /** Neutral-stick auto-trim (FBW 1 G hold). Off for AI, whose autopilot trims itself. */
   protected autoTrimEnabled = false
   /** Auto-trim, in stick units (+ = nose up). */
+  private trimLoading: number | null = null
   private pitchTrim = 0
   /**
    * Extra pitch rate (rad/s) for the neutral-stick attitude-hold law to fly:
@@ -355,7 +356,7 @@ export class Aircraft {
     const speedBrakeDrag = this.state.speedBrake ? 0.12 : 0
     // Flap lift / drag / pitching-moment increments, with airspeed blow-back.
     const { flapCL, flapCD, flapCm } = computeFlapAero(this.state.flaps, this.state.iasKts)
-    const trim = this.updateAutoTrim(controls.pitch, dt)
+    const trim = this.updateAutoTrim(controls.pitch, dt, flapCm)
     const trimmed = trim !== 0 ? { ...controls, pitch: clamp(controls.pitch + trim, -1, 1) } : controls
     // Shape the pilot's stick first, then limit. The other way round the
     // keyboard slew sat inside the G/AoA limiter loop: every cut reached the
@@ -665,7 +666,7 @@ export class Aircraft {
    * Feedback is on pitch-attitude rate, which leads G, so unlike a G loop it
    * doesn't chase the lag and overshoot. Returns the stick to add to the pilot's.
    */
-  private updateAutoTrim(pilotPitch: number, dt: number): number {
+  private updateAutoTrim(pilotPitch: number, dt: number, flapCm: number): number {
     if (!this.autoTrimEnabled) return 0
     const s = this.state
     // Stays engaged down to approach and flare speeds: cutting out at 110 kt
@@ -681,6 +682,13 @@ export class Aircraft {
       this.pitchTrim = clamp(this.pitchTrim + (landing ? pilotPitch : -pilotPitch), -1, 1)
       this.landingMode = landing
     }
+    // Anticipate changes in required elevator as dynamic pressure and flap
+    // pitching moment change. Feedback still removes the steady error.
+    const loading = 0.06 * this.pitchGainScale(4) - 2 * flapCm
+    if (airborne && this.trimLoading !== null && Math.abs(pilotPitch) <= 0.02) {
+      this.pitchTrim = clamp(this.pitchTrim + loading - this.trimLoading, -0.6, 1)
+    }
+    this.trimLoading = airborne ? loading : null
     if (!airborne) {
       this.pitchTrim *= Math.exp(-dt / 0.5)
       this.trimNeutralSec = 0
@@ -792,6 +800,7 @@ export class Aircraft {
     this.shapedAxes.roll = 0
     this.shapedAxes.yaw = 0
     this.fcsAxes = { pitch: 0, roll: 0, yaw: 0 }
+    this.trimLoading = null
     this.pitchTrim = 0
     this.trimNeutralSec = 0
     this.landingMode = false

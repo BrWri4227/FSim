@@ -1,3 +1,4 @@
+import { renderControlsReference } from '../input/controlsReference'
 import { choices, flags, plan, ranges, savePlan } from '../mission/Excursion'
 import { FIELDS } from '../scene/Fields'
 import { actions, actionName, defaults, keyLabel, preferences as p, persist, readLayout, rememberLabel, validKey, type Action } from '../input/PilotPreferences'
@@ -27,7 +28,7 @@ function flightSetup(): HTMLElement {
   root.append(element('summary', 'FREE FLIGHT  /  INSTRUCTOR  /  DISPLAYS', 'cursor:pointer;font-weight:bold'))
   const grid = element('div', '', gridCSS)
   root.append(element('p', 'Enable custom solo setup to override the loadout for Free Flight. Cruise uses the coordinates and altitude below. Airport approaches use the runway position and approach speed.'), grid)
-  const labels = { custom: 'Use custom solo setup', coordination: 'Auto rudder', events: 'Changing winds', formation: 'Formation cues',
+  const labels = { custom: 'Use custom solo setup', coordination: 'Coordinated turns (auto rudder)', events: 'Changing winds', formation: 'Formation cues',
     fuelInfo: 'Fuel estimates', north: 'North (km)', east: 'East (km)', speed: 'Speed (kt)', altitude: 'Altitude MSL (m)',
     wind: 'Wind (m/s)', direction: 'Wind from (deg)', traffic: 'AI wingmen', fuel: 'Fuel (%)', brightness: 'HUD brightness (%)',
     lighting: 'Instrument lights (%)', light: 'Time of day', tint: 'HUD color', instructor: 'Instructor', route: 'Scenic route',
@@ -103,7 +104,8 @@ export function pilotOptions(): void {
   }
   for (const [key, label] of [['outline','Dark HUD outline'],['captions','Warning captions'],['crew','Ground crew radio'],['checklist','Preflight checklist (solo)'],
     ['speedFov','Speed-sensitive field of view'],['guidance','Approach guidance'],['flareCue','Flare prompt'],
-    ['energy','Speed and energy trends'],['stabilize','Head stabilization'],['pilotBody','Pilot body'],
+    ['rollArrest','Arrest roll on stick release'],
+    ['wheelThrottle','Mouse wheel adjusts throttle (1% steps)'],['energy','Speed and energy trends'],['stabilize','Head stabilization'],['pilotBody','Pilot body'],
     ['canopy','Canopy effects'],['reducedMotion','Reduced motion']] as const) {
     const row = element('label')
     const check = element('input')
@@ -126,23 +128,20 @@ export function pilotOptions(): void {
     grid.append(row)
   }
   body.append(element('p', 'Choose an airport to start 6 km from its runway with gear and flaps down. In flight, press Home to cycle tower requests and End to transmit.'))
-  body.append(flightSetup(), preview, element('h3', 'KEYBOARD'), element('p', 'Select a command and press a key. Esc cancels. Tab, I, N and system shortcuts are reserved. Hold Precision for 35% stick travel.'))
+  body.append(flightSetup(), preview, element('h3', 'KEYBOARD'), element('p', 'Select a command and press a key. Esc cancels. Tab, I, N and system shortcuts are reserved. Hold Precision for 35% stick travel. Hold Precision and tap throttle up or down for a 1% step.'))
   const history: (typeof p.keys)[] = []
   let pending: Action | null = null
-  const keys = element('div', '', grid.style.cssText)
+  const keys = element('div', '', 'margin:16px 0')
   const draw = () => {
-    keys.replaceChildren()
-    for (const a of actions) {
-      const row = element('div', '', 'display:flex;align-items:center;justify-content:space-between;gap:6px;border-bottom:1px solid #184638')
+    keys.replaceChildren(renderControlsReference(a => {
       const key = button(a === pending ? 'PRESS KEY' : keyLabel(p.keys[a]), () => {
         pending = a
         status.textContent = 'Listening for ' + actionName(a)
         draw()
       })
       key.title = p.keys[a]
-      row.append(actionName(a), key)
-      keys.append(row)
-    }
+      return key
+    }))
   }
   const commit = (next: typeof p.keys) => {
     Object.assign(p.keys, next)

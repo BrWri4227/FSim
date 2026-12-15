@@ -1,3 +1,4 @@
+import { getAircraftById } from '../data/aircraft/catalog'
 import * as THREE from 'three'
 import type { GearRig } from '../aircraftmodels/core/AirframeKit'
 import { F15CExterior } from '../aircraftmodels/f15c/F15CExterior'
@@ -340,9 +341,43 @@ function buildGeneric(_nation: 'USA' | 'RUS'): THREE.Group {
 
 // ── Public API ──────────────────────────────────────────────────────────────
 
+const cannonStations = new Map<string, THREE.Vector3>()
+
 export function createPlaceholderAircraftMesh(aircraftId: string, nation: 'USA' | 'RUS'): THREE.Group {
   const build = EXTERIORS[aircraftId]
-  return build ? buildV2Exterior(build()) : buildGeneric(nation)
+  if (!build) return buildGeneric(nation)
+  const exterior = build()
+  const offset = getAircraftById(aircraftId)?.gunMuzzleBodyM
+  if (offset) {
+    const anchor = new THREE.Object3D()
+    anchor.name = 'cannon-muzzle'
+    const port = exterior.getObjectByName('GunPort')
+    const bulge = exterior.getObjectByName('GunBulge')
+    const cached = cannonStations.get(aircraftId)
+    if (cached) anchor.position.copy(cached)
+    else if (port || bulge) {
+      const bounds = new THREE.Box3().setFromObject((port ?? bulge)!)
+      bounds.getCenter(anchor.position)
+      anchor.position.z = bounds.min.z
+    } else {
+      // Project the roster station onto the rendered shoulder, including
+      // differences in fuselage height between exterior meshes.
+      exterior.updateMatrixWorld(true)
+      const ray = new THREE.Raycaster(new THREE.Vector3(offset[1], 5, -offset[0]), new THREE.Vector3(0, -1, 0))
+      const hit = ray.intersectObject(exterior, true)[0]
+      anchor.position.set(offset[1], hit ? hit.point.y + 0.02 : -offset[2], -offset[0])
+    }
+    if (!cached) cannonStations.set(aircraftId, anchor.position.clone())
+    if (!port && !bulge) {
+      const lip = new THREE.Mesh(new THREE.SphereGeometry(0.11, 10, 6), new THREE.MeshStandardMaterial({ color: 0x302e2c }))
+      lip.scale.set(1, 0.5, 1.5)
+      lip.position.copy(anchor.position)
+      lip.position.z += 0.1
+      exterior.add(lip)
+    }
+    exterior.add(anchor)
+  }
+  return buildV2Exterior(exterior)
 }
 
 /** All engine nozzle anchor points on an aircraft mesh (1 or 2). */

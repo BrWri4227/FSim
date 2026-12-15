@@ -220,6 +220,20 @@ export class FlightSession {
   // ── Pause ──────────────────────────────────────────────────────────────────
   private awayTimer: ReturnType<typeof setInterval> | null = null
   private feedback = new FlightFeedback()
+  private previousThrottle: number | null = null
+  private wheelPixels = 0
+  private onThrottleWheel = (event: WheelEvent): void => {
+    if (!preferences.wheelThrottle || this.pauseMenu || this.paused || this.player.state.ejected ||
+        !this.desk.root.hidden || event.ctrlKey || !event.deltaY) return
+    event.preventDefault()
+    event.stopPropagation()
+    const scale = event.deltaMode === 1 ? 100 / 3 : event.deltaMode === 2 ? 100 : 1
+    this.wheelPixels -= event.deltaY * scale
+    const steps = Math.trunc(this.wheelPixels / 100)
+    this.wheelPixels -= steps * 100
+    this.inputManager.stepThrottle(steps)
+  }
+
   private paused = false
   private pauseMenu: PauseMenu | null = null
   private onRestart: (() => void) | null
@@ -335,6 +349,7 @@ export class FlightSession {
       'SPEED BRAKE': () => { this.switches.speedBrakeToggle = true },
     })
     this.cameraManager.profile = this.desk.camera
+    threeCanvas.addEventListener('wheel', this.onThrottleWheel, { passive: false })
     this.inputManager = new InputManager({ invertPitch: options.invertPitch })
     this.audioManager = new AudioManager()
     this.audioManager.setMasterVolume(options.masterVolume)
@@ -833,6 +848,20 @@ export class FlightSession {
       controls.throttle = 0
       controls.brakeHeld = true
     }
+    const previous = this.previousThrottle
+    const lever = controls.throttle
+    const military = this.player.spec.engine.afterburnerThrottleMin
+    if (previous !== null && previous !== lever && this.player.enginesStarted && !this.player.state.ejected) {
+      let cue = ''
+      if (lever === 0) cue = 'IDLE'
+      else if (lever === 1) cue = 'MAX'
+      else if ((previous < military && lever >= military) || (previous > military && lever <= military)) cue = 'MIL POWER'
+      if (cue) {
+        this.hud.showCaption('THROTTLE ' + cue, 0)
+        this.audioManager.playThrottleClick()
+      }
+    }
+    this.previousThrottle = lever
     delete this.switches.toggleGear
     delete this.switches.cycleFlaps
     delete this.switches.speedBrakeToggle
@@ -1979,6 +2008,7 @@ export class FlightSession {
     window.removeEventListener('resize',  this.onResize)
     // Module-level, so it must be released or it closes over a dead session.
     setExplosionAudioHook(null)
+    document.getElementById('three-canvas')?.removeEventListener('wheel', this.onThrottleWheel)
     this.inputManager.dispose()
     this.entityManager.dispose()
     this.player.dispose()

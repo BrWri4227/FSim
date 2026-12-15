@@ -5,6 +5,8 @@ import type { Aircraft } from '../entities/Aircraft'
 import type { DamageZone } from '../types/damage'
 import { updateGunRound } from './GunRound'
 import { v3add, v3scale, quatRotateVec, quatConjugate, nedToThree, segmentPointDistance } from '../utils/MathUtils'
+import { ExplosionManager, impactSurface } from '../scene/ExplosionEffect'
+import { getTerrainHeightAtNED } from '../scene/TerrainHeight'
 const HIT_RADIUS = 5  // meters for gun kill
 /** Float slack so an interval that should land exactly on a tick boundary does. */
 const FIRE_TIMER_EPS = 1e-9
@@ -55,6 +57,7 @@ function makeMuzzleFlashTex(): THREE.Texture {
 }
 
 export class GunSystem {
+  private impacts: ExplosionManager
   private spec: GunSpec | null
   private rounds: GunRoundState[] = []
   private remainingRounds: number
@@ -69,6 +72,7 @@ export class GunSystem {
   private roundMat = new THREE.MeshBasicMaterial({ color: 0xffdd00 })
   private roundGeo = new THREE.SphereGeometry(0.15, 4, 4)
 
+  private modelMuzzle: [number, number, number] | null = null
   private muzzleFlash: THREE.Sprite
   private muzzleFlashTimer = 0
   private static readonly MUZZLE_FLASH_DURATION = 0.04  // seconds
@@ -76,7 +80,8 @@ export class GunSystem {
   // ahead of the CG on the centreline.
   private static readonly DEFAULT_MUZZLE_BODY_M: [number, number, number] = [4, 0, 0]
 
-  constructor(spec: GunSpec | null, scene: THREE.Scene) {
+  constructor(spec: GunSpec | null, scene: THREE.Scene, aircraftMesh?: THREE.Group) {
+    this.impacts = new ExplosionManager(scene)
     this.spec = spec
     this.scene = scene
     this.remainingRounds = spec?.totalRounds ?? 0
@@ -89,7 +94,14 @@ export class GunSystem {
     }))
     flashSprite.scale.setScalar(3.5)
     flashSprite.visible = false
-    scene.add(flashSprite)
+    const anchor = aircraftMesh?.getObjectByName('cannon-muzzle')
+    if (anchor && aircraftMesh) {
+      const local = aircraftMesh.worldToLocal(anchor.getWorldPosition(new THREE.Vector3()))
+      this.modelMuzzle = [local.x, local.z, -local.y]
+      anchor.add(flashSprite)
+    } else {
+      scene.add(flashSprite)
+    }
     this.muzzleFlash = flashSprite
   }
 
@@ -114,7 +126,7 @@ export class GunSystem {
     // in body frame (+x fwd, +y right, +z down); rotate it into NED and add to CG.
     const bodyForward: [number,number,number] = [1, 0, 0]
     const forwardNED = quatRotateVec(state.attitudeQuat, bodyForward)
-    const muzzleBodyM = spec.gunMuzzleBodyM ?? GunSystem.DEFAULT_MUZZLE_BODY_M
+    const muzzleBodyM = this.modelMuzzle ?? spec.gunMuzzleBodyM ?? GunSystem.DEFAULT_MUZZLE_BODY_M
     const muzzlePosNED = v3add(
       state.positionNED,
       quatRotateVec(state.attitudeQuat, muzzleBodyM)
@@ -132,7 +144,7 @@ export class GunSystem {
     this.rounds.push(round)
 
     // Muzzle flash at the muzzle
-    this.muzzleFlash.position.copy(nedToThree(muzzlePosNED))
+    if (this.muzzleFlash.parent === this.scene) this.muzzleFlash.position.copy(nedToThree(muzzlePosNED))
     this.muzzleFlash.visible = true
     this.muzzleFlashTimer = GunSystem.MUZZLE_FLASH_DURATION
 
@@ -179,13 +191,16 @@ export class GunSystem {
       const prevPos = round.positionNED
       updateGunRound(round, dt)
 
+      let aircraftHit = false
       // Hit check — swept segment (prevPos -> new position) vs a sphere around each enemy.
       for (const enemy of enemies) {
         if (segmentPointDistance(prevPos, round.positionNED, enemy.state.positionNED) < HIT_RADIUS) {
+          aircraftHit = true
           round.active = false
           // Where the round passed closest to the target, in the target's body frame.
           const centre = enemy.state.positionNED
           const p = closestPointOnSegment(prevPos, round.positionNED, centre)
+          this.impacts.spawn(nedToThree(p), 'cannon', 'skin')
           const offsetNED: [number, number, number] = [p[0] - centre[0], p[1] - centre[1], p[2] - centre[2]]
           const zone = gunHitZoneFromBodyOffset(quatRotateVec(quatConjugate(enemy.state.attitudeQuat), offsetNED))
           const severity = 0.22
@@ -194,6 +209,15 @@ export class GunSystem {
           // Stop after the first hit so a round can't damage two enemies standing
           // within HIT_RADIUS of each other.
           break
+        }
+      }
+
+      if (!aircraftHit && round.ageSec <= 5) {
+        const [n, e, down] = round.positionNED
+        const height = getTerrainHeightAtNED(round.positionNED)
+        if (-down <= height) {
+          this.impacts.spawn(new THREE.Vector3(e, height, -n), 'cannon', impactSurface(n, e))
+          round.active = false
         }
       }
 
@@ -214,7 +238,7 @@ export class GunSystem {
 
   dispose(): void {
     for (const m of this.roundMeshes) this.scene.remove(m)
-    this.scene.remove(this.muzzleFlash)
+    this.muzzleFlash.removeFromParent()
     ;(this.muzzleFlash.material as THREE.SpriteMaterial).map?.dispose()
     ;(this.muzzleFlash.material as THREE.SpriteMaterial).dispose()
     this.roundGeo.dispose()
