@@ -1,3 +1,4 @@
+import { plan } from '../../mission/Excursion'
 import { DEFAULT_APPROACH_AOA_DEG, type AircraftState } from '../../types/aircraft'
 import { mToFt } from '../../utils/Units'
 
@@ -77,7 +78,7 @@ function drawRadarAltitude(
   state: AircraftState,
 ): void {
   const ft = Math.max(0, Math.round(mToFt(aglM) / 10) * 10)
-  const label = `R ${ft}`
+  const label = plan.units === 'Metric' ? `R ${Math.round(aglM)} m` : `R ${ft}`
   ctx.font = 'bold 13px monospace'
   const w = Math.max(64, ctx.measureText(label).width + 16)
   const h = 20

@@ -1,3 +1,4 @@
+import { choices, flags, plan, ranges, savePlan } from '../mission/Excursion'
 import { FIELDS } from '../scene/Fields'
 import { actions, actionName, defaults, keyLabel, preferences as p, persist, readLayout, rememberLabel, validKey, type Action } from '../input/PilotPreferences'
 
@@ -16,6 +17,56 @@ export function panel(): HTMLDivElement {
   const div = element('div', '', 'position:fixed;inset:0;z-index:15000;background:#020908ed;color:#ceffde;font:14px/1.55 monospace;overflow:auto;padding:4vh 5vw;box-sizing:border-box')
   document.body.append(div)
   return div
+}
+
+const style = 'background:#09241b;color:#afffc7;border:1px solid #358263;padding:6px;max-width:145px'
+const gridCSS = 'display:grid;grid-template-columns:repeat(auto-fit,minmax(245px,1fr));gap:10px 22px;margin:12px 0'
+const rowCSS = 'display:flex;align-items:center;justify-content:space-between'
+function flightSetup(): HTMLElement {
+  const root = element('details', '', 'margin:14px 0;border:1px solid #358263;padding:12px')
+  root.append(element('summary', 'FREE FLIGHT  /  INSTRUCTOR  /  DISPLAYS', 'cursor:pointer;font-weight:bold'))
+  const grid = element('div', '', gridCSS)
+  root.append(element('p', 'Enable custom solo setup to override the loadout for Free Flight. Cruise uses the coordinates and altitude below. Airport approaches use the runway position and approach speed.'), grid)
+  const labels = { custom: 'Use custom solo setup', coordination: 'Auto rudder', events: 'Changing winds', formation: 'Formation cues',
+    fuelInfo: 'Fuel estimates', north: 'North (km)', east: 'East (km)', speed: 'Speed (kt)', altitude: 'Altitude MSL (m)',
+    wind: 'Wind (m/s)', direction: 'Wind from (deg)', traffic: 'AI wingmen', fuel: 'Fuel (%)', brightness: 'HUD brightness (%)',
+    lighting: 'Instrument lights (%)', light: 'Time of day', tint: 'HUD color', instructor: 'Instructor', route: 'Scenic route',
+    weather: 'Weather', units: 'Display units' }
+  for (const k of Object.keys(flags) as (keyof typeof flags)[]) {
+    const row = element('label', labels[k], rowCSS)
+    const check = element('input')
+    check.type = 'checkbox'
+    check.checked = plan[k]
+    check.onchange = () => { plan[k] = check.checked; savePlan() }
+    row.append(check)
+    grid.append(row)
+  }
+  for (const k of Object.keys(choices) as (keyof typeof choices)[]) {
+    const row = element('label', labels[k], rowCSS)
+    const select = element('select', '', style)
+    for (const v of choices[k]) select.add(new Option(v, v))
+    select.value = plan[k]
+    select.onchange = () => { Object.assign(plan, { [k]: select.value }); savePlan() }
+    row.append(select)
+    grid.append(row)
+  }
+  for (const k of Object.keys(ranges) as (keyof typeof ranges)[]) {
+    const row = element('label', labels[k], rowCSS)
+    const input = element('input', '', style + ';width:78px')
+    input.type = 'number'
+    input.min = String(ranges[k][0])
+    input.max = String(ranges[k][1])
+    input.value = String(plan[k])
+    input.onchange = () => {
+      if (input.value && input.checkValidity()) plan[k] = +input.value
+      input.value = String(plan[k])
+      savePlan()
+    }
+    row.append(input)
+    grid.append(row)
+  }
+  root.append(element('p', 'Insert opens the moving map, camera controls and cockpit switches during flight.'))
+  return root
 }
 
 export function pilotOptions(): void {
@@ -75,7 +126,7 @@ export function pilotOptions(): void {
     grid.append(row)
   }
   body.append(element('p', 'Choose an airport to start 6 km from its runway with gear and flaps down. In flight, press Home to cycle tower requests and End to transmit.'))
-  body.append(preview, element('h3', 'KEYBOARD'), element('p', 'Select a command and press a key. Esc cancels. Tab, I, N and system shortcuts are reserved. Hold Precision for 35% stick travel.'))
+  body.append(flightSetup(), preview, element('h3', 'KEYBOARD'), element('p', 'Select a command and press a key. Esc cancels. Tab, I, N and system shortcuts are reserved. Hold Precision for 35% stick travel.'))
   const history: (typeof p.keys)[] = []
   let pending: Action | null = null
   const keys = element('div', '', grid.style.cssText)

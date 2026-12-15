@@ -109,6 +109,11 @@ function heightImpl(N: number, E: number, coarse: boolean): number {
     h = RUNWAY_ELEV_M + (h - RUNWAY_ELEV_M) * (1 - flat)
   }
 
+  // Reservoir. Carve a continuous basin down to the shared water mesh.
+  if (Math.abs(N - 14000) < 2500 && Math.abs(E - 17500) < 2000) {
+    const radius = Math.hypot((N - 14000) / 1900, (E - 17500) / 1250)
+    h = -32 + (h + 32) * smoothstep(0.72, 1.3, radius)
+  }
   // Same plateau for physics, shadow samples and visible terrain. Cut a
   // shallow corridor through high terrain on either end of the strip.
   for (const field of SATELLITES) {

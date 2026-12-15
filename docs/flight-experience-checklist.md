@@ -51,17 +51,19 @@ The air model samples a continuous weather layer and terrain slope. It does not 
 
 ## 5. Sound
 
-- [ ] 24. Vary wind noise with airspeed and attitude.
-- [ ] 25. Add airframe creaks under load.
-- [ ] 26. Add pilot breathing that responds to exertion.
-- [ ] 27. Layer canopy buffeting into the existing airflow rumble.
-- [ ] 28. Add distinct landing gear movement and locking sounds.
-- [ ] 29. Add hydraulic sounds for moving systems.
-- [ ] 30. Vary tire rumble by runway surface and speed.
-- [ ] 31. Improve engine spool-up and spool-down audio.
-- [ ] 32. Model cockpit sound insulation.
-- [ ] 33. Add environmental reverberation.
-- [ ] 34. Add Doppler shifts for passing aircraft.
+- [x] 24. Vary wind noise with airspeed and attitude.
+- [x] 25. Add airframe creaks under load.
+- [x] 26. Add pilot breathing that responds to exertion.
+- [x] 27. Layer canopy buffeting into the existing airflow rumble.
+- [x] 28. Add distinct landing gear movement and locking sounds.
+- [x] 29. Add hydraulic sounds for moving systems.
+- [x] 30. Vary tire rumble by runway surface and speed.
+- [x] 31. Improve engine spool-up and spool-down audio.
+- [x] 32. Model cockpit sound insulation.
+- [x] 33. Add environmental reverberation.
+- [x] 34. Add Doppler shifts for passing aircraft.
+
+The aircraft audio slider in **Pilot Settings** controls the new mechanical and environmental layers. The cockpit muffles engine and passing-aircraft sounds. Breathing, creaks and canopy buffet respond to load and airflow. The nearest aircraft within 1.8 km drives the passing sound. Reflections use a short generated impulse scaled by height and proximity to an airport. Tire rumble distinguishes the runway from terrain outside its painted limits.
 
 ## 6. Ground operations and landing
 
@@ -88,28 +90,44 @@ Approach guidance appears on final with the gear down. REF estimates speed at th
 
 ## 7. Free flight and exploration
 
-- [ ] 39. Configure airport, spawn position, speed, altitude, fuel, weather, wind, time, AI traffic and assists.
-- [ ] 40. Add optional dynamic events.
-- [ ] 41. Build scenic routes around bridges, passes, coasts, dams, offshore landmarks, mountains and lakes.
-- [ ] 42. Add formation assistance for relative distance, closure, altitude, position and time in formation.
+- [x] 39. Configure airport, spawn position, speed, altitude, fuel, weather, wind, time, AI traffic and assists.
+- [x] 40. Add optional dynamic events.
+- [x] 41. Build scenic routes around bridges, passes, coasts, dams, offshore landmarks, mountains and lakes.
+- [x] 42. Add formation assistance for relative distance, closure, altitude, position and time in formation.
+
+### Planning a solo flight
+
+Expand **Free Flight / Instructor / Displays** in **Pilot Settings** and select **Use custom solo setup**. Cruise coordinates are kilometres north and east of Home. Positive values move north and east. Speed is initial ground speed in knots. The game raises starts to at least 450 m above terrain. Selecting a field instead of Cruise sets the final approach position and speed.
+
+The traffic setting adds up to three friendly AI wingmen. Formation cues track the first wingman or a partner in Formation Relay. The timer accumulates within 60 to 700 m, with less than 100 m of vertical separation and closure below 10 m/s in either direction. Changing winds introduces a gust front after 20 seconds and repeats every 90 seconds.
+
+Press **Insert** in flight to open the map. Click a point to fly directly there or select a scenic route. The map covers 160 by 120 km centered on Home, with 20 km grid lines. White marks the player and the gold line shows the remaining route. Passing within 850 m horizontally advances the waypoint. Coastal crossing passes Lake Bridge and Cape Coast en route to Ocean Platform and Gull Island. Mountain circuit visits West Outpost, High Pass, Pine Valley, South Dam and Blue Lake.
 
 ## 8. Polish and customization
 
-- [ ] 43. Smooth the transition between cockpit and chase views.
-- [ ] 44. Adjust seat height and position.
-- [ ] 45. Add camera zoom.
-- [ ] 46. Store camera settings per aircraft.
-- [ ] 47. Add a HUD-free cinematic mode.
-- [ ] 48. Make control surface animation respond to airflow.
-- [ ] 49. Show fuel burn and estimated time remaining.
-- [ ] 50. Add a clickable waypoint map.
-- [ ] 51. Customize HUD brightness and color.
-- [ ] 52. Add aircraft-specific startup sequences.
-- [ ] 53. Add working cockpit switches and adjustable instrument lighting.
-- [ ] 54. Make the flight instructor configurable.
-- [ ] 55. Expand the rolling replay and debrief into automatic flight recording with postflight statistics.
-- [ ] 56. Add a cinematic flyby camera.
-- [ ] 57. Offer metric and imperial display units.
-- [ ] 58. Add solo time acceleration.
-- [ ] 59. Offer a landing replay after touchdown.
-- [ ] 60. Add a hangar walkaround.
+- [x] 43. Smooth the transition between cockpit and chase views.
+- [x] 44. Adjust seat height and position.
+- [x] 45. Add camera zoom.
+- [x] 46. Store camera settings per aircraft.
+- [x] 47. Add a HUD-free cinematic mode.
+- [x] 48. Make control surface animation respond to airflow.
+- [x] 49. Show fuel burn and estimated time remaining.
+- [x] 50. Add a clickable waypoint map.
+- [x] 51. Customize HUD brightness and color.
+- [x] 52. Add aircraft-specific startup sequences.
+- [x] 53. Add working cockpit switches and adjustable instrument lighting.
+- [x] 54. Make the flight instructor configurable.
+- [x] 55. Expand the rolling replay and debrief into automatic flight recording with postflight statistics.
+- [x] 56. Add a cinematic flyby camera.
+- [x] 57. Offer metric and imperial display units.
+- [x] 58. Add solo time acceleration.
+- [x] 59. Offer a landing replay after touchdown.
+- [x] 60. Add a hangar walkaround.
+
+### Views, assists and playback
+
+- **Insert** opens the live flight panel. Adjust the seat and zoom for the current aircraft, set instrument lighting, toggle the HUD, operate gear, flaps and speed brake, or start a seven-second flyby. The panel does not pause the simulation. Solo time cycles through 1x, 2x and 4x.
+- **Pilot Settings** controls the primary HUD tint and brightness. Metric mode changes primary speed and altitude displays, route distance, replay and flight statistics. Some specialized instruments and radio messages retain their labeled aviation units.
+- Coach adds situational hints for sideslip, gear speed and descent. Quiet hides approach guidance. The optional solo ground checklist adds a simplified power and engine startup sequence based on the selected aircraft's engine count. Skip to Ready remains available.
+- **Insert** offers landing replay after a solo touchdown. Debrief includes full-flight playback, the most recent 20 seconds and the landing clip when available. Recordings stay in memory for the current sortie and debrief. Long flights are sampled less frequently after 30 minutes. Replay reconstructs the player's aircraft and path, without other traffic or recorded audio.
+- **Hangar** opens from the main menu. Choose a model, drag to orbit, scroll to zoom, or use Ground View and WASD to walk around. Escape returns to the menu.

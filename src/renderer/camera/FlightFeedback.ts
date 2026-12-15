@@ -1,3 +1,4 @@
+import { plan } from '../mission/Excursion'
 import type { AircraftState } from '../types/aircraft'
 import type { Preferences } from '../input/PilotPreferences'
 import { clamp } from '../utils/MathUtils'
@@ -38,8 +39,10 @@ export class FlightFeedback {
   lines(energy: boolean): string[] {
     const lines: string[] = []
     if (energy && this.previous) {
-      const forecast = Math.max(0, Math.round(this.previous.ias + 5 * this.trend))
-      lines.push('IAS ' + signed(this.trend) + ' KT/S   5S ' + forecast + ' KT',
+      const factor = plan.units === 'Metric' ? 1.852 : 1
+      const unit = plan.units === 'Metric' ? ' KM/H' : ' KT'
+      const forecast = Math.max(0, Math.round((this.previous.ias + 5 * this.trend) * factor))
+      lines.push('IAS ' + signed(this.trend * factor) + unit + '/S   5S ' + forecast + unit,
         'ENERGY ' + signed(this.energyRate) + ' M/S')
     }
     if (this.buffet) lines.push('HIGH AOA  /  BUFFET')

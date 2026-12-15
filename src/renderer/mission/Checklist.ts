@@ -16,6 +16,7 @@ export interface ChecklistTarget {
 }
 
 export interface ChecklistItem {
+  requires?: string
   id: string
   label: (t: ChecklistTarget) => string
   done: (t: ChecklistTarget, acked: ReadonlySet<string>) => boolean
@@ -38,6 +39,21 @@ export const PREFLIGHT_ITEMS: readonly ChecklistItem[] = [
   },
 ]
 
+/** Game startup steps use the selected aircraft's engine count. */
+export function startupItems(name: string, engines: number, start: () => void): ChecklistItem[] {
+  const steps: ChecklistItem[] = []
+  const add = (id: string, title: string, action: () => void) => {
+    const previous = steps.at(-1)
+    steps.push({ id, label: () => title, done: (_, acked) => acked.has(id), act: action,
+      requires: previous?.id })
+  }
+  add('power', name + ' / power on', () => {})
+  for (let i = 1; i <= engines; i++) {
+    add('start' + i, 'Start engine ' + i, i === engines ? start : () => {})
+  }
+  return [...steps, ...PREFLIGHT_ITEMS]
+}
+
 /** Checklist progress. Lives in the flight session so pause and resume keep it. */
 export class Checklist {
   readonly acked = new Set<string>()
@@ -53,6 +69,7 @@ export class Checklist {
 
   /** Perform one item. "Ready" only counts once everything above it is done. */
   complete(item: ChecklistItem): void {
+    if (item.requires && (!this.acked.has(item.requires) || this.acked.has(item.id))) return
     if (item.id === 'ready' && !this.items.every(i => i.id === 'ready' || this.isDone(i))) return
     item.act(this.target)
     this.acked.add(item.id)

@@ -1,3 +1,4 @@
+import { plan } from '../mission/Excursion'
 import { preferences } from '../input/PilotPreferences'
 import { PilotBody } from './PilotBody'
 import { Canopy } from './Canopy'
@@ -127,8 +128,10 @@ export class CockpitController {
     this.floodRig.name = 'cockpit_flood_lights'
   }
 
+  setCinematic(hidden: boolean): void { this.glassHUD.mesh.visible = !hidden }
+
   private setFloodLit(lit: boolean): void {
-    for (const { light, intensity } of this.floodLights) light.intensity = lit ? intensity : 0
+    for (const { light, intensity } of this.floodLights) light.intensity = lit ? intensity * plan.lighting / 100 : 0
   }
 
   /** Hand the targeting-pod camera frame to both MFDs' FLIR pages. */

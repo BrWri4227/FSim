@@ -1,3 +1,7 @@
+import { viewReplay } from './ui/ReplayViewer'
+import { FlightDesk } from './ui/FlightDesk'
+import { plan, cruiseStart, eventWind, Navigator, routes } from './mission/Excursion'
+import { DEFAULT_PREFLIGHT } from './data/preflight'
 import { computeTotalMass } from './physics/MassProperties'
 import { LowFlight } from './scene/LowFlight'
 import { approachData, approachLines, referenceKts, REQUESTS, towerReply } from './mission/Approach'
@@ -62,7 +66,7 @@ import type { TimeOfDayPreset } from './scene/TimeOfDay'
 import type { PreflightConfig } from './data/preflight'
 import { LandingRecord, crosswind, routeWeather, safeLanding, type Touchdown } from './mission/Practice'
 import { Replay } from './mission/Replay'
-import { Checklist } from './mission/Checklist'
+import { Checklist, startupItems } from './mission/Checklist'
 import { PreflightChecklist } from './ui/PreflightChecklist'
 import { AirfieldLife, runwayOccupied } from './scene/AirfieldLife'
 import { FlightFeedback } from './camera/FlightFeedback'
@@ -194,6 +198,10 @@ export class FlightSession {
 
   // ── Practice and training (gameplay roadmap) ───────────────────────────────
   private readonly landingRecord = new LandingRecord()
+  private readonly nav = new Navigator()
+  private readonly desk: FlightDesk
+  private readonly switches: Partial<ControlInputs> = {}
+  private readonly custom: boolean
   private readonly replay: Replay
   private readonly lowFlight: LowFlight
   private readonly airfieldLife: AirfieldLife
@@ -282,6 +290,18 @@ export class FlightSession {
     this.onComplete = onComplete
     this.onRestart = onRestart
     this.onMultiplayerFailed = onMultiplayerFailed
+    this.custom = multiplayer.mode === 'single' && scenario.id === 'free_flight' && plan.custom
+    if (this.custom) {
+      options = { ...options, autoRudder: plan.coordination,
+        preflight: { ...(options.preflight ?? DEFAULT_PREFLIGHT), fuelFraction: plan.fuel / 100 },
+        weather: plan.weather === 'Loadout' ? options.weather : plan.weather,
+        timeOfDay: plan.light === 'Loadout' ? options.timeOfDay : plan.light }
+      this.nav.route = [...routes[plan.route]]
+      scenario = { ...scenario, playerSpawn: cruiseStart(plan),
+        wingmen: Array.from({ length: plan.traffic }, (_, i) => ({
+          aircraftId: 'player_match', offsetM: { forward: -160 * (i + 1), right: (i % 2 ? -1 : 1) * (180 + 80 * i), up: 50 },
+        })) }
+    }
     const approach = multiplayer.mode === 'single' && scenario.id === 'free_flight'
       ? FIELDS.find(field => field.name === preferences.approach) : undefined
     if (approach) {
@@ -300,12 +320,21 @@ export class FlightSession {
     // screen) plus any player override. Weather must be applied before the scene
     // reads it for fog / clouds.
     applyWeatherPreset(options.weather)
+    if (this.custom) setWeather({ surfaceWindFromDeg: plan.direction, surfaceWindMS: plan.wind,
+      upperWindFromDeg: plan.direction, upperWindMS: plan.wind })
 
     const threeCanvas = document.getElementById('three-canvas') as HTMLCanvasElement
     const hudCanvas = document.getElementById('hud-canvas') as HTMLCanvasElement
 
     this.sceneManager = new SceneManager(threeCanvas, options.timeOfDay, options.postFXQuality)
     this.cameraManager = new CameraManager(this.sceneManager.camera)
+    this.desk = new FlightDesk(spec.id, this.nav, multiplayer.mode === 'single', {
+      'FLYBY': () => { this.cameraManager.flyby(); this.desk.toggle() },
+      'GEAR': () => { this.switches.toggleGear = true },
+      'FLAPS': () => { this.switches.cycleFlaps = true },
+      'SPEED BRAKE': () => { this.switches.speedBrakeToggle = true },
+    })
+    this.cameraManager.profile = this.desk.camera
     this.inputManager = new InputManager({ invertPitch: options.invertPitch })
     this.audioManager = new AudioManager()
     this.audioManager.setMasterVolume(options.masterVolume)
@@ -460,6 +489,11 @@ export class FlightSession {
   }
 
   private onKeyDown = (e: KeyboardEvent): void => {
+    if (!this.pauseMenu && !this.player.state.ejected && !e.repeat && e.code === 'Insert') {
+      e.preventDefault()
+      this.desk.toggle()
+      return
+    }
     if (!this.pauseMenu && !this.player.state.ejected && !e.repeat && preferences.crew &&
         (e.code === 'Home' || e.code === 'End')) {
       e.preventDefault()
@@ -783,7 +817,7 @@ export class FlightSession {
     const dt = Math.min((timestamp - this.lastTime) / 1000, 0.1)
     this.frameDt = dt
     this.lastTime = timestamp
-    this.accumulator += dt
+    this.accumulator += dt * this.desk.rate
 
     while (!this.disposed && this.accumulator >= FIXED_DT) {
       this.tick(FIXED_DT)
@@ -794,7 +828,14 @@ export class FlightSession {
   private tick(dt: number): void {
     this.simTimeSec += dt
     setAirTime(this.isMultiplayerLive() ? this.multiplayer!.matchSeconds() : this.simTimeSec)
-    const controls = this.inputManager.getControls(dt)
+    const controls = Object.assign(this.inputManager.getControls(dt), this.switches)
+    if (!this.player.enginesStarted) {
+      controls.throttle = 0
+      controls.brakeHeld = true
+    }
+    delete this.switches.toggleGear
+    delete this.switches.cycleFlaps
+    delete this.switches.speedBrakeToggle
     // Wingman radio commands — issued before update so the wingman responds this tick.
     if (controls.wingmanEngage) this.entityManager.commandWingmen('ENGAGE')
     if (controls.wingmanCover)  this.entityManager.commandWingmen('COVER')
@@ -847,7 +888,8 @@ export class FlightSession {
         this.sortieStats.onIncomingMissile()
       }
     }
-    this.audioManager.update(this.player, controls, this.entityManager.getHostiles())
+    this.audioManager.update(this.player, controls, this.entityManager.getHostiles(),
+      [...this.entityManager.getAllAircraft(), ...this.entityManager.getWingmen()])
     const radarShootCueActive = this.hud.isRadarShootCueActive()
     if (radarShootCueActive && !this.wasRadarShootCueActive) {
       this.audioManager.play('SHOOT')
@@ -1030,12 +1072,18 @@ export class FlightSession {
   /** Optional preflight checklist: solo ground starts only (roadmap 21). */
   private openChecklist(): void {
     if (!preferences.checklist || this.multiplayerConfig.mode !== 'single' || !this.startedOnRunway) return
+    this.player.enginesStarted = false
+    const spec = this.player.spec
+    const items = startupItems(spec.displayName, spec.engineCount ?? 1, () => {
+      this.player.enginesStarted = true
+      this.inputManager.setThrottle(0)
+    })
     const checklist = new Checklist({
       state: this.player.state,
       radarMode: () => this.player.radar.state.mode,
       setRadarOn: () => { this.player.radar.state.mode = 'RWS' },
       setThrottle: value => this.inputManager.setThrottle(value),
-    })
+    }, items)
     this.checklistPanel = new PreflightChecklist(checklist, () => { this.checklistPanel = null })
   }
 
@@ -1043,6 +1091,9 @@ export class FlightSession {
   private updatePractice(dt: number, controls: ControlInputs): void {
     const s = this.player.state
     if (s.ejected) return
+    const partner = this.entityManager.getWingmen()[0] ?? (this.scenario.id === 'formation'
+      ? this.entityManager.getAllAircraft().find(a => !a.state.ejected) : undefined)
+    this.nav.step(s, this.player.totalFuelKg, dt, partner?.state)
     this.feedback.step(s, this.player.spec.maxAoADeg, this.player.gust, dt, preferences)
     this.landingRecord.sample(s, dt)
     this.replay.record(this.simTimeSec, s, controls)
@@ -1058,11 +1109,31 @@ export class FlightSession {
       // flying through the same spot at the same moment sees the same sky.
       const seconds = this.isMultiplayerLive() ? this.multiplayer!.matchSeconds() : this.simTimeSec
       this.applyLiveWeather(routeWeather(s.positionNED[0], seconds))
+    } else if (this.custom && plan.events) {
+      setWeather(eventWind(this.simTimeSec, plan.wind, plan.direction))
     } else if (id === 'crosswind') {
       setWeather(crosswind(this.simTimeSec, preferences.gust))
     }
     this.checklistPanel?.update()
-    this.hud.setPracticeLines([...this.practiceLines(), ...this.feedback.lines(preferences.energy)])
+    if (this.replay.landing && this.multiplayerConfig.mode === 'single') {
+      this.desk.offerLanding(() => {
+        if (this.completionScheduled || this.pauseMenu || !this.replay.landing) return
+        this.desk.root.hidden = true
+        this.inputManager.releaseAllKeys()
+        this.togglePause()
+        viewReplay(this.replay.landing, () => this.resumeFromPause())
+      })
+    }
+    const info = this.nav.lines(s, this.player.totalFuelKg, partner?.state)
+    if (this.replay.landing && s.onGround && this.multiplayerConfig.mode === 'single') info.push('INSERT   Replay landing')
+    if (this.desk.rate > 1) info.unshift('TIME ' + this.desk.rate + 'x')
+    if (this.custom && plan.events && getWeather().surfaceWindMS > plan.wind + 1) info.push('WIND SHIFT')
+    if (plan.instructor === 'Coach') {
+      if (s.gearDown && s.velocityNED[2] > 5 && getAGLM(s.positionNED) < 300) info.push('Reduce descent rate')
+      else if (Math.abs(s.betaDeg) > 6 && !s.onGround) info.push('Check sideslip')
+      else if (s.gearDown && s.iasKts > 250) info.push('Check gear and speed')
+    }
+    this.hud.setPracticeLines([...this.practiceLines(), ...info, ...this.feedback.lines(preferences.energy)])
     this.towerRadio()
   }
 
@@ -1111,7 +1182,7 @@ export class FlightSession {
       const a = approachData(s)
       if (a.range < 15000) {
         lines.push(a.field.name + '  RWY ' + a.runway + (this.runwayBusy(a.field) ? ' OCCUPIED' : ' CLEAR'))
-        if (preferences.guidance && a.onFinal) {
+        if (preferences.guidance && plan.instructor !== 'Quiet' && a.onFinal) {
           lines.push(...approachLines(s, referenceKts(this.player.spec, s.totalMassKg),
             getGroundClearance(this.player.spec.id, true), preferences.flareCue))
         }
@@ -1393,6 +1464,9 @@ export class FlightSession {
       stats,
       landing,
       goArounds,
+      distanceM: this.nav.distance,
+      recording: this.replay.recording(),
+      landingClip: this.replay.landing,
       replay: this.replay.snapshot(),
       canContinue,
     })
@@ -1815,6 +1889,7 @@ export class FlightSession {
     this.entityManager.updateMeshes(playerState.positionNED, this.frameDt)
 
     // In-cockpit 3D HUD / MFD pages
+    this.cockpit.setCinematic(this.desk.cinematic)
     this.cockpit.update(this.player, this.entityManager, this.awacs.picture, cockpitView,
       this.simTimeSec, this.sceneManager.sunDir, this.sceneManager.sunlightIntensity)
 
@@ -1853,6 +1928,9 @@ export class FlightSession {
     this.postFX.render()
 
     // Canvas HUD
+    if (pilotOut || this.pauseMenu) this.desk.root.hidden = true
+    this.desk.update(playerState)
+    this.hud.setCinematic(this.desk.cinematic && !pilotOut)
     this.hud.render(this.sceneManager.camera, this.cameraManager.getMode())
 
     // Debug overlay telemetry (cheap — only updates text when visible)
@@ -1905,6 +1983,7 @@ export class FlightSession {
     this.entityManager.dispose()
     this.player.dispose()
     this.cameraManager.dispose()
+    this.desk.dispose()
     this.hud.dispose()
     this.debugOverlay.dispose()
     this.debugVisuals.dispose()

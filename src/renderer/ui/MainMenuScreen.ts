@@ -1,3 +1,4 @@
+import { hangar } from './Hangar'
 import { preferences, persist, readLayout } from '../input/PilotPreferences'
 import { pilotOptions } from './PilotOptions'
 import { loadLogbook, summariseCareer } from '../persistence'
@@ -29,7 +30,7 @@ export class MainMenuScreen {
       background: '#0a0f0a',
       color: '#00ff88', fontFamily: 'monospace',
       display: 'flex', flexDirection: 'column',
-      alignItems: 'center', justifyContent: 'center',
+      alignItems: 'center', justifyContent: 'safe center',
       gap: '18px', zIndex: '8000',
       overflowY: 'auto', padding: '32px 16px',
     })
@@ -61,6 +62,7 @@ export class MainMenuScreen {
     }
     buttons.appendChild(this.button('SINGLE PLAYER', 'Missions and free flight', cb.onSinglePlayer))
     buttons.appendChild(this.button('MULTIPLAYER', 'Host or join a LAN session', cb.onMultiplayer))
+    buttons.append(this.button('HANGAR', 'Walk around the aircraft', hangar))
     buttons.append(this.button('PILOT SETTINGS', 'Keys, HUD, audio and preflight', pilotOptions))
     this.el.appendChild(buttons)
 

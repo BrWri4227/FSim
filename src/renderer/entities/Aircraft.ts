@@ -179,6 +179,7 @@ export class Aircraft {
   private trimNeutralSec = 0
   /** Gear-down pitch law engaged last tick (for bumpless mode changes). */
   private landingMode = false
+  enginesStarted = true
   private engine: EngineDynamicsState = { thrustN: 5000, abLightOffSec: 0 }
 
   /** Maximum available thrust last tick (N): full afterburner, with altitude/Mach lapse and damage included. */
@@ -374,7 +375,7 @@ export class Aircraft {
     const terrainElevM = getTerrainHeightAtNED(this.state.positionNED)
     const minAltM = terrainElevM + groundClearM
     const massProps = computeMassProperties(this.spec, this.state.fuelKg, this.state.loadedStores)
-    const commandedThrust = this.state.fuelKg > 0
+    const commandedThrust = this.enginesStarted && this.state.fuelKg > 0
       ? updateEngineDynamics(this.spec, fcsControls.throttle, this.engine, dt)
       : 0
     this.controlLaws.landingGains = this.state.gearDown && !this.state.onGround
@@ -826,7 +827,10 @@ export class Aircraft {
 
   /** What the external control surfaces follow: the shaped FCS command axes. */
   protected surfaceCommand(_dt: number): ControlSurfaceCommand {
-    return { ...this.fcsAxes, flaps: this.state.flaps, alphaDeg: this.state.alphaDeg }
+    // Visual load relief at high dynamic pressure. Keep full travel at rest.
+    const relief = clamp((this.state.iasKts - 300) / 400, 0, 1)
+    return { pitch: this.fcsAxes.pitch * (1 - relief * 0.22), roll: this.fcsAxes.roll * (1 - relief * 0.35),
+      yaw: this.fcsAxes.yaw * (1 - relief * 0.28), flaps: this.state.flaps, alphaDeg: this.state.alphaDeg }
   }
 
   setCockpitViewActive(active: boolean): void {

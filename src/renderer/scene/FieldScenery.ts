@@ -1,3 +1,4 @@
+import { BRIDGE, DAM, RIG } from '../mission/Excursion'
 import type { TimeOfDayPreset } from './TimeOfDay'
 import { makeGlowSprite } from './Scenery'
 import * as THREE from 'three'
@@ -21,6 +22,7 @@ export class FieldScenery {
     this.lamps.material.size = 1.8 + 1.4 * night
     this.lamps.material.opacity = 0.24 + 0.46 * night
     for (const field of FIELDS) this.build(field)
+    this.landmarks()
     const positions: number[] = [], colors: number[] = []
     for (const field of FIELDS) {
       if (field === HOME) continue
@@ -42,6 +44,36 @@ export class FieldScenery {
     this.traffic.frustumCulled = false
     this.group.add(this.traffic)
     scene.add(this.group)
+  }
+
+  private landmarks(): void {
+    const batch = new THREE.InstancedMesh(new THREE.BoxGeometry(), new THREE.MeshStandardMaterial(), 140)
+    let i = 0
+    function box(x: number, y: number, n: number, w: number, h: number, depth: number, color: number) {
+      pose.position.set(x, y, -n)
+      pose.scale.set(w, h, depth)
+      pose.updateMatrix()
+      batch.setMatrixAt(i, pose.matrix)
+      batch.setColorAt(i++, tint.setHex(color))
+    }
+    box(BRIDGE.east, 74, BRIDGE.north, 3200, 9, 35, 0x565c62)
+    for (let x = -1500; x <= 1500; x += 125) {
+      box(BRIDGE.east + x, 35, BRIDGE.north, 15, 76, 26, 0xb3afa3)
+      box(BRIDGE.east + x, 80, BRIDGE.north, 77, 4, 2, 0xfbeaaf)
+    }
+    for (const side of [-1, 1]) {
+      box(BRIDGE.east + side * 500, 145, BRIDGE.north, 22, 140, 14, 0xb74229)
+      for (const edge of [-1, 1]) box(RIG.east + side * 50, 33, RIG.north + edge * 42, 12, 65, 12, 0xfcb438)
+    }
+    box(DAM.east, 42, DAM.north, 2100, 88, 65, 0x949797)
+    for (let x = -700; x <= 700; x += 100) box(DAM.east + x, 52, DAM.north, 24, 105, 88, 0x70767a)
+    box(RIG.east, 67, RIG.north, 132, 12, 113, 0xcd582d)
+    box(RIG.east, 123, RIG.north, 21, 110, 21, 0xffcf69)
+    box(RIG.east + 32, 84, RIG.north, 34, 25, 65, 0xe9eeee)
+    batch.count = i
+    batch.castShadow = batch.receiveShadow = true
+    this.lots.push(batch)
+    this.group.add(batch)
   }
 
   private build(field: Field): void {

@@ -1,3 +1,4 @@
+import { plan } from './Excursion'
 import { DEFAULT_APPROACH_AOA_DEG, type AircraftSpec, type AircraftState } from '../types/aircraft'
 import { computeAeroCoeffs } from '../physics/AeroCoefficients'
 import { computeFlapAero } from '../physics/FlapModel'
@@ -37,7 +38,8 @@ export function approachLines(s: Flight, reference: number, clearance: number, f
   const error = height - Math.max(0, a.distance + 300) * Math.tan(Math.PI / 60)
   const path = Math.abs(error) < 4 ? 'ON PATH' : Math.round(Math.abs(error)) + (error > 0 ? ' M HIGH' : ' M LOW')
   const center = Math.abs(a.offset) < 3 ? 'CENTER' : Math.round(Math.abs(a.offset)) + (a.offset > 0 ? ' M RIGHT' : ' M LEFT')
-  const lines = [path + '   ' + center, 'REF ' + reference + ' KT   VS ' + (-a.sink).toFixed(1) + ' M/S']
+  const speed = plan.units === 'Metric' ? Math.round(reference * 1.852) + ' KM/H' : reference + ' KT'
+  const lines = [path + '   ' + center, 'REF ' + speed + '   VS ' + (-a.sink).toFixed(1) + ' M/S']
   if (a.sink > 0.4) {
     const seconds = height / a.sink
     const td = Math.round(Math.abs(vn) * seconds - a.distance)

@@ -150,6 +150,7 @@ export class AudioManager {
   private soundsLoadFinished = false
 
   // ── Own-ship engine, afterburner, airflow ───────────────────────────────
+  private inside = true
   private aircraftAudio: AircraftAudio
   private explosionVoices = 0
   private launchPanSide = 1
@@ -415,7 +416,8 @@ export class AudioManager {
   update(
     player: import('../entities/PlayerAircraft').PlayerAircraft,
     controls?: ControlInputs,
-    enemies: import('../entities/Aircraft').Aircraft[] = []
+    enemies: import('../entities/Aircraft').Aircraft[] = [],
+    traffic = enemies,
   ): void {
     this.resume()
     const st = player.state
@@ -424,11 +426,12 @@ export class AudioManager {
     this.aircraftAudio.update({
       spec: player.spec,
       thrustN: player.getEngineThrustN(),
-      engineRunning: !player.damage.engineFailed && st.fuelKg > 0 && !pilotOut,
+      engineRunning: player.enginesStarted !== false && !player.damage.engineFailed && st.fuelKg > 0 && !pilotOut,
       iasKts: pilotOut ? 0 : st.iasKts,
       alphaDeg: pilotOut ? 0 : st.alphaDeg,
       dragDevicesOut: !pilotOut && ((st.gearDown && !st.onGround) || st.speedBrake),
     })
+    if (st.positionNED) this.aircraftAudio.effects.update(st, traffic, this.inside, player.gust)
     if (!pilotOut) this.updateSystemCallouts(player)
 
     // Gun
@@ -677,6 +680,7 @@ export class AudioManager {
 
   /** Muffle the engine behind the canopy in cockpit view; open it up outside. */
   setCockpitView(cockpit: boolean): void {
+    this.inside = cockpit
     this.aircraftAudio.setCockpitView(cockpit)
   }
 

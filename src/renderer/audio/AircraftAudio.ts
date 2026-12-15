@@ -1,3 +1,4 @@
+import { FlightSounds } from './FlightSounds'
 import { separatedFlow } from '../physics/TurbulenceNoise'
 import type { AircraftSpec } from '../types/aircraft'
 
@@ -122,6 +123,8 @@ export class AircraftAudio {
   private profileId = ''
   private cockpitView = true
   private abWasLit = false
+  readonly effects: FlightSounds
+  private lastRpm = 0
   private disposed = false
 
   constructor(ctx: AudioContext, out: AudioNode) {
@@ -133,6 +136,7 @@ export class AircraftAudio {
     this.viewLP.frequency.value = COCKPIT_ENGINE_LP_HZ
     this.viewLP.Q.value = 0.5
     this.viewLP.connect(out)
+    this.effects = new FlightSounds(ctx, this.noise, out, this.viewLP)
 
     this.engineBus = ctx.createGain()
     this.engineBus.gain.value = 1
@@ -227,6 +231,8 @@ export class AircraftAudio {
     const now = this.ctx.currentTime
     const { rpm: rawRpm, ab: rawAb } = engineSpool(f.spec, f.thrustN)
     const rpm = f.engineRunning ? rawRpm : 0
+    const spool = rpm > this.lastRpm ? 0.19 : 0.34
+    this.lastRpm = rpm
     const ab  = f.engineRunning ? rawAb : 0
 
     // Engine bus carries run/stop and the view level; flameout winds it down slowly.
@@ -238,24 +244,24 @@ export class AircraftAudio {
     const coreGain = 0.16 + rpm * 0.34
     const layerGain = this.coreLayers.length > 1 ? coreGain * 0.62 : coreGain
     for (const l of this.coreLayers) {
-      l.src.playbackRate.setTargetAtTime(rate * l.detune, now, 0.12)
-      l.gain.gain.setTargetAtTime(layerGain, now, 0.12)
+      l.src.playbackRate.setTargetAtTime(rate * l.detune, now, spool)
+      l.gain.gain.setTargetAtTime(layerGain, now, spool)
     }
     if (this.synthGain && this.coreLayers.length === 0) {
       const base = 70 * p.pitch * (1 + rpm * 2.4)
-      this.synthOscs.forEach((o, i) => o.frequency.setTargetAtTime(base * (i === 0 ? 1 : 1.013), now, 0.12))
-      this.synthLP?.frequency.setTargetAtTime(500 + rpm * 500 + ab * 900, now, 0.12)
-      this.synthGain.gain.setTargetAtTime(0.02 + rpm * 0.06, now, 0.12)
+      this.synthOscs.forEach((o, i) => o.frequency.setTargetAtTime(base * (i === 0 ? 1 : 1.013), now, spool))
+      this.synthLP?.frequency.setTargetAtTime(500 + rpm * 500 + ab * 900, now, spool)
+      this.synthGain.gain.setTargetAtTime(0.02 + rpm * 0.06, now, spool)
     }
 
     // Turbine whine. The recording is an idle whine; the profile's whineHz
     // (relative to the F-16 baseline) shifts it per type, RPM raises it.
     if (this.whineSrc) {
-      this.whineSrc.playbackRate.setTargetAtTime((p.whineHz / 2600) * (0.85 + 0.45 * rpm), now, 0.12)
-      this.whineGain.gain.setTargetAtTime(p.whineGain * 9 * (0.35 + 0.65 * rpm), now, 0.12)
+      this.whineSrc.playbackRate.setTargetAtTime((p.whineHz / 2600) * (0.85 + 0.45 * rpm), now, spool)
+      this.whineGain.gain.setTargetAtTime(p.whineGain * 9 * (0.35 + 0.65 * rpm), now, spool)
     } else {
-      this.whineOsc.frequency.setTargetAtTime(p.whineHz * (0.45 + 0.55 * rpm), now, 0.12)
-      this.whineGain.gain.setTargetAtTime(p.whineGain * (0.25 + 0.75 * rpm) * 0.5, now, 0.12)
+      this.whineOsc.frequency.setTargetAtTime(p.whineHz * (0.45 + 0.55 * rpm), now, spool)
+      this.whineGain.gain.setTargetAtTime(p.whineGain * (0.25 + 0.75 * rpm) * 0.5, now, spool)
     }
 
     // Afterburner roar + light-off whump
@@ -271,9 +277,10 @@ export class AircraftAudio {
     // Airflow: grows with dynamic pressure, more with gear / boards out.
     const v = clamp01(f.iasKts / 700)
     const drag = f.dragDevicesOut ? 1.35 : 1
-    const windLevel = this.cockpitView ? 0.22 : 0.15
+    const incidence = clamp01(Math.abs(f.alphaDeg) / f.spec.maxAoADeg)
+    const windLevel = (this.cockpitView ? 0.135 : 0.23) * (1 + 0.65 * incidence)
     this.windGain.gain.setTargetAtTime(windLevel * v * v * drag, now, 0.15)
-    this.windBP.frequency.setTargetAtTime(350 + f.iasKts * 1.6, now, 0.15)
+    this.windBP.frequency.setTargetAtTime(350 + f.iasKts * 1.6 + incidence * 450, now, 0.15)
 
     // Buffet past ~55 % of the alpha limit, scaled by airspeed so a slow stall is gentle.
     const maxA = Math.max(1, f.spec.maxAoADeg)
@@ -284,6 +291,7 @@ export class AircraftAudio {
   dispose(): void {
     if (this.disposed) return
     this.disposed = true
+    this.effects.dispose()
     const stop = (n: { stop: () => void } | null | undefined) => { try { n?.stop() } catch { /* */ } }
     for (const o of this.synthOscs) stop(o)
     for (const l of this.coreLayers) stop(l.src)

@@ -1,3 +1,4 @@
+import { plan } from '../mission/Excursion'
 import type { FlightResult, MissionOutcome } from '../types/mission'
 import { formatTime, loadLogbook, summariseCareer, type BestResult } from '../persistence'
 import { landingReview } from '../mission/Practice'
@@ -84,6 +85,7 @@ export class DebriefScreen {
       `Ground kills:  ${stats.groundKills}`,
       `Aircraft:      ${stats.aircraftName}`,
     ]
+    if (stats.distanceM !== undefined) summaryLines.push('Distance       ' + (stats.distanceM / 1000).toFixed(1) + ' km')
     if (stats.objectivesTotal > 0) {
       summaryLines.push(`Objectives:    ${stats.objectivesCompleted}/${stats.objectivesTotal}`)
     }
@@ -103,6 +105,7 @@ export class DebriefScreen {
       this.el.appendChild(this.panel(stats.objectiveLabels.join('\n'), { small: true, color: '#88bb88' }))
     }
 
+    const metric = plan.units === 'Metric'
     const s = stats.stats
     if (s) {
       const pk = s.missilesFired > 0 ? `${Math.round(s.missilePk * 100)}%` : '—'
@@ -118,14 +121,15 @@ export class DebriefScreen {
       this.el.appendChild(this.section('FLIGHT ENVELOPE', [
         `Max G:     ${s.maxG.toFixed(1)}`,
         `Max Mach:  ${s.maxMach.toFixed(2)}`,
-        `Top speed: ${Math.round(s.topSpeedKts)} kts IAS`,
-        `Min AGL:   ${Math.round(mToFt(s.minAglM))} ft`,
+        metric ? `Top speed: ${Math.round(s.topSpeedKts * 1.852)} km/h IAS` : `Top speed: ${Math.round(s.topSpeedKts)} kts IAS`,
+        metric ? `Min AGL:   ${Math.round(s.minAglM)} m` : `Min AGL:   ${Math.round(mToFt(s.minAglM))} ft`,
       ].join('\n')))
     }
 
     if (stats.landing) {
       this.el.appendChild(this.section('LANDING', [
-        `Touchdown sink ${Math.round(mToFt(stats.landing.sinkMS) * 60)} ft/min`,
+        metric ? `Touchdown sink ${stats.landing.sinkMS.toFixed(1)} m/s` :
+          `Touchdown sink ${Math.round(mToFt(stats.landing.sinkMS) * 60)} ft/min`,
         `Gear           ${stats.landing.gearIntact ? 'intact' : 'COLLAPSED'}`,
         `Grade          ${landingGrade(stats.landing.sinkMS)}`,
         landingReview(stats.landing),
@@ -140,7 +144,7 @@ export class DebriefScreen {
         `Kills:   ${career.kills} air / ${career.groundKills} ground   deaths ${career.deaths}   K/D ${kd}`,
         `Flight hours: ${career.flightHours.toFixed(1)}`,
         career.bestLandingSinkMS !== null
-          ? `Best landing: ${Math.round(mToFt(career.bestLandingSinkMS) * 60)} ft/min`
+          ? metric ? `Best landing: ${career.bestLandingSinkMS.toFixed(1)} m/s` : `Best landing: ${Math.round(mToFt(career.bestLandingSinkMS) * 60)} ft/min`
           : `Best landing: —`,
       ].join('\n'), '#88bb88'))
     }
@@ -167,6 +171,12 @@ export class DebriefScreen {
     }
     if (options?.onRetry) extra('RETRY SAME SETUP', options.onRetry)
     if (options?.onChangeAircraft) extra('CHANGE AIRCRAFT', options.onChangeAircraft)
+    if (stats.landingClip && stats.landingClip.length > 1) {
+      extra('REPLAY LANDING', () => viewReplay(stats.landingClip!))
+    }
+    if (stats.recording && stats.recording.length > 1) {
+      extra('FULL FLIGHT', () => viewReplay(stats.recording!))
+    }
     const frames = stats.replay
     if (frames && frames.length > 1) extra('REPLAY LAST 20 S', () => viewReplay(frames))
 
