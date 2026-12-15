@@ -1,3 +1,7 @@
+import { plan } from '../mission/Excursion'
+import { preferences } from '../input/PilotPreferences'
+import { PilotBody } from './PilotBody'
+import { Canopy } from './Canopy'
 import * as THREE from 'three'
 import type { PlayerAircraft } from '../entities/PlayerAircraft'
 import type { EntityManager } from '../entities/EntityManager'
@@ -40,6 +44,8 @@ const DETAILED_COCKPIT_FACTORIES: Record<string, () => AnimatedCockpit> = {
  * when the external aircraft mesh is hidden in first-person view.
  */
 export class CockpitController {
+  private readonly pilot?: PilotBody
+  private readonly canopy: Canopy
   private cockpitGroup: THREE.Group
   /** Set when a bespoke animated interior is used (stick + throttle driven each frame). */
   private detailedCockpit: AnimatedCockpit | null = null
@@ -72,6 +78,9 @@ export class CockpitController {
     }
     this.cockpitGroup.name = 'cockpit_controller'
 
+    const root = this.cockpitGroup.getObjectByName('cockpit_root')
+    if (root) this.pilot = new PilotBody(root)
+    this.canopy = new Canopy(this.cockpitGroup)
     this.glassHUD = new GlassHUD()
     this.cockpitGroup.add(this.glassHUD.mesh)
 
@@ -119,8 +128,10 @@ export class CockpitController {
     this.floodRig.name = 'cockpit_flood_lights'
   }
 
+  setCinematic(hidden: boolean): void { this.glassHUD.mesh.visible = !hidden }
+
   private setFloodLit(lit: boolean): void {
-    for (const { light, intensity } of this.floodLights) light.intensity = lit ? intensity : 0
+    for (const { light, intensity } of this.floodLights) light.intensity = lit ? intensity * plan.lighting / 100 : 0
   }
 
   /** Hand the targeting-pod camera frame to both MFDs' FLIR pages. */
@@ -153,6 +164,9 @@ export class CockpitController {
     entityManager: EntityManager,
     dataLink: DataLinkContact[] = [],
     cockpitViewActive = true,
+    seconds = 0,
+    sun?: THREE.Vector3,
+    intensity = 0,
   ): void {
     this.cockpitGroup.visible = this.visible && cockpitViewActive
     this.setFloodLit(this.cockpitGroup.visible)
@@ -171,6 +185,9 @@ export class CockpitController {
       this.detailedCockpit.setControls(axes.pitch, axes.roll, state.throttle, axes.yaw)
     }
 
+    const time = preferences.reducedMotion ? 0 : seconds
+    this.pilot?.update(time, preferences.pilotBody)
+    if (sun) this.canopy.update(preferences.canopy, sun, intensity, time, state.altitudeM, state.iasKts)
     this.glassHUD.update(player, entityManager)
 
     const gunRounds = player.gun.getRoundsRemaining()
@@ -196,6 +213,8 @@ export class CockpitController {
   }
 
   dispose(): void {
+    this.pilot?.dispose()
+    this.canopy.dispose()
     this.glassHUD.dispose()
     this.mfdLeft?.dispose()
     this.mfdRight?.dispose()

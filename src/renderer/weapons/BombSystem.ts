@@ -2,7 +2,8 @@ import * as THREE from 'three'
 import type { Vec3 } from '../types/common'
 import type { GroundTarget } from '../entities/GroundTarget'
 import { computeAtmosphere } from '../physics/Atmosphere'
-import { ExplosionManager } from '../scene/ExplosionEffect'
+import { getTerrainHeightAtNED } from '../scene/TerrainHeight'
+import { ExplosionManager, impactSurface } from '../scene/ExplosionEffect'
 import { nedToThree, v3add, v3scale, v3norm, v3len, quatRotateVec } from '../utils/MathUtils'
 
 export interface BombSpec {
@@ -164,8 +165,8 @@ export class BombSystem {
           break
         }
       }
-      if (!detonated && b.positionNED[2] >= -0.5) {
-        // Ground impact at sea level
+      const height = getTerrainHeightAtNED(b.positionNED)
+      if (!detonated && -b.positionNED[2] <= height) {
         // Apply splash damage to nearby ground targets too
         for (const gt of groundTargets) {
           if (gt.state.destroyed) continue
@@ -180,7 +181,9 @@ export class BombSystem {
         detonated = true
       }
       if (detonated) {
-        this.explosions.spawn(nedToThree(b.positionNED))
+        const pos = nedToThree(b.positionNED)
+        pos.y = Math.max(pos.y, height)
+        this.explosions.spawn(pos, 'bomb', impactSurface(b.positionNED[0], b.positionNED[1]))
         this.scene.remove(b.mesh)
         b.active = false
         this.bombs.splice(i, 1)

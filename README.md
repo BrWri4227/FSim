@@ -4,6 +4,8 @@ Combat flight simulator pitting US and Russian fighters against each other. Fly 
 
 **Version:** 0.2.0
 
+Track planned improvements in the [flight experience checklist](docs/flight-experience-checklist.md).
+
 ## Features
 
 - **Aircraft roster** — F-22, F-35A, F-16C, F-15C, FA-18C, FA-18E, MiG-29, Su-57, Su-27, Su-35

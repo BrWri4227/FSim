@@ -16,7 +16,7 @@ export interface WeatherConfig {
   upperWindMS: number
   /** Turbulence intensity. */
   turbulence: TurbulenceLevel
-  /** Visual-only for now (used by cloud / post-FX in later stages). */
+  /** Cloud density affects visibility, thermals and turbulence. */
   cloudCover: CloudCover
   /** Visibility in meters (used by fog / post-FX in later stages). */
   visibilityM: number
@@ -41,6 +41,13 @@ export function getWeather(): WeatherConfig {
 
 export function setWeather(patch: Partial<WeatherConfig>): void {
   _config = { ..._config, ...patch }
+}
+
+export const PRECIP_MAX_ALT_M = 1900
+
+export function isRaining(altitudeM: number): boolean {
+  const t = getWeather().turbulence
+  return altitudeM < PRECIP_MAX_ALT_M && (t === 'MODERATE' || t === 'SEVERE')
 }
 
 export function resetWeather(): void {

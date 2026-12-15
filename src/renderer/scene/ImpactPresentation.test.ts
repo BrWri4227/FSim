@@ -1,0 +1,41 @@
+import * as THREE from 'three'
+import { describe, expect, it } from 'vitest'
+import { ExplosionManager, impactSurface, stepExplosionPool } from './ExplosionEffect'
+import { createPlaceholderAircraftMesh } from './PlaceholderMeshes'
+import { AIRCRAFT_ROSTER } from '../data/aircraft/catalog'
+
+describe('impact presentation', () => {
+  it('recognizes the reservoir, Home runway, and surrounding ground', () => {
+    expect(impactSurface(14000, 17500)).toBe('water')
+    expect(impactSurface(0, 0)).toBe('pavement')
+    expect(impactSurface(0, -1000)).toBe('soil')
+  })
+
+  it('expires sparks before missile fragments and bomb plumes', () => {
+    const scene = new THREE.Scene()
+    const manager = new ExplosionManager(scene)
+    for (const family of ['cannon', 'missile', 'bomb'] as const) {
+      manager.spawn(new THREE.Vector3(), family, 'water')
+    }
+    const visible = () => scene.children.filter(p => p.visible).length
+    expect(visible()).toBe(3)
+    stepExplosionPool(scene, 0.4)
+    expect(visible()).toBe(2)
+    stepExplosionPool(scene, 1)
+    expect(visible()).toBe(1)
+    stepExplosionPool(scene, 1)
+    expect(visible()).toBe(0)
+  })
+
+  it.each(AIRCRAFT_ROSTER)('provides a muzzle on the $id exterior', spec => {
+    const mesh = createPlaceholderAircraftMesh(spec.id, spec.nation)
+    const anchor = mesh.getObjectByName('cannon-muzzle')!
+    const position = anchor.getWorldPosition(new THREE.Vector3())
+    expect(position.z).toBeLessThan(0)
+    if (spec.id === 'f35a') expect(position.x).toBeLessThan(0)
+    if (spec.id.startsWith('fa18')) {
+      const port = new THREE.Box3().setFromObject(mesh.getObjectByName('GunPort')!)
+      expect(position.z).toBeCloseTo(port.min.z)
+    }
+  })
+})

@@ -150,6 +150,7 @@ export class AudioManager {
   private soundsLoadFinished = false
 
   // ── Own-ship engine, afterburner, airflow ───────────────────────────────
+  private inside = true
   private aircraftAudio: AircraftAudio
   private explosionVoices = 0
   private launchPanSide = 1
@@ -415,7 +416,8 @@ export class AudioManager {
   update(
     player: import('../entities/PlayerAircraft').PlayerAircraft,
     controls?: ControlInputs,
-    enemies: import('../entities/Aircraft').Aircraft[] = []
+    enemies: import('../entities/Aircraft').Aircraft[] = [],
+    traffic = enemies,
   ): void {
     this.resume()
     const st = player.state
@@ -424,11 +426,12 @@ export class AudioManager {
     this.aircraftAudio.update({
       spec: player.spec,
       thrustN: player.getEngineThrustN(),
-      engineRunning: !player.damage.engineFailed && st.fuelKg > 0 && !pilotOut,
+      engineRunning: player.enginesStarted !== false && !player.damage.engineFailed && st.fuelKg > 0 && !pilotOut,
       iasKts: pilotOut ? 0 : st.iasKts,
       alphaDeg: pilotOut ? 0 : st.alphaDeg,
       dragDevicesOut: !pilotOut && ((st.gearDown && !st.onGround) || st.speedBrake),
     })
+    if (st.positionNED) this.aircraftAudio.effects.update(st, traffic, this.inside, player.gust)
     if (!pilotOut) this.updateSystemCallouts(player)
 
     // Gun
@@ -677,6 +680,7 @@ export class AudioManager {
 
   /** Muffle the engine behind the canopy in cockpit view; open it up outside. */
   setCockpitView(cockpit: boolean): void {
+    this.inside = cockpit
     this.aircraftAudio.setCockpitView(cockpit)
   }
 
@@ -778,10 +782,10 @@ export class AudioManager {
       this.gunSrcGain = g
       // Rotor spin-up: pitch + level rise as the barrels reach firing speed.
       const now    = this.ctx.currentTime
-      const spinUp = caliber === '20mm' ? 0.18 : 0.26
-      src.playbackRate.setValueAtTime(caliber === '20mm' ? 0.82 : 0.74, now)
+      const spinUp = caliber === '20mm' ? 0.09 : 0.035
+      src.playbackRate.setValueAtTime(caliber === '20mm' ? 0.87 : 0.97, now)
       src.playbackRate.linearRampToValueAtTime(1, now + spinUp)
-      g.gain.setValueAtTime(0.0001, now)
+      g.gain.setValueAtTime(targetGain * 0.22, now)
       g.gain.exponentialRampToValueAtTime(targetGain, now + spinUp)
       return
     }
@@ -817,7 +821,8 @@ export class AudioManager {
     shelf.gain.value = caliber === '20mm' ? 8 : 0
 
     const gainNode = ctx.createGain()
-    gainNode.gain.value = gain
+    gainNode.gain.setValueAtTime(0.001, ctx.currentTime)
+    gainNode.gain.exponentialRampToValueAtTime(gain, ctx.currentTime + 0.025)
 
     osc.connect(bp)
     bp.connect(shelf)
@@ -841,6 +846,7 @@ export class AudioManager {
       // Fade the firing loop out fast, then let the spin-down tail (coasting
       // rotor whine + trailing dwell rounds) carry the release.
       const src = this.gunSrc, g = this.gunSrcGain
+      g?.gain.cancelScheduledValues(now)
       g?.gain.setTargetAtTime(0.0001, now, 0.03)
       setTimeout(() => { try { src.stop() } catch { /* */ } }, 160)
       this.gunSrc = null; this.gunSrcGain = null
@@ -1080,6 +1086,10 @@ export class AudioManager {
   }
 
   // ── Private helpers ───────────────────────────────────────────────────────
+
+  playThrottleClick(): void {
+    this.playTone(420, 0.06, 0.035)
+  }
 
   private playTone(freq: number, gain: number, duration: number): void {
     const osc = this.ctx.createOscillator()

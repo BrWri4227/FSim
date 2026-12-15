@@ -1,7 +1,9 @@
+import { plan } from '../../mission/Excursion'
 import { msToKts } from '../../utils/Units'
 
 export function drawAirspeed(ctx: CanvasRenderingContext2D, x: number, cy: number, iasMs: number): void {
-  const kts = Math.round(msToKts(iasMs))
+  const kts = Math.round(plan.units === 'Metric' ? iasMs * 3.6 : msToKts(iasMs))
+  if (plan.units === 'Metric') ctx.fillText('km/h', x, cy - 65)
   const h = 120, tickH = 8
 
   ctx.strokeRect(x, cy - h / 2, 44, h)

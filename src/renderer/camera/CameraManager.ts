@@ -1,3 +1,7 @@
+import { getTerrainHeightAtNED } from '../scene/TerrainHeight'
+import { preferences } from '../input/PilotPreferences'
+import { speedFovOffset } from './ChaseFrame'
+import type { HeadOffset } from './FlightFeedback'
 import * as THREE from 'three'
 import { CockpitCamera } from './CockpitCamera'
 import { ExternalCamera } from './ExternalCamera'
@@ -10,6 +14,11 @@ export type CameraMode = 'COCKPIT' | 'EXTERNAL'
 import { COCKPIT_VIEW_LAYER, PLAYER_EXTERNAL_LAYER } from './CameraLayers'
 
 export class CameraManager {
+  profile = { height: 0, forward: 0, zoom: 100 }
+  private pass: THREE.Vector3 | null = null
+  private passSeconds = 0
+  private transition = 0
+  private fovOffset = 0
   private mode: CameraMode = 'COCKPIT'
   private cockpit: CockpitCamera
   private external: ExternalCamera
@@ -73,13 +82,27 @@ export class CameraManager {
   }
 
   /** Swap cockpit / external view. Shared by the Tab key and the controller. */
+  flyby(): void {
+    if (this.override) return
+    if (this.mode === 'COCKPIT') this.toggleMode()
+    this.pass = null
+    this.passSeconds = 7
+  }
+
   toggleMode(): void {
+    this.passSeconds = 0
+    this.transition = preferences.reducedMotion ? 0 : 0.34
+    if (this.transition && typeof document !== 'undefined') {
+      for (const id of ['three-canvas', 'hud-canvas']) {
+        document.getElementById(id)?.animate?.([{ opacity: 0.15 }, { opacity: 1 }], { duration: 270, easing: 'ease-out' })
+      }
+    }
     this.mode = this.mode === 'COCKPIT' ? 'EXTERNAL' : 'COCKPIT'
     this.applyLayerMask()
     this.applyActiveCamera()
   }
 
-  update(player: PlayerAircraft, dt = 0.016): void {
+  update(player: PlayerAircraft, dt = 0.016, head?: HeadOffset): void {
     if (this.override) {
       player.setCockpitViewActive(false)
       this.ejection.update(this.camera, this.override.focus, dt)
@@ -87,9 +110,41 @@ export class CameraManager {
     }
     player.setCockpitViewActive(this.mode === 'COCKPIT')
     if (this.mode === 'COCKPIT') {
-      this.cockpit.update(this.camera, player, dt)
+      this.cockpit.update(this.camera, player, dt, {
+        x: head?.x ?? 0, roll: head?.roll ?? 0,
+        y: (head?.y ?? 0) + this.profile.height / 100,
+        z: (head?.z ?? 0) - this.profile.forward / 100,
+      })
     } else {
       this.external.update(this.camera, player, dt)
+    }
+    if (this.passSeconds > 0) {
+      const pos = nedToThree(player.state.positionNED)
+      if (!this.pass) {
+        const v = nedToThree(player.state.velocityNED)
+        const side = v.clone().cross(new THREE.Vector3(0, 1, 0)).normalize()
+        this.pass = pos.clone().addScaledVector(v, 3.5).addScaledVector(side, 95)
+        if (side.lengthSq() === 0) this.pass.x += 95
+        this.pass.y = Math.max(this.pass.y + 12, 8 + getTerrainHeightAtNED([-this.pass.z, this.pass.x, 0]))
+      }
+      this.camera.position.copy(this.pass)
+      this.camera.up.set(0, 1, 0)
+      this.camera.lookAt(pos)
+      this.camera.fov = THREE.MathUtils.clamp(4600 / this.pass.distanceTo(pos), 6, 58)
+      this.camera.updateProjectionMatrix()
+      this.passSeconds -= dt
+      return
+    }
+    if (this.transition > 0) {
+      this.transition = Math.max(0, this.transition - dt)
+      this.camera.fov += 6 * (this.transition / 0.34) ** 2
+    }
+    this.camera.fov = THREE.MathUtils.clamp(this.camera.fov * 100 / this.profile.zoom, 24, 105)
+    this.camera.updateProjectionMatrix()
+    if (preferences.speedFov && !preferences.reducedMotion) {
+      this.fovOffset = speedFovOffset(player.state.iasKts, this.fovOffset, dt)
+      this.camera.fov += this.fovOffset
+      this.camera.updateProjectionMatrix()
     }
   }
 

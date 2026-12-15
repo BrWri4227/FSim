@@ -1,3 +1,4 @@
+import { plan } from '../../mission/Excursion'
 import { mToFt } from '../../utils/Units'
 
 /** Radio (radar) altimeters on fighters stop tracking a few thousand feet up. */
@@ -24,7 +25,9 @@ export function drawAltimeter(
   const aglFt = mToFt(aglM) - RADALT_GEAR_OFFSET_FT
   const radarFt = Math.max(0, Math.round(aglFt))
   const onRadar = aglFt <= RADALT_CEILING_FT && aglM > -3
-  const ft = onRadar ? radarFt : baroFt
+  const metric = plan.units === 'Metric'
+  const ft = Math.round((onRadar ? radarFt : baroFt) * (metric ? 0.3048 : 1))
+  if (metric) ctx.fillText('m', x, cy - 65)
 
   const h = 120, tickH = 8
   // Tighter scale on radar altitude so low-level 100-ft steps are readable.

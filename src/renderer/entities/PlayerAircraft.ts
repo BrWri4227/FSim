@@ -1,3 +1,5 @@
+import { preferences } from '../input/PilotPreferences'
+import { clamp } from '../utils/MathUtils'
 import * as THREE from 'three'
 import { Aircraft } from './Aircraft'
 import { PLAYER_EXTERNAL_LAYER } from '../camera/CameraLayers'
@@ -112,7 +114,7 @@ export class PlayerAircraft extends Aircraft {
     // The exterior has its own layer; in first person it is drawn with the cockpit tub cut out.
     this.setExternalMeshLayer(PLAYER_EXTERNAL_LAYER)
 
-    this.gun = new GunSystem(spec.gunSpec, scene)
+    this.gun = new GunSystem(spec.gunSpec, scene, this.mesh)
     this.missiles = new MissileSystem(scene)
     this.bombs = new BombSystem(scene)
     const radarSys = new Radar(spec)
@@ -194,6 +196,10 @@ export class PlayerAircraft extends Aircraft {
     const maxThrottle = Math.max(0, this.spec.engine.afterburnerThrottleMin - 0.01)
     const cmd = ap.update(this.state, controls, { maxThrottle }, dt)
     this.autopilotPitchRateCmd = cmd.pitchRateCmd ?? 0
+    if (preferences.rollArrest && !ap.engaged && controls.roll === 0 &&
+        !this.state.onGround && !this.state.ejected && this.state.iasKts > 70) {
+      controls = { ...controls, roll: clamp(-0.45 * this.state.angularRateBody[0], -0.45, 0.45) }
+    }
     if (cmd.roll === null && cmd.pitchRateCmd === null && cmd.throttle === null) return controls
     return {
       ...controls,

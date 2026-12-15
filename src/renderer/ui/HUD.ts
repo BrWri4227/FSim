@@ -1,3 +1,4 @@
+import { plan } from '../mission/Excursion'
 import { preferences } from '../input/PilotPreferences'
 import * as THREE from 'three'
 import type { PlayerAircraft } from '../entities/PlayerAircraft'
@@ -65,7 +66,7 @@ import { HelmetDisplay } from './HelmetDisplay'
  *   HUD_BLUE   friendly / own missile in mid-course
  *   HUD_PITBULL own ARH missile gone active
  */
-const HUD_GREEN = '#00ff44'
+let HUD_GREEN = '#00ff44'
 const HUD_AMBER = '#ffb000'
 const HUD_RED = '#ff2020'
 const HUD_BLUE = '#66ccff'
@@ -173,6 +174,8 @@ export class HUD {
 
   constructor(canvas: HTMLCanvasElement, player: PlayerAircraft, entityManager: EntityManager) {
     this.canvas = canvas
+    HUD_GREEN = plan.tint === 'Cyan' ? '#5ffaff' : plan.tint === 'Amber' ? '#ffc052' : '#00ff44'
+    canvas.style.filter = 'brightness(' + plan.brightness + '%)'
     this.ctx = canvas.getContext('2d')!
     this.player = player
     this.entityManager = entityManager
@@ -2156,7 +2159,11 @@ export class HUD {
     this.forceRedraw = true
   }
 
+  setCinematic(hidden: boolean): void { this.canvas.style.visibility = hidden ? 'hidden' : '' }
+
   dispose(): void {
+    this.canvas.style.visibility = ''
+    this.canvas.style.filter = ''
     window.removeEventListener('keydown', this.onScoreboardKey)
     window.removeEventListener('keyup', this.onScoreboardKey)
   }

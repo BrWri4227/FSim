@@ -12,7 +12,7 @@ import { checkProximityFuse, computeLethality, hitZoneFromMissileApproach } from
 import { v3add, v3scale, v3norm, v3sub, v3dist, nedToThree, v3len, v3dot, quatRotateVec } from '../utils/MathUtils'
 import type { MissileSpec } from '../types/weapons'
 import { MISSILE_SPECS, LAUNCHER_DATALINK_MISSILES } from '../data/weapons/catalog'
-import { ExplosionManager } from '../scene/ExplosionEffect'
+import { ExplosionManager, impactSurface } from '../scene/ExplosionEffect'
 import { ThrusterEffect } from '../scene/ThrusterEffect'
 import { getTrailFields, layDetonationCloud, layMissileSmoke, PathEmitter, trailObjects, type TrailFields } from '../scene/TrailSmoke'
 import { missileDragAccel, LAUNCH_IMPULSE_MS, MIN_CONTROL_SPEED_MS, INDUCED_DRAG_FRACTION } from './MissileKinematics'
@@ -531,7 +531,7 @@ export class MissileSystem {
                 }
               }
             }
-            this.explode(i, m)
+            this.explode(i, m, true)
             continue
           }
         }
@@ -642,9 +642,12 @@ export class MissileSystem {
     }
   }
 
-  private explode(i: number, m: MissileState): void {
+  private explode(i: number, m: MissileState, aircraftHit = false): void {
     const pos = nedToThree(m.positionNED)
-    this.explosions.spawn(pos)
+    const height = getTerrainHeightAtNED(m.positionNED)
+    const atSurface = pos.y <= height + 1
+    pos.y = Math.max(height, pos.y)
+    this.explosions.spawn(pos, 'missile', atSurface ? impactSurface(m.positionNED[0], m.positionNED[1]) : aircraftHit ? 'skin' : 'air')
     layDetonationCloud(this.trailFields, pos.x, pos.y, pos.z)
     this.scene.remove(this.meshes[i]!)
     this.thrusters[i]?.dispose()

@@ -1,3 +1,5 @@
+import { preferences } from '../input/PilotPreferences'
+import { getTerrainHeightAtNED } from '../scene/TerrainHeight'
 import * as THREE from 'three'
 import type { PlayerAircraft } from '../entities/PlayerAircraft'
 import { nedToThree, quatRotateVec } from '../utils/MathUtils'
@@ -5,10 +7,13 @@ import { ChaseFrame } from './ChaseFrame'
 import { clamp } from '../utils/MathUtils'
 
 export class ExternalCamera {
-  private distance = 30
+  private readonly wide = preferences.chase === 'Wide'
+  private readonly close = preferences.chase === 'Close'
+  private distance = this.close ? 20 : this.wide ? 52 : 30
+  private radius = this.distance
   // Orbit angles are relative to the aircraft: azimuth=0 is dead astern, π head-on.
   private azimuth = 0
-  private elevation = 0.3
+  private elevation = this.close ? 0.16 : this.wide ? 0.39 : 0.3
   private isDragging = false
   private lastMouse = { x: 0, y: 0 }
   private active = true
@@ -50,12 +55,15 @@ export class ExternalCamera {
   }
   private onMouseUp = (e: MouseEvent) => { if (e.button === 2) this.isDragging = false }
   private onWheel = (e: WheelEvent) => {
+    if (!this.active) return
     this.distance = clamp(this.distance + e.deltaY * 0.05, 8, 200)
   }
 
   update(camera: THREE.PerspectiveCamera, player: PlayerAircraft, dt = 0.016): void {
     const target = nedToThree(player.state.positionNED)
-    this.frame.update(nedToThree(quatRotateVec(player.state.attitudeQuat, [1, 0, 0])), dt)
+    const smooth = !preferences.reducedMotion
+    this.radius = smooth ? THREE.MathUtils.lerp(this.radius, this.distance, 1 - Math.exp(-9 * dt)) : this.distance
+    this.frame.update(nedToThree(quatRotateVec(player.state.attitudeQuat, [1, 0, 0])), dt, smooth ? (this.close ? 11 : this.wide ? 4 : 7) : 1000)
 
     // Padlock: sit on the far side of our own aircraft from the bandit, so both
     // are in frame with the bandit beyond the nose. This is the answer to "I
@@ -66,10 +74,10 @@ export class ExternalCamera {
         toBandit.normalize()
         camera.position
           .copy(target)
-          .addScaledVector(toBandit, -this.distance)
-          .addScaledVector(new THREE.Vector3(0, 1, 0), this.distance * 0.22)
+          .addScaledVector(toBandit, -this.radius)
+          .addScaledVector(new THREE.Vector3(0, 1, 0), this.radius * 0.22)
         camera.up.set(0, 1, 0)
-        camera.lookAt(target)
+        this.aim(camera, target)
         camera.near = 0.5
         camera.fov = 60
         camera.updateProjectionMatrix()
@@ -80,12 +88,18 @@ export class ExternalCamera {
     // Look-back swings the orbit round the nose without disturbing the pilot's
     // chosen azimuth, so releasing the key puts the view back where it was.
     const azimuth = this.lookBack ? this.azimuth + Math.PI : this.azimuth
-    camera.position.copy(target).add(this.frame.offset(azimuth, this.elevation, this.distance))
+    camera.position.copy(target).add(this.frame.offset(azimuth, this.elevation, this.radius))
     camera.up.copy(this.frame.up)
-    camera.lookAt(target)
+    this.aim(camera, target)
     camera.near = 0.5
     camera.fov = 60
     camera.updateProjectionMatrix()
+  }
+
+  private aim(camera: THREE.PerspectiveCamera, target: THREE.Vector3): void {
+    const p = camera.position
+    p.y = Math.max(p.y, getTerrainHeightAtNED([-p.z, p.x, 0]) + 1.8)
+    camera.lookAt(target)
   }
 
   dispose(): void {

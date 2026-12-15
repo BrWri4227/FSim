@@ -155,6 +155,9 @@ export interface FlightResult {
   /** Present when the sortie ended with the aircraft on the ground after a landing. */
   landing?: import('../mission/Practice').Touchdown
   goArounds?: number
+  distanceM?: number
+  recording?: import('../mission/Replay').ReplayFrame[]
+  landingClip?: import('../mission/Replay').ReplayFrame[]
   replay?: import('../mission/Replay').ReplayFrame[]
   /**
    * The sortie ended because the *match* did, and the pilot has already seen the

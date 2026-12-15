@@ -1,5 +1,6 @@
+import { CLOUD_BASE_M, CLOUD_TOP_M } from '../physics/TurbulenceNoise'
 import * as THREE from 'three'
-import { getWeather, type CloudCover } from '../physics/WeatherState'
+import { PRECIP_MAX_ALT_M, getWeather, type CloudCover } from '../physics/WeatherState'
 
 const CLOUD_LAYERS: Record<CloudCover, number> = {
   CLEAR: 0,
@@ -8,20 +9,11 @@ const CLOUD_LAYERS: Record<CloudCover, number> = {
   OVERCAST: 52,
 }
 
-/**
- * Cloud deck base / top, m. Kept below the 4-6 km band every mission spawns
- * in, so the fight happens above the weather with the deck underneath rather
- * than inside a field of opaque slabs.
- */
-const CLOUD_BASE_M = 1600
-const CLOUD_TOP_M = 3400
 
 /** Billboards fade out inside this range so flying through one is a soft wisp, not a wall. */
 const CLOUD_FADE_NEAR_M = 300
 const CLOUD_FADE_FAR_M = 1400
 
-/** Rain is drawn only below the deck: it fell around the camera at any altitude. */
-const PRECIP_MAX_ALT_M = CLOUD_BASE_M + 300
 
 /**
  * Cloud billboards and precipitation particles driven by WeatherState.

@@ -11,6 +11,7 @@ import * as THREE from 'three'
 import { PlayerAircraft } from '../entities/PlayerAircraft'
 import { F16C } from '../data/aircraft/f16c'
 import { SU35 } from '../data/aircraft/su35'
+import { preferences } from '../input/PilotPreferences'
 import { neutralControls } from '../input/neutralControls'
 import type { AircraftSpec, ControlInputs } from '../types/aircraft'
 
@@ -73,6 +74,23 @@ describe.each([F16C, SU35])('control laws — $id', (spec) => {
     const pitchSpan = Math.max(...end.map(x => x.pitch)) - Math.min(...end.map(x => x.pitch))
     expect(pitchSpan).toBeLessThan(1)
     expect(Math.abs(end[end.length - 1]!.q)).toBeLessThan(0.5)
+  })
+
+  it('optional roll arrest reduces bank travel after release', () => {
+    const schedule = (t: number) => ({ roll: t < 0.35 ? 1 : 0 })
+    const travel = () => {
+      const released = after(fly(spec, schedule, 1), 0.35)
+      return Math.max(...released.map(x => Math.abs(x.roll - released[0]!.roll)))
+    }
+    const original = preferences.rollArrest
+    try {
+      preferences.rollArrest = false
+      const baseline = travel()
+      preferences.rollArrest = true
+      expect(travel()).toBeLessThan(baseline)
+    } finally {
+      preferences.rollArrest = original
+    }
   })
 
   it('holds bank after a roll input is released', () => {

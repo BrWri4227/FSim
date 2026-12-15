@@ -1,3 +1,4 @@
+import { DEFAULT_APPROACH_AOA_DEG } from '../types/aircraft'
 import type {
   MissionPhase,
   ScenarioDescriptor,
@@ -45,7 +46,7 @@ export interface SpawnCounts {
 }
 
 /** Apply scenario player start position/velocity and sync the RK4 state vector. */
-export function applyPlayerSpawn(player: PlayerAircraft, scenario: ScenarioDescriptor): void {
+export function applyPlayerSpawn(player: PlayerAircraft, scenario: ScenarioDescriptor, approach = false): void {
   const spawn = scenario.playerSpawn
 
   if (spawn.inShelter) {
@@ -61,8 +62,9 @@ export function applyPlayerSpawn(player: PlayerAircraft, scenario: ScenarioDescr
 
   const pos = spawn.positionNED ?? player.state.positionNED
   const vel = spawn.velocityNED ?? player.state.velocityNED
-  const final = scenario.id === 'crosswind'
-  const q = final ? quatFromEulerZYX(0, 0.075, 0) : player.state.attitudeQuat
+  const final = approach || scenario.id === 'crosswind'
+  const pitch = approach ? ((player.spec.approachAoADeg ?? DEFAULT_APPROACH_AOA_DEG) - 5) * Math.PI / 180 : 0.075
+  const q = final ? quatFromEulerZYX(0, pitch, 0) : player.state.attitudeQuat
   if (final) {
     player.state.gearDown = true
     player.state.gearPosition = 1

@@ -1,3 +1,4 @@
+import { HOME, SATELLITES } from './Fields'
 import { erodedFbm, fbm, noise, ridgedMultifractal } from './TerrainNoise'
 
 /**
@@ -8,12 +9,12 @@ import { erodedFbm, fbm, noise, ridgedMultifractal } from './TerrainNoise'
  * Coordinates are NED metres: north, east (down is the caller's business).
  */
 
-export const RUNWAY_ELEV_M = 50
+export const RUNWAY_ELEV_M = HOME.elevation
 export const SHORE_ELEV_M = 8
 export const WATER_LEVEL_M = 3
 export const SNOWLINE_M = 2300
 export const TREELINE_M = 1900
-export const RUNWAY_HALF_LEN_M = 2500
+export const RUNWAY_HALF_LEN_M = HOME.half
 const HOME_BASIN_INNER_M = 6000
 const HOME_BASIN_OUTER_M = 20000
 /** Mountain belts are held back this far from the airfield so it sits in open country. */
@@ -108,11 +109,34 @@ function heightImpl(N: number, E: number, coarse: boolean): number {
     h = RUNWAY_ELEV_M + (h - RUNWAY_ELEV_M) * (1 - flat)
   }
 
+  // Reservoir. Carve a continuous basin down to the shared water mesh.
+  if (Math.abs(N - 14000) < 2500 && Math.abs(E - 17500) < 2000) {
+    const radius = Math.hypot((N - 14000) / 1900, (E - 17500) / 1250)
+    h = -32 + (h + 32) * smoothstep(0.72, 1.3, radius)
+  }
+  // Same plateau for physics, shadow samples and visible terrain. Cut a
+  // shallow corridor through high terrain on either end of the strip.
+  for (const field of SATELLITES) {
+    const e = Math.abs(E - field.east)
+    if (e > 3300) continue
+    const beyond = Math.abs(N - field.north) - field.half
+    if (beyond > 10000) continue
+    const edge = Math.hypot(e, Math.max(0, beyond))
+    const feather = 2500 + noise(N / 800, E / 850) * 600
+    const pad = 1 - smoothstep(910, feather, edge)
+    h += (field.elevation - h) * pad
+    const path = (1 - smoothstep(350, 2900, e)) * (1 - smoothstep(6500, 10000, beyond))
+    h -= path * Math.max(0, h - field.elevation - Math.max(0, beyond) * 0.012)
+  }
   return h
 }
 
 /** 0 on the runway apron, rising to 1 clear of it — keeps trees off the airfield. */
 export function airfieldClearance(northM: number, eastM: number): number {
+  for (const field of SATELLITES) {
+    const d = Math.max(Math.abs(northM - field.north) - field.half, Math.abs(eastM - field.east))
+    if (d < 1200) return smoothstep(550, 1200, d)
+  }
   const n = smoothstep(RUNWAY_HALF_LEN_M + 600, RUNWAY_HALF_LEN_M + 1600, Math.abs(northM))
   const e = smoothstep(700, 1500, Math.abs(eastM))
   return Math.max(n, e)

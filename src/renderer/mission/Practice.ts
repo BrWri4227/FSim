@@ -1,5 +1,5 @@
 import type { AircraftState } from '../types/aircraft'
-import { RUNWAY_ELEV_M, RUNWAY_HALF_LEN_M } from '../scene/TerrainHeight'
+import { HOME, nearestField } from '../scene/Fields'
 import { RWY_HALF_W } from '../scene/airbase/AirbaseLayout'
 import { WEATHER_PRESET_CONFIG } from '../physics/WeatherPresets'
 import type { WeatherConfig } from '../physics/WeatherState'
@@ -22,6 +22,7 @@ export function crosswind(seconds: number, peak: number): Partial<WeatherConfig>
 }
 
 export interface Touchdown {
+  runwayLengthM?: number
   offsetM: number
   thresholdM: number
   bounces: number
@@ -38,12 +39,13 @@ export class LandingRecord {
   private clearTime = 0
   sample(s: Pick<AircraftState, 'positionNED' | 'velocityNED' | 'onGround' | 'gearCollapsed' | 'lastTouchdownSinkMS'>, dt: number): void {
     const [north, east, down] = s.positionNED
-    const height = -down - RUNWAY_ELEV_M
-    const along = s.velocityNED[0] < 0 ? -north : north
-    const threshold = along + RUNWAY_HALF_LEN_M
+    const field = nearestField(north, east)
+    const height = -down - field.elevation
+    const threshold = (north - field.north) * (s.velocityNED[0] < 0 ? -1 : 1) + field.half
+    const lateral = east - field.east
     if (!s.onGround) {
       this.clearTime += dt
-      if (threshold > -1800 && threshold < 500 && Math.abs(east) < 150 && height < 90 && s.velocityNED[2] > 0) this.final = true
+      if (threshold > -1800 && threshold < 500 && Math.abs(lateral) < 150 && height < 90 && s.velocityNED[2] > 0) this.final = true
       if (this.final && height > 160 && s.velocityNED[2] < 0) {
         this.goArounds++
         this.final = false
@@ -52,7 +54,7 @@ export class LandingRecord {
       if (!this.grounded && s.lastTouchdownSinkMS !== null) {
         const bounce = this.last && this.clearTime < 5
         if (bounce && this.last) this.last.bounces++
-        else this.last = { offsetM: east, thresholdM: threshold, bounces: 0, goArounds: this.goArounds,
+        else this.last = { ...(field === HOME ? {} : { runwayLengthM: field.half * 2 }), offsetM: lateral, thresholdM: threshold, bounces: 0, goArounds: this.goArounds,
           sinkMS: s.lastTouchdownSinkMS, gearIntact: !s.gearCollapsed }
       }
       if (this.last && s.gearCollapsed) this.last.gearIntact = false
@@ -64,8 +66,8 @@ export class LandingRecord {
 }
 
 /** Measured from either threshold, including the painted edges. */
-function onRunway(thresholdM: number, eastM: number): boolean {
-  return Math.abs(eastM) <= RWY_HALF_W && thresholdM >= 0 && thresholdM <= RUNWAY_HALF_LEN_M * 2
+function onRunway(thresholdM: number, eastM: number, length = HOME.half * 2): boolean {
+  return Math.abs(eastM) <= RWY_HALF_W && thresholdM >= 0 && thresholdM <= length
 }
 
 export function safeLanding(
@@ -73,15 +75,16 @@ export function safeLanding(
   touchdown: Touchdown | undefined,
 ): boolean {
   // Rolling back onto the pavement cannot turn an off-runway touchdown into a success.
+  const field = nearestField(s.positionNED[0], s.positionNED[1])
   return !!touchdown && touchdown.gearIntact && touchdown.sinkMS < 5 &&
-    onRunway(touchdown.thresholdM, touchdown.offsetM) &&
+    onRunway(touchdown.thresholdM, touchdown.offsetM, touchdown.runwayLengthM) &&
     s.onGround && !s.gearCollapsed && s.iasKts < 60 &&
     s.lastTouchdownSinkMS !== null && s.lastTouchdownSinkMS < 5 &&
-    onRunway(s.positionNED[0] + RUNWAY_HALF_LEN_M, s.positionNED[1])
+    onRunway(s.positionNED[0] - field.north + field.half, s.positionNED[1] - field.east, field.half * 2)
 }
 
 export function landingReview(t: Touchdown): string {
-  const off = !onRunway(t.thresholdM, t.offsetM)
+  const off = !onRunway(t.thresholdM, t.offsetM, t.runwayLengthM)
   const zone = off ? 'Outside runway' : t.thresholdM <= 900 ? 'Touchdown zone' : 'Long'
   const advice = off ? 'Go around if the runway is outside your path.'
     : !t.gearIntact || t.sinkMS >= 3 ? 'Begin the flare a little earlier to reduce sink.'

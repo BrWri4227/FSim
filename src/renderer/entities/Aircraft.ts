@@ -1,3 +1,6 @@
+import { LandingGear } from '../physics/LandingGear'
+import { isRaining } from '../physics/WeatherState'
+import { disturbAirframe } from '../physics/TurbulenceNoise'
 import * as THREE from 'three'
 import type { AircraftSpec, AircraftState, ControlInputs } from '../types/aircraft'
 import type { LoadedStore } from '../types/weapons'
@@ -165,6 +168,7 @@ export class Aircraft {
   /** Neutral-stick auto-trim (FBW 1 G hold). Off for AI, whose autopilot trims itself. */
   protected autoTrimEnabled = false
   /** Auto-trim, in stick units (+ = nose up). */
+  private trimLoading: number | null = null
   private pitchTrim = 0
   /**
    * Extra pitch rate (rad/s) for the neutral-stick attitude-hold law to fly:
@@ -176,6 +180,7 @@ export class Aircraft {
   private trimNeutralSec = 0
   /** Gear-down pitch law engaged last tick (for bumpless mode changes). */
   private landingMode = false
+  enginesStarted = true
   private engine: EngineDynamicsState = { thrustN: 5000, abLightOffSec: 0 }
 
   /** Maximum available thrust last tick (N): full afterburner, with altitude/Mach lapse and damage included. */
@@ -313,8 +318,11 @@ export class Aircraft {
     return this.state.gearDown && this.state.gearPosition >= 1 && !this.state.gearCollapsed
   }
 
+  private readonly suspension = new LandingGear()
   private groundContactNow() {
-    return groundContact(this.contactHull, this.state.attitudeQuat, this.state.gearPosition, this.state.gearCollapsed)
+    const contact = groundContact(this.contactHull, this.state.attitudeQuat, this.state.gearPosition, this.state.gearCollapsed)
+    if (contact.onWheels) contact.clearanceM -= this.suspension.travel
+    return contact
   }
 
   /**
@@ -324,6 +332,7 @@ export class Aircraft {
    * command (and the tailerons) chattered through every hard turn.
    */
   static readonly MAX_PHYSICS_STEP_SEC = 1 / 60
+  gust = 0
 
   protected integrate(controls: ControlInputs, dt: number): void {
     const n = Math.min(8, Math.max(1, Math.ceil(dt / Aircraft.MAX_PHYSICS_STEP_SEC - 1e-6)))
@@ -347,7 +356,7 @@ export class Aircraft {
     const speedBrakeDrag = this.state.speedBrake ? 0.12 : 0
     // Flap lift / drag / pitching-moment increments, with airspeed blow-back.
     const { flapCL, flapCD, flapCm } = computeFlapAero(this.state.flaps, this.state.iasKts)
-    const trim = this.updateAutoTrim(controls.pitch, dt)
+    const trim = this.updateAutoTrim(controls.pitch, dt, flapCm)
     const trimmed = trim !== 0 ? { ...controls, pitch: clamp(controls.pitch + trim, -1, 1) } : controls
     // Shape the pilot's stick first, then limit. The other way round the
     // keyboard slew sat inside the G/AoA limiter loop: every cut reached the
@@ -362,11 +371,12 @@ export class Aircraft {
     this.fcsMemory.overrideFraction = heldPullOverrideFraction(this.pitchHeldSec)
     const fcsControls = applyFCSLimits(shaped, this.state, this.spec, this.fcsMemory, dt)
     this.fcsAxes = { pitch: fcsControls.pitch, roll: fcsControls.roll, yaw: fcsControls.yaw }
+    this.suspension.step(dt, this.state.onGround && this.gearLocked(), controls.brakeHeld)
     const groundClearM = this.groundContactNow().clearanceM
     const terrainElevM = getTerrainHeightAtNED(this.state.positionNED)
     const minAltM = terrainElevM + groundClearM
     const massProps = computeMassProperties(this.spec, this.state.fuelKg, this.state.loadedStores)
-    const commandedThrust = this.state.fuelKg > 0
+    const commandedThrust = this.enginesStarted && this.state.fuelKg > 0
       ? updateEngineDynamics(this.spec, fcsControls.throttle, this.engine, dt)
       : 0
     this.controlLaws.landingGains = this.state.gearDown && !this.state.onGround
@@ -376,6 +386,8 @@ export class Aircraft {
       this.state.fuelKg, massProps, commandedThrust, flapCm, this.controlLaws,
     )
 
+    const refMass = this.spec.mass.emptyMassKg + 0.5 * this.spec.mass.fuelCapacityKg
+    this.gust = this.state.onGround ? 0 : disturbAirframe(newSV, dt, terrainElevM, surfaceHeightAt, refMass / massKg)
     // Update state from SV
     this.state.sv = newSV
     this.state.positionNED    = [newSV[0], newSV[1], newSV[2]]
@@ -446,6 +458,10 @@ export class Aircraft {
         // Judged on how the jet met the ground, for the whole contact: a gear
         // that collapses here is a gear-down arrival, not a belly-in next tick.
         this.contactOnWheels = wheelsOk
+        if (wheelsOk) {
+          const rebound = this.suspension.impact(impactMS)
+          if (rebound > 0) this.state.velocityNED[2] = this.state.sv[5] = -rebound
+        }
 
         // Gear collapse on hard landing (>5 m/s sink on the wheels)
         if (wheelsOk && impactMS > 5) {
@@ -497,15 +513,9 @@ export class Aircraft {
         const vLat = -vN * fwdE + vE * fwdN
 
         const gearOk = wheelsOk
-        const muRoll  = gearOk ? 0.025 : 0.45      // belly slide
-        const muBrake = (controls.brakeHeld && gearOk) ? 0.35 : 0
-        const muLat   = gearOk ? 0.85 : 0.65        // tires resist sliding sideways
-        const G = 9.80665
-
-        const decelLong = (muRoll + muBrake) * G * dt
-        const decelLat  = muLat * G * dt
-        const newVFwd = Math.sign(vFwd) * Math.max(0, Math.abs(vFwd) - decelLong)
-        const newVLat = Math.sign(vLat) * Math.max(0, Math.abs(vLat) - decelLat)
+        const [newVFwd, newVLat] = this.suspension.friction(
+          vFwd, vLat, dt, isRaining(terrainNowM), gearOk,
+        )
 
         const newVN = newVFwd * fwdN - newVLat * fwdE
         const newVE = newVFwd * fwdE + newVLat * fwdN
@@ -656,7 +666,7 @@ export class Aircraft {
    * Feedback is on pitch-attitude rate, which leads G, so unlike a G loop it
    * doesn't chase the lag and overshoot. Returns the stick to add to the pilot's.
    */
-  private updateAutoTrim(pilotPitch: number, dt: number): number {
+  private updateAutoTrim(pilotPitch: number, dt: number, flapCm: number): number {
     if (!this.autoTrimEnabled) return 0
     const s = this.state
     // Stays engaged down to approach and flare speeds: cutting out at 110 kt
@@ -672,6 +682,13 @@ export class Aircraft {
       this.pitchTrim = clamp(this.pitchTrim + (landing ? pilotPitch : -pilotPitch), -1, 1)
       this.landingMode = landing
     }
+    // Anticipate changes in required elevator as dynamic pressure and flap
+    // pitching moment change. Feedback still removes the steady error.
+    const loading = 0.06 * this.pitchGainScale(4) - 2 * flapCm
+    if (airborne && this.trimLoading !== null && Math.abs(pilotPitch) <= 0.02) {
+      this.pitchTrim = clamp(this.pitchTrim + loading - this.trimLoading, -0.6, 1)
+    }
+    this.trimLoading = airborne ? loading : null
     if (!airborne) {
       this.pitchTrim *= Math.exp(-dt / 0.5)
       this.trimNeutralSec = 0
@@ -783,6 +800,7 @@ export class Aircraft {
     this.shapedAxes.roll = 0
     this.shapedAxes.yaw = 0
     this.fcsAxes = { pitch: 0, roll: 0, yaw: 0 }
+    this.trimLoading = null
     this.pitchTrim = 0
     this.trimNeutralSec = 0
     this.landingMode = false
@@ -818,7 +836,10 @@ export class Aircraft {
 
   /** What the external control surfaces follow: the shaped FCS command axes. */
   protected surfaceCommand(_dt: number): ControlSurfaceCommand {
-    return { ...this.fcsAxes, flaps: this.state.flaps, alphaDeg: this.state.alphaDeg }
+    // Visual load relief at high dynamic pressure. Keep full travel at rest.
+    const relief = clamp((this.state.iasKts - 300) / 400, 0, 1)
+    return { pitch: this.fcsAxes.pitch * (1 - relief * 0.22), roll: this.fcsAxes.roll * (1 - relief * 0.35),
+      yaw: this.fcsAxes.yaw * (1 - relief * 0.28), flaps: this.state.flaps, alphaDeg: this.state.alphaDeg }
   }
 
   setCockpitViewActive(active: boolean): void {

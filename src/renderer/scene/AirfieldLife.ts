@@ -1,3 +1,4 @@
+import { HOME } from './Fields'
 /**
  * Background activity at the home airbase (roadmap item 19).
  *
@@ -8,7 +9,7 @@
  */
 import * as THREE from 'three'
 import { RUNWAY_ELEV_M } from './TerrainHeight'
-import { RWY_HALF_LEN, RWY_HALF_W } from './airbase/AirbaseLayout'
+import { RWY_HALF_W } from './airbase/AirbaseLayout'
 import type { Vec3 } from '../types/common'
 
 /** Service road behind the stands: north/south legs and short east/west turns. */
@@ -50,9 +51,9 @@ export function pointOnLoop(distanceM: number): { n: number; e: number; heading:
 }
 
 /** True when any of the positions is on the runway surface, below 20 m. */
-export function runwayOccupied(positions: readonly Vec3[]): boolean {
+export function runwayOccupied(positions: readonly Vec3[], field = HOME): boolean {
   return positions.some(([n, e, d]) =>
-    Math.abs(n) <= RWY_HALF_LEN && Math.abs(e) <= RWY_HALF_W + 10 && -d - RUNWAY_ELEV_M < 20)
+    Math.abs(n - field.north) <= field.half && Math.abs(e - field.east) <= RWY_HALF_W + 10 && -d - field.elevation < 20)
 }
 
 export class AirfieldLife {

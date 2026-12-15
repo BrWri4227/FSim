@@ -1,3 +1,4 @@
+import { plan } from '../mission/Excursion'
 import * as THREE from 'three'
 import type { PlayerAircraft } from '../entities/PlayerAircraft'
 import type { EntityManager } from '../entities/EntityManager'
@@ -47,7 +48,7 @@ const FOV_V_DEG = 6
 /** Eye → combiner-plane distance. Only needs to be nearer than the HUD frame. */
 const HUD_PLANE_DIST_M = 0.6
 
-const GREEN = '#00ff44'
+let GREEN = '#00ff44'
 const AMBER = '#ffb000'
 const RED = '#ff2020'
 const PITBULL = '#ffe66d'
@@ -63,6 +64,7 @@ export class GlassHUD {
   readonly mesh: THREE.Mesh
 
   constructor() {
+    GREEN = plan.tint === 'Cyan' ? '#5ffaff' : plan.tint === 'Amber' ? '#ffc052' : '#00ff44'
     this.canvas = document.createElement('canvas')
     this.canvas.width  = HUD_W * HUD_DPR
     this.canvas.height = HUD_H * HUD_DPR
@@ -111,7 +113,9 @@ export class GlassHUD {
     // ── Airspeed / altitude / Mach / G boxes ────────────────────────────────
     const boxY = P.cy
     c.strokeRect(10, boxY - 13, 64, 25)
-    c.fillText(`${Math.round(s.iasKts)}`, 16, boxY + 5)
+    const metric = plan.units === 'Metric'
+    c.globalAlpha = Math.min(1, plan.brightness / 100)
+    c.fillText(`${Math.round(s.iasKts * (metric ? 1.852 : 1))}${metric ? ' km/h' : ''}`, 16, boxY + 5)
     c.fillText(`M ${s.mach.toFixed(2)}`, 12, boxY + 32)
     c.fillText(`${s.gCurrent.toFixed(1)}G`, 12, boxY + 50)
     c.fillText(`T/W ${player.thrustToWeight().toFixed(2)}`, 12, boxY + 68)
@@ -125,9 +129,9 @@ export class GlassHUD {
     const onRadar = aglFt <= 5000 && getAGLM(s.positionNED) > -3
     c.strokeRect(HUD_W - 90, boxY - 13, 80, 25)
     c.textAlign = 'right'
-    c.fillText(`${onRadar ? 'R' : 'B'}${onRadar ? radarFt : baroFt}`, HUD_W - 16, boxY + 5)
+    c.fillText(`${onRadar ? 'R' : 'B'}${metric ? Math.round((onRadar ? radarFt : baroFt) * 0.3048) + 'm' : onRadar ? radarFt : baroFt}`, HUD_W - 16, boxY + 5)
     const vsFpm = Math.round(s.vviMps * 196.85)
-    c.fillText(`${vsFpm >= 0 ? '+' : ''}${vsFpm}`, HUD_W - 16, boxY + 32)
+    c.fillText(metric ? s.vviMps.toFixed(1) + ' m/s' : `${vsFpm >= 0 ? '+' : ''}${vsFpm}`, HUD_W - 16, boxY + 32)
     c.textAlign = 'left'
 
     // ── Heading tape (top) ─────────────────────────────────────────────────
