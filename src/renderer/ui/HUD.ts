@@ -445,7 +445,12 @@ export class HUD {
     const threatR = Math.round(radarH / 2 - 6)
     const threatCx = Math.round(cx - sensorOffsetX)
     const threatCy = sensorCy
-    const ttiPanelX = W - edgePadX - 146
+    // The targeting-pod FLIR square owns the top-right corner while the pod is
+    // on, so the weapon TTI panel steps left of it instead of hiding under it.
+    const flirSize = Math.round(180 * uiScale)
+    const ttiPanelX = player.targetingPod.state.active
+      ? W - edgePadX - flirSize - Math.round(8 * uiScale) - 146
+      : W - edgePadX - 146
     const ttiPanelY = edgePadY + headingBandH + 6
     const larX = THREE.MathUtils.clamp(
       Math.round(altimeterX - THREE.MathUtils.clamp(58 * uiScale, 44, 74)),
@@ -603,7 +608,6 @@ export class HUD {
     this.drawLAR(ctx, larX, larY)
 
     // Targeting pod FLIR view — top-right corner overlay when active
-    const flirSize = Math.round(180 * uiScale)
     if (player.targetingPod.state.active) {
       const flirX = W - edgePadX - flirSize
       const flirY = headingBandH + edgePadY + 4
