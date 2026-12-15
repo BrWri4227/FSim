@@ -437,7 +437,37 @@ export class EntityManager {
     return out.length > 0 ? out : [player]
   }
 
-  /** Nearest pilot, with hysteresis so the bandit sticks with its current target. */
+  /**
+   * Everything a bandit may pick a fight with: the live pilots from
+   * [getBanditTargets] plus our wingmen still in the air and in play.
+   *
+   * Bandits used to consider only humans, and their guns could only hit
+   * humans, so a wingman was never chased or shot at — every bandit went
+   * for the player while the wingman picked them off untouched. Falls back
+   * to `pilots` (which always holds someone) when nothing is left alive.
+   */
+  private banditCandidates(pilots: Aircraft[]): Aircraft[] {
+    const out: Aircraft[] = pilots.filter(p => !p.state.ejected)
+    for (const wm of this.wingmen) {
+      if (wm.state.ejected || wm.damage.structuralFailure || wm.simCulled) continue
+      out.push(wm)
+    }
+    return out.length > 0 ? out : pilots
+  }
+
+  /** Nearest bandit still flying and inside the sim bubble, or null when there is none. */
+  private nearestLiveEnemy(from: AIAircraft): AIAircraft | null {
+    let best: AIAircraft | null = null
+    let bestRange = Infinity
+    for (const e of this.enemies) {
+      if (e.simCulled || e.state.ejected || isAirframeLost(e.damage)) continue
+      const r = this.horizontalDistM(from.state.positionNED, e.state.positionNED)
+      if (r < bestRange) { best = e; bestRange = r }
+    }
+    return best
+  }
+
+  /** Nearest candidate, with hysteresis so the bandit sticks with its current target. */
   private chooseBanditTarget(ai: AIAircraft, candidates: Aircraft[]): Aircraft {
     const rangeTo = (c: Aircraft): number => {
       const a = ai.state.positionNED, b = c.state.positionNED
@@ -496,6 +526,7 @@ export class EntityManager {
     // Pre-compute missile target lists for AI weapon systems.
     const playerAsAircraft = player as unknown as Aircraft
     const banditTargets = this.getBanditTargets(playerAsAircraft)
+    const banditCandidates = this.banditCandidates(banditTargets)
     const enemyMissileTargets = [...banditTargets, ...this.wingmen]
     const wingmanGunTargets = this.enemies
 
@@ -520,12 +551,12 @@ export class EntityManager {
       if (ai.simCulled) continue
 
       const threats = this.collectInboundThreats(ai.entityId)
-      const target = this.chooseBanditTarget(ai, banditTargets)
+      const target = this.chooseBanditTarget(ai, banditCandidates)
 
       const controls = runAIBrain(ai, target, dt, threats)
       this.handleAIFireRequest(ai, target, controls)
 
-      ai.update(controls, dt, banditTargets)
+      ai.update(controls, dt, banditCandidates)
       ai.updateRadarVsBandit(dt, target, enemyMissileTargets)
       ai.updateMissiles(dt, enemyMissileTargets, playerAsAircraft, this.groundTargets)
     }
@@ -545,10 +576,10 @@ export class EntityManager {
       wm.simCulled = distM > AI_SIM_CULL_RANGE_M
       if (wm.simCulled) continue
 
-      // Wingman's bandit is the player's locked or selected contact, else the first enemy.
+      // Wingman's bandit is the player's locked or selected contact, else the nearest one in play.
       const sttId = player.radar.getSttTargetId() ?? player.radar.state.selectedTrackId
       const lockedEnemy = sttId ? this.enemies.find(e => e.entityId === sttId) : null
-      const bandit = lockedEnemy ?? this.enemies[0] ?? null
+      const bandit = lockedEnemy ?? this.nearestLiveEnemy(wm)
 
       const wmThreats = this.collectInboundThreats(wm.entityId)
 
@@ -557,9 +588,15 @@ export class EntityManager {
       // trail 700 m behind the enemy and COVER sit high-right of it — and every
       // wingman spawns in REJOIN. Only an engaging wingman with a bandit to
       // fight looks at the enemy; everything else formates on the player.
+      //
+      // ENGAGE with nobody to fight (all splashed, or between waves) holds cover
+      // on the player for now. It used to run the attack profile on the player
+      // instead, chasing and gunning its own leader. The standing order stays
+      // ENGAGE, so the next bandit to appear is engaged without a new call.
       const engaging = wm.behavior === 'BVR_ENGAGE' && bandit !== null
       const brainSubject = engaging ? bandit : playerAsAircraft
-      const controls = runAIBrain(wm, brainSubject, dt, wmThreats)
+      const flown = wm.behavior === 'BVR_ENGAGE' && !engaging ? 'WINGMAN_COVER' : wm.behavior
+      const controls = runAIBrain(wm, brainSubject, dt, wmThreats, flown)
       if (engaging) this.handleAIFireRequest(wm, bandit, controls)
       wm.update(controls, dt, wingmanGunTargets)
       // Radar stays on the bandit in any formation, so an ENGAGE call has a
