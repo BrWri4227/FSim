@@ -130,6 +130,8 @@ export interface ScenarioDescriptor {
   weather?: WeatherPreset
   /** See [ScenarioMultiplayerKind]. */
   multiplayer: ScenarioMultiplayerKind
+  /** Requires other human pilots. Co-op missions with AI may still support solo. */
+  multiplayerOnly?: boolean
   /**
    * Chained mission legs. When set, `objectives` is every phase's objectives
    * in order and the top-level spawns are phase 1's (see `chainedMission`).

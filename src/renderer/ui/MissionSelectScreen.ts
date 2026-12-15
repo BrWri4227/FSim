@@ -1,12 +1,9 @@
 import type { ScenarioDescriptor } from '../types/mission'
-import { SCENARIO_CATALOG, DEFAULT_SCENARIO } from '../mission/scenarios'
+import { SOLO_SCENARIOS, DEFAULT_SCENARIO } from '../mission/scenarios'
 
 export class MissionSelectScreen {
   private el: HTMLDivElement
   private contentEl: HTMLDivElement
-  // Highlight a mission with bandits in it. This used to be SCENARIO_CATALOG[1]
-  // (Free Flight), so a new pilot who accepted the default launched into empty
-  // skies with nothing to shoot and no hint that anything else existed.
   private selectedScenario: ScenarioDescriptor = DEFAULT_SCENARIO
 
   constructor(
@@ -63,7 +60,7 @@ export class MissionSelectScreen {
     const grid = document.createElement('div')
     grid.style.cssText =
       'display:grid;grid-template-columns:repeat(auto-fill,minmax(min(200px,100%),1fr));gap:12px;width:100%'
-    for (const scenario of SCENARIO_CATALOG) {
+    for (const scenario of SOLO_SCENARIOS) {
       const card = document.createElement('div')
       const selected = scenario === this.selectedScenario
       card.style.cssText =

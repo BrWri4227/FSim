@@ -337,6 +337,16 @@ describe('multiplayer session (client ↔ server, end to end)', () => {
     expect(alice.isConnected()).toBe(false)
   })
 
+  it('identifies a pilot leaving a live match in the other client notice', async () => {
+    const srv = await startServer()
+    const alice = await joinClient(srv.port, 'Alice')
+    const bob = await joinClient(srv.port, 'Bob')
+    alice.startMatch()
+    await waitFor(() => bob.getMatchState().phase === 'LIVE', 'match did not start')
+    bob.disconnect()
+    await waitFor(() => alice.getNotice() === 'Bob left the session.', 'missing departure notice')
+  })
+
   it('does not report a disconnect the player asked for', async () => {
     const srv = await startServer()
     const alice = await joinClient(srv.port, 'Alice')

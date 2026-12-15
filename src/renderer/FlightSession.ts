@@ -55,7 +55,7 @@ import { getAGLM } from './scene/Terrain'
 import { applyWeatherPreset, type WeatherPreset } from './physics/WeatherPresets'
 import type { TimeOfDayPreset } from './scene/TimeOfDay'
 import type { PreflightConfig } from './data/preflight'
-import { LandingRecord, crosswind, routeWeather, type Touchdown } from './mission/Practice'
+import { LandingRecord, crosswind, routeWeather, safeLanding, type Touchdown } from './mission/Practice'
 import { Replay } from './mission/Replay'
 import { Checklist } from './mission/Checklist'
 import { PreflightChecklist } from './ui/PreflightChecklist'
@@ -268,6 +268,8 @@ export class FlightSession {
     onRestart: (() => void) | null = null,
     onMultiplayerFailed: ((message: string) => void) | null = null
   ) {
+    this.loop = this.loop.bind(this)
+    this.onVisibility = this.onVisibility.bind(this)
     this.onComplete = onComplete
     this.onRestart = onRestart
     this.onMultiplayerFailed = onMultiplayerFailed
@@ -665,11 +667,8 @@ export class FlightSession {
    * End the sortie when the session goes away, rather than leaving the player
    * flying against remote aircraft that have quietly stopped updating.
    *
-   * Deliberately not an auto-reconnect: rejoining assigns a fresh peer id, so
-   * the server's record of this player's kills and deaths would restart at
-   * zero. A scoreboard that silently resets mid-match is worse than a clear
-   * trip back to the lobby, where reconnecting is one click with the address
-   * already filled in.
+   * Returning to the lobby preserves the in-memory resume ticket. A pilot
+   * can rejoin the same live session for 60 seconds after a network drop.
    */
   private watchForDisconnect(): void {
     this.unsubscribeDisconnect?.()
@@ -682,7 +681,7 @@ export class FlightSession {
 
   // Solo waits for an explicit Resume. Multiplayer stays live hands-off,
   // including host AI. Only one of the timer and RAF may advance the world.
-  private onVisibility = (): void => {
+  private onVisibility(): void {
     if (this.disposed) return
     if (this.multiplayerConfig.mode === 'single') {
       if (document.hidden && !this.paused && !this.completionScheduled) this.togglePause()
@@ -697,7 +696,7 @@ export class FlightSession {
         if (this.disposed || this.awayTimer === null) return
         this.advance(performance.now())
         // An unfocused window can still be visible on a second monitor.
-        if (!document.hidden && !this.disposed) this.render()
+        if (!document.hidden && !this.disposed) this.drawFrame()
       }, 1000 / 30)
     } else {
       this.stopAwayTimer()
@@ -710,7 +709,7 @@ export class FlightSession {
     this.awayTimer = null
   }
 
-  private loop = (timestamp: number): void => {
+  private loop(timestamp: number): void {
     if (this.disposed) return
     this.rafId = requestAnimationFrame(this.loop)
     if (this.awayTimer !== null) return
@@ -727,12 +726,17 @@ export class FlightSession {
     if (this.paused) {
       this.lastTime = timestamp
       this.accumulator = 0
-      this.render()
+      this.drawFrame()
       return
     }
 
     this.advance(timestamp)
-    if (!this.disposed) this.render()
+    if (!this.disposed) this.drawFrame()
+  }
+
+  /** Every visible render path can produce the first frame, including pause and blur. */
+  private drawFrame(): void {
+    this.render()
     if (!this.firstFrameDrawn && !this.disposed) {
       this.firstFrameDrawn = true
       this.onFirstFrame?.()
@@ -858,14 +862,7 @@ export class FlightSession {
 
     if (!s.onGround && aglM > 30) this.hasBeenAirborne = true
 
-    const onRunwayArea = Math.abs(s.positionNED[0]) < 2600 && Math.abs(s.positionNED[1]) < 130
-    this.landedSafely =
-      s.onGround &&
-      !s.gearCollapsed &&
-      s.iasKts < 60 &&
-      s.lastTouchdownSinkMS !== null &&
-      s.lastTouchdownSinkMS < 5 &&
-      onRunwayArea
+    this.landedSafely = safeLanding(s, this.landingRecord.last)
   }
 
   private updateMissionEnd(_dt: number): void {
@@ -1051,6 +1048,9 @@ export class FlightSession {
 
   private practiceLines(): string[] {
     const lines: string[] = []
+    // Connection status must remain visible even when voice captions are disabled.
+    const notice = this.multiplayer?.getNotice()
+    if (notice) lines.push(notice)
     const s = this.player.state
     if (this.scenario.id === 'crosswind') {
       const w = getWeather()
@@ -1063,7 +1063,8 @@ export class FlightSession {
     if (relay) {
       const inFormation = relay.gap >= 100 && relay.gap <= 900
       lines.push(`RELAY GATE ${Math.min(relay.gate + 1, gates.length)}/${gates.length}   ${relay.lead === this.localNetworkId ? 'YOU LEAD' : 'YOU FOLLOW'}`)
-      lines.push(`SPACING ${relay.gap} M   ${inFormation ? 'IN FORMATION' : relay.gap < 100 ? 'TOO CLOSE' : 'TOO WIDE'}`)
+      if (relay.waiting) lines.push('WAITING FOR BOTH PILOTS')
+      else lines.push(`SPACING ${relay.gap} M   ${inFormation ? 'IN FORMATION' : relay.gap < 100 ? 'TOO CLOSE' : 'TOO WIDE'}`)
       lines.push(`TOGETHER ${Math.round(relay.seconds)} S   HANDOFF BONUS +${relay.bonus}`)
       if (relay.gate === 2) lines.push('LEAD SWAPS AFTER THIS GATE')
     }
@@ -1705,6 +1706,7 @@ export class FlightSession {
       {
         match,
         standings: this.collectStandings(),
+        sessionNotice: match.relay ? this.multiplayer.getNotice() : undefined,
         ownStats: stats,
         isHost: this.multiplayer.isHost(),
         freeForAll: this.isFreeForAll(),

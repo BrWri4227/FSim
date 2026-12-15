@@ -63,8 +63,25 @@ export class LandingRecord {
   }
 }
 
+/** Measured from either threshold, including the painted edges. */
+function onRunway(thresholdM: number, eastM: number): boolean {
+  return Math.abs(eastM) <= RWY_HALF_W && thresholdM >= 0 && thresholdM <= RUNWAY_HALF_LEN_M * 2
+}
+
+export function safeLanding(
+  s: Pick<AircraftState, 'onGround' | 'positionNED' | 'gearCollapsed' | 'iasKts' | 'lastTouchdownSinkMS'>,
+  touchdown: Touchdown | undefined,
+): boolean {
+  // Rolling back onto the pavement cannot turn an off-runway touchdown into a success.
+  return !!touchdown && touchdown.gearIntact && touchdown.sinkMS < 5 &&
+    onRunway(touchdown.thresholdM, touchdown.offsetM) &&
+    s.onGround && !s.gearCollapsed && s.iasKts < 60 &&
+    s.lastTouchdownSinkMS !== null && s.lastTouchdownSinkMS < 5 &&
+    onRunway(s.positionNED[0] + RUNWAY_HALF_LEN_M, s.positionNED[1])
+}
+
 export function landingReview(t: Touchdown): string {
-  const off = Math.abs(t.offsetM) > RWY_HALF_W || t.thresholdM < 0 || t.thresholdM > RUNWAY_HALF_LEN_M * 2
+  const off = !onRunway(t.thresholdM, t.offsetM)
   const zone = off ? 'Outside runway' : t.thresholdM <= 900 ? 'Touchdown zone' : 'Long'
   const advice = off ? 'Go around if the runway is outside your path.'
     : !t.gearIntact || t.sinkMS >= 3 ? 'Begin the flare a little earlier to reduce sink.'

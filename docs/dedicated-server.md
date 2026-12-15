@@ -215,7 +215,9 @@ Consequences worth knowing:
   past 250 ms or whenever snapshots stop arriving.
 - A server that stops, restarts, or becomes unreachable ends the sortie with the
   reason on screen and returns to the lobby with the address still filled in.
-  There is deliberately no silent auto-reconnect: rejoining assigns a fresh peer
-  id, so the server's record of that player's kills and deaths would restart at
-  zero, and a scoreboard that quietly resets mid-match is worse than a clear
-  trip back to the lobby.
+  After an unexpected network drop during a live match, keep FSim open and
+  rejoin the same address within 60 seconds. The running server reserves the
+  pilot's ID, team and score. The recovery key stays in memory and is lost
+  when you reload or close the game. Leaving deliberately, ending the match
+  or restarting the server releases the seat. Other pilots see drop, recovery
+  and expiry notices in the lobby and in flight.

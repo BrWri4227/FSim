@@ -1,5 +1,5 @@
 import { randomUUID } from 'node:crypto'
-import { newRelay, scoreRelay } from '../shared/network/Formation'
+import { newRelay, RelayScorer } from '../shared/network/Formation'
 import { WebSocketServer, WebSocket } from 'ws'
 import type { WebSocket as WS, RawData } from 'ws'
 import type { IncomingMessage } from 'http'
@@ -97,6 +97,7 @@ interface PeerRecord {
   socket: WS
   profile: NetPlayerProfile | null
   state: NetPlayerState | null
+  stateReceivedAt: number
   isAlive: boolean
   /** Sliding one-second message counter for rate limiting. */
   msgWindowStart: number
@@ -137,7 +138,7 @@ export function createGameServer(opts: GameServerOptions): Promise<GameServer> {
 
   const peers = new Map<string, PeerRecord>()
   const reservations = new Map<string, {
-    id: string; team: Team; kills: number; deaths: number; until: number; timer: ReturnType<typeof setTimeout>
+    id: string; pilot: string; team: Team; kills: number; deaths: number; until: number; timer: ReturnType<typeof setTimeout>
   }>()
   function clearReservations(): void {
     for (const seat of reservations.values()) clearTimeout(seat.timer)
@@ -148,7 +149,7 @@ export function createGameServer(opts: GameServerOptions): Promise<GameServer> {
     if (!seat) return
     clearTimeout(seat.timer)
     reservations.delete(token)
-    broadcast({ type: 'notice', message: seat.id + ' reconnect window closed.' })
+    broadcast({ type: 'notice', message: seat.pilot + ' reconnect window closed.' })
     if (match.relay?.pair.includes(seat.id)) endMatch(null)
     if (!playerCount() && !reservations.size) sessionBuild = fixedBuild
   }
@@ -160,6 +161,7 @@ export function createGameServer(opts: GameServerOptions): Promise<GameServer> {
   // agrees. Score already lived here; the rules now live here too.
   let matchConfig: MatchConfig = { ...DEFAULT_MATCH_CONFIG }
   let match: MatchState = lobbyMatchState()
+  let relayScorer: RelayScorer | null = null
   /** Whose settings the server accepts. The first joined peer, re-elected on leave. */
   let hostId: string | null = null
   let timeLimitTimer: ReturnType<typeof setTimeout> | null = null
@@ -258,6 +260,7 @@ export function createGameServer(opts: GameServerOptions): Promise<GameServer> {
       teamScores: emptyTeamScores(),
       winner: null,
     }
+    relayScorer = match.relay ? new RelayScorer(match.relay) : null
     for (const peer of peers.values()) {
       peer.kills = 0
       peer.deaths = 0
@@ -280,6 +283,7 @@ export function createGameServer(opts: GameServerOptions): Promise<GameServer> {
     clearTimeLimit()
     clearAI()
     match = lobbyMatchState()
+    relayScorer = null
     for (const peer of peers.values()) {
       peer.kills = 0
       peer.deaths = 0
@@ -377,6 +381,7 @@ export function createGameServer(opts: GameServerOptions): Promise<GameServer> {
       socket,
       profile: null,
       state: null,
+      stateReceivedAt: 0,
       isAlive: true,
       msgWindowStart: Date.now(),
       msgCount: 0,
@@ -548,7 +553,7 @@ export function createGameServer(opts: GameServerOptions): Promise<GameServer> {
         electHost(false)
         broadcast({ type: 'peer-join', playerId: peerId, profile: peer.profile,
           score: { kills: peer.kills, deaths: peer.deaths } }, peerId)
-        if (saved) broadcast({ type: 'notice', message: peerId + ' reconnected. Score restored.' })
+        if (saved) broadcast({ type: 'notice', message: (peer.profile.callsign || peerId) + ' reconnected. Score restored.' })
         return
       }
 
@@ -592,6 +597,7 @@ export function createGameServer(opts: GameServerOptions): Promise<GameServer> {
       if (msg['type'] === 'state') {
         if (!peer.profile || !isValidPlayerState(msg['state'])) return
         peer.state = msg['state']
+        peer.stateReceivedAt = Date.now()
         broadcast({ type: 'state', playerId: peerId, profile: peer.profile, state: msg['state'] }, peerId)
         return
       }
@@ -762,13 +768,17 @@ export function createGameServer(opts: GameServerOptions): Promise<GameServer> {
       if (leaving?.profile) {
         emit(`Player ${peerId} disconnected`)
         broadcast({ type: 'peer-leave', playerId: peerId })
+        const pilot = leaving.profile.callsign || peerId
         if (match.phase === 'LIVE' && code === 1006) {
           const ms = opts.reconnectGraceMs ?? 60_000
           const timer = setTimeout(() => expire(resumeToken), ms)
-          reservations.set(resumeToken, { id: peerId, team: teamOf(leaving), kills: leaving.kills,
+          reservations.set(resumeToken, { id: peerId, pilot, team: teamOf(leaving), kills: leaving.kills,
             deaths: leaving.deaths, until: Date.now() + ms, timer })
-          broadcast({ type: 'notice', message: peerId + ' dropped. Seat held for ' + Math.ceil(ms / 1000) + 's.' })
-        } else if (match.relay?.pair.includes(peerId)) endMatch(null)
+          broadcast({ type: 'notice', message: pilot + ' dropped. Seat held for ' + Math.ceil(ms / 1000) + 's.' })
+        } else {
+          if (match.phase === 'LIVE') broadcast({ type: 'notice', message: pilot + ' left the session.' })
+          if (match.relay?.pair.includes(peerId)) endMatch(null)
+        }
         if (!playerCount() && !reservations.size) sessionBuild = fixedBuild
       } else {
         emit(`Socket ${peerId} disconnected before join`)
@@ -788,17 +798,14 @@ export function createGameServer(opts: GameServerOptions): Promise<GameServer> {
     socket.on('error', () => { /* 'close' handles cleanup */ })
   })
 
-  let lastSample = Date.now()
   const relayTimer = setInterval(() => {
-    const now = Date.now()
-    const dt = Math.max(0, Math.min(0.5, (now - lastSample) / 1000))
-    lastSample = now
-    if (!match.relay || match.phase !== 'LIVE') return
-    const positions = match.relay.pair.flatMap(id => {
-      const state = peers.get(id)?.state
-      return state && !state.ejected ? [state.positionNED] : []
+    if (!relayScorer || !match.relay || match.phase !== 'LIVE') return
+    const samples = match.relay.pair.map(id => {
+      const peer = peers.get(id)
+      if (!peer?.state || peer.state.ejected || peer.stateReceivedAt < match.startedAtMs) return null
+      return { position: peer.state.positionNED, receivedAt: peer.stateReceivedAt }
     })
-    if (scoreRelay(match.relay, positions, dt)) endMatch(null)
+    if (relayScorer.tick(samples, Date.now())) endMatch(null)
     else broadcastMatchState()
   }, 200)
   relayTimer.unref()
