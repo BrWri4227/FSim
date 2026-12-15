@@ -41,8 +41,13 @@ export class AIAircraft extends Aircraft {
   wvrFireCooldownSec = 0
   /** Skips physics/AI when the player is beyond sim cull range. */
   simCulled = false
-  /** Who this bandit is currently fighting, kept so it does not flip-flop between pilots. */
+  /**
+   * Who this AI is currently fighting — a pilot for a bandit, a bandit for a
+   * wingman — kept so it does not flip-flop between similar targets.
+   */
   targetId: string | null = null
+  /** Radio callsign for a wingman ("Two"); null for bandits. */
+  callsign: string | null = null
   /** Latched terrain pull-up in progress. Owned by `applyTerrainAvoidance`. */
   terrainRecovery = false
   /** TAKEOFF: brakes released and rolling. */

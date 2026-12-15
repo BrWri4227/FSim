@@ -40,6 +40,16 @@ const TARGET_SWITCH_RATIO = 0.7
  * damaged bandit spiralling in, short enough that terrain keeps its own kills.
  */
 const KILL_CREDIT_WINDOW_SEC = 10
+/**
+ * Wingman target sorting: a bandit someone else on our side is already on
+ * scores as this much further away, so a second shooter takes a different
+ * bandit when there is one, and doubles up only when there is not.
+ */
+const WINGMAN_TAKEN_PENALTY = 2.5
+/** A bandit that is fighting this wingman scores as this much closer: defend first. */
+const WINGMAN_THREAT_BONUS = 0.6
+/** Callsigns for wingmen in spawn order; the player is One. */
+const WINGMAN_CALLSIGNS = ['Two', 'Three', 'Four'] as const
 /** Shooter id the player's own weapons report hits under. */
 export const LOCAL_PLAYER_SOURCE_ID = 'player'
 
@@ -66,6 +76,8 @@ interface OrphanMissiles {
 export class EntityManager {
   private enemies: AIAircraft[] = []
   private wingmen: AIAircraft[] = []
+  /** Wingmen spawned this session, lost ones included, so callsigns are not reused. */
+  private wingmenSpawned = 0
   private remotePlayers = new Map<string, NetworkAircraft>()
   private groundTargets: GroundTarget[] = []
   private scene: THREE.Scene
@@ -86,6 +98,14 @@ export class EntityManager {
    * `death` events; these used to increment [killCount] and say nothing.
    */
   onEnemyDestroyed: ((displayName: string) => void) | null = null
+  /**
+   * Fired when one of our wingmen is lost. It used to vanish without a word.
+   * `killerName` is the bandit that last hit it inside the kill-credit window,
+   * or null (terrain, or nobody we can name).
+   */
+  onWingmanLost:
+    | ((loss: { entityId: string; callsign: string; displayName: string; ejected: boolean; killerName: string | null }) => void)
+    | null = null
 
   /** Cached contact partitions — rebuilt when the entity set or our team changes. */
   private _hostileCache: Aircraft[] | null = null
@@ -131,6 +151,7 @@ export class EntityManager {
   spawnWingman(spec: AircraftSpec, stores: LoadedStore[], spawnPos: Vec3, spawnVel: Vec3): AIAircraft {
     const wm = new AIAircraft(spec, stores, this.scene, 'WINGMAN_REJOIN', spawnPos, spawnVel)
     wm.side = 'WINGMAN'
+    wm.callsign = WINGMAN_CALLSIGNS[this.wingmenSpawned++] ?? `Wingman ${this.wingmenSpawned + 1}`
     this.wingmen.push(wm)
     this.wireAIHitReporting(wm)
     return wm
@@ -455,15 +476,51 @@ export class EntityManager {
     return out.length > 0 ? out : pilots
   }
 
-  /** Nearest bandit still flying and inside the sim bubble, or null when there is none. */
-  private nearestLiveEnemy(from: AIAircraft): AIAircraft | null {
+  /** Tell the session a wingman is gone, and who got it if we know. */
+  private announceWingmanLoss(wm: AIAircraft): void {
+    const hit = this.lastHitBy.get(wm.entityId)
+    const recent = hit !== undefined && this.simTimeSec - hit.atSec <= KILL_CREDIT_WINDOW_SEC
+    const killer = recent ? this.enemies.find(e => e.entityId === hit.sourceId) : undefined
+    this.lastHitBy.delete(wm.entityId)
+    this.onWingmanLost?.({
+      entityId: wm.entityId,
+      callsign: wm.callsign ?? 'Wingman',
+      displayName: wm.spec.displayName,
+      ejected: wm.state.ejected,
+      killerName: killer?.spec.displayName ?? null,
+    })
+  }
+
+  /**
+   * The bandit a wingman should fight, or null when none is in play.
+   *
+   * Scored on range, with bandits already taken (the leader's radar lock, or
+   * another wingman's target this tick) pushed back and a bandit fighting this
+   * wingman pulled forward. Every wingman used to take the leader's lock, so
+   * the whole flight shot at one bandit while the other one ran free.
+   *
+   * Sticky: the current target is kept unless another scores clearly better
+   * (TARGET_SWITCH_RATIO), so two bandits at similar range do not have the
+   * wingman reversing its turn every tick.
+   */
+  private chooseWingmanTarget(wm: AIAircraft, taken: ReadonlySet<string>): AIAircraft | null {
+    const score = (e: AIAircraft): number => {
+      let s = this.horizontalDistM(wm.state.positionNED, e.state.positionNED)
+      if (taken.has(e.entityId)) s *= WINGMAN_TAKEN_PENALTY
+      if (e.targetId === wm.entityId) s *= WINGMAN_THREAT_BONUS
+      return s
+    }
     let best: AIAircraft | null = null
-    let bestRange = Infinity
+    let bestScore = Infinity
+    let current: AIAircraft | null = null
     for (const e of this.enemies) {
       if (e.simCulled || e.state.ejected || isAirframeLost(e.damage)) continue
-      const r = this.horizontalDistM(from.state.positionNED, e.state.positionNED)
-      if (r < bestRange) { best = e; bestRange = r }
+      if (e.entityId === wm.targetId) current = e
+      const sc = score(e)
+      if (sc < bestScore) { best = e; bestScore = sc }
     }
+    if (current && current !== best && bestScore > score(current) * TARGET_SWITCH_RATIO) best = current
+    wm.targetId = best?.entityId ?? null
     return best
   }
 
@@ -561,12 +618,20 @@ export class EntityManager {
       ai.updateMissiles(dt, enemyMissileTargets, playerAsAircraft, this.groundTargets)
     }
 
-    // Wingmen — same update path as enemies but they target the player's locked
-    // bandit instead of the player. They're not in `getHostiles()` so the player's
-    // own missiles can't track them.
+    // Wingmen — same update path as enemies, but they fight bandits (sorted
+    // so the flight spreads across them) instead of the player. They're not in
+    // `getHostiles()` so the player's own missiles can't track them.
+    // Bandits already spoken for: the leader's lock, then each wingman's pick in turn.
+    const wingmanTaken = new Set<string>()
+    const leaderLock = player.radar.getSttTargetId()
+    if (leaderLock) wingmanTaken.add(leaderLock)
     for (let i = this.wingmen.length - 1; i >= 0; i--) {
       const wm = this.wingmen[i]!
-      if (wm.state.ejected || wm.damage.structuralFailure) {
+      // Same test as a bandit: a destroyed fuselage or cockpit is a loss too.
+      // Only structural failure used to count, so a wingman with its cockpit
+      // shot out flew on as if nothing had happened.
+      if (wm.state.ejected || isAirframeLost(wm.damage)) {
+        this.announceWingmanLoss(wm)
         this.retireAI(wm)
         this.wingmen.splice(i, 1)
         continue
@@ -578,10 +643,8 @@ export class EntityManager {
       wm.simCulled = wm.behavior !== 'WINGMAN_RTB' && distM > AI_SIM_CULL_RANGE_M
       if (wm.simCulled) continue
 
-      // Wingman's bandit is the player's locked or selected contact, else the nearest one in play.
-      const sttId = player.radar.getSttTargetId() ?? player.radar.state.selectedTrackId
-      const lockedEnemy = sttId ? this.enemies.find(e => e.entityId === sttId) : null
-      const bandit = lockedEnemy ?? this.nearestLiveEnemy(wm)
+      const bandit = this.chooseWingmanTarget(wm, wingmanTaken)
+      if (bandit) wingmanTaken.add(bandit.entityId)
 
       const wmThreats = this.collectInboundThreats(wm.entityId)
 

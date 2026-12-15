@@ -339,6 +339,22 @@ export class FlightSession {
       this.hud.notifyKill(this.localDisplayName(), victimName, true, false)
       this.audioManager.play('KILL_CONFIRMED')
     }
+    // A lost wingman used to just disappear: no call, no feed line.
+    this.entityManager.onWingmanLost = ({ entityId, callsign, displayName, ejected, killerName }) => {
+      const call = ejected ? `${callsign} is hit, ejecting!` : `${callsign} is down!`
+      this.audioManager.speakUtterance(call, { rate: 1.1, pitch: 1.0 })
+      if (preferences.captions) this.hud.showCaption(call.toUpperCase(), 2)
+      if (!this.isMultiplayerLive()) {
+        this.hud.notifyKill(killerName, `${callsign} (${displayName})`, false, false)
+      } else if (this.isSessionHost() && this.multiplayer && !this.reportedAIDeaths.has(entityId)) {
+        // A bandit's kill is applied and the wingman retired inside the same AI
+        // update, so publishAI never saw it down and the session never heard of
+        // it. Report it here; the server's echo is everyone's feed line.
+        this.reportedAIDeaths.add(entityId)
+        this.multiplayer.sendAIDeath(entityId, this.aiLastDamageBy.get(entityId) ?? null)
+        this.aiLastDamageBy.delete(entityId)
+      }
+    }
     // The DECOY cue and `decoyDefeats` stat are for the player's countermeasures
     // beating an incoming missile. This used to hang off the player's own
     // MissileSystem, so it fired when an enemy's flares spoofed *our* shot and
