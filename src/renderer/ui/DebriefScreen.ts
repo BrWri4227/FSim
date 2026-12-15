@@ -2,7 +2,8 @@ import { plan } from '../mission/Excursion'
 import type { FlightResult, MissionOutcome } from '../types/mission'
 import { formatTime, loadLogbook, summariseCareer, type BestResult } from '../persistence'
 import { landingReview } from '../mission/Practice'
-import { viewReplay } from './ReplayViewer'
+import { markText, viewReplay } from './ReplayViewer'
+import { damageBar, inspectAirframe } from '../mission/DamageReport'
 import { mToFt } from '../utils/Units'
 
 function debriefTitle(outcome: MissionOutcome): string {
@@ -136,6 +137,9 @@ export class DebriefScreen {
       ].join('\n')))
     }
 
+    const inspection = this.damageInspection(stats)
+    if (inspection) this.el.appendChild(inspection)
+
     const career = summariseCareer(loadLogbook())
     if (career.sorties > 0) {
       const kd = career.deaths > 0 ? career.killDeathRatio.toFixed(2) : `${career.kills}`
@@ -171,14 +175,15 @@ export class DebriefScreen {
     }
     if (options?.onRetry) extra('RETRY SAME SETUP', options.onRetry)
     if (options?.onChangeAircraft) extra('CHANGE AIRCRAFT', options.onChangeAircraft)
+    const marks = stats.marks ?? []
     if (stats.landingClip && stats.landingClip.length > 1) {
-      extra('REPLAY LANDING', () => viewReplay(stats.landingClip!))
+      extra('REPLAY LANDING', () => viewReplay(stats.landingClip!, undefined, { marks }))
     }
     if (stats.recording && stats.recording.length > 1) {
-      extra('FULL FLIGHT', () => viewReplay(stats.recording!))
+      extra('FULL FLIGHT', () => viewReplay(stats.recording!, undefined, { marks }))
     }
     const frames = stats.replay
-    if (frames && frames.length > 1) extra('REPLAY LAST 20 S', () => viewReplay(frames))
+    if (frames && frames.length > 1) extra('REPLAY LAST 20 S', () => viewReplay(frames, undefined, { marks }))
 
     const btn = document.createElement('button')
     btn.textContent = options?.primaryButtonLabel ?? 'RETURN TO LOADOUT'
@@ -190,6 +195,66 @@ export class DebriefScreen {
     this.el.appendChild(buttons)
 
     document.body.appendChild(this.el)
+  }
+
+  /**
+   * Post-flight walkaround of the airframe: each damaged zone with how badly,
+   * how many hits, and a link to the moment it was first hit; then the hits
+   * and near misses in order, each opening the replay there.
+   */
+  private damageInspection(stats: FlightResult): HTMLDivElement | null {
+    const marks = stats.marks ?? []
+    const rows = stats.damage ? inspectAirframe(stats.damage, marks) : []
+    const events = marks.filter(m => m.kind === 'hit-taken' || m.kind === 'near-miss')
+    if (rows.length === 0 && events.length === 0) return null
+    const recording = stats.recording && stats.recording.length > 1 ? stats.recording : null
+    const start = recording?.[0]?.time ?? 0
+    const open = (time: number) => { if (recording) viewReplay(recording, undefined, { marks, startTime: time }) }
+
+    const wrap = document.createElement('div')
+    wrap.style.cssText = 'border:1px solid #226644;padding:12px 16px;min-width:min(420px,90vw)'
+    const h = document.createElement('div')
+    h.textContent = 'DAMAGE INSPECTION'
+    h.style.cssText = 'color:#aaffcc;font-size:11px;letter-spacing:2px;margin-bottom:6px'
+    wrap.appendChild(h)
+
+    const line = (text: string, color: string, time: number | null): void => {
+      const row = document.createElement('div')
+      row.style.cssText = 'display:flex;align-items:center;gap:10px;font-size:11px;line-height:1.9'
+      const pre = document.createElement('pre')
+      pre.textContent = text
+      pre.style.cssText = `margin:0;flex:1;color:${color}`
+      row.appendChild(pre)
+      if (time !== null && recording) {
+        const b = document.createElement('button')
+        b.textContent = 'VIEW'
+        b.title = 'Open the flight replay at this moment'
+        b.style.cssText = 'font:bold 10px monospace;padding:2px 8px;background:#0a2a0a;color:#00ff88;border:1px solid #00ff88;cursor:pointer'
+        b.onclick = () => open(time)
+        row.appendChild(b)
+      }
+      wrap.appendChild(row)
+    }
+
+    if (rows.length === 0) line('Airframe undamaged', '#88bb88', null)
+    for (const r of rows) {
+      const color = r.status === 'LOST' || r.status === 'BURNING' || r.status === 'BROKEN UP' ? '#ff6666'
+        : r.damage >= 0.6 ? '#ffaa44' : '#00ff88'
+      const hits = r.hits > 0 ? `${r.hits} hit${r.hits === 1 ? '' : 's'}` : ''
+      line(`${r.label.padEnd(11)} ${damageBar(r.damage)} ${String(Math.round(r.damage * 100)).padStart(3)}%  ` +
+        `${r.status.padEnd(10)} ${hits}`, color, r.firstHitTime)
+    }
+
+    if (events.length > 0) {
+      const sub = document.createElement('div')
+      sub.textContent = 'TIMELINE'
+      sub.style.cssText = 'color:#aaffcc;font-size:10px;letter-spacing:2px;margin:10px 0 2px'
+      wrap.appendChild(sub)
+      const shown = events.slice(0, 12)
+      for (const m of shown) line(markText(m, start), m.kind === 'hit-taken' ? '#ff8877' : '#88ccee', m.time)
+      if (events.length > shown.length) line(`… ${events.length - shown.length} more on the replay timeline`, '#88bb88', null)
+    }
+    return wrap
   }
 
   private panel(text: string, opts?: { small?: boolean; color?: string }): HTMLPreElement {

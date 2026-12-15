@@ -137,9 +137,18 @@ Press **Insert** in flight to open the map. Click a point to fly directly there 
 - [x] 61. Give cannon, missile, and bomb impacts distinct visual signatures.
 - [x] 62. Differentiate impacts on water, soil, runway pavement, and aircraft skin.
 - [ ] 63. Convey existing aircraft damage through handling and cockpit feedback.
-- [ ] 64. Give near misses a distinct sound.
-- [ ] 65. Bookmark impacts on the replay timeline.
-- [ ] 66. Add a post-flight damage inspection with links to replay moments.
-- [ ] 67. Keep visible damage consistent across cockpit, chase, multiplayer, and replay views.
-- [ ] 68. Give distant impacts a sense of scale through sound delay and cockpit mixing.
-- [ ] 69. Give spray, dust, smoke, and scorch marks distinct settling times.
+- [x] 64. Give near misses a distinct sound.
+- [x] 65. Bookmark impacts on the replay timeline.
+- [x] 66. Add a post-flight damage inspection with links to replay moments.
+- [x] 67. Keep visible damage consistent across cockpit, chase, multiplayer, and replay views.
+- [x] 68. Give distant impacts a sense of scale through sound delay and cockpit mixing.
+- [x] 69. Give spray, dust, smoke, and scorch marks distinct settling times.
+
+### Hearing and reviewing impacts
+
+- Rounds that pass within 22 m make a sharp crack and a falling whine. Missiles that pass within 90 m make a rushing roar. Both pan to the side they passed. Near misses come from weapons this client simulates, which includes AI, SAMs and wingmen. A remote player's rounds and missiles are not tested.
+- Impact sound arrives at the speed of sound out to about 3 km, then caps at 9 s. It dulls with distance and pans by direction. Cannon strikes are audible to about 1 km and bombs to about 8 km. In cockpit view, the canopy muffles impacts, but a close blast still thumps.
+- Water spray falls back within about 2 s. Soil and concrete dust hangs for 2 to 16 s, depending on the weapon. Bomb smoke lingers for about 36 s, and a missile's detonation cloud for about 20 s. Scorch marks stay for 18 s (cannon), 75 s (missile) or 140 s (bomb), then fade.
+- The replay timeline marks hits taken (red), hits dealt (yellow), near misses (blue), kills (white) and big impacts within 3 km (orange). Click a mark, or use **◀ MARK** and **MARK ▶**, to jump 2 s before it. A burst of the same event within 1.5 s is a single mark with a count.
+- The debrief's **Damage inspection** lists each damaged zone with its condition and hit count, then the hits and near misses in order. **VIEW** opens the full-flight replay at that moment.
+- Lost wings, fins, engine fire and engine smoke look the same in chase, first person, the replay and on other players' screens. The wingtip rail and nav light now break away with their wing.

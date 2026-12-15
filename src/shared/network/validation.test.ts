@@ -196,8 +196,8 @@ describe('network validation', () => {
   describe('isValidPlayerState', () => {
     it('accepts an optional lost-parts bitmask and rejects junk', () => {
       expect(isValidPlayerState(makeState([0, 0, -1000], { damageParts: 0 }))).toBe(true)
-      expect(isValidPlayerState(makeState([0, 0, -1000], { damageParts: 127 }))).toBe(true)
-      expect(isValidPlayerState({ ...makeState([0, 0, -1000]), damageParts: 128 })).toBe(false)
+      expect(isValidPlayerState(makeState([0, 0, -1000], { damageParts: 2047 }))).toBe(true)
+      expect(isValidPlayerState({ ...makeState([0, 0, -1000]), damageParts: 2048 })).toBe(false)
       expect(isValidPlayerState({ ...makeState([0, 0, -1000]), damageParts: -1 })).toBe(false)
       expect(isValidPlayerState({ ...makeState([0, 0, -1000]), damageParts: 1.5 })).toBe(false)
       expect(isValidPlayerState({ ...makeState([0, 0, -1000]), damageParts: '3' })).toBe(false)

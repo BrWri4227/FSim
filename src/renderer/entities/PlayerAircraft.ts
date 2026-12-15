@@ -19,6 +19,7 @@ import { GPWS } from '../avionics/GPWS'
 import { TargetingPod } from '../avionics/TargetingPod'
 import { GLOCModel } from '../physics/GLOCModel'
 import { Autopilot } from '../avionics/Autopilot'
+import { getTerrainHeightAtNED } from '../scene/TerrainHeight'
 import type { RWRState } from '../types/radar'
 import type { HMSState } from '../types/ir'
 import { defaultDamageState, type DamageZone } from '../types/damage'
@@ -28,6 +29,11 @@ import { neutralControls } from '../input/neutralControls'
 import { refillExternalTanks } from '../data/weapons/fuelTanks'
 import { applyOverG, createOverGMemory } from '../systems/OverGModel'
 import { DEFAULT_PREFLIGHT, splitCountermeasures, type PreflightConfig } from '../data/preflight'
+
+/** Terrain elevation (m MSL, sea as the floor) for the autopilot's terrain protection. */
+function terrainElevation(north: number, east: number): number {
+  return getTerrainHeightAtNED([north, east, 0])
+}
 
 export class PlayerAircraft extends Aircraft {
 
@@ -49,6 +55,8 @@ export class PlayerAircraft extends Aircraft {
   readonly gloc = new GLOCModel()
   /** HDG / ALT / VS hold and autothrottle. */
   readonly autopilot = new Autopilot()
+  /** Terrain the autopilot's protection looks ahead over (m MSL). Tests swap in their own. */
+  autopilotTerrain: (north: number, east: number) => number = terrainElevation
   /** Airframe over-G fatigue state (see OverGModel). */
   private overG = createOverGMemory()
   /** The airframe took over-G fatigue this tick — drives the OVER G caution. */
@@ -186,15 +194,22 @@ export class PlayerAircraft extends Aircraft {
     ap.handlePanel({
       master: controls.apMaster,
       hdg: controls.apHdg,
+      nav: controls.apNav,
       alt: controls.apAlt,
       vs: controls.apVs,
+      flc: controls.apFlc,
       spd: controls.apSpd,
       hdgBug: controls.apHdgBug,
       altBug: controls.apAltBug,
       spdBug: controls.apSpdBug,
     }, this.state, controls.throttle)
     const maxThrottle = Math.max(0, this.spec.engine.afterburnerThrottleMin - 0.01)
-    const cmd = ap.update(this.state, controls, { maxThrottle }, dt)
+    const cmd = ap.update(this.state, controls, {
+      maxThrottle,
+      // Well short of the stall, with margin for gusts and the pitch loop's overshoot.
+      protectAlphaDeg: Math.min(15, this.spec.maxAoADeg * 0.55),
+      terrainM: this.autopilotTerrain,
+    }, dt)
     this.autopilotPitchRateCmd = cmd.pitchRateCmd ?? 0
     if (preferences.rollArrest && !ap.engaged && controls.roll === 0 &&
         !this.state.onGround && !this.state.ejected && this.state.iasKts > 70) {

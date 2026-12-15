@@ -2,6 +2,7 @@ import { preferences } from '../input/PilotPreferences'
 import type { ControlInputs } from '../types/aircraft'
 import { getMissileSpec } from '../data/weapons/catalog'
 import { AircraftAudio } from './AircraftAudio'
+import { impactSoundParams, type ImpactFamily, type ImpactSurfaceKind } from './ImpactSound'
 
 export type AudioEvent =
   | 'RADAR_SEARCH'
@@ -117,17 +118,12 @@ const CALLOUT_COOLDOWN_SEC = 10
 const CM_CALLOUT_BURST_GAP_MS = 1000
 /** Stops "Shoot" repeating while the launch solution flickers at an envelope edge. */
 const SHOOT_COOLDOWN_MS = 4000
-/** Explosions further than this are inaudible. */
-const EXPLOSION_MAX_RANGE_M = 8000
-/** Speed of sound, for the gap between a distant flash and its boom. */
-const SOUND_SPEED_MPS = 343
-/** Cap on that gap, so a kill at 8 km does not land its boom 20 s later. */
-const EXPLOSION_MAX_DELAY_SEC = 2.5
 /** A furball of simultaneous detonations otherwise stacks into clipping mush. */
 const MAX_EXPLOSION_VOICES = 6
-/** Explosions blend from the close recording to the distant one over this range. */
-const EXPLOSION_NEAR_M = 500
-const EXPLOSION_BLEND_M = 2000
+/** Cannon strikes are small and many: their own, larger voice budget. */
+const MAX_CANNON_IMPACT_VOICES = 10
+/** A burst passing the canopy is a run of cracks, not one per round. */
+const NEAR_MISS_ROUND_MIN_INTERVAL_MS = 45
 
 export interface OneShotOptions {
   gain?: number
@@ -153,6 +149,8 @@ export class AudioManager {
   private inside = true
   private aircraftAudio: AircraftAudio
   private explosionVoices = 0
+  private cannonImpactVoices = 0
+  private lastNearMissRoundMs = 0
   private launchPanSide = 1
   private prevEngineFailed = false
   private bingoFuelCalled = false
@@ -603,35 +601,133 @@ export class AudioManager {
   }
 
   /**
-   * Detonation heard from `distanceM` away. Close blasts are loud, bright and
-   * get a sub-bass punch; far ones are quieter, duller (air eats the highs) and
-   * arrive after the flash at the speed of sound.
+   * A detonation heard from `distanceM` away: delayed by the speed of sound,
+   * dulled and quietened with distance, and muffled behind the canopy in
+   * cockpit view. `pan` is -1 (left) to +1 (right) from the listener.
    */
-  playExplosionAt(distanceM: number): void {
-    const d = Math.max(0, distanceM)
-    if (d > EXPLOSION_MAX_RANGE_M) return
-    if (this.explosionVoices >= MAX_EXPLOSION_VOICES) return
-    const gain = 0.95 * (350 / (d + 350)) * (1 - d / EXPLOSION_MAX_RANGE_M)
-    if (gain < 0.02) return
+  playExplosionAt(distanceM: number, family: ImpactFamily = 'missile', surface: ImpactSurfaceKind = 'air', pan?: number): void {
+    const p = impactSoundParams(distanceM, family, surface, this.inside)
+    if (!p) return
+    const cannon = family === 'cannon'
+    if (cannon ? this.cannonImpactVoices >= MAX_CANNON_IMPACT_VOICES : this.explosionVoices >= MAX_EXPLOSION_VOICES) return
+    const voiceSec = p.delaySec + (cannon ? 0.3 : 1.8)
+    if (cannon) {
+      this.cannonImpactVoices++
+      setTimeout(() => { this.cannonImpactVoices = Math.max(0, this.cannonImpactVoices - 1) }, voiceSec * 1000)
+    } else {
+      this.explosionVoices++
+      setTimeout(() => { this.explosionVoices = Math.max(0, this.explosionVoices - 1) }, voiceSec * 1000)
+    }
+    const side = pan ?? jitter(0, 0.25)
+    const rate = jitter(p.rate, 0.08)
 
-    const delaySec = Math.min(EXPLOSION_MAX_DELAY_SEC, d / SOUND_SPEED_MPS)
-    const lowpassHz = 300 + 14000 * Math.exp(-d / 900)
-    const rate = jitter(1 - Math.min(0.15, d / 40000), 0.08)
-
-    this.explosionVoices++
-    const releaseMs = (delaySec + 1.8) * 1000
-    setTimeout(() => { this.explosionVoices = Math.max(0, this.explosionVoices - 1) }, releaseMs)
-
+    if (cannon) {
+      // A shell bursting on the ground: a short, dull crack.
+      this.synthWhoosh(p.gain, 0.16, side, p.delaySec, p.lowpassHz * 0.6)
+      return
+    }
     // Close blasts use the sharp, broadband recording; distant ones crossfade
     // into the deep rolling boom, which is what a far detonation sounds like.
-    const pan = jitter(0, 0.25)
-    const near = this.buffers.has('explosion_far') ? clamp01(1 - (d - EXPLOSION_NEAR_M) / EXPLOSION_BLEND_M) : 1
+    const near = this.buffers.has('explosion_far') ? p.near : 1
     let played = false
-    if (near > 0.05) played = this.playOnce('explosion', { gain: gain * near, rate, delaySec, lowpassHz, pan }) !== null
-    if (near < 0.95) played = this.playOnce('explosion_far', { gain: gain * (1 - near) * 1.3, rate, delaySec, pan }) !== null || played
-    if (!played) this.synthWhoosh(gain, 1.4, 0, delaySec, lowpassHz * 0.5)
+    if (near > 0.05) played = this.playOnce('explosion', { gain: p.gain * near, rate, delaySec: p.delaySec, lowpassHz: p.lowpassHz, pan: side }) !== null
+    if (near < 0.95) {
+      played = this.playOnce('explosion_far', {
+        gain: p.gain * (1 - near) * 1.3, rate, delaySec: p.delaySec, pan: side,
+        ...(this.inside ? { lowpassHz: p.lowpassHz } : {}),
+      }) !== null || played
+    }
+    if (!played) this.synthWhoosh(p.gain, family === 'bomb' ? 2 : 1.4, side, p.delaySec, p.lowpassHz * 0.5)
     // Within a few hundred metres you feel it as much as hear it.
-    if (d < 600) this.subThump(gain * (1 - d / 600), delaySec)
+    if (p.thump > 0) this.subThump(p.thump, p.delaySec)
+  }
+
+  /**
+   * A round or missile passing close without hitting. A round is a sharp
+   * supersonic crack with a falling whine; a missile is a rushing roar whose
+   * pitch drops as it goes by. `pan` is where it passed, -1 left … +1 right.
+   */
+  playNearMiss(kind: 'round' | 'missile', distanceM: number, pan = 0): void {
+    const ctx = this.ctx
+    const t0 = ctx.currentTime
+    if (kind === 'round') {
+      const now = performance.now()
+      if (now - this.lastNearMissRoundMs < NEAR_MISS_ROUND_MIN_INTERVAL_MS) return
+      this.lastNearMissRoundMs = now
+      const gain = 0.18 + 0.5 * clamp01(1 - distanceM / 22)
+      // The crack: a few milliseconds of bright noise.
+      this.noiseBurst(gain, 0.014, pan, this.inside ? 5200 : 9000, 'highpass', 1800)
+      // The whine of the round going away.
+      const osc = ctx.createOscillator()
+      osc.type = 'triangle'
+      osc.frequency.setValueAtTime(jitter(3100, 300), t0)
+      osc.frequency.exponentialRampToValueAtTime(700, t0 + 0.11)
+      const g = ctx.createGain()
+      g.gain.setValueAtTime(0.0001, t0)
+      g.gain.exponentialRampToValueAtTime(Math.max(0.0002, gain * 0.25), t0 + 0.006)
+      g.gain.exponentialRampToValueAtTime(0.0001, t0 + 0.12)
+      osc.connect(g)
+      this.toPanned(g, pan)
+      osc.start(t0); osc.stop(t0 + 0.13)
+      return
+    }
+    const gain = 0.3 + 0.55 * clamp01(1 - distanceM / 90)
+    // Motor roar rushing past: a filtered noise swell whose top end sweeps down.
+    this.noiseBurst(gain, 0.9, pan, this.inside ? 2600 : 4200, 'lowpass', 380, 0.18)
+    const osc = ctx.createOscillator()
+    osc.type = 'sawtooth'
+    osc.frequency.setValueAtTime(jitter(460, 40), t0)
+    osc.frequency.exponentialRampToValueAtTime(190, t0 + 0.7)
+    const lp = ctx.createBiquadFilter()
+    lp.type = 'lowpass'
+    lp.frequency.value = this.inside ? 900 : 1600
+    const g = ctx.createGain()
+    g.gain.setValueAtTime(0.0001, t0)
+    g.gain.exponentialRampToValueAtTime(Math.max(0.0002, gain * 0.22), t0 + 0.15)
+    g.gain.exponentialRampToValueAtTime(0.0001, t0 + 0.8)
+    osc.connect(lp); lp.connect(g)
+    this.toPanned(g, pan)
+    osc.start(t0); osc.stop(t0 + 0.85)
+  }
+
+  /** Route `node` to the master bus through a stereo panner when one exists. */
+  private toPanned(node: AudioNode, pan: number): void {
+    if (typeof this.ctx.createStereoPanner === 'function') {
+      const p = this.ctx.createStereoPanner()
+      p.pan.value = Math.max(-1, Math.min(1, pan))
+      node.connect(p); p.connect(this.masterGain)
+    } else {
+      node.connect(this.masterGain)
+    }
+  }
+
+  /**
+   * Noise burst through a filter whose corner sweeps from `startHz` to `endHz`
+   * over the burst. `attackSec` shapes the swell; a short one is a crack.
+   */
+  private noiseBurst(
+    gain: number, durSec: number, pan: number, startHz: number,
+    type: BiquadFilterType, endHz: number, attackSec = 0.002,
+  ): void {
+    const ctx = this.ctx
+    const t0 = ctx.currentTime
+    const len = Math.max(1, Math.floor(ctx.sampleRate * durSec))
+    const buf = ctx.createBuffer(1, len, ctx.sampleRate)
+    const data = buf.getChannelData(0)
+    for (let i = 0; i < len; i++) data[i] = Math.random() * 2 - 1
+    const src = ctx.createBufferSource()
+    src.buffer = buf
+    const f = ctx.createBiquadFilter()
+    f.type = type
+    f.frequency.setValueAtTime(startHz, t0)
+    f.frequency.exponentialRampToValueAtTime(Math.max(20, endHz), t0 + durSec)
+    const g = ctx.createGain()
+    g.gain.setValueAtTime(0.0001, t0)
+    g.gain.exponentialRampToValueAtTime(Math.max(0.0002, gain), t0 + Math.min(attackSec, durSec * 0.5))
+    g.gain.exponentialRampToValueAtTime(0.0001, t0 + durSec)
+    src.connect(f); f.connect(g)
+    this.toPanned(g, pan)
+    src.start(t0)
   }
 
   /** Decaying low sine — the chest-thump under a close explosion. */

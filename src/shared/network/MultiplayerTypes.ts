@@ -293,9 +293,9 @@ export interface NetPlayerState {
   gearDown?: boolean
   speedBrake?: boolean
   /**
-   * Parts the jet has lost — wings, fins, engines out or burning — as a
-   * bitmask (renderer `PART_BITS`), so peers draw a one-winged jet with one
-   * wing. Optional; older peers send none and are drawn intact.
+   * Parts the jet has lost — wings, fins, engines out or burning — and each
+   * engine's smoke level, as a bitmask (renderer `encodeDamageParts`), so
+   * peers draw a one-winged, smoking jet the way its pilot sees it. Optional; older peers send none and are drawn intact.
    */
   damageParts?: number
   /**
@@ -320,8 +320,8 @@ export type NetStore = [string, string, string]
 
 /** More stations than any airframe has. */
 export const MAX_NET_STORES = 24
-/** Highest valid `damageParts` bitmask (seven part flags). */
-export const MAX_NET_DAMAGE_PARTS = 127
+/** Highest valid `damageParts` bitmask (seven part flags, then two 2-bit engine smoke levels). */
+export const MAX_NET_DAMAGE_PARTS = 2047
 
 export interface HitEvent {
   sourceId: string

@@ -1472,21 +1472,38 @@ export class HUD {
    */
   private drawAutopilotStatus(ctx: CanvasRenderingContext2D, x: number, y: number, uiScale: number): void {
     const ap = this.player.autopilot
-    if (!ap.engaged && ap.disconnectWarnSec <= 0) return
+    if (!ap.engaged && ap.disconnectWarnSec <= 0 && !ap.notice) return
     const fontPx = Math.round(14 * uiScale)
+    const flashOn = (Math.floor(performance.now() / 250) & 1) === 0
+    let lineY = y
+    const line = (text: string, colour: string): void => {
+      ctx.fillStyle = colour
+      ctx.fillText(text, x, lineY)
+      lineY += fontPx + 4
+    }
     ctx.save()
     ctx.textAlign = 'left'
     ctx.textBaseline = 'top'
     ctx.font = `bold ${fontPx}px monospace`
     if (ap.engaged) {
-      ctx.fillStyle = HUD_GREEN
-      ctx.fillText(`AP  ${ap.annunciation()}`, x, y)
+      // Protections taking over are amber: the jet is not doing what was selected.
+      line(`AP  ${ap.annunciation()}`, ap.flyUp || ap.recovering ? HUD_AMBER : HUD_GREEN)
     }
-    if (ap.disconnectWarnSec > 0 && (Math.floor(performance.now() / 250) & 1) === 0) {
-      const lineY = ap.engaged ? y + fontPx + 4 : y
-      ctx.fillStyle = HUD_AMBER
+    if (ap.flyUp) line('AP  TERRAIN — FLY-UP', HUD_AMBER)
+    if (ap.speedProtect) line('AP  SPEED — NOSE DOWN', HUD_AMBER)
+    if (ap.notice) {
+      const text: Record<string, string> = {
+        'LIMITS': 'AP  NOT ENGAGED — LIMITS',
+        'WOW': 'AP  NOT ENGAGED — ON GROUND',
+        'NO WPT': 'AP  NAV — NO WAYPOINT',
+        'ROUTE END': 'AP  NAV — ROUTE END, HDG HOLD',
+        'TERRAIN CLR': 'AP  TERRAIN CLEAR — ALT HOLD',
+      }
+      line(text[ap.notice] ?? ap.notice, HUD_AMBER)
+    }
+    if (ap.disconnectWarnSec > 0 && flashOn) {
       const why = ap.lastDisconnect === 'ENVELOPE' ? ' — LIMITS' : ap.lastDisconnect === 'GROUND' ? ' — WOW' : ''
-      ctx.fillText(`AP OFF${why}`, x, lineY)
+      line(`AP OFF${why}`, HUD_AMBER)
     }
     ctx.restore()
   }
