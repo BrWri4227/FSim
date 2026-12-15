@@ -65,6 +65,8 @@ export class InputManager {
   private apAltPrev = false
   private apVsPrev = false
   private apSpdPrev = false
+  private apNavPrev = false
+  private apFlcPrev = false
   /** Seconds each autopilot bug key has been held, for auto-repeat. */
   private bugHeldSec = new Map<string, number>()
   private fuelDumpPrev = false
@@ -336,6 +338,12 @@ export class InputManager {
     this.apAltPrev = apAlt
     this.apVsPrev = apVs
     this.apSpdPrev = apSpd
+    const apNav = this.keys.has(preferences.keys.apNav)
+    const apFlc = this.keys.has(preferences.keys.apFlc)
+    const apNavEdge = apNav && !this.apNavPrev
+    const apFlcEdge = apFlc && !this.apFlcPrev
+    this.apNavPrev = apNav
+    this.apFlcPrev = apFlc
 
     const factor = this.precisionHeld ? 0.35 : 1
     return {
@@ -378,6 +386,8 @@ export class InputManager {
       apAlt: apAltEdge,
       apVs: apVsEdge,
       apSpd: apSpdEdge,
+      apNav: apNavEdge,
+      apFlc: apFlcEdge,
       apHdgBug: this.bugAxis(preferences.keys.apHdgRight, preferences.keys.apHdgLeft, dt),
       apAltBug: this.bugAxis(preferences.keys.apAltUp, preferences.keys.apAltDown, dt),
       apSpdBug: this.bugAxis(preferences.keys.apSpdUp, preferences.keys.apSpdDown, dt),

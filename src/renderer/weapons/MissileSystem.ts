@@ -17,6 +17,7 @@ import { ThrusterEffect } from '../scene/ThrusterEffect'
 import { getTrailFields, layDetonationCloud, layMissileSmoke, PathEmitter, trailObjects, type TrailFields } from '../scene/TrailSmoke'
 import { missileDragAccel, LAUNCH_IMPULSE_MS, MIN_CONTROL_SPEED_MS, INDUCED_DRAG_FRACTION } from './MissileKinematics'
 import { getTerrainHeightAtNED } from '../scene/Terrain'
+import { reportNearMiss } from './NearMiss'
 import { buildMissileModel, createMissileModelMaterials, missileModelIds } from './MissileModels'
 
 // Reusable temporaries for mesh orientation — avoids per-frame Vector3 allocations
@@ -112,6 +113,8 @@ export class MissileSystem {
   private readonly trailFields: TrailFields
   private scene: THREE.Scene
   private explosions: ExplosionManager
+  /** Missiles already reported passing the pilot, so each is reported once. */
+  private readonly nearMissed = new WeakSet<MissileState>()
   private onTargetHit: ((target: Aircraft, zone: DamageZone, severity: number) => void) | null = null
   private onDecoySuccess: ((type: 'FLARE' | 'CHAFF', defendedEntityId: string) => void) | null = null
 
@@ -515,6 +518,10 @@ export class MissileSystem {
           const fuse = checkProximityFuse(m, target.state, dt)
           if (fuse.detonate) {
             const lethality = computeLethality(fuse.missDistanceM, m.spec.lethalRadiusM)
+            if (lethality <= 0.3 && !this.nearMissed.has(m)) {
+              // Fused, but too far out to hurt: the pilot still hears and feels it.
+              reportNearMiss('missile', m.positionNED, m.positionNED, m.ageSec)
+            }
             if (lethality > 0.3) {
               const zone = hitZoneFromMissileApproach(m.velocityNED, target.state.attitudeQuat)
               // A dead-centre hit (lethality 1.0) is a kill; falloff is steep so a
@@ -554,7 +561,11 @@ export class MissileSystem {
 
       const totalAccel = v3add(v3add(v3add(thrustVec, dragDir), gravity), guidanceAccel)
       m.velocityNED = v3add(m.velocityNED, v3scale(totalAccel, dt)) as [number,number,number]
+      const prevPos = m.positionNED
       m.positionNED = v3add(m.positionNED, v3scale(m.velocityNED, dt)) as [number,number,number]
+      if (!this.nearMissed.has(m) && reportNearMiss('missile', prevPos, m.positionNED, m.ageSec)) {
+        this.nearMissed.add(m)
+      }
 
       // Ground-target proximity hit — independent of guidance target so any missile
       // that gets close enough to a ground entity (e.g. an AGM, or a stray AAM that

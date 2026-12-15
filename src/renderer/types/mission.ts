@@ -159,6 +159,10 @@ export interface FlightResult {
   recording?: import('../mission/Replay').ReplayFrame[]
   landingClip?: import('../mission/Replay').ReplayFrame[]
   replay?: import('../mission/Replay').ReplayFrame[]
+  /** Hits, near misses and kills, bookmarked on the replay timeline. */
+  marks?: import('../mission/Replay').ReplayMark[]
+  /** The airframe's condition at the end, for the post-flight inspection. */
+  damage?: import('../mission/DamageReport').DamageReport
   /**
    * The sortie ended because the *match* did, and the pilot has already seen the
    * end-of-match board. The sortie is still logged, but showing a personal

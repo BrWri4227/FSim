@@ -3,9 +3,10 @@ import * as THREE from 'three'
 import { getTerrainHeightAtNED, WATER_LEVEL_M } from './TerrainHeight'
 import { FIELDS } from './Fields'
 import { buildAirbaseLayout } from './airbase/AirbaseLayout'
+import { layImpactResidue, stepScorchMarks } from './ImpactResidue'
 
-type Family = 'cannon' | 'missile' | 'bomb'
-type Surface = 'air' | 'skin' | 'water' | 'pavement' | 'soil'
+export type Family = 'cannon' | 'missile' | 'bomb'
+export type Surface = 'air' | 'skin' | 'water' | 'pavement' | 'soil'
 const pavement = buildAirbaseLayout().pavements
 export function impactSurface(n: number, e: number): Surface {
   if (getTerrainHeightAtNED([n, e, 0]) <= WATER_LEVEL_M) return 'water'
@@ -36,7 +37,7 @@ interface ExplosionSlot {
 
 const explosionPools = new WeakMap<THREE.Scene, ExplosionSlot[]>()
 
-type ExplosionAudioHook = (worldPos: THREE.Vector3) => void
+type ExplosionAudioHook = (worldPos: THREE.Vector3, family: Family, surface: Surface) => void
 let explosionAudioHook: ExplosionAudioHook | null = null
 
 /**
@@ -50,8 +51,8 @@ export function setExplosionAudioHook(hook: ExplosionAudioHook | null): void {
 }
 
 /** Play a detonation's sound through the session's hook, without the particle burst. */
-export function playExplosionAudio(worldPos: THREE.Vector3): void {
-  explosionAudioHook?.(worldPos)
+export function playExplosionAudio(worldPos: THREE.Vector3, family: Family = 'missile', surface: Surface = 'air'): void {
+  explosionAudioHook?.(worldPos, family, surface)
 }
 
 function ensureExplosionPool(scene: THREE.Scene): ExplosionSlot[] {
@@ -73,6 +74,7 @@ function ensureExplosionPool(scene: THREE.Scene): ExplosionSlot[] {
       depthWrite: false,
     })
     const pts = new THREE.Points(geo, mat)
+    pts.name = 'impact-burst'
     pts.visible = false
     pts.frustumCulled = false
     scene.add(pts)
@@ -102,6 +104,7 @@ function ensureExplosionPool(scene: THREE.Scene): ExplosionSlot[] {
  * a 2.2 s explosion last well under half a second in a multi-bandit scenario.
  */
 export function stepExplosionPool(scene: THREE.Scene, dt: number): void {
+  stepScorchMarks(scene, dt)
   const pool = explosionPools.get(scene)
   if (!pool) return
 
@@ -153,6 +156,8 @@ export class ExplosionManager {
   }
 
   spawn(worldPos: THREE.Vector3, family: Family = 'missile', surface: Surface = 'air'): void {
+    // Spray, dust, smoke and scorch outlast the flash, each on its own clock.
+    layImpactResidue(this.scene, worldPos, family, surface)
     const pool = ensureExplosionPool(this.scene)
     let slot = pool.find(s => !s.active)
     if (!slot) {
@@ -192,7 +197,9 @@ export class ExplosionManager {
     slot.particles.position.set(0, 0, 0)
     slot.particles.visible = true
 
-    if (family !== 'cannon') explosionAudioHook?.(worldPos)
+    // Cannon strikes on an aircraft are the shooter's HIT_DEALT tick; on the
+    // ground they get their own small, distance-delayed crack.
+    if (family !== 'cannon' || surface !== 'skin') explosionAudioHook?.(worldPos, family, surface)
 
     // No PointLight — adding one per detonation recompiles every lit MeshStandardMaterial.
   }

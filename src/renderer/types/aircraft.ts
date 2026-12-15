@@ -208,8 +208,12 @@ export interface ControlInputs {
   apMaster: boolean
   /** Autopilot mode toggles (one-shot edges). */
   apHdg: boolean
+  /** Steer to the active waypoint on the map route. */
+  apNav: boolean
   apAlt: boolean
   apVs: boolean
+  /** Flight-level change: climb or descend to the selected altitude at the selected speed. */
+  apFlc: boolean
   apSpd: boolean
   /** Autopilot bug steps this tick: heading (+ right), altitude or VS (+ up), speed (+ faster). */
   apHdgBug: number

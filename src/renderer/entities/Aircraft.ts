@@ -2,6 +2,7 @@ import { LandingGear } from '../physics/LandingGear'
 import { isRaining } from '../physics/WeatherState'
 import { disturbAirframe } from '../physics/TurbulenceNoise'
 import * as THREE from 'three'
+import { LOST_PART_NAMES, engineSmokeAmount, foldWingtipsIntoWings, type LostPart } from '../scene/DamageVisuals'
 import type { AircraftSpec, AircraftState, ControlInputs } from '../types/aircraft'
 import type { LoadedStore } from '../types/weapons'
 import type { DamageState, DamageZone } from '../types/damage'
@@ -53,13 +54,6 @@ const _partScale = new THREE.Vector3()
 const _kick = new THREE.Vector3()
 const _axis = new THREE.Vector3()
 
-/** Exterior pieces that can come off, by the names AirframeBuilder gives them. */
-type LostPart = 'wingLeft' | 'wingRight' | 'tail'
-const LOST_PART_NAMES: Record<LostPart, RegExp> = {
-  wingLeft: /^LeftWing$/,
-  wingRight: /^RightWing$/,
-  tail: /^(Left|Right)?VerticalTail$/,
-}
 /** How long a torn wing root streams fuel (s). */
 const WING_FUEL_STREAM_SEC = 12
 /**
@@ -264,6 +258,7 @@ export class Aircraft {
     this.jettisoned = new JettisonedStores(scene)
 
     for (const [root, into] of [[this.mesh, this.partObjects], [this.lodMesh, this.partLodObjects]] as const) {
+      foldWingtipsIntoWings(root)
       root.traverse(obj => {
         for (const part of Object.keys(LOST_PART_NAMES) as LostPart[]) {
           if (LOST_PART_NAMES[part].test(obj.name)) into[part].push(obj)
@@ -1080,10 +1075,7 @@ export class Aircraft {
       const contrail = engineOut ? 0 : coldAir
       const burning = dmg.structuralFailure || (eng ? eng.onFire : dmg.onFire)
       const engDmg = eng ? eng.damage : dmg.zones.ENGINE
-      const smokeLevel = burning ? 1
-        : engineOut && engDmg > 0.35 ? 0.7
-        : engDmg > 0.35 ? 0.2 + 0.8 * (engDmg - 0.35) / 0.65
-        : 0
+      const smokeLevel = engineSmokeAmount(engDmg, engineOut, burning)
       _p.copy(this.nozzleLocal[i]!).applyQuaternion(_meshQ).add(pos)
       if (contrail > 0.01) layContrail(f, this.contrailEmitters[i]!, _p.x, _p.y, _p.z, contrail)
       else this.contrailEmitters[i]!.reset()

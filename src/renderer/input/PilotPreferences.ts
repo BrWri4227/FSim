@@ -59,7 +59,7 @@ const actionLabels: Partial<Record<Action, string>> = {
   gLimiter: 'G-limiter override', cmdsMode: 'CMDS mode', cmdsProgram: 'CMDS program',
   wingmanRTB: 'Return to base', wingmanEngage: 'Engage', wingmanCover: 'Cover me', wingmanRejoin: 'Rejoin',
   apMaster: 'Autopilot master', apHdg: 'Heading hold', apAlt: 'Altitude hold', apVs: 'Vertical speed hold',
-  apSpd: 'Speed hold', apHdgLeft: 'Heading left', apHdgRight: 'Heading right',
+  apSpd: 'Speed hold', apNav: 'Steer to waypoint', apFlc: 'Climb / descend at speed', apHdgLeft: 'Heading left', apHdgRight: 'Heading right',
   apAltDown: 'Altitude / VS down', apAltUp: 'Altitude / VS up', apSpdDown: 'Speed down', apSpdUp: 'Speed up',
   lookBack: 'Look back (hold)', tgpToggle: 'TGP power', tgpLock: 'TGP lock', tgpUnlock: 'TGP unlock',
   radarAirGround: 'Air / ground', radarSelectNext: 'Next track', radarLockTarget: 'Lock target',

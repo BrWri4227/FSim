@@ -1,5 +1,6 @@
 import type { AircraftState, ControlInputs } from '../types/aircraft'
 import type { TimeOfDayPreset } from '../scene/TimeOfDay'
+import type { DamageZone } from '../types/damage'
 
 export interface ReplayFrame {
   time: number
@@ -14,6 +15,47 @@ export interface ReplayFrame {
   gear: number
   aircraft: string
   light: TimeOfDayPreset
+  /** Visible damage as `encodeDamageParts` packs it: lost parts, fire, engine smoke. */
+  damage?: number
+}
+
+export type ReplayMarkKind = 'hit-taken' | 'hit-dealt' | 'near-miss' | 'kill' | 'impact'
+
+/** A moment worth finding again on the replay timeline. */
+export interface ReplayMark {
+  time: number
+  kind: ReplayMarkKind
+  label: string
+  /** Where a hit taken landed, and how hard (0..1+). */
+  zone?: DamageZone
+  severity?: number
+  /** Events folded into this mark (a gun burst is one mark, not forty). */
+  count: number
+}
+
+/** Same-kind events closer together than this are one mark. */
+export const MARK_MERGE_SEC = 1.5
+/** A long furball cannot grow the mark list without bound. */
+export const MAX_MARKS = 400
+
+/** Index of the frame nearest `time` (frames are in time order). */
+export function frameIndexAt(frames: readonly ReplayFrame[], time: number): number {
+  let lo = 0, hi = frames.length - 1
+  if (hi <= 0) return 0
+  while (lo < hi) {
+    const mid = (lo + hi) >> 1
+    if (frames[mid]!.time < time) lo = mid + 1
+    else hi = mid
+  }
+  const prev = frames[lo - 1]
+  return prev && Math.abs(prev.time - time) <= Math.abs(frames[lo]!.time - time) ? lo - 1 : lo
+}
+
+/** Marks that fall within the frames' span. */
+export function marksWithin(frames: readonly ReplayFrame[], marks: readonly ReplayMark[]): ReplayMark[] {
+  const first = frames[0], last = frames.at(-1)
+  if (!first || !last) return []
+  return marks.filter(m => m.time >= first.time - 0.5 && m.time <= last.time + 0.5)
 }
 
 /** Sample the 60 Hz simulation every third step. Never serialize pilot data. */
@@ -26,8 +68,33 @@ export class Replay {
   landing?: ReplayFrame[]
   private index = 0
   private tick = 0
+  private readonly markList: ReplayMark[] = []
   constructor(private aircraft: string, private light: TimeOfDayPreset) {}
-  record(time: number, s: AircraftState, c: ControlInputs): void {
+  /**
+   * Bookmark an event. A repeat of the same kind (and zone) within
+   * `MARK_MERGE_SEC` of the last one extends it instead: its count grows and
+   * its severity accumulates.
+   */
+  mark(time: number, kind: ReplayMarkKind, label: string, zone?: DamageZone, severity?: number): void {
+    for (let i = this.markList.length - 1; i >= 0; i--) {
+      const m = this.markList[i]!
+      if (time - m.time > MARK_MERGE_SEC) break
+      if (m.kind !== kind || m.zone !== zone) continue
+      m.count++
+      if (severity !== undefined) m.severity = (m.severity ?? 0) + severity
+      return
+    }
+    if (this.markList.length >= MAX_MARKS) return
+    this.markList.push({
+      time, kind, label, count: 1,
+      ...(zone !== undefined ? { zone } : {}),
+      ...(severity !== undefined ? { severity } : {}),
+    })
+  }
+  marks(): ReplayMark[] {
+    return this.markList.map(m => ({ ...m }))
+  }
+  record(time: number, s: AircraftState, c: ControlInputs, damage = 0): void {
     if (s.onGround && !this.grounded && time - this.landedAt > 6) this.landedAt = time
     this.grounded = s.onGround
     if (this.tick++ % 3 !== 0) return
@@ -35,6 +102,7 @@ export class Replay {
       time, position: [...s.positionNED], orientation: [...s.attitudeQuat],
       pitch: c.pitch, roll: c.roll, yaw: c.yaw, throttle: s.throttle,
       knots: s.iasKts, g: s.gCurrent, gear: s.gearPosition, aircraft: this.aircraft, light: this.light,
+      ...(damage ? { damage } : {}),
     }
     // Thin older samples uniformly for very long flights, retaining the
     // recent 20 Hz ring at full resolution for touchdown.

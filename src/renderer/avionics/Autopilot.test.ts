@@ -12,16 +12,20 @@ import { F15C } from '../data/aircraft/f15c'
 import { neutralControls } from '../input/neutralControls'
 import type { AircraftSpec, ControlInputs } from '../types/aircraft'
 import { mToFt } from '../utils/Units'
+import { getTerrainHeightAtNED } from '../scene/TerrainHeight'
+import { turnBankLimitDeg } from './Autopilot'
 
 const DT = 1 / 60
 
 interface Sample { t: number; altFt: number; hdg: number; roll: number; ias: number; g: number; throttle: number }
 
-function makeJet(spec: AircraftSpec): PlayerAircraft {
+function makeJet(spec: AircraftSpec, speedMps = 230): PlayerAircraft {
   const p = new PlayerAircraft(spec, [], new THREE.Scene(), true, false)
   p.resetPosition()
-  p.state.sv[3] = 230
-  p.state.velocityNED = [230, 0, 0]
+  // Flat sea under the jet unless a test sets its own terrain.
+  p.autopilotTerrain = () => 0
+  p.state.sv[3] = speedMps
+  p.state.velocityNED = [speedMps, 0, 0]
   // Settle for a second so the derived state (IAS, VVI…) is live before engaging.
   fly(p, 1)
   return p
@@ -41,6 +45,11 @@ function fly(p: PlayerAircraft, seconds: number, sched: (t: number) => Partial<C
     })
   }
   return out
+}
+
+/** Roll hard until the bank is past 70°, then centre the stick. */
+function bankPast70(p: PlayerAircraft): void {
+  for (let i = 0; i < 600 && Math.abs(p.state.rollDeg) < 70; i++) fly(p, DT, () => ({ roll: 1 }))
 }
 
 const after = (s: Sample[], t0: number) => s.filter(x => x.t >= t0)
@@ -83,7 +92,9 @@ describe.each([F16C, SU35, F15C])('autopilot — $id', (spec) => {
     fly(p, 0.1, t => (t < DT ? { apHdgBug: 18 } : {}))
     expect(p.autopilot.targetHdgDeg).toBe(90)
     const s = fly(p, 110)
-    expect(Math.max(...s.map(x => Math.abs(x.roll)))).toBeLessThan(32)
+    // Bank limit rises with speed: 30° slow, 45° fast.
+    for (const x of s) expect(Math.abs(x.roll)).toBeLessThan(turnBankLimitDeg(x.ias) + 3)
+    expect(Math.max(...s.map(x => Math.abs(x.roll)))).toBeGreaterThan(35)
     const end = after(s, 95)
     for (const x of end) expect(hdgErr(x.hdg, 90)).toBeLessThan(2)
     expect(Math.abs(s[s.length - 1]!.altFt - mToFt(p.autopilot.targetAltM))).toBeLessThan(150)
@@ -120,5 +131,126 @@ describe.each([F16C, SU35, F15C])('autopilot — $id', (spec) => {
     const vs = p.state.vviMps * 196.85
     expect(Math.abs(vs - target)).toBeLessThan(250)
     expect(s[s.length - 1]!.altFt).toBeGreaterThan(s[0]!.altFt + 400)
+  })
+
+  it('low-speed protection trades height for speed instead of stalling', () => {
+    const p = makeJet(spec, 150)
+    fly(p, 0.1, t => (t < DT ? { apMaster: true } : {}), 0)
+    let protectedSec = 0
+    let maxAlpha = 0
+    for (let i = 0; i < 120; i++) {
+      fly(p, 1, () => ({}), 0)
+      if (p.autopilot.speedProtect) protectedSec++
+      maxAlpha = Math.max(maxAlpha, p.state.alphaDeg)
+    }
+    // Still engaged at idle after two minutes, never near the stall.
+    expect(p.autopilot.altActive).toBe(true)
+    expect(p.autopilot.lastDisconnect).toBe(null)
+    expect(maxAlpha).toBeLessThan(18)
+    expect(protectedSec).toBeGreaterThan(10)
+  })
+
+  it('master outside the limits rolls wings level, then engages HDG + ALT', () => {
+    const p = makeJet(spec)
+    bankPast70(p)
+    expect(Math.abs(p.state.rollDeg)).toBeGreaterThan(60)
+    fly(p, 0.1, t => (t < DT ? { apMaster: true } : {}))
+    expect(p.autopilot.recovering).toBe(true)
+    expect(p.autopilot.annunciation()).toContain('LVL')
+    fly(p, 15)
+    expect(p.autopilot.recovering).toBe(false)
+    expect(p.autopilot.hdgActive && p.autopilot.altActive).toBe(true)
+    expect(Math.abs(p.state.rollDeg)).toBeLessThan(5)
+  })
+
+  it('a mode button outside the limits says why it did nothing', () => {
+    const p = makeJet(spec)
+    bankPast70(p)
+    fly(p, DT, () => ({ apAlt: true }))
+    expect(p.autopilot.altActive).toBe(false)
+    expect(p.autopilot.notice).toBe('LIMITS')
+  })
+
+  it('terrain fly-up climbs over a ridge in ALT hold and holds above it', () => {
+    const p = makeJet(spec)
+    const n0 = p.state.positionNED[0]
+    const ridgeM = p.state.altitudeM + 150
+    p.autopilotTerrain = n => (n > n0 + 15000 && n < n0 + 18000 ? ridgeM : 0)
+    fly(p, 0.1, t => (t < DT ? { apMaster: true } : {}))
+    let flewUp = false
+    let minClear = Infinity
+    for (let i = 0; i < 90 * 60; i++) {
+      fly(p, DT)
+      flewUp ||= p.autopilot.flyUp
+      const n = p.state.positionNED[0]
+      if (n > n0 + 15000 && n < n0 + 18000) minClear = Math.min(minClear, p.state.altitudeM - ridgeM)
+    }
+    expect(flewUp).toBe(true)
+    expect(minClear).toBeGreaterThan(60)
+    expect(p.autopilot.altActive).toBe(true)
+    // Levels near the safe height rather than zooming far above it.
+    expect(p.state.altitudeM - ridgeM).toBeLessThan(800)
+  })
+
+  it('terrain fly-up stops a VS descent into real hills', () => {
+    const p = makeJet(spec)
+    p.autopilotTerrain = (n, e) => getTerrainHeightAtNED([n, e, 0])
+    fly(p, 0.1, t => (t < DT ? { apVs: true } : {}))
+    p.autopilot.targetVsMps = -40
+    let flewUp = false
+    let minAgl = Infinity
+    for (let i = 0; i < 160; i++) {
+      fly(p, 1, () => ({}), 0.6)
+      flewUp ||= p.autopilot.flyUp
+      minAgl = Math.min(minAgl, p.state.altitudeM - getTerrainHeightAtNED(p.state.positionNED))
+    }
+    expect(flewUp).toBe(true)
+    expect(p.state.onGround).toBe(false)
+    expect(minAgl).toBeGreaterThan(30)
+  })
+
+  it('NAV steers the ground track to the waypoint, then holds heading at the end', () => {
+    const p = makeJet(spec)
+    const wp = { name: 'WP1', north: p.state.positionNED[0] + 10000, east: 25000 }
+    p.autopilot.navTarget = wp
+    fly(p, 0.1, t => (t < DT ? { apMaster: true } : {}))
+    fly(p, 0.1, t => (t < DT ? { apNav: true } : {}))
+    expect(p.autopilot.navActive && !p.autopilot.hdgActive).toBe(true)
+    let reached = false
+    for (let i = 0; i < 150 && !reached; i++) {
+      fly(p, 1)
+      reached = Math.hypot(wp.north - p.state.positionNED[0], wp.east - p.state.positionNED[1]) < 850
+    }
+    expect(reached).toBe(true)
+    p.autopilot.navTarget = null
+    fly(p, 1)
+    expect(p.autopilot.hdgActive).toBe(true)
+    expect(p.autopilot.notice).toBe('ROUTE END')
+  })
+
+  it('FLC climbs to the selected altitude at the selected speed and captures it', () => {
+    const p = makeJet(spec)
+    fly(p, 0.1, t => (t < DT ? { apMaster: true, apSpd: true } : {}))
+    const ias0 = p.autopilot.targetIasKts
+    fly(p, 0.1, t => (t < DT ? { apAltBug: 16 } : {}), p.state.throttle)
+    const target = mToFt(p.autopilot.targetAltM)
+    fly(p, 0.1, t => (t < DT ? { apFlc: true } : {}), p.state.throttle)
+    expect(p.autopilot.flcActive).toBe(true)
+    const s = fly(p, 150, () => ({}), p.state.throttle)
+    for (const x of after(s, 15)) {
+      if (Math.abs(x.altFt - target) > 1000) expect(Math.abs(x.ias - ias0)).toBeLessThan(40)
+    }
+    expect(p.autopilot.altActive).toBe(true)
+    expect(Math.abs(s[s.length - 1]!.altFt - target)).toBeLessThan(150)
+  })
+
+  it('FLC still descends with too much power, letting the speed run', () => {
+    const p = makeJet(spec)
+    fly(p, 0.1, t => (t < DT ? { apMaster: true } : {}))
+    fly(p, 0.1, t => (t < DT ? { apAltBug: -10 } : {}))
+    fly(p, 0.1, t => (t < DT ? { apFlc: true } : {}))
+    const alt0 = mToFt(p.state.altitudeM)
+    fly(p, 60, () => ({}), 0.6)
+    expect(mToFt(p.state.altitudeM)).toBeLessThan(alt0 - 2000)
   })
 })

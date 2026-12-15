@@ -8,7 +8,10 @@ import { approachData, approachLines, referenceKts, REQUESTS, towerReply } from 
 import { getGroundClearance } from './scene/PlaceholderMeshes'
 import { FIELDS, approachStart, nearestField, type Field } from './scene/Fields'
 import * as THREE from 'three'
-import { nedToThree } from './utils/MathUtils'
+import { nedToThree, quatConjugate, quatRotateVec } from './utils/MathUtils'
+import { setNearMissListener } from './weapons/NearMiss'
+import { panFor } from './audio/ImpactSound'
+import { damageReport, ZONE_LABELS } from './mission/DamageReport'
 import { SceneManager } from './scene/SceneManager'
 import { CameraManager } from './camera/CameraManager'
 import { PlayerAircraft } from './entities/PlayerAircraft'
@@ -120,6 +123,11 @@ function radarTrackIds(
   return out
 }
 
+
+/** Missile and bomb detonations this close to the jet are bookmarked on the replay. */
+const IMPACT_MARK_RANGE_M = 3000
+const _toBlast = new THREE.Vector3()
+const _camInverse = new THREE.Quaternion()
 
 export class FlightSession {
   private sceneManager: SceneManager
@@ -356,9 +364,37 @@ export class FlightSession {
     // Attempt to load real sound files from public/sounds/. Falls back to synthesis silently.
     void this.audioManager.loadSounds('sounds/')
 
-    setExplosionAudioHook(worldPos => {
+    setExplosionAudioHook((worldPos, family, surface) => {
       const cam = this.sceneManager.camera
-      this.audioManager.playExplosionAt(cam.position.distanceTo(worldPos))
+      // Where the blast is relative to the listener's ears, for left/right.
+      _toBlast.copy(worldPos).sub(cam.position)
+      const distanceM = _toBlast.length()
+      _toBlast.applyQuaternion(_camInverse.copy(cam.quaternion).invert())
+      this.audioManager.playExplosionAt(distanceM, family, surface, panFor(_toBlast.x, distanceM))
+      // Big detonations near the jet are worth finding again in the replay.
+      if (family !== 'cannon' && !this.player.state.ejected) {
+        const fromJet = nedToThree(this.player.state.positionNED).distanceTo(worldPos)
+        if (fromJet < IMPACT_MARK_RANGE_M) {
+          const what = family === 'bomb' ? 'Bomb' : 'Missile'
+          const where = surface === 'air' || surface === 'skin' ? 'burst' : 'impact'
+          this.replay.mark(this.simTimeSec, 'impact', `${what} ${where} ${fromJet < 1000 ? Math.round(fromJet) + ' m' : (fromJet / 1000).toFixed(1) + ' km'}`)
+        }
+      }
+    })
+    setNearMissListener({
+      position: () => (this.player.state.ejected || this.paused ? null : this.player.state.positionNED),
+      onNearMiss: ({ kind, distanceM, pointNED }) => {
+        const s = this.player.state
+        const rel: [number, number, number] = [
+          pointNED[0] - s.positionNED[0], pointNED[1] - s.positionNED[1], pointNED[2] - s.positionNED[2],
+        ]
+        // Body axes: +y is the pilot's right.
+        const body = quatRotateVec(quatConjugate(s.attitudeQuat), rel)
+        this.audioManager.playNearMiss(kind, distanceM, panFor(body[1], distanceM))
+        this.replay.mark(this.simTimeSec, 'near-miss', kind === 'round'
+          ? `Rounds passed ${Math.round(distanceM)} m`
+          : `Missile passed ${Math.round(distanceM)} m`)
+      },
     })
 
     this.player = new PlayerAircraft(
@@ -397,6 +433,7 @@ export class FlightSession {
       this.hud.notifyKillScored()
       this.hud.notifyKill(this.localDisplayName(), victimName, true, false)
       this.audioManager.play('KILL_CONFIRMED')
+      this.replay.mark(this.simTimeSec, 'kill', `Kill: ${victimName}`)
     }
     // A lost wingman used to just disappear: no call, no feed line.
     this.entityManager.onWingmanLost = ({ entityId, callsign, displayName, ejected, killerName }) => {
@@ -428,6 +465,7 @@ export class FlightSession {
     this.player.onHitTaken = (zone, severity) => {
       this.hud.notifyHitTaken(zone, severity)
       this.audioManager.play('HIT')
+      this.replay.mark(this.simTimeSec, 'hit-taken', `Hit: ${ZONE_LABELS[zone].toLowerCase()}`, zone, severity)
     }
     this.player.setOnTargetHit((targetId, zone, severity, weapon) => {
       // Kill credit for local AI is decided when the bandit dies, from who hit it last.
@@ -437,6 +475,7 @@ export class FlightSession {
       // the one party it never told was the pilot who pulled the trigger.
       this.hud.notifyHitDealt(weapon)
       this.audioManager.play(weapon === 'GUN' ? 'HIT_DEALT_GUN' : 'HIT_DEALT_MISSILE')
+      this.replay.mark(this.simTimeSec, 'hit-dealt', weapon === 'GUN' ? 'Gun hit' : 'Missile hit')
       if (!this.multiplayer || !this.localNetworkId) return
       // Peers, and replicated AI belonging to the host. A local AI needs no
       // message: on the host the damage has already been applied directly.
@@ -894,6 +933,7 @@ export class FlightSession {
     // weapon system's own update().
     stepExplosionPool(this.sceneManager.scene, dt)
     stepAircraftExplosions(this.sceneManager.scene, dt)
+    this.player.autopilot.navTarget = this.nav.route[0] ?? null
     this.player.update(dt, controls, this.entityManager.getHostiles(), this.localNetworkId ?? undefined, this.entityManager.getGroundTargets())
     this.player.stepJettisoned(dt)
     this.updatePilotOut(dt)
@@ -1141,7 +1181,7 @@ export class FlightSession {
     this.nav.step(s, this.player.totalFuelKg, dt, partner?.state)
     this.feedback.step(s, this.player.spec.maxAoADeg, this.player.gust, dt, preferences)
     this.landingRecord.sample(s, dt)
-    this.replay.record(this.simTimeSec, s, controls)
+    this.replay.record(this.simTimeSec, s, controls, encodeDamageParts(this.player.damage))
     this.hud.setStickIndicator(controls.pitch, controls.roll, this.inputManager.precisionHeld)
     this.airfieldLife.update(dt)
     this.lowFlight.update(s, this.simTimeSec)
@@ -1166,7 +1206,7 @@ export class FlightSession {
         this.desk.root.hidden = true
         this.inputManager.releaseAllKeys()
         this.togglePause()
-        viewReplay(this.replay.landing, () => this.resumeFromPause())
+        viewReplay(this.replay.landing, () => this.resumeFromPause(), { marks: this.replay.marks() })
       })
     }
     const info = this.nav.lines(s, this.player.totalFuelKg, partner?.state)
@@ -1513,6 +1553,8 @@ export class FlightSession {
       recording: this.replay.recording(),
       landingClip: this.replay.landing,
       replay: this.replay.snapshot(),
+      marks: this.replay.marks(),
+      damage: damageReport(this.player.damage),
       canContinue,
     })
 
@@ -1665,6 +1707,7 @@ export class FlightSession {
       if (ownKill) {
         this.hud.notifyKillScored()
         this.audioManager.play('KILL_CONFIRMED')
+        this.replay.mark(this.simTimeSec, 'kill', 'Kill confirmed')
       }
     }
 
@@ -1679,6 +1722,7 @@ export class FlightSession {
       if (ownKill) {
         this.hud.notifyKillScored()
         this.audioManager.play('KILL_CONFIRMED')
+        this.replay.mark(this.simTimeSec, 'kill', 'Kill confirmed')
       }
     }
 
@@ -2024,6 +2068,7 @@ export class FlightSession {
     window.removeEventListener('resize',  this.onResize)
     // Module-level, so it must be released or it closes over a dead session.
     setExplosionAudioHook(null)
+    setNearMissListener(null)
     document.getElementById('three-canvas')?.removeEventListener('wheel', this.onThrottleWheel)
     this.inputManager.dispose()
     this.entityManager.dispose()

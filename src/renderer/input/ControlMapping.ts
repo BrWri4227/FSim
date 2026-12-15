@@ -48,6 +48,8 @@ export interface KeyBindings {
   apAlt:      string
   apVs:       string
   apSpd:      string
+  apNav:      string
+  apFlc:      string
   apHdgLeft:  string
   apHdgRight: string
   apAltDown:  string
@@ -110,6 +112,8 @@ export const DEFAULT_BINDINGS: KeyBindings = {
   apAlt:      'Digit7',
   apVs:       'Digit8',
   apSpd:      'Digit9',
+  apNav:      'Digit0',
+  apFlc:      'Slash',
   apHdgLeft:  'Comma',
   apHdgRight: 'Period',
   apAltDown:  'Minus',

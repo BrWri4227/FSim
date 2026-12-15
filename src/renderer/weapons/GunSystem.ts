@@ -7,6 +7,7 @@ import { updateGunRound } from './GunRound'
 import { v3add, v3scale, quatRotateVec, quatConjugate, nedToThree, segmentPointDistance } from '../utils/MathUtils'
 import { ExplosionManager, impactSurface } from '../scene/ExplosionEffect'
 import { getTerrainHeightAtNED } from '../scene/TerrainHeight'
+import { reportNearMiss } from './NearMiss'
 const HIT_RADIUS = 5  // meters for gun kill
 /** Float slack so an interval that should land exactly on a tick boundary does. */
 const FIRE_TIMER_EPS = 1e-9
@@ -66,6 +67,8 @@ export class GunSystem {
   /** Set by fire() for this tick; update() turns it into however many rounds are due. */
   private trigger: { state: AircraftState; spec: import('../types/aircraft').AircraftSpec } | null = null
   private roundMeshes: THREE.Mesh[] = []
+  /** Rounds already heard cracking past the pilot, so a round is reported once. */
+  private readonly nearMissed = new WeakSet<GunRoundState>()
   private scene: THREE.Scene
   private onTargetHit: ((target: Aircraft, zone: DamageZone, severity: number) => void) | null = null
 
@@ -210,6 +213,11 @@ export class GunSystem {
           // within HIT_RADIUS of each other.
           break
         }
+      }
+
+      if (!aircraftHit && !this.nearMissed.has(round) &&
+          reportNearMiss('round', prevPos, round.positionNED, round.ageSec)) {
+        this.nearMissed.add(round)
       }
 
       if (!aircraftHit && round.ageSec <= 5) {

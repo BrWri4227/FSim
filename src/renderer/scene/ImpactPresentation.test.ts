@@ -17,7 +17,7 @@ describe('impact presentation', () => {
     for (const family of ['cannon', 'missile', 'bomb'] as const) {
       manager.spawn(new THREE.Vector3(), family, 'water')
     }
-    const visible = () => scene.children.filter(p => p.visible).length
+    const visible = () => scene.children.filter(p => p.name === 'impact-burst' && p.visible).length
     expect(visible()).toBe(3)
     stepExplosionPool(scene, 0.4)
     expect(visible()).toBe(2)

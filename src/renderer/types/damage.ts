@@ -108,7 +108,27 @@ export const PART_BITS = {
   ENGINE1_FIRE: 64,
 } as const
 
-export const MAX_PART_BITS = 127
+/**
+ * Each engine's smoke level rides above the part flags as two bits (0..3), so
+ * a peer or a replay draws the same grey trail the owner sees, not just fire.
+ */
+const ENGINE_LEVEL_SHIFT = [7, 9] as const
+/** Engine damage below this trails no smoke (matches the exterior's smoke threshold). */
+export const ENGINE_SMOKE_FROM = 0.35
+
+export const MAX_PART_BITS = 2047
+
+/** Engine damage as a 0..3 smoke level: 0 is clean, 3 is just short of fire. */
+export function engineSmokeLevel(damage: number): number {
+  if (damage <= ENGINE_SMOKE_FROM) return 0
+  return Math.min(3, 1 + Math.floor(((damage - ENGINE_SMOKE_FROM) / (1 - ENGINE_SMOKE_FROM)) * 3))
+}
+
+/** The engine damage a smoke level stands for: the middle of its band. */
+export function engineDamageForLevel(level: number): number {
+  if (level <= 0) return 0
+  return ENGINE_SMOKE_FROM + ((Math.min(3, level) - 0.5) / 3) * (1 - ENGINE_SMOKE_FROM)
+}
 
 export function encodeDamageParts(dmg: DamageState): number {
   let m = 0
@@ -119,7 +139,14 @@ export function encodeDamageParts(dmg: DamageState): number {
   if (dmg.engines[1]!.failed) m |= PART_BITS.ENGINE1_OUT
   if (dmg.engines[0]!.onFire) m |= PART_BITS.ENGINE0_FIRE
   if (dmg.engines[1]!.onFire) m |= PART_BITS.ENGINE1_FIRE
+  m |= engineSmokeLevel(dmg.engines[0]!.damage) << ENGINE_LEVEL_SHIFT[0]
+  m |= engineSmokeLevel(dmg.engines[1]!.damage) << ENGINE_LEVEL_SHIFT[1]
   return m
+}
+
+/** Smoke level (0..3) of engine `i` in an encoded mask. */
+export function decodeEngineLevel(m: number, i: 0 | 1): number {
+  return (m >> ENGINE_LEVEL_SHIFT[i]) & 3
 }
 
 /** Mirror a peer's lost parts onto a local copy (visual only — peers are not integrated). */
@@ -132,6 +159,9 @@ export function applyDamageParts(dmg: DamageState, m: number): void {
   e1.failed = (m & PART_BITS.ENGINE1_OUT) !== 0
   e0.onFire = (m & PART_BITS.ENGINE0_FIRE) !== 0
   e1.onFire = (m & PART_BITS.ENGINE1_FIRE) !== 0
+  e0.damage = engineDamageForLevel(decodeEngineLevel(m, 0))
+  e1.damage = engineDamageForLevel(decodeEngineLevel(m, 1))
+  dmg.zones.ENGINE = Math.max(e0.damage, dmg.engineCount >= 2 ? e1.damage : 0)
   e0.output = e0.failed ? 0 : 1
   e1.output = e1.failed ? 0 : 1
   dmg.onFire = e0.onFire || e1.onFire
