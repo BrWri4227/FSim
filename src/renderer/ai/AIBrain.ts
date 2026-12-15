@@ -1,5 +1,5 @@
 import type { ControlInputs } from '../types/aircraft'
-import type { AIAircraft } from './AIAircraft'
+import type { AIAircraft, AIBehavior } from './AIAircraft'
 import type { Aircraft } from '../entities/Aircraft'
 import { followBehind }   from './behaviors/FollowBehind'
 import { followInFront }  from './behaviors/FollowInFront'
@@ -44,20 +44,34 @@ function findLeadingThreat(self: AIAircraft, threats: MissileThreat[]): MissileT
   return worst
 }
 
-/** Every behaviour's commands pass through terrain avoidance before they reach the jet. */
-export function runAIBrain(self: AIAircraft, player: Aircraft, dt: number, inboundThreats: MissileThreat[] = []): ControlInputs {
+/**
+ * Every behaviour's commands pass through terrain avoidance before they reach the jet.
+ *
+ * `behavior` flies a different behaviour for this tick without changing the
+ * standing one — how an ENGAGE wingman with nothing to fight holds cover and
+ * then re-engages on its own when the next bandit turns up.
+ */
+export function runAIBrain(
+  self: AIAircraft,
+  player: Aircraft,
+  dt: number,
+  inboundThreats: MissileThreat[] = [],
+  behavior: AIBehavior = self.behavior,
+): ControlInputs {
   // A takeoff is meant to be near the ground; it flies its own climb-out.
-  if (self.behavior === 'TAKEOFF') return takeoff(self, player, dt)
-  return applyTerrainAvoidance(self, chooseControls(self, player, dt, inboundThreats))
+  if (behavior === 'TAKEOFF') return takeoff(self, player, dt)
+  return applyTerrainAvoidance(self, chooseControls(self, player, dt, inboundThreats, behavior))
 }
 
-function chooseControls(self: AIAircraft, player: Aircraft, dt: number, inboundThreats: MissileThreat[]): ControlInputs {
+function chooseControls(
+  self: AIAircraft, player: Aircraft, dt: number, inboundThreats: MissileThreat[], behavior: AIBehavior,
+): ControlInputs {
   // Defensive override — any inbound missile within the threat envelope preempts
   // the primary behaviour. Resumes once the threat opens or impacts.
   const threat = findLeadingThreat(self, inboundThreats)
   if (threat) return evadeMissile(self, threat, dt)
 
-  switch (self.behavior) {
+  switch (behavior) {
     case 'FOLLOW_BEHIND':  return followBehind(self, player, dt)
     case 'FOLLOW_IN_FRONT': return followInFront(self, player, dt)
     case 'FLY_STRAIGHT':   return flyStraight(self, dt)
