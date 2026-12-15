@@ -57,7 +57,7 @@ describe('Scramble wingman tandem takeoff', () => {
     expect(getAGLM(wm.state.positionNED)).toBeGreaterThan(300)
     expect(wm.state.gearDown).toBe(false)
     expect(wm.state.flaps).toBe(0)
-    expect(wm.behavior).toBe('FOLLOW_BEHIND')
+    expect(wm.behavior).toBe('WINGMAN_REJOIN')
   }, 60_000)
 
   it('holds a wingman command given during the roll until airborne', () => {

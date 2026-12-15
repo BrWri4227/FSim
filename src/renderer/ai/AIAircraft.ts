@@ -12,7 +12,10 @@ import { makeStateVec, quatFromEulerZYX } from '../utils/MathUtils'
 import type * as THREE from 'three'
 import { SPAWN_FIRE_DELAY_SEC } from '../mission/spawnRules'
 
-export type AIBehavior = 'FOLLOW_BEHIND' | 'FOLLOW_IN_FRONT' | 'FLY_STRAIGHT' | 'TURN_CONSTANTLY' | 'BVR_ENGAGE' | 'WINGMAN_COVER' | 'AVOIDANCE' | 'TAKEOFF'
+export type AIBehavior =
+  | 'FOLLOW_BEHIND' | 'FOLLOW_IN_FRONT' | 'FLY_STRAIGHT' | 'TURN_CONSTANTLY' | 'BVR_ENGAGE' | 'AVOIDANCE' | 'TAKEOFF'
+  // Wingman orders: route formation on the leader, combat spread, return to base.
+  | 'WINGMAN_REJOIN' | 'WINGMAN_COVER' | 'WINGMAN_RTB'
 export type AISide = 'HOSTILE' | 'WINGMAN'
 
 export class AIAircraft extends Aircraft {
@@ -45,7 +48,12 @@ export class AIAircraft extends Aircraft {
   /** TAKEOFF: brakes released and rolling. */
   takeoffRolling = false
   /** What a TAKEOFF wingman switches to once airborne and clear; wingman commands update it. */
-  afterTakeoffBehavior: AIBehavior = 'FOLLOW_BEHIND'
+  afterTakeoffBehavior: AIBehavior = 'WINGMAN_REJOIN'
+  /** Flight-director throttle integrator (see FlightDirector); null when not being flown by it. */
+  directorThrottleI: number | null = null
+  /** Leader track (unit N, E) the formation frame was last built on; kept while the leader is vertical. */
+  formationTrack: [number, number] | null = null
+  private directorUsedThisTick = false
   /**
    * Seconds until a crippled AI pilot ejects, counting down once the jet is
    * past saving; null while it is still worth flying.
@@ -155,6 +163,28 @@ export class AIAircraft extends Aircraft {
     if (release.chaff && !this.cmds.releaseChaff(this.state.positionNED, this.state.velocityNED)) {
       this.cmdsProgrammer.stopChaff()
     }
+  }
+
+  /**
+   * Fly a pitch rate (rad/s) through the FBW's neutral-stick attitude hold, as
+   * the player's autopilot does; null hands the pitch axis back to raw stick.
+   * The brain clears it every tick, so only a behaviour that sets it gets it.
+   */
+  setPitchRateAssist(qRadS: number | null): void {
+    this.autoTrimEnabled = qRadS !== null
+    this.autopilotPitchRateCmd = qRadS ?? 0
+    if (qRadS !== null) this.directorUsedThisTick = true
+  }
+
+  /** Called by the brain before a behaviour runs: drops last tick's pitch assist. */
+  beginBrainTick(): void {
+    // A tick off the flight director restarts its throttle integrator next time.
+    if (!this.directorUsedThisTick) this.directorThrottleI = null
+    this.directorUsedThisTick = false
+    this.autoTrimEnabled = false
+    this.autopilotPitchRateCmd = 0
+    // Only the flight director uses the speed brake; nothing else would retract it.
+    this.state.speedBrake = false
   }
 
   /** Number of unfired ARH missiles still on rails. Read by BVR brain. */

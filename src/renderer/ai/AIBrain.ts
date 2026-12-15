@@ -6,7 +6,8 @@ import { followInFront }  from './behaviors/FollowInFront'
 import { flyStraight }    from './behaviors/FlyStraight'
 import { turnConstantly } from './behaviors/TurnConstantly'
 import { bvrEngage }      from './behaviors/BVREngage'
-import { coverLeader }    from './behaviors/CoverLeader'
+import { holdSlot, REJOIN_SLOT, COVER_SLOT } from './behaviors/Formation'
+import { returnToBase }   from './behaviors/ReturnToBase'
 import { evadeMissile, type MissileThreat } from './behaviors/EvadeMissile'
 import { avoidance }      from './behaviors/Avoidance'
 import { takeoff }        from './behaviors/Takeoff'
@@ -58,6 +59,7 @@ export function runAIBrain(
   inboundThreats: MissileThreat[] = [],
   behavior: AIBehavior = self.behavior,
 ): ControlInputs {
+  self.beginBrainTick()
   // A takeoff is meant to be near the ground; it flies its own climb-out.
   if (behavior === 'TAKEOFF') return takeoff(self, player, dt)
   return applyTerrainAvoidance(self, chooseControls(self, player, dt, inboundThreats, behavior))
@@ -77,7 +79,9 @@ function chooseControls(
     case 'FLY_STRAIGHT':   return flyStraight(self, dt)
     case 'TURN_CONSTANTLY': return turnConstantly(self, dt)
     case 'BVR_ENGAGE':     return bvrEngage(self, player, dt)
-    case 'WINGMAN_COVER':  return coverLeader(self, player, dt)
+    case 'WINGMAN_REJOIN': return holdSlot(self, player, REJOIN_SLOT, dt)
+    case 'WINGMAN_COVER':  return holdSlot(self, player, COVER_SLOT, dt)
+    case 'WINGMAN_RTB':    return returnToBase(self, dt)
     case 'AVOIDANCE':      return avoidance(self, dt)
     case 'TAKEOFF':        return takeoff(self, player, dt)
   }

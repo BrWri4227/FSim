@@ -129,7 +129,7 @@ export class EntityManager {
   }
 
   spawnWingman(spec: AircraftSpec, stores: LoadedStore[], spawnPos: Vec3, spawnVel: Vec3): AIAircraft {
-    const wm = new AIAircraft(spec, stores, this.scene, 'FOLLOW_BEHIND', spawnPos, spawnVel)
+    const wm = new AIAircraft(spec, stores, this.scene, 'WINGMAN_REJOIN', spawnPos, spawnVel)
     wm.side = 'WINGMAN'
     this.wingmen.push(wm)
     this.wireAIHitReporting(wm)
@@ -239,8 +239,8 @@ export class EntityManager {
     this.lastWingmanCmd = cmd
     const next: AIBehavior = cmd === 'ENGAGE' ? 'BVR_ENGAGE'
       : cmd === 'COVER' ? 'WINGMAN_COVER'
-      : cmd === 'RTB' ? 'FLY_STRAIGHT'
-      : 'FOLLOW_BEHIND'
+      : cmd === 'RTB' ? 'WINGMAN_RTB'
+      : 'WINGMAN_REJOIN'
     for (const wm of this.wingmen) {
       // Still on its takeoff roll: take the order once it is airborne.
       if (wm.behavior === 'TAKEOFF') wm.afterTakeoffBehavior = next
@@ -572,8 +572,10 @@ export class EntityManager {
         continue
       }
 
+      // An RTB wingman flies home however far that takes it from the player;
+      // culled, it froze in mid-air 80 km out and never got there.
       const distM = this.horizontalDistM(wm.state.positionNED, playerPos)
-      wm.simCulled = distM > AI_SIM_CULL_RANGE_M
+      wm.simCulled = wm.behavior !== 'WINGMAN_RTB' && distM > AI_SIM_CULL_RANGE_M
       if (wm.simCulled) continue
 
       // Wingman's bandit is the player's locked or selected contact, else the nearest one in play.
