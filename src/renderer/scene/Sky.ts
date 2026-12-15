@@ -193,7 +193,10 @@ export class Sky {
       transparent: true,
       opacity: 0,
       depthWrite: false,
-      depthTest: false,
+      // Transparent objects draw after every opaque one, whatever renderOrder
+      // says, so without a depth test the stars painted over the cockpit and
+      // airframe. The dome sits inside the 200 km far plane, so testing is safe.
+      depthTest: true,
       blending: THREE.AdditiveBlending,
     })
     this.stars = new THREE.Points(starGeo, this.starMat)
