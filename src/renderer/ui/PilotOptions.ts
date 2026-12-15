@@ -1,3 +1,4 @@
+import { FIELDS } from '../scene/Fields'
 import { actions, actionName, defaults, keyLabel, preferences as p, persist, readLayout, rememberLabel, validKey, type Action } from '../input/PilotPreferences'
 
 export function element<K extends keyof HTMLElementTagNameMap>(tag: K, text = '', css = ''): HTMLElementTagNameMap[K] {
@@ -33,7 +34,8 @@ export function pilotOptions(): void {
     preview.style.textShadow = p.outline ? '0 1px 3px black, 0 0 3px black' : ''
     persist()
   }
-  for (const [key, label] of [['hud','HUD size'],['engine','Engines'],['radio','Radio'],['warnings','Warnings'],['gust','Crosswind gusts']] as const) {
+  for (const [key, label] of [['hud','HUD size'],['engine','Engines'],['radio','Radio'],['warnings','Warnings'],['gust','Crosswind gusts'],
+    ['motion','Head motion'],['vibration','Vibration']] as const) {
     const row = element('label', '', 'display:flex;justify-content:space-between;align-items:center')
     const range = element('input')
     range.type = 'range'
@@ -48,7 +50,10 @@ export function pilotOptions(): void {
     row.append(value, range)
     grid.append(row)
   }
-  for (const [key, label] of [['outline','Dark HUD outline'],['captions','Warning captions'],['crew','Ground crew radio'],['checklist','Preflight checklist (solo)']] as const) {
+  for (const [key, label] of [['outline','Dark HUD outline'],['captions','Warning captions'],['crew','Ground crew radio'],['checklist','Preflight checklist (solo)'],
+    ['speedFov','Speed-sensitive field of view'],['guidance','Approach guidance'],['flareCue','Flare prompt'],
+    ['energy','Speed and energy trends'],['stabilize','Head stabilization'],['pilotBody','Pilot body'],
+    ['canopy','Canopy effects'],['reducedMotion','Reduced motion']] as const) {
     const row = element('label')
     const check = element('input')
     check.type = 'checkbox'
@@ -57,6 +62,19 @@ export function pilotOptions(): void {
     row.append(check, ' ' + label)
     grid.append(row)
   }
+  for (const [key, label, choices] of [
+    ['chase', 'Chase view', ['Close', 'Standard', 'Wide']],
+    ['approach', 'Solo Free Flight start', ['Cruise', ...FIELDS.map(field => field.name)]],
+  ] as const) {
+    const row = element('label', label, 'display:flex;justify-content:space-between;align-items:center')
+    const select = element('select', '', 'background:#09241b;color:#afffc7;border:1px solid #358263;padding:5px')
+    for (const choice of choices) select.add(new Option(choice, choice))
+    select.value = p[key]
+    select.onchange = () => { p[key] = select.value; update() }
+    row.append(select)
+    grid.append(row)
+  }
+  body.append(element('p', 'Choose an airport to start 6 km from its runway with gear and flaps down. In flight, press Home to cycle tower requests and End to transmit.'))
   body.append(preview, element('h3', 'KEYBOARD'), element('p', 'Select a command and press a key. Esc cancels. Tab, I, N and system shortcuts are reserved. Hold Precision for 35% stick travel.'))
   const history: (typeof p.keys)[] = []
   let pending: Action | null = null

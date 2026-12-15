@@ -1,3 +1,4 @@
+import { separatedFlow } from '../physics/TurbulenceNoise'
 import type { AircraftSpec } from '../types/aircraft'
 
 // ─────────────────────────────────────────────────────────────────────────────
@@ -276,7 +277,7 @@ export class AircraftAudio {
 
     // Buffet past ~55 % of the alpha limit, scaled by airspeed so a slow stall is gentle.
     const maxA = Math.max(1, f.spec.maxAoADeg)
-    const buffet = clamp01((Math.abs(f.alphaDeg) - maxA * 0.55) / (maxA * 0.45)) * clamp01(f.iasKts / 250)
+    const buffet = Math.sqrt(separatedFlow(f.alphaDeg, maxA)) * clamp01(f.iasKts / 120)
     this.buffetGain.gain.setTargetAtTime(buffet * 0.55, now, 0.06)
   }
 

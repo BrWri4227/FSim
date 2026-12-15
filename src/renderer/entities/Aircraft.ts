@@ -1,3 +1,6 @@
+import { LandingGear } from '../physics/LandingGear'
+import { isRaining } from '../physics/WeatherState'
+import { disturbAirframe } from '../physics/TurbulenceNoise'
 import * as THREE from 'three'
 import type { AircraftSpec, AircraftState, ControlInputs } from '../types/aircraft'
 import type { LoadedStore } from '../types/weapons'
@@ -313,8 +316,11 @@ export class Aircraft {
     return this.state.gearDown && this.state.gearPosition >= 1 && !this.state.gearCollapsed
   }
 
+  private readonly suspension = new LandingGear()
   private groundContactNow() {
-    return groundContact(this.contactHull, this.state.attitudeQuat, this.state.gearPosition, this.state.gearCollapsed)
+    const contact = groundContact(this.contactHull, this.state.attitudeQuat, this.state.gearPosition, this.state.gearCollapsed)
+    if (contact.onWheels) contact.clearanceM -= this.suspension.travel
+    return contact
   }
 
   /**
@@ -324,6 +330,7 @@ export class Aircraft {
    * command (and the tailerons) chattered through every hard turn.
    */
   static readonly MAX_PHYSICS_STEP_SEC = 1 / 60
+  gust = 0
 
   protected integrate(controls: ControlInputs, dt: number): void {
     const n = Math.min(8, Math.max(1, Math.ceil(dt / Aircraft.MAX_PHYSICS_STEP_SEC - 1e-6)))
@@ -362,6 +369,7 @@ export class Aircraft {
     this.fcsMemory.overrideFraction = heldPullOverrideFraction(this.pitchHeldSec)
     const fcsControls = applyFCSLimits(shaped, this.state, this.spec, this.fcsMemory, dt)
     this.fcsAxes = { pitch: fcsControls.pitch, roll: fcsControls.roll, yaw: fcsControls.yaw }
+    this.suspension.step(dt, this.state.onGround && this.gearLocked(), controls.brakeHeld)
     const groundClearM = this.groundContactNow().clearanceM
     const terrainElevM = getTerrainHeightAtNED(this.state.positionNED)
     const minAltM = terrainElevM + groundClearM
@@ -376,6 +384,8 @@ export class Aircraft {
       this.state.fuelKg, massProps, commandedThrust, flapCm, this.controlLaws,
     )
 
+    const refMass = this.spec.mass.emptyMassKg + 0.5 * this.spec.mass.fuelCapacityKg
+    this.gust = this.state.onGround ? 0 : disturbAirframe(newSV, dt, terrainElevM, surfaceHeightAt, refMass / massKg)
     // Update state from SV
     this.state.sv = newSV
     this.state.positionNED    = [newSV[0], newSV[1], newSV[2]]
@@ -446,6 +456,10 @@ export class Aircraft {
         // Judged on how the jet met the ground, for the whole contact: a gear
         // that collapses here is a gear-down arrival, not a belly-in next tick.
         this.contactOnWheels = wheelsOk
+        if (wheelsOk) {
+          const rebound = this.suspension.impact(impactMS)
+          if (rebound > 0) this.state.velocityNED[2] = this.state.sv[5] = -rebound
+        }
 
         // Gear collapse on hard landing (>5 m/s sink on the wheels)
         if (wheelsOk && impactMS > 5) {
@@ -497,15 +511,9 @@ export class Aircraft {
         const vLat = -vN * fwdE + vE * fwdN
 
         const gearOk = wheelsOk
-        const muRoll  = gearOk ? 0.025 : 0.45      // belly slide
-        const muBrake = (controls.brakeHeld && gearOk) ? 0.35 : 0
-        const muLat   = gearOk ? 0.85 : 0.65        // tires resist sliding sideways
-        const G = 9.80665
-
-        const decelLong = (muRoll + muBrake) * G * dt
-        const decelLat  = muLat * G * dt
-        const newVFwd = Math.sign(vFwd) * Math.max(0, Math.abs(vFwd) - decelLong)
-        const newVLat = Math.sign(vLat) * Math.max(0, Math.abs(vLat) - decelLat)
+        const [newVFwd, newVLat] = this.suspension.friction(
+          vFwd, vLat, dt, isRaining(terrainNowM), gearOk,
+        )
 
         const newVN = newVFwd * fwdN - newVLat * fwdE
         const newVE = newVFwd * fwdE + newVLat * fwdN

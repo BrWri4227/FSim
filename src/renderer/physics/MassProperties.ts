@@ -51,13 +51,15 @@ export function computeMassProperties(
 
   const cgBodyM: Vec3 = massKg > 0 ? [mx / massKg, my / massKg, mz / massKg] : [0, 0, 0]
 
-  // Base inertia scaled by total mass vs reference (half-fuel empty baseline)
+  // Base inertia uses the half-fuel reference.
   const refMass = emptyMass + spec.mass.fuelCapacityKg * 0.5
-  const massRatio = massKg / Math.max(refMass, 1)
+  // Only the airframe and internal fuel share the base mass distribution.
+  // External mass already contributes at its actual lever arm below.
+  const massRatio = (emptyMass + fuelMass) / Math.max(refMass, 1)
   let Ixx = spec.mass.IxxKgM2 * massRatio
   let Iyy = spec.mass.IyyKgM2 * massRatio
   let Izz = spec.mass.IzzKgM2 * massRatio
-  let Ixz = spec.mass.IxzKgM2
+  let Ixz = spec.mass.IxzKgM2 * massRatio
 
   // Parallel-axis increments for fuel and stores relative to the reference CG (origin)
   const addParallelAxis = (m: number, r: Vec3): void => {

@@ -1,0 +1,115 @@
+# Flight experience checklist
+
+Keep the numbers stable so a request can refer to a section or individual idea. Check a box in the change that implements and verifies the item. Leave partial work unchecked and record what remains. Some items build on existing features.
+
+## 1. Keyboard and control feel
+
+Aim for Accessible, Balanced and Simulation presets with individual overrides.
+
+- [ ] 1. Refine progressive keyboard input and release smoothing.
+- [ ] 2. Allow separate pitch, roll and yaw response curves.
+- [ ] 3. Adapt precision for formation and landing, retaining manual control.
+- [ ] 4. Improve automatic trim as speed and configuration change.
+- [ ] 5. Offer assisted roll arrest when releasing the controls.
+- [ ] 6. Offer coordinated turn assistance.
+- [ ] 7. Give throttle detents visible and audible cues.
+- [ ] 8. Add fine, predictable throttle steps.
+- [ ] 9. Allow mouse wheel throttle control.
+- [ ] 10. Show requested input alongside actual stick deflection in the existing indicator.
+
+## 2. Aircraft weight and energy
+
+- [x] 11. Refine rotational inertia with fuel and external load changes.
+- [x] 12. Add optional IAS acceleration, five-second projection and total energy trend.
+- [x] 13. Blend in buffet, airflow noise, control loss and nose and wing response near each aircraft's angle-of-attack limit. Signal recovery.
+- [x] 14. Add light bumps, ridge effects, thermals, crosswind fluctuations, cloud-layer turbulence and near-ground shear.
+
+## 3. Cockpit motion and immersion
+
+- [x] 15. Add damped head motion for acceleration, braking, load factor, touchdown, roll and gusts. Include intensity and reduced motion controls.
+- [x] 16. Add temporary head stabilization while rolling into a bank.
+- [x] 17. Distinguish engine vibration, runway rumble, buffet, gear travel, touchdown and high-speed vibration.
+- [x] 18. Add an optional animated pilot with gloves, boots, flight suit and breathing motion.
+- [x] 19. Add canopy reflections, sunlight glare, fine scratches, moving rain and frame shadows.
+
+### Trying Sections 2 and 3
+
+Open **Pilot Settings** from the main menu. Enable **Pilot body**, start Free Flight and drag downward with the right mouse button held. Move the controls to see the hands and boots follow. Adjust **Head motion** and **Vibration** independently. **Reduced motion** freezes automatic head movement, vibration, breathing and canopy rain travel. Manual look and control animations remain available.
+
+**Speed and energy trends** shows indicated airspeed change in knots per second and a five-second estimate assuming the same trend continues. ENERGY reports the change in altitude plus kinetic energy expressed as equivalent height in metres per second. Trading speed for altitude can give falling IAS with nearly steady energy.
+
+The air model samples a continuous weather layer and terrain slope. It does not track individual cloud sprites. Canopy effects use procedural reflections and a projected frame shadow on the glareshield. Rain follows the game's moderate and severe precipitation conditions below 1,900 m.
+
+## 4. Speed and surroundings
+
+- [x] 20. Add low-level scenery detail including rocks, shrubs, utility lines, roads, vehicles, fences and cliffs.
+- [x] 21. Offer speed-sensitive field of view with fixed FOV as the default.
+- [x] 22. Improve ground interaction with dust, spray, snow, vegetation movement and shadows.
+- [x] 23. Refine chase camera inertia and add view options.
+
+**Pilot Settings** offers Close, Standard and Wide chase views. Press Tab in flight to switch cameras, drag with the right mouse button to orbit and use the wheel to adjust distance. Speed-sensitive field of view defaults to off. Reduced motion also disables speed zoom. Roads and moving traffic follow the field perimeters. Rocks, shrubs and outcrops appear near the ground. Scenery is decorative.
+
+## 5. Sound
+
+- [ ] 24. Vary wind noise with airspeed and attitude.
+- [ ] 25. Add airframe creaks under load.
+- [ ] 26. Add pilot breathing that responds to exertion.
+- [ ] 27. Layer canopy buffeting into the existing airflow rumble.
+- [ ] 28. Add distinct landing gear movement and locking sounds.
+- [ ] 29. Add hydraulic sounds for moving systems.
+- [ ] 30. Vary tire rumble by runway surface and speed.
+- [ ] 31. Improve engine spool-up and spool-down audio.
+- [ ] 32. Model cockpit sound insulation.
+- [ ] 33. Add environmental reverberation.
+- [ ] 34. Add Doppler shifts for passing aircraft.
+
+## 6. Ground operations and landing
+
+- [x] 35. Refine suspension, tire grip, braking, tire smoke and bounce.
+- [x] 36. Add approach guidance for glide path, centerline, vertical speed, weight-adjusted speed and touchdown prediction, with optional flare help.
+- [x] 37. Expand tower radio into interactive taxi, departure, landing, weather and go-around exchanges.
+- [x] 38. Expand beyond the primary field with coastal, valley, remote and island airports.
+
+### Trying the airports
+
+In **Pilot Settings**, choose a **Solo Free Flight start** and launch Free Flight. Cruise keeps the usual airborne start. Choosing a field starts a 6 km final with landing flaps and gear down. All fields use runway 36 northbound and 18 southbound.
+
+| Field | Runway length | Elevation | Setting |
+| --- | ---: | ---: | --- |
+| Home | 5,000 m | 50 m | Primary airbase |
+| Cape Coast | 3,500 m | 32 m | Shoreline |
+| Pine Valley | 3,200 m | 480 m | Mountain valley |
+| West Outpost | 2,900 m | 190 m | Remote strip |
+| Gull Island | 2,600 m | 19 m | Overwater approach |
+
+With ground crew radio enabled, press **Home** to cycle requests and **End** to send. Weather, taxi, departure, landing and go-around replies use local flight state and traffic. The radio does not reserve a runway or sequence other players.
+
+Approach guidance appears on final with the gear down. REF estimates speed at the current mass with landing flaps. VS is vertical speed. TD extrapolates the current velocity to runway height over the next 45 seconds. The optional flare prompt is a visual cue. The pilot retains control.
+
+## 7. Free flight and exploration
+
+- [ ] 39. Configure airport, spawn position, speed, altitude, fuel, weather, wind, time, AI traffic and assists.
+- [ ] 40. Add optional dynamic events.
+- [ ] 41. Build scenic routes around bridges, passes, coasts, dams, offshore landmarks, mountains and lakes.
+- [ ] 42. Add formation assistance for relative distance, closure, altitude, position and time in formation.
+
+## 8. Polish and customization
+
+- [ ] 43. Smooth the transition between cockpit and chase views.
+- [ ] 44. Adjust seat height and position.
+- [ ] 45. Add camera zoom.
+- [ ] 46. Store camera settings per aircraft.
+- [ ] 47. Add a HUD-free cinematic mode.
+- [ ] 48. Make control surface animation respond to airflow.
+- [ ] 49. Show fuel burn and estimated time remaining.
+- [ ] 50. Add a clickable waypoint map.
+- [ ] 51. Customize HUD brightness and color.
+- [ ] 52. Add aircraft-specific startup sequences.
+- [ ] 53. Add working cockpit switches and adjustable instrument lighting.
+- [ ] 54. Make the flight instructor configurable.
+- [ ] 55. Expand the rolling replay and debrief into automatic flight recording with postflight statistics.
+- [ ] 56. Add a cinematic flyby camera.
+- [ ] 57. Offer metric and imperial display units.
+- [ ] 58. Add solo time acceleration.
+- [ ] 59. Offer a landing replay after touchdown.
+- [ ] 60. Add a hangar walkaround.

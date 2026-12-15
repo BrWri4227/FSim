@@ -59,6 +59,7 @@ export const CONTROLS_REFERENCE: ControlGroup[] = [
   {
     label: 'VIEW',
     bindings: [
+      ['Home / End', 'Cycle / send tower request (ground crew radio)'],
       ['Tab', 'Toggle cockpit / external camera'],
       ['J (hold)', 'Look back over your shoulder'],
       ['M', 'Padlock the locked bandit'],
@@ -133,7 +134,7 @@ export function renderControlsReference(): HTMLElement {
   }
   grid.append(mapping)
   const fixed = document.createElement('div')
-  fixed.textContent = 'Esc - pause / Tab - camera / N - scores / I - helmet / F1 and F2 - displays / right drag - look'
+  fixed.textContent = 'Esc - pause / Tab - camera / N - scores / I - helmet / F1 and F2 - displays / right drag - look / Home - cycle tower request / End - send'
   fixed.style.gridColumn = '1/-1'
   grid.append(fixed)
   for (const group of CONTROLS_REFERENCE.filter(g => g.label.startsWith('CONTROLLER'))) {

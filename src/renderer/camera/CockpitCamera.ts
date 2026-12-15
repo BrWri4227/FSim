@@ -1,3 +1,4 @@
+import type { HeadOffset } from './FlightFeedback'
 import * as THREE from 'three'
 import type { PlayerAircraft } from '../entities/PlayerAircraft'
 import { nedToThree, nedQuatToThree } from '../utils/MathUtils'
@@ -78,7 +79,7 @@ export class CockpitCamera {
 
   private onBlur = () => { this.looking = false }
 
-  update(camera: THREE.PerspectiveCamera, player: PlayerAircraft, dt = 0.016): void {
+  update(camera: THREE.PerspectiveCamera, player: PlayerAircraft, dt = 0.016, head?: HeadOffset): void {
     const { spec, state } = player
 
     // Mouse drag always wins. Otherwise the head is either being held somewhere
@@ -115,12 +116,14 @@ export class CockpitCamera {
     const lean = smoothstep(0.8, 2.4, Math.abs(this.yaw))
     eyeThreeBody.x += Math.sign(this.yaw) * this.LEAN_SIDE_M * lean
     eyeThreeBody.y += this.LEAN_UP_M * lean
+    if (head) {
+      eyeThreeBody.x += head.x
+      eyeThreeBody.y += head.y
+      eyeThreeBody.z += head.z
+    }
     eyeThreeBody.applyQuaternion(aircraftQuat)
     const eyeWorld = aircraftPos.clone().add(eyeThreeBody)
 
-    // Slight G-effect head shake
-    const gShake = Math.max(0, state.gCurrent - 4) * 0.008
-    eyeWorld.y += (Math.random() - 0.5) * gShake
 
     camera.position.copy(eyeWorld)
 
@@ -128,6 +131,7 @@ export class CockpitCamera {
     const headYaw   = new THREE.Quaternion().setFromAxisAngle(new THREE.Vector3(0,1,0), -this.yaw)
     const headPitch = new THREE.Quaternion().setFromAxisAngle(new THREE.Vector3(1,0,0), this.pitch)
     camera.quaternion.copy(aircraftQuat).multiply(headYaw).multiply(headPitch)
+    if (head) camera.rotateZ(head.roll)
 
     camera.near = 0.05
     camera.fov = spec.cockpitFovDeg

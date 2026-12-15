@@ -1,5 +1,10 @@
 import * as THREE from 'three'
 
+export function speedFovOffset(knots: number, current: number, dt: number): number {
+  const t = THREE.MathUtils.smoothstep(knots, 120, 650)
+  return THREE.MathUtils.lerp(current, 9 * t, 1 - Math.exp(-2 * dt))
+}
+
 /** How quickly the chase view swings round to the nose (1/s). */
 const FOLLOW_RATE = 8
 /** How quickly the view rolls back level once away from vertical (1/s). */
@@ -17,14 +22,14 @@ export class ChaseFrame {
   readonly right = new THREE.Vector3(1, 0, 0)
   private initialized = false
 
-  update(nose: THREE.Vector3, dt: number): void {
+  update(nose: THREE.Vector3, dt: number, followRate = FOLLOW_RATE): void {
     const target = nose.clone().normalize()
     if (!this.initialized) {
       this.forward.copy(target)
       this.initialized = true
     } else {
       const swing = new THREE.Quaternion().setFromUnitVectors(this.forward, target)
-      const step = new THREE.Quaternion().slerp(swing, 1 - Math.exp(-FOLLOW_RATE * dt))
+      const step = new THREE.Quaternion().slerp(swing, 1 - Math.exp(-followRate * dt))
       this.forward.applyQuaternion(step).normalize()
       this.up.applyQuaternion(step)
     }

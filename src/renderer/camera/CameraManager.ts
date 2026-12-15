@@ -1,3 +1,6 @@
+import { preferences } from '../input/PilotPreferences'
+import { speedFovOffset } from './ChaseFrame'
+import type { HeadOffset } from './FlightFeedback'
 import * as THREE from 'three'
 import { CockpitCamera } from './CockpitCamera'
 import { ExternalCamera } from './ExternalCamera'
@@ -10,6 +13,7 @@ export type CameraMode = 'COCKPIT' | 'EXTERNAL'
 import { COCKPIT_VIEW_LAYER, PLAYER_EXTERNAL_LAYER } from './CameraLayers'
 
 export class CameraManager {
+  private fovOffset = 0
   private mode: CameraMode = 'COCKPIT'
   private cockpit: CockpitCamera
   private external: ExternalCamera
@@ -79,7 +83,7 @@ export class CameraManager {
     this.applyActiveCamera()
   }
 
-  update(player: PlayerAircraft, dt = 0.016): void {
+  update(player: PlayerAircraft, dt = 0.016, head?: HeadOffset): void {
     if (this.override) {
       player.setCockpitViewActive(false)
       this.ejection.update(this.camera, this.override.focus, dt)
@@ -87,9 +91,14 @@ export class CameraManager {
     }
     player.setCockpitViewActive(this.mode === 'COCKPIT')
     if (this.mode === 'COCKPIT') {
-      this.cockpit.update(this.camera, player, dt)
+      this.cockpit.update(this.camera, player, dt, head)
     } else {
       this.external.update(this.camera, player, dt)
+    }
+    if (preferences.speedFov && !preferences.reducedMotion) {
+      this.fovOffset = speedFovOffset(player.state.iasKts, this.fovOffset, dt)
+      this.camera.fov += this.fovOffset
+      this.camera.updateProjectionMatrix()
     }
   }
 

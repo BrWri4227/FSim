@@ -1,3 +1,4 @@
+import { FIELDS } from '../scene/Fields'
 import { DEFAULT_BINDINGS } from './ControlMapping'
 import { readJSON, writeJSON } from '../persistence/Storage'
 
@@ -7,6 +8,8 @@ export const actions = Object.keys(defaults) as Action[]
 const reserved = new Set(['KeyI', 'KeyN', 'Tab', 'Escape', 'F1', 'F2', 'F11', 'F12', 'MetaLeft', 'MetaRight'])
 const initial = {
   keys: defaults, hud: 100, outline: true, captions: true, engine: 80, radio: 85, warnings: 100,
+  speedFov: false, chase: 'Standard', approach: 'Cruise', guidance: true, flareCue: true,
+  motion: 55, vibration: 35, reducedMotion: false, stabilize: true, pilotBody: false, canopy: true, energy: true,
   crew: true, checklist: false, gust: 5, onboarded: false,
 }
 export type Preferences = typeof initial
@@ -17,10 +20,12 @@ export function restore(raw: unknown): Preferences {
   const prefs = { ...initial, keys: { ...defaults } }
   if (!raw || typeof raw !== 'object') return prefs
   const x = raw as Partial<Preferences>
-  for (const key of ['outline', 'captions', 'crew', 'checklist', 'onboarded'] as const) {
+  if (x.chase && ['Close', 'Standard', 'Wide'].includes(x.chase)) prefs.chase = x.chase
+  if (x.approach && FIELDS.some(field => field.name === x.approach)) prefs.approach = x.approach
+  for (const key of ['speedFov', 'guidance', 'flareCue', 'reducedMotion', 'stabilize', 'pilotBody', 'canopy', 'energy', 'outline', 'captions', 'crew', 'checklist', 'onboarded'] as const) {
     if (typeof x[key] === 'boolean') prefs[key] = x[key]
   }
-  for (const key of ['hud', 'engine', 'radio', 'warnings', 'gust'] as const) {
+  for (const key of ['motion', 'vibration', 'hud', 'engine', 'radio', 'warnings', 'gust'] as const) {
     const n = x[key]
     const [lo, hi] = key === 'hud' ? [85, 135] : key === 'gust' ? [0, 12] : [0, 100]
     if (typeof n === 'number' && n >= lo && n <= hi) prefs[key] = n

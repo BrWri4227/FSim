@@ -51,7 +51,8 @@ export class SceneManager {
   private sun: THREE.DirectionalLight
   private ambient: THREE.AmbientLight
   private hemi: THREE.HemisphereLight
-  private readonly sunDir = new THREE.Vector3(50000, 80000, -20000).normalize()
+  get sunlightIntensity(): number { return this.sun.intensity }
+  readonly sunDir = new THREE.Vector3(50000, 80000, -20000).normalize()
   private timeOfDay: TimeOfDayPreset = 'DAY'
   private readonly fog = new HeightFog(0x9fd0e6, densityForVisibility(60000), 2200)
 

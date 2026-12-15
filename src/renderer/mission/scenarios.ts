@@ -33,7 +33,7 @@ export const FREE_FLIGHT: ScenarioDescriptor = {
   name: 'Free Flight',
   description: 'Empty skies — practice flight and weapons with no objectives.',
   briefing:
-    'Airborne at 5,000 m with no hostiles and nothing to shoot at. Good place to ' +
+    'Start at 5,000 m or choose an airport approach in Pilot Settings for solo flight. A good place to ' +
     'learn the aircraft: try the controls, find the stall, and get a feel for how ' +
     'much speed a hard turn costs you. Nothing here can end the mission except ' +
     'the ground. Press Esc for the pause menu and the full control list.',

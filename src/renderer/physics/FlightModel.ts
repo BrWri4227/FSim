@@ -8,9 +8,8 @@ import { groundEffectDeltas } from './GroundEffect'
 import { flapInducedDragCD } from './FlapModel'
 import { interp1D } from '../utils/TableLookup'
 import { computeMassProperties, type InertiaMatrix, type MassProperties } from './MassProperties'
-import { getWeather, turbulenceAmplitudeRadS } from './WeatherState'
 import { computeFlightKinematics, eulerFromQuat } from './FlightKinematics'
-import { advanceTurbulenceClock, sampleTurbulenceAxis } from './TurbulenceNoise'
+import { separatedFlow } from './TurbulenceNoise'
 import { DEG2RAD, clamp, quatFromEulerZYX } from '../utils/MathUtils'
 
 const G0 = 9.80665
@@ -217,7 +216,12 @@ function computeDerivativeInto(
     rollDamped = clamp(rollRadCmd - (0.05 * betaRad * stabilityAssist), -maxRollRad, maxRollRad)
     yawDamped = clamp(yawRadCmd - (0.26 * betaRad * stabilityAssist), -maxYawRad, maxYawRad)
   }
-  const ctrlDeltas = computeControlDeltas(spec.controlEffectiveness, mach, pitchDamped, rollDamped, yawDamped * yawAuth)
+  // Separated flow progressively reduces surface authority. Leave the
+  // aircraft's own post-stall tables and vectoring model in control of recovery.
+  const separation = separatedFlow(alphaDeg, spec.maxAoADeg)
+  const ctrlDeltas = computeControlDeltas(spec.controlEffectiveness, mach,
+    pitchDamped * (1 - 0.15 * separation), rollDamped * (1 - 0.45 * separation),
+    yawDamped * yawAuth * (1 - 0.3 * separation))
 
   // Ground effect: within a span of the runway the ground blocks the downwash,
   // cutting induced drag and adding lift — the cushion a jet floats on in the flare.
@@ -227,9 +231,9 @@ function computeDerivativeInto(
   const CL = clFree + ge.dCL
   const flapCDi = flapInducedDragCD(aeroCoeffs.CL, flapCL, spec.mass.wingspanM, spec.mass.wingAreaM2)
   const CD = Math.max(0, aeroCoeffs.CD + storeDragCD + flapCD + flapCDi + ge.dCD)
-  const Cm = aeroCoeffs.Cm + ctrlDeltas.dCm + flapCm
+  const Cm = aeroCoeffs.Cm + ctrlDeltas.dCm + flapCm - 0.012 * Math.sign(alphaDeg) * separation
   const CY = aeroCoeffs.CY
-  let Cl = aeroCoeffs.Cl + ctrlDeltas.dCl
+  let Cl = aeroCoeffs.Cl + ctrlDeltas.dCl - 0.025 * separation * clamp(betaRad, -0.35, 0.35)
   let Cn = aeroCoeffs.Cn + ctrlDeltas.dCn
 
   // ─── Lost / damaged parts ───────────────────────────────────────────────────
@@ -434,20 +438,6 @@ export function stepRK4(
     }
   }
 
-  // Turbulence — band-limited angular-rate perturbation, rolled-off at high IAS where
-  // the airframe inertia would naturally damp small gusts. Skipped on ground.
-  advanceTurbulenceClock(dt)
-  const altResultM = -result[2]
-  if (altResultM > minAltM + 0.5) {
-    const turbAmp = turbulenceAmplitudeRadS(getWeather().turbulence)
-    if (turbAmp > 0) {
-      const scale = turbAmp * dt * 4
-      result[10] += sampleTurbulenceAxis(0) * scale
-      result[11] += sampleTurbulenceAxis(1) * scale
-      result[12] += sampleTurbulenceAxis(2) * scale
-    }
-  }
-
   return result
 }
 
@@ -599,7 +589,8 @@ export function computeDerivedState(
   if (controls) {
     const maxPitchRad = 28 * DEG2RAD
     const pitchRad = clamp(-pitchStickToElevator(spec, controls.pitch) * maxPitchRad, -maxPitchRad, maxPitchRad)
-    const ctrlDeltas = computeControlDeltas(spec.controlEffectiveness, mach, pitchRad, 0, 0)
+    const ctrlDeltas = computeControlDeltas(spec.controlEffectiveness, mach,
+      pitchRad * (1 - 0.15 * separatedFlow(alphaDeg, spec.maxAoADeg)), 0, 0)
     totalCL += ctrlDeltas.dCL + flapCL * liftMultiplier
   }
 

@@ -513,7 +513,7 @@ function archFrame(s: Structure, baseY: number, halfW: number, rise: number, eSt
 }
 
 /** Soft radial falloff for light glows (no canvas needed). */
-function makeGlowSprite(): THREE.DataTexture {
+export function makeGlowSprite(): THREE.DataTexture {
   const size = 32
   const data = new Uint8Array(size * size * 4)
   for (let y = 0; y < size; y++) {
