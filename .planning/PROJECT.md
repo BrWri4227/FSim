@@ -83,6 +83,8 @@ A 1v1 guns dogfight against the AI is fair and readable: hits that should land d
 | JTAC 9-line is briefing-only with deviation callouts + BDA | Keeps flow light while still rewarding following the 9-line | — Pending |
 | JTAC voice from offline TTS clips | Consistent quality, matches existing generated-audio pipeline | — Pending |
 | Dogfight "done" = 1v1 guns vs AI feels fair | Concrete, testable bar for Track 1 | — Pending |
+| Phases write automated tests for their requirements but do not run them; no verifier agent | User preference set at init (config: verifier off, nyquist_validation on) | — Pending |
+| Planning docs are tracked in git (`commit_docs: true`) | User switched from local-only after the roadmap so docs reach the main checkout | — Pending |
 
 ## Evolution
 
