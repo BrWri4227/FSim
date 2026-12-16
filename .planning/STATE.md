@@ -1,0 +1,96 @@
+---
+gsd_state_version: "1.0"
+current_phase: 1
+current_phase_name: Foundations & Track Seams
+status: planning
+stopped_at: Phase 1 context gathered
+last_updated: "2026-12-16T18:01:26.211Z"
+last_activity: "2026-12-16 (roadmap created: 13 phases, 99/99 requirements mapped)"
+state_head: 53894a615c834b4c453b507ae11ee3bbf7bf18c8
+progress:
+  total_phases: 13
+  completed_phases: 0
+  total_plans: 0
+  completed_plans: 0
+  percent: 0
+---
+
+# Project State
+
+## Project Reference
+
+See: .planning/PROJECT.md (updated 2026-12-16)
+
+**Core value:** A 1v1 guns dogfight against the AI is fair and readable: hits that should land do land and register, the AI commits to a turning fight, and the player can tell what is happening. It is winnable and losable on skill.
+**Current focus:** Phase 1: Foundations & Track Seams (serial, before the tracks split)
+
+## Current Position
+
+Phase: 1 of 13 (Foundations & Track Seams)
+Plan: 0 of TBD in current phase
+Status: Ready to plan
+Last activity: 2026-12-16 (roadmap created: 13 phases, 99/99 requirements mapped)
+
+Progress: [░░░░░░░░░░] 0%
+
+**Track positions (after Phase 1 lands):**
+- Track 1 / Session A (Dogfighting): next is Phase 2, waiting on Phase 1
+- Track 2 / Session B (A-10 + CAS + JTAC): next is Phase 6 (or 7 or 8, all floaters), waiting on Phase 1
+
+## Performance Metrics
+
+**Velocity:**
+- Total plans completed: 0
+- Average duration: -
+- Total execution time: 0.0 hours
+
+**By Phase:**
+
+| Phase | Plans | Total | Avg/Plan |
+|-------|-------|-------|----------|
+| - | - | - | - |
+
+**Recent Trend:**
+- Last 5 plans: -
+- Trend: -
+
+*Updated after each plan completion*
+
+## Accumulated Context
+
+### Decisions
+
+Decisions are logged in PROJECT.md Key Decisions table.
+Recent decisions affecting current work:
+
+- [Roadmap]: 13 phases. Phase 1 serial; Track 1 = Phases 2–5; Track 2 = Phases 6–12; Phase 13 (MP) last and owns all wire files and the single PROTOCOL_VERSION bump
+- [Roadmap]: HIT-08 (pooled round renderer) goes to Phase 9 in Track 2, because the GAU-8 rate drives it. Per research, Track 2 writes RoundRenderer.ts.
+- [Roadmap]: A10-06 (A-10 survivability) goes to Phase 9 because it needs Phase 2's engine-loss damage. WPN-12 (full loadout and presets) goes to Phase 10, once the whole arsenal exists.
+- [Roadmap]: MP-07 (server accepts lethal missile hits) stays in Phase 13, because no earlier phase edits wire files
+- [Roadmap]: Track ownership rules for shared files are listed in ROADMAP.md (from the research/ARCHITECTURE.md conflict map)
+
+### Pending Todos
+
+None yet.
+
+### Blockers/Concerns
+
+- [Phase 1]: `npm run ci` is red today. FND-01 needs a verified green run, which is an exception to the "write tests, don't run them" workflow.
+- [Cross-track]: Phase 9 hard-waits on Phase 2. Phase 5 (FDBK-08 only) waits on Phase 8. Phase 10 waits on Phase 8.
+- [Balance]: Track 2 is about 1.6x Track 1 (51 vs 32 requirements). Session A can take floater Phase 7 or 8 if it finishes early.
+- [Phase 6]: No public A-10 drag polar or CLmax; tune against the envelope test (research/STACK.md gaps)
+- [Phase 8]: Kokoro voice quality on military number words ("niner", "fife") needs a human listen
+
+## Deferred Items
+
+Items acknowledged and deferred at milestone close, most recent first:
+
+| Category | Item | Status | Deferred At | Milestone |
+|----------|------|--------|-------------|-----------|
+| *(none)* | | | | |
+
+## Session Continuity
+
+Last session: 2026-12-16T18:01:26.120Z
+Stopped at: Phase 1 context gathered
+Resume file: .planning/phases/01-foundations-track-seams/01-CONTEXT.md
