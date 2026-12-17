@@ -222,7 +222,12 @@ Plans:
   3. The A-10 cockpit is modelled, with MFD pages for TGP, Maverick, stores/status and RWR.
   4. The A-10's RWR and countermeasures (flares and chaff) work against existing threats.
   5. The player can select the A-10 in existing single-player scenarios, including air-to-air ones. Those scenarios keep working even though the A-10 has no radar.
-**Plans**: TBD
+**Plans**: 0/5 plans executed
+- [ ] 06-01-PLAN.md
+- [ ] 06-02-PLAN.md
+- [ ] 06-03-PLAN.md
+- [ ] 06-04-PLAN.md
+- [ ] 06-05-PLAN.md
 **UI hint**: yes
 
 ### Phase 7: Ground Battlefield & Air Defences
@@ -356,7 +361,7 @@ Phase 1 first (serial). Then Track 1 (2 → 3 → 4 → 5) and Track 2 (6 → 7 
 | 3. Dogfight AI & Difficulty Tiers | 4/4 | Complete - Human verification pending | 2026-12-17 |
 | 4. Aiming Aids | 0/TBD | Not started | - |
 | 5. Combat Feedback | 0/TBD | Not started | - |
-| 6. A-10 Airframe & Cockpit | 0/TBD | Not started | - |
+| 6. A-10 Airframe & Cockpit | 0/5 | Planned     | - |
 | 7. Ground Battlefield & Air Defences | 0/TBD | Not started | - |
 | 8. JTAC 9-Line Brief & Radio Voice | 0/TBD | Not started | - |
 | 9. A-10 Gun, Bombs & Rockets | 0/TBD | Not started | - |
