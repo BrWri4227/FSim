@@ -32,14 +32,14 @@ Research: `.planning/research/` (STACK, FEATURES, ARCHITECTURE, PITFALLS; no SUM
 
 ### Dogfight AI
 
-- [ ] **AI-01**: Inside visual range, AI bandits commit to a turning fight (neutral/offensive/defensive state machine with hysteresis) instead of wandering or extending indefinitely
-- [ ] **AI-02**: AI chooses lead, pure or lag pursuit by geometry and avoids overshooting
-- [ ] **AI-03**: AI fires the gun only with a valid lead solution in effective range, in bursts
-- [ ] **AI-04**: AI reacts defensively (break turn, jink, extend and re-engage) to a gun or missile threat on its six
-- [ ] **AI-05**: AI flies the same flight model, control laws and G limiter as the player; a test proves AI cannot exceed the airframe's sustained turn rate
-- [ ] **AI-06**: Player can pick AI difficulty (Rookie, Regular, Veteran, Ace); tiers change reaction time, perception, G discipline, aim error, fire discipline, BFM repertoire, energy management, aggression, defensive timing and mistake rate — never airframe performance, HP or hit chance
-- [ ] **AI-07**: Chosen difficulty persists in Settings and is selectable from mission select
-- [ ] **AI-08**: Wingmen sort and engage bandits within visual range and make WVR radio calls ("Fox 2", "Guns", "Splash one")
+- [x] **AI-01**: Inside visual range, AI bandits commit to a turning fight (neutral/offensive/defensive state machine with hysteresis) instead of wandering or extending indefinitely
+- [x] **AI-02**: AI chooses lead, pure or lag pursuit by geometry and avoids overshooting
+- [x] **AI-03**: AI fires the gun only with a valid lead solution in effective range, in bursts
+- [x] **AI-04**: AI reacts defensively (break turn, jink, extend and re-engage) to a gun or missile threat on its six
+- [x] **AI-05**: AI flies the same flight model, control laws and G limiter as the player; a test proves AI cannot exceed the airframe's sustained turn rate
+- [x] **AI-06**: Player can pick AI difficulty (Rookie, Regular, Veteran, Ace); tiers change reaction time, perception, G discipline, aim error, fire discipline, BFM repertoire, energy management, aggression, defensive timing and mistake rate — never airframe performance, HP or hit chance
+- [x] **AI-07**: Chosen difficulty persists in Settings and is selectable from mission select
+- [x] **AI-08**: Wingmen sort and engage bandits within visual range and make WVR radio calls ("Fox 2", "Guns", "Splash one")
 
 ### Aiming Aids
 
@@ -197,14 +197,14 @@ Which phases cover which requirements. Updated during roadmap creation.
 | HIT-08 | Phase 9 | Pending |
 | HIT-09 | Phase 2 | Complete |
 | HIT-10 | Phase 2 | Complete |
-| AI-01 | Phase 3 | Pending |
-| AI-02 | Phase 3 | Pending |
-| AI-03 | Phase 3 | Pending |
-| AI-04 | Phase 3 | Pending |
-| AI-05 | Phase 3 | Pending |
-| AI-06 | Phase 3 | Pending |
-| AI-07 | Phase 3 | Pending |
-| AI-08 | Phase 3 | Pending |
+| AI-01 | Phase 3 | Complete |
+| AI-02 | Phase 3 | Complete |
+| AI-03 | Phase 3 | Complete |
+| AI-04 | Phase 3 | Complete |
+| AI-05 | Phase 3 | Complete |
+| AI-06 | Phase 3 | Complete |
+| AI-07 | Phase 3 | Complete |
+| AI-08 | Phase 3 | Complete |
 | AIM-01 | Phase 4 | Pending |
 | AIM-02 | Phase 4 | Pending |
 | AIM-03 | Phase 4 | Pending |

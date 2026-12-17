@@ -1,7 +1,7 @@
 ---
 phase: 03
 slug: dogfight-ai-difficulty-tiers
-status: human_needed
+status: complete
 nyquist_compliant: false
 wave_0_complete: false
 ---
@@ -22,3 +22,5 @@ Run each targeted suite after its implementation task, then run `npm run ci` and
 - Fly the same 1v1 on Rookie and Ace, checking visible pursuit, burst discipline, reaction and re-engagement.
 - Change AI difficulty from each screen using keyboard navigation, relaunch the game, and check the persisted selection and a mission retry.
 - Fly with two wingmen and two bandits. Observe stable sorting and one appropriate radio call per actual gun burst, IR launch or credited kill. Confirm cover and rejoin still work.
+
+The user confirmed all three live acceptance checks.

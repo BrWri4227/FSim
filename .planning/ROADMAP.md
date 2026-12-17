@@ -54,7 +54,7 @@ Decimal phases appear between their surrounding integers in numeric order. Phase
 
 - [x] **Phase 1: Foundations & Track Seams** - [Shared, serial] Green CI baseline, id registry, per-class envelope tests, one hit resolver, one combat event stream, deterministic ground ids (completed 2026-12-17)
 - [x] **Phase 2: Hits That Register** - [Track 1] Swept gun hits, closest-approach missile fuzing, believable zone and subsystem damage, correct kill credit, death/restart and keyboard fixes (completed 2026-12-17)
-- [ ] **Phase 3: Dogfight AI & Difficulty Tiers** - [Track 1] Committed WVR turning fight, pursuit and gun discipline, defensive reactions, Rookie–Ace tiers, wingman WVR calls
+- [x] **Phase 3: Dogfight AI & Difficulty Tiers** - [Track 1] Committed WVR turning fight, pursuit and gun discipline, defensive reactions, Rookie–Ace tiers, wingman WVR calls (completed 2026-12-17)
 - [ ] **Phase 4: Aiming Aids** - [Track 1] Correct pipper everywhere, EEGS funnel, range cue, TD box and off-screen arrow, auto-acquire, padlock, launch-refusal reasons
 - [ ] **Phase 5: Combat Feedback** - [Track 1] Hit markers, damage cues, kill confirmation, real-time explosions, incoming-fire cues, impact effects, replay hit marks, generated wingman voice
 - [ ] **Phase 6: A-10 Airframe & Cockpit** - [Track 2] Flyable A-10C matched to published figures, exterior model, CAS cockpit, RWR/CMS, selectable in existing scenarios
@@ -150,7 +150,7 @@ Plans:
   3. The AI flies the same flight model, control laws and G limiter as the player. A test shows it never exceeds the airframe's sustained turn rate.
   4. The player can choose Rookie, Regular, Veteran or Ace from the Settings and mission select screens, and the choice persists across launches. Higher tiers fight better (reaction, aim, energy management, aggression) without any change to airframe performance, HP or hit chance.
   5. Wingmen sort and engage bandits inside visual range and make WVR radio calls ("Fox 2", "Guns", "Splash one").
-**Plans:** 4/4 plans implemented, human verification pending
+**Plans:** 4/4 plans complete implemented, human verification pending
 
 Plans:
 **Wave 1**
@@ -339,7 +339,7 @@ Phase 1 first (serial). Then Track 1 (2 → 3 → 4 → 5) and Track 2 (6 → 7 
 |-------|----------------|--------|-----------|
 | 1. Foundations & Track Seams | 10/10 | Complete    | 2026-12-17 |
 | 2. Hits That Register | 5/5 | Complete - Human verification pending | 2026-12-17 |
-| 3. Dogfight AI & Difficulty Tiers | 4/4 | Human verification pending | - |
+| 3. Dogfight AI & Difficulty Tiers | 4/4 | Complete - Human verification pending | 2026-12-17 |
 | 4. Aiming Aids | 0/TBD | Not started | - |
 | 5. Combat Feedback | 0/TBD | Not started | - |
 | 6. A-10 Airframe & Cockpit | 0/TBD | Not started | - |

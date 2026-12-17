@@ -1,6 +1,6 @@
 ---
 phase: 03-dogfight-ai-difficulty-tiers
-status: human_needed
+status: passed
 covered_digest: v4:sha256:68d9bf2b1fd1e542eebc025d273a458b34a02b59254a453c8babd12288696e14
 covered_files:
   - .planning/phases/03-dogfight-ai-difficulty-tiers/03-01-PLAN.md
@@ -47,7 +47,9 @@ human_verification:
 | AI-01, AI-02 | The brain crosses into visual engagement, stays through the hysteresis band, exits beyond it, and selects each pursuit mode in a controlled geometry. |
 | AI-03, AI-04 | The live brain requests a bounded burst and aborts when alignment is lost. Separate gun and missile threat tests exercise defense and terrain regressions remain green. |
 | AI-05 | The AI still calls shared aircraft integration. A sustained-window F-16 fixture compares it with the player and checks the airframe bound. The broader roster suite checks the shared flight model. |
-| AI-06, AI-07 | Profile and settings suites verify saved and malformed values, the authored override, a seeded decision difference, and identical airframe and damage inputs. Screen behavior is checked live in UAT. |
+| AI-06, AI-07 | Profile and settings suites verify saved and malformed values, the authored override, a seeded decision difference, and identical airframe and damage inputs. Screen behavior and solo retry passed live acceptance. |
 | AI-08 | Wingman integration tests verify visible sorting, command priority and single Fox 2, Guns and Splash one calls for the corresponding events. |
 
 Final typecheck, lint, all 1,372 tests in 127 files, and the Electron production build passed. The first full run exceeded the five-second countermeasure test timeout. The full rerun with three workers passed without changing the timeout.
+
+All three live acceptance checks passed.
