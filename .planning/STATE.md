@@ -3,16 +3,16 @@ gsd_state_version: "1.0"
 current_phase: 01
 current_phase_name: Foundations & Track Seams
 status: executing
-stopped_at: Completed 01-03-PLAN.md
-last_updated: "2026-12-17T15:32:09.290Z"
+stopped_at: Completed 01-04-PLAN.md
+last_updated: "2026-12-17T15:41:01.492Z"
 last_activity: 2026-12-17
 last_activity_desc: Phase 01 execution started
-state_head: 03c2545b58054f2eb9baccfecc4452f23da6eedf
+state_head: 14ba91e4c4b5f8e9f99a45784b66003024be6529
 progress:
   total_phases: 13
   completed_phases: 0
   total_plans: 10
-  completed_plans: 3
+  completed_plans: 4
   percent: 0
 ---
 
@@ -28,7 +28,7 @@ See: .planning/PROJECT.md (updated 2026-12-16)
 ## Current Position
 
 Phase: 01 (Foundations & Track Seams) — EXECUTING
-Plan: 4 of 10
+Plan: 5 of 10
 Status: Ready to execute
 Last activity: 2026-12-17 — Phase 01 execution started
 
@@ -63,6 +63,7 @@ Progress: [░░░░░░░░░░] 0%
 | Phase 01 P01 | 33min | 3 tasks | 6 files |
 | Phase 01 P02 | 5min | 3 tasks | 11 files |
 | Phase 01 P03 | 5 min | 2 tasks | 4 files |
+| Phase 01 P04 | 6min | 2 tasks | 12 files |
 
 ## Accumulated Context
 
@@ -83,6 +84,9 @@ Recent decisions affecting current work:
 - [Phase 01]: 01-02: WEAPON_IDS keeps the legacy aim9m alias to match MISSILE_SPECS keys; 01-03 must keep sustainedTurnTableIds exported if turnPerformance.ts becomes a re-export
 - [Phase 01]: 01-03: envelopes.ts reads turn bands from turnPerformance.ts (left untouched); descriptor table typed satisfies Record<AircraftId, EnvelopeDescriptor> so a new registry id fails typecheck until it has a descriptor
 - [Phase 01]: 01-03: only the null-Vmax case is class-guarded (it.skipIf); supercruise, dash and G-check cases run for every class with per-descriptor values
+- [Phase 01]: 01-04: combat/ lives in src/renderer/combat and imports nothing from three; HitResolver carries its own copy of the segment math instead of importing utils/MathUtils
+- [Phase 01]: 01-04: HIT shooterId comes from the owner that wires the gun's event sink (PlayerAircraft passes LOCAL_PLAYER_SOURCE_ID), never from the round's hard-coded shooterEntityId (HIT-07 owns that)
+- [Phase 01]: 01-04: combatFeedback and the gun credit subscriber attach after HUD/Replay construction; gun HIT dispatch runs feedback then credit/replication (independent same-tick side effects, no visible change)
 
 ### Pending Todos
 
@@ -106,6 +110,6 @@ Items acknowledged and deferred at milestone close, most recent first:
 
 ## Session Continuity
 
-Last session: 2026-12-17T15:32:09.172Z
-Stopped at: Completed 01-03-PLAN.md
+Last session: 2026-12-17T15:41:01.362Z
+Stopped at: Completed 01-04-PLAN.md
 Resume file: None

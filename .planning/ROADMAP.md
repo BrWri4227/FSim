@@ -79,7 +79,7 @@ Decimal phases appear between their surrounding integers in numeric order. Phase
   2. Removing any aircraft id from a per-aircraft table (data, hardpoints, turn table, models, network validation) makes the roster-completeness test fail and name the missing table. The envelope and turn-rate tests read per-class descriptors instead of jet-only constants.
   3. In a free-flight sortie, guns, missiles and bombs hit and damage targets exactly as before. Every hit, kill, release and launch refusal now goes through one render-free hit resolver and reaches HUD, audio, sortie stats and replay as one typed combat event.
   4. Loading the same scenario twice, or on two machines, gives identical ground-unit ids.
-**Plans:** 3/10 plans executed
+**Plans:** 4/10 plans executed
 
 Plans:
 **Wave 1**
@@ -90,7 +90,7 @@ Plans:
 - [x] 01-03-PLAN.md — S2 (PR 2): per-class envelope descriptors read by the performance-envelope and turn-rate tests, pinned to the legacy values
 
 **Wave 3** *(blocked on Wave 2 completion)*
-- [ ] 01-04-PLAN.md — S3 (PR 3): combat/ contracts (Hittable, HitVolume, HitResolver.sweepRound, CombatEvents, bus) proven by the gun tracer running resolver, then HIT event, then combatFeedback, plus bus and gun edge tests
+- [x] 01-04-PLAN.md — S3 (PR 3): combat/ contracts (Hittable, HitVolume, HitResolver.sweepRound, CombatEvents, bus) proven by the gun tracer running resolver, then HIT event, then combatFeedback, plus bus and gun edge tests
 
 **Wave 4** *(blocked on Wave 3 completion)*
 - [ ] 01-05-PLAN.md — S3 (PR 3): missile fuze delegated to HitResolver.proximityFuse, point and blast checks, ground adapter, render-free boundary test, and the rng seam
@@ -308,7 +308,7 @@ Phase 1 first (serial). Then Track 1 (2 → 3 → 4 → 5) and Track 2 (6 → 7 
 
 | Phase | Plans Complete | Status | Completed |
 |-------|----------------|--------|-----------|
-| 1. Foundations & Track Seams | 3/10 | In Progress | - |
+| 1. Foundations & Track Seams | 4/10 | In Progress | - |
 | 2. Hits That Register | 0/TBD | Not started | - |
 | 3. Dogfight AI & Difficulty Tiers | 0/TBD | Not started | - |
 | 4. Aiming Aids | 0/TBD | Not started | - |
