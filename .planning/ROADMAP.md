@@ -52,7 +52,7 @@ After Phase 1 lands, each file has one owning track for non-trivial edits:
 
 Decimal phases appear between their surrounding integers in numeric order. Phase numbers do not set execution order. Phases 2–5 and 6–12 run in parallel, as described under Parallel Tracks.
 
-- [ ] **Phase 1: Foundations & Track Seams** - [Shared, serial] Green CI baseline, id registry, per-class envelope tests, one hit resolver, one combat event stream, deterministic ground ids
+- [x] **Phase 1: Foundations & Track Seams** - [Shared, serial] Green CI baseline, id registry, per-class envelope tests, one hit resolver, one combat event stream, deterministic ground ids (completed 2026-12-17)
 - [ ] **Phase 2: Hits That Register** - [Track 1] Swept gun hits, closest-approach missile fuzing, believable zone and subsystem damage, correct kill credit, death/restart and keyboard fixes
 - [ ] **Phase 3: Dogfight AI & Difficulty Tiers** - [Track 1] Committed WVR turning fight, pursuit and gun discipline, defensive reactions, Rookie–Ace tiers, wingman WVR calls
 - [ ] **Phase 4: Aiming Aids** - [Track 1] Correct pipper everywhere, EEGS funnel, range cue, TD box and off-screen arrow, auto-acquire, padlock, launch-refusal reasons
@@ -79,7 +79,7 @@ Decimal phases appear between their surrounding integers in numeric order. Phase
   2. Removing any aircraft id from a per-aircraft table (data, hardpoints, turn table, models, network validation) makes the roster-completeness test fail and name the missing table. The envelope and turn-rate tests read per-class descriptors instead of jet-only constants.
   3. In a free-flight sortie, guns, missiles and bombs hit and damage targets exactly as before. Every hit, kill, release and launch refusal now goes through one render-free hit resolver and reaches HUD, audio, sortie stats and replay as one typed combat event.
   4. Loading the same scenario twice, or on two machines, gives identical ground-unit ids.
-**Plans:** 9/10 plans executed
+**Plans:** 10/10 plans complete
 
 Plans:
 **Wave 1**
@@ -106,7 +106,7 @@ Plans:
 - [x] 01-08-PLAN.md — S5 (PR 3): LAUNCH_REFUSED events, the fireMissile split into AirToGroundRelease, and BOMB_SPECS moved to data/weapons/bombs.ts
 
 **Wave 8** *(blocked on Wave 7 completion)*
-- [ ] 01-10-PLAN.md — S6 (PR 4): deterministic ground-unit ids and the additive optional types
+- [x] 01-10-PLAN.md — S6 (PR 4): deterministic ground-unit ids and the additive optional types
 
 ### Phase 2: Hits That Register
 **Goal**: In a 1v1 against the AI, shots that should hit do hit, register and do believable damage. The shooter gets the credit, and death never freezes the session.
@@ -308,7 +308,7 @@ Phase 1 first (serial). Then Track 1 (2 → 3 → 4 → 5) and Track 2 (6 → 7 
 
 | Phase | Plans Complete | Status | Completed |
 |-------|----------------|--------|-----------|
-| 1. Foundations & Track Seams | 9/10 | In Progress | - |
+| 1. Foundations & Track Seams | 10/10 | Complete    | 2026-12-17 |
 | 2. Hits That Register | 0/TBD | Not started | - |
 | 3. Dogfight AI & Difficulty Tiers | 0/TBD | Not started | - |
 | 4. Aiming Aids | 0/TBD | Not started | - |

@@ -25,6 +25,15 @@ export interface MissionObjective {
   waypoint?: MissionWaypoint
 }
 
+/** Ordered story cues for a fictional mission's existing objectives. */
+export interface ObjectiveBriefing {
+  title: string
+  entries: readonly {
+    objectiveId: MissionObjective['id']
+    cue: string
+  }[]
+}
+
 export interface MissionWaypoint {
   north: number
   east: number
@@ -66,7 +75,12 @@ export interface ScenarioOffsetM {
   up?: number
 }
 
+export type AISkill = 'ROOKIE' | 'REGULAR' | 'VETERAN' | 'ACE'
+export type GroundSpawnRole = 'TARGET' | 'THREAT' | 'FRIENDLY' | 'NEUTRAL'
+
 export interface ScenarioEnemySpawn {
+  /** Track 1, phase 3 AI difficulty. */
+  skill?: AISkill
   aircraftId: string
   behavior: AIBehavior
   offsetM: ScenarioOffsetM
@@ -88,6 +102,8 @@ export interface ScenarioWingmanSpawn {
 }
 
 export interface ScenarioGroundSpawn {
+  /** Track 2, phases 8 and 11 scenario role. */
+  role?: GroundSpawnRole
   targetId: string
   offsetM: Omit<ScenarioOffsetM, 'up'>
   headingDeg?: number
@@ -105,6 +121,8 @@ export type LoseCondition = 'player_killed' | 'player_ejected' | 'time_limit'
 export type ScenarioMultiplayerKind = 'versus' | 'coop' | 'none'
 
 export interface ScenarioDescriptor {
+  /** Optional story cues keyed to playable objectives in the scenario. */
+  objectiveBriefing?: ObjectiveBriefing
   id: string
   name: string
   description: string

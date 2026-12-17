@@ -1,3 +1,4 @@
+import { MAIN_GROUND_GROUP, groundUnitId } from '../battlefield/groundIds'
 import { DEFAULT_APPROACH_AOA_DEG } from '../types/aircraft'
 import type {
   MissionPhase,
@@ -199,10 +200,10 @@ export function spawnScenario(
   }
 
   const phase0 = scenario.phases?.[0]
-  if (phase0) return spawnPhase(phase0, entityManager, player)
+  if (phase0) return spawnPhase(phase0, entityManager, player, scenario.id)
 
   spawnEnemies(scenario, entityManager, ps, vel)
-  spawnGroundTargets(scenario.groundTargets, entityManager, ps, basis)
+  spawnGroundTargets(scenario.groundTargets, entityManager, ps, basis, scenario.id, MAIN_GROUND_GROUP)
 
   return {
     enemies: scenario.enemies.length,
@@ -223,6 +224,7 @@ export function spawnPhase(
   phase: MissionPhase,
   entityManager: EntityManager,
   player: PlayerAircraft,
+  scenarioId = 'adhoc',
 ): SpawnCounts {
   const world = phase.anchor === 'world'
   const ps = player.state.positionNED
@@ -234,7 +236,7 @@ export function spawnPhase(
   const enemies = phase.enemies ?? []
   const ground = phase.groundTargets ?? []
   spawnEnemyList(enemies, entityManager, origin, vel)
-  spawnGroundTargets(ground, entityManager, origin, horizontalBasis(vel))
+  spawnGroundTargets(ground, entityManager, origin, horizontalBasis(vel), scenarioId, phase.id)
   return { enemies: enemies.length, groundTargets: ground.length }
 }
 
@@ -243,13 +245,15 @@ function spawnGroundTargets(
   entityManager: EntityManager,
   origin: readonly [number, number, number],
   basis: ReturnType<typeof horizontalBasis>,
+  scenarioId: string,
+  groupKey: string,
 ): void {
-  for (const gt of list) {
+  for (const [index, gt] of list.entries()) {
     const spec = GROUND_TARGET_SPECS[gt.targetId]
     if (!spec) continue
     const spawnPos = offsetToWorld(origin, basis, { ...gt.offsetM, up: 0 })
     const headingDeg = gt.headingDeg ?? Math.atan2(basis.uE, basis.uN) * RAD2DEG
-    entityManager.spawnGroundTarget(spec, spawnPos, headingDeg)
+    entityManager.spawnGroundTarget(spec, spawnPos, headingDeg, groundUnitId(scenarioId, groupKey, index))
   }
 }
 
