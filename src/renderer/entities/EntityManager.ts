@@ -20,6 +20,7 @@ import { getAGLM } from '../scene/Terrain'
 import { isAirframeLost } from '../types/damage'
 import { nedToThree, nedQuatToThree, MESH_BIAS_QUAT } from '../utils/MathUtils'
 import { GroundTarget } from './GroundTarget'
+import { AirDefence } from '../battlefield/AirDefence'
 import type { GroundTargetSpec } from '../types/groundTarget'
 import type { DamageZone, NetPlayerState, Team } from '../network/MultiplayerTypes'
 import { DEFAULT_TEAM, opposingTeam } from '../network/MultiplayerTypes'
@@ -88,6 +89,8 @@ export class EntityManager {
   private debugMissiles: MissileSystem
   /** Missile system used by SAM ground-launchers to engage the player. */
   private samMissiles: MissileSystem
+  /** Ground air defence: SAM engagement against the player, stepped after the ground units. */
+  private readonly airDefence: AirDefence
   /** Bandits the local player is credited with destroying. */
   killCount = 0
   /** Every bandit destroyed by anyone or anything — what mission objectives count. */
@@ -162,6 +165,7 @@ export class EntityManager {
     this.offCombatHit = this.bus.on('HIT', this.onCombatHit)
     this.debugMissiles.setCombatEventSink(this.emitCombatEvent)
     this.samMissiles.setCombatEventSink(this.emitCombatEvent, { weaponClass: 'SAM' })
+    this.airDefence = new AirDefence(this.samMissiles)
   }
 
   /** The bus this manager publishes on: the session's once injected, else its own. */
@@ -765,8 +769,7 @@ export class EntityManager {
       if (o.system.getMissiles().length === 0) this.orphanMissiles.splice(i, 1)
     }
 
-    // Ground targets — update + SAM engagement
-    const samEmitters: Array<{ entityId: string; positionNED: [number, number, number]; engaging: boolean }> = []
+    // Ground targets — despawn the destroyed, step the rest.
     for (let i = this.groundTargets.length - 1; i >= 0; i--) {
       const gt = this.groundTargets[i]!
       if (gt.state.destroyed) {
@@ -774,61 +777,12 @@ export class EntityManager {
         continue
       }
       gt.update(dt, player.state.positionNED as [number, number, number])
-
-      if (gt.spec.category === 'SAM_SITE') {
-        const dx = player.state.positionNED[0] - gt.state.positionNED[0]
-        const dy = player.state.positionNED[1] - gt.state.positionNED[1]
-        const dz = player.state.positionNED[2] - gt.state.positionNED[2]
-        const dist = Math.hypot(dx, dy, dz)
-        const detectR = gt.spec.samDetectionRangeM ?? 50000
-        const engageR = gt.spec.samEngagementRangeM ?? 40000
-        if (dist <= detectR) {
-          // Same discipline the BVR brain follows: one round in the air at a
-          // time. A site that re-fires on its reload timer regardless stacks
-          // missiles on a target that is still defending the last one.
-          const alreadyAirborne = this.samMissiles
-            .getMissiles()
-            .some(m => m.active && m.shooterEntityId === gt.entityId)
-          const engaging = dist <= engageR && gt.samReadyToFire() && !alreadyAirborne
-          samEmitters.push({
-            entityId: gt.entityId,
-            positionNED: [...gt.state.positionNED] as [number, number, number],
-            engaging,
-          })
-          if (engaging) {
-            // Build a synthetic shooter state — body +x rotated to world -z (straight up)
-            // so the launch impulse and the missile mesh both align with the climb-out.
-            // Quaternion: rotate +π/2 about +Y → (cos(π/4), 0, sin(π/4), 0).
-            const samMissileId = gt.spec.samMissileId ?? 'r77'
-            const halfAng = Math.PI / 4
-            const upQuat: [number, number, number, number] = [Math.cos(halfAng), 0, Math.sin(halfAng), 0]
-            const synthState = {
-              positionNED: [gt.state.positionNED[0], gt.state.positionNED[1], gt.state.positionNED[2] - 6] as [number, number, number],
-              velocityNED: [0, 0, 0] as [number, number, number],   // launch impulse adds 120 m/s along +x_body = up
-              attitudeQuat: upQuat,
-            } as unknown as import('../types/aircraft').AircraftState
-            this.samMissiles.launch(
-              samMissileId, synthState, 'player', gt.entityId,
-              [...player.state.positionNED] as [number, number, number],
-              [...player.state.velocityNED] as [number, number, number],
-            )
-            gt.triggerSamCooldown()
-          }
-        }
-      }
     }
 
-    // Step SAM missiles forward against the player. A site whose radar can
-    // see the player feeds its rounds midcourse updates, as a fighter does.
-    const samTracking = samEmitters.length > 0
-    this.samMissiles.update(
-      dt, player.state, [], player as unknown as Aircraft,
-      samTracking ? id => (id === player.entityId ? player.state : undefined) : undefined,
-      this.groundTargets,
-    )
-
-    // Push SAM emitters onto player RWR
-    if (samEmitters.length > 0) player.rwr.addSAMEmitterThreats(samEmitters, player.state)
+    // SAM engagement, SAM rounds and the RWR emitter push (battlefield/AirDefence).
+    // Same reverse site order as the loop above: each site's engagement reads
+    // only its own freshly stepped state and its own rounds in the air.
+    this.airDefence.tick(dt, player, this.groundTargets)
   }
 
   updateMeshes(playerPos?: readonly [number, number, number], meshDt = 0.016): void {
@@ -1069,6 +1023,7 @@ export class EntityManager {
     this.offCombatHit()
     this.debugMissiles.dispose()
     this.wreckage.dispose()
+    this.airDefence.dispose()
     this.samMissiles.dispose()
   }
 }
