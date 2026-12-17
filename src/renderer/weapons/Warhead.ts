@@ -1,6 +1,8 @@
 import type { MissileState } from '../types/weapons'
 import type { AircraftState } from '../types/aircraft'
-import { v3sub, v3dot, v3len, clamp } from '../utils/MathUtils'
+import { proximityFuse } from '../combat/HitResolver'
+import type { Hittable } from '../combat/Hittable'
+import { DEFAULT_AIR_HIT_VOLUME } from '../combat/HitVolume'
 
 export interface ProximityFuseResult {
   detonate: boolean
@@ -16,6 +18,8 @@ export interface ProximityFuseResult {
  * 9-12 m fuse gate. Instead, treat missile and target as moving in straight
  * lines for the duration of the tick and solve for the time of closest
  * relative approach, clamped to [0, dt].
+ *
+ * Thin wrapper: the math lives in combat/HitResolver.proximityFuse.
  */
 export function checkProximityFuse(
   missile: MissileState,
@@ -23,17 +27,19 @@ export function checkProximityFuse(
   dt: number
 ): ProximityFuseResult {
   const gate = missile.spec.proxFuseRadiusM
-  const rel = v3sub(targetState.positionNED, missile.positionNED)
-  const relV = v3sub(targetState.velocityNED, missile.velocityNED)
-  const relV2 = v3dot(relV, relV)
-  const t = clamp(relV2 > 1e-6 ? -v3dot(rel, relV) / relV2 : 0, 0, dt)
-  const closest: import('../types/common').Vec3 = [
-    rel[0] + relV[0] * t,
-    rel[1] + relV[1] * t,
-    rel[2] + relV[2] * t,
-  ]
-  const missDistanceM = v3len(closest)
-  return { detonate: missDistanceM <= gate, missDistanceM }
+  // proximityFuse reads only position and velocity, so the identity and class
+  // fields are placeholders: this view never leaves the call.
+  const target: Hittable = {
+    entityId: '',
+    kind: 'AIR',
+    targetClass: 'FIGHTER',
+    positionNED: targetState.positionNED,
+    velocityNED: targetState.velocityNED,
+    volume: DEFAULT_AIR_HIT_VOLUME,
+    isDestroyed: () => false,
+  }
+  const fuse = proximityFuse(missile.positionNED, missile.velocityNED, target, dt, gate)
+  return { detonate: fuse.detonate, missDistanceM: fuse.missDistanceM }
 }
 
 export function computeLethality(missDistanceM: number, lethalRadiusM: number): number {

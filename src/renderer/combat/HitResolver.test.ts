@@ -6,21 +6,29 @@
  * compared with a strict `<` against the 5 m air sphere, with the target
  * sampled at one instant. The old helper `segmentPointDistance` is the oracle.
  *
- * Every test builds its own scene, gun and targets; nothing is shared.
+ * Fuze half (plan 01-05): proximityFuse must reproduce the old
+ * Warhead.checkProximityFuse math bit for bit. The oracle is a copy of that
+ * function as it stood before the move (MathUtils v3sub, v3dot, clamp, v3len),
+ * so the parity check does not just compare the wrapper with itself.
+ *
+ * Every test builds its own scene, gun, missile and targets; nothing is shared.
  */
 import { describe, expect, it, vi } from 'vitest'
 import * as THREE from 'three'
-import { sweepRound } from './HitResolver'
+import { proximityFuse, sweepRound } from './HitResolver'
 import { DEFAULT_AIR_HIT_VOLUME, type HitVolume } from './HitVolume'
 import type { Hittable } from './Hittable'
 import type { CombatEventDraft } from './CombatEvents'
-import { segmentPointDistance } from '../utils/MathUtils'
+import { clamp, segmentPointDistance, v3dot, v3len, v3sub } from '../utils/MathUtils'
 import { GunSystem } from '../weapons/GunSystem'
 import { PlayerAircraft } from '../entities/PlayerAircraft'
 import { F16C } from '../data/aircraft/f16c'
 import { M61A1 } from '../data/weapons/m61a1'
+import { AIM120B } from '../data/weapons/aim120b'
+import { checkProximityFuse } from '../weapons/Warhead'
 import type { Vec3 } from '../types/common'
-import type { GunRoundState } from '../types/weapons'
+import type { GunRoundState, MissileState } from '../types/weapons'
+import type { AircraftState } from '../types/aircraft'
 
 const DT = 1 / 60
 const ALT_M = -5000
@@ -149,5 +157,142 @@ describe('gun resolver path through a real GunSystem', () => {
     for (let i = 0; i < 10; i++) gun.update(DT, [far, near])
     expect(sink).toHaveBeenCalledTimes(1)
     expect(sink.mock.calls[0]![0]).toMatchObject({ kind: 'HIT', targetId: 'far', weaponClass: 'GUN', targetKind: 'AIR' })
+  })
+})
+
+// ── Fuze half (plan 01-05) ──────────────────────────────────────────────────
+
+/** Warhead.checkProximityFuse exactly as it stood before the move to HitResolver. */
+function legacyFuse(mPos: Vec3, mVel: Vec3, tPos: Vec3, tVel: Vec3, dt: number, gate: number) {
+  const rel = v3sub(tPos, mPos)
+  const relV = v3sub(tVel, mVel)
+  const relV2 = v3dot(relV, relV)
+  const t = clamp(relV2 > 1e-6 ? -v3dot(rel, relV) / relV2 : 0, 0, dt)
+  const closest: Vec3 = [rel[0] + relV[0] * t, rel[1] + relV[1] * t, rel[2] + relV[2] * t]
+  const missDistanceM = v3len(closest)
+  return { detonate: missDistanceM <= gate, missDistanceM }
+}
+
+function missileAt(pos: Vec3, vel: Vec3): MissileState {
+  return {
+    id: 'm1',
+    spec: AIM120B,
+    positionNED: pos,
+    velocityNED: vel,
+    attitudeQuat: [1, 0, 0, 0],
+    ageSec: 1,
+    burnActive: true,
+    targetEntityId: 't1',
+    guidanceMode: 'ACTIVE',
+    seekerAzDeg: 0,
+    seekerElDeg: 0,
+    locked: true,
+    prevLOSUnit: [1, 0, 0],
+    prevTargetVel: [0, 0, 0],
+    lastKnownTargetPos: [100, 0, ALT_M],
+    lastKnownTargetVel: [0, 0, 0],
+    active: true,
+    shooterEntityId: 'p1',
+  }
+}
+
+function movingTarget(pos: Vec3, vel: Vec3): Hittable {
+  return {
+    entityId: 't1',
+    kind: 'AIR',
+    targetClass: 'FIGHTER',
+    positionNED: pos,
+    velocityNED: vel,
+    volume: DEFAULT_AIR_HIT_VOLUME,
+    isDestroyed: () => false,
+  }
+}
+
+describe('proximityFuse parity with Warhead.checkProximityFuse', () => {
+  const GATE = AIM120B.proxFuseRadiusM // 12
+  // The three Warhead.test.ts fuse cases, then extra geometry for coverage.
+  const cases: { name: string; mPos: Vec3; mVel: Vec3; tPos: Vec3; tVel: Vec3 }[] = [
+    { name: 'already inside the gate', mPos: [0, 0, ALT_M], mVel: [0, 0, 0], tPos: [5, 0, ALT_M], tVel: [0, 0, 0] },
+    { name: 'high-closure pass, closest approach mid-tick', mPos: [0, 0, ALT_M], mVel: [900, 0, 0], tPos: [10, 9, ALT_M], tVel: [-300, 0, 0] },
+    { name: 'closest approach outside the gate', mPos: [0, GATE + 50, ALT_M], mVel: [300, 0, 0], tPos: [500, 0, ALT_M], tVel: [0, 0, 0] },
+    { name: 'opening geometry clamps to t = 0', mPos: [0, 0, ALT_M], mVel: [-400, 0, 0], tPos: [8, 3, ALT_M], tVel: [200, 0, 0] },
+    { name: 'closing but not reached this tick clamps to t = dt', mPos: [0, 0, ALT_M], mVel: [800, 10, -5], tPos: [60, 4, ALT_M + 2], tVel: [-150, 0, 0] },
+    { name: 'oblique 3-D crossing', mPos: [120.25, -40.5, -3000], mVel: [650, 220, 40], tPos: [131.75, -32.25, -2999.5], tVel: [-180, 90, -12] },
+  ]
+
+  for (const c of cases) {
+    it(`detonate and missDistanceM agree: ${c.name}`, () => {
+      const oracle = legacyFuse(c.mPos, c.mVel, c.tPos, c.tVel, DT, GATE)
+      const fuse = proximityFuse(c.mPos, c.mVel, movingTarget(c.tPos, c.tVel), DT, GATE)
+      const wrapper = checkProximityFuse(
+        missileAt(c.mPos, c.mVel),
+        { positionNED: c.tPos, velocityNED: c.tVel } as AircraftState,
+        DT,
+      )
+      expect(fuse.detonate).toBe(oracle.detonate)
+      expect(fuse.missDistanceM).toBeCloseTo(oracle.missDistanceM, 9)
+      // Same operations in the same order, so the floats are identical.
+      expect(fuse.missDistanceM).toBe(oracle.missDistanceM)
+      expect(wrapper).toEqual(oracle)
+      expect(fuse.tClosestSec).toBeGreaterThanOrEqual(0)
+      expect(fuse.tClosestSec).toBeLessThanOrEqual(DT)
+    })
+  }
+
+  it('the wrapper keeps its { detonate, missDistanceM } shape', () => {
+    const r = checkProximityFuse(
+      missileAt([0, 0, ALT_M], [0, 0, 0]),
+      { positionNED: [5, 0, ALT_M], velocityNED: [0, 0, 0] } as AircraftState,
+      DT,
+    )
+    expect(Object.keys(r).sort()).toEqual(['detonate', 'missDistanceM'])
+  })
+})
+
+describe('proximityFuse gate edges (<= gate detonates)', () => {
+  const GATE = AIM120B.proxFuseRadiusM
+
+  it('stationary: 0.01 m inside the gate detonates, 0.01 m outside does not', () => {
+    const inside = proximityFuse([0, 0, ALT_M], [0, 0, 0], movingTarget([0, GATE - 0.01, ALT_M], [0, 0, 0]), DT, GATE)
+    const outside = proximityFuse([0, 0, ALT_M], [0, 0, 0], movingTarget([0, GATE + 0.01, ALT_M], [0, 0, 0]), DT, GATE)
+    expect(inside.detonate).toBe(true)
+    expect(inside.missDistanceM).toBeCloseTo(GATE - 0.01, 9)
+    expect(outside.detonate).toBe(false)
+    expect(outside.missDistanceM).toBeCloseTo(GATE + 0.01, 9)
+  })
+
+  it('swept pass: a mid-tick closest approach 0.01 m inside detonates, 0.01 m outside does not', () => {
+    // 1200 m/s closure; the target crosses abeam the missile at dt/2.
+    const along = 1200 * (DT / 2)
+    const inside = proximityFuse([0, 0, ALT_M], [900, 0, 0], movingTarget([along, GATE - 0.01, ALT_M], [-300, 0, 0]), DT, GATE)
+    const outside = proximityFuse([0, 0, ALT_M], [900, 0, 0], movingTarget([along, GATE + 0.01, ALT_M], [-300, 0, 0]), DT, GATE)
+    expect(inside.detonate).toBe(true)
+    expect(outside.detonate).toBe(false)
+    // Start and end of tick are both well outside the gate: only the sweep finds it.
+    expect(Math.hypot(along, GATE - 0.01)).toBeGreaterThan(GATE)
+  })
+})
+
+describe('proximityFuse closest-approach outputs', () => {
+  it('high-closure mid-tick: tClosestSec is inside the tick and impactNED is the missile advanced by it', () => {
+    const mPos: Vec3 = [0, 0, ALT_M]
+    const mVel: Vec3 = [900, 0, 0]
+    const fuse = proximityFuse(mPos, mVel, movingTarget([10, 9, ALT_M], [-300, 0, 0]), DT, AIM120B.proxFuseRadiusM)
+    expect(fuse.detonate).toBe(true)
+    expect(fuse.tClosestSec).toBeGreaterThan(0)
+    expect(fuse.tClosestSec).toBeLessThan(DT)
+    expect(fuse.tClosestSec).toBeCloseTo(DT / 2, 9)
+    for (let k = 0; k < 3; k++) {
+      expect(fuse.impactNED[k]).toBeCloseTo(mPos[k]! + mVel[k]! * fuse.tClosestSec, 9)
+    }
+    expect(fuse.impactNED[0]).toBeCloseTo(7.5, 9)
+  })
+
+  it('reads only position and velocity: a destroyed, oddly-classed view gives the same answer', () => {
+    const live = movingTarget([10, 9, ALT_M], [-300, 0, 0])
+    const odd: Hittable = { ...live, entityId: 'x', kind: 'GROUND', targetClass: 'SHIP', volume: { shape: 'SPHERE', radiusM: 0 }, isDestroyed: () => true }
+    const a = proximityFuse([0, 0, ALT_M], [900, 0, 0], live, DT, 12)
+    const b = proximityFuse([0, 0, ALT_M], [900, 0, 0], odd, DT, 12)
+    expect(b).toEqual(a)
   })
 })
