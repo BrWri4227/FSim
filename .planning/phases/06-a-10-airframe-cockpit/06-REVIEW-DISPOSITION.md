@@ -9,11 +9,11 @@ findings:
     title: "The server accepts `a10c`, so \"single-player only\" is enforced only by the lobby UI"
   - id: WR-02
     severity: warning
-    disposition: open
+    disposition: fixed
     title: "The \"no radar\" jet still has a working radar"
   - id: WR-03
     severity: warning
-    disposition: open
+    disposition: fixed
     title: "The FLIR page says NO POD FITTED while the targeting pod works and the Maverick page reports its lock"
   - id: WR-04
     severity: warning
@@ -43,9 +43,9 @@ findings:
     severity: info
     disposition: open
     title: "Layering: the capability check lives in mission text, and the cockpit model imports cockpit UI code"
-open: 10
+open: 8
 total: 10
-recorded: 2026-12-17T22:06:40.533Z
+recorded: 2026-12-17T22:13:19.495Z
 ---
 
 # Phase 06: Code Review Disposition
@@ -53,8 +53,8 @@ recorded: 2026-12-17T22:06:40.533Z
 | Finding | Severity | Disposition | Source |
 |---------|----------|-------------|--------|
 | WR-01 | warning | open | - |
-| WR-02 | warning | open | - |
-| WR-03 | warning | open | - |
+| WR-02 | warning | fixed | 91fcd83 |
+| WR-03 | warning | fixed | ffd4c85 |
 | WR-04 | warning | open | - |
 | WR-05 | warning | open | - |
 | IN-01 | info | open | - |
