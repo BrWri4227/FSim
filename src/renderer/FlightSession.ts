@@ -892,7 +892,34 @@ export class FlightSession {
     }
   }
 
+  /**
+   * One fixed simulation step. The per-tick work runs in this order, and
+   * FlightSession.tickOrder.test.ts pins it; each step is marked `// [n]` in
+   * the body below.
+   *
+   *  [1]  Input, switches and wingman commands (plus throttle cue, view aids).
+   *  [2]  stepExplosionPool / stepAircraftExplosions: the only place the
+   *       shared explosion pools are stepped, once per tick, never inside a
+   *       weapon system's own update().
+   *  [3]  player.update, then jettisoned stores, pilot-out, practice and
+   *       autothrottle.
+   *  [4]  syncMultiplayer.
+   *  [5]  entityManager.update (AI, their weapons, ground units, credit).
+   *  [5b] Insertion point: AirDefence.tick (Track 2, Phase 7).
+   *  [6]  Insertion point: Marks.tick (Track 2, Phase 8).
+   *  [7]  AWACS picture, inbound-missile RWR and CMDS notifications, sortie
+   *       incoming count.
+   *  [8]  Insertion point: JtacDirector.tick / CommsSequencer.tick (Track 2,
+   *       Phase 8). They run after [5]-[7] so they consume this tick's
+   *       CombatEvents.
+   *  [9]  audioManager.update and the SHOOT cue.
+   *  [10] Mission tracking and end: sampleFlightState, updateCoopWaves,
+   *       updateMissionEnd.
+   *
+   * New session systems go in at their named point; do not reorder the steps.
+   */
   private tick(dt: number): void {
+    // [1] Input, switches and wingman commands.
     this.simTimeSec += dt
     setAirTime(this.isMultiplayerLive() ? this.multiplayer!.matchSeconds() : this.simTimeSec)
     const controls = Object.assign(this.inputManager.getControls(dt), this.switches)
@@ -925,11 +952,13 @@ export class FlightSession {
     // View aids. The target itself is resolved in render(), where the camera runs.
     this.cameraManager.setLookBack(controls.lookBack)
     if (controls.padlockToggle) this.cameraManager.togglePadlock()
+    // [2] Explosion pools.
     // Explosion particle pool is shared per-scene across every MissileSystem/BombSystem
     // (player, AI, SAMs, debug) — step it exactly once per tick here, not inside each
     // weapon system's own update().
     stepExplosionPool(this.sceneManager.scene, dt)
     stepAircraftExplosions(this.sceneManager.scene, dt)
+    // [3] Player aircraft.
     this.player.autopilot.navTarget = this.nav.route[0] ?? null
     this.player.update(dt, controls, this.entityManager.getHostiles(), this.localNetworkId ?? undefined, this.entityManager.getGroundTargets())
     this.player.stepJettisoned(dt)
@@ -937,8 +966,13 @@ export class FlightSession {
     this.updatePractice(dt, controls)
     // Autothrottle drives the lever, so it is where the pilot finds it on disconnect.
     if (this.player.autopilot.spdActive) this.inputManager.setThrottle(this.player.state.throttle)
+    // [4] Multiplayer sync.
     this.syncMultiplayer(dt)
+    // [5] Entities: AI aircraft, their weapons, ground units and kill credit.
     this.entityManager.update(dt, this.player)
+    // [5b] Insertion point: AirDefence.tick (Track 2, Phase 7).
+    // [6] Insertion point: Marks.tick (Track 2, Phase 8).
+    // [7] Awareness: AWACS picture, RWR and CMDS threat notifications.
     // AWACS builds the whole picture and colours it itself, so it needs both
     // sides — handing it only hostiles would erase teammates from the datalink.
     this.awacs.update(
@@ -970,6 +1004,9 @@ export class FlightSession {
         this.sortieStats.onIncomingMissile()
       }
     }
+    // [8] Insertion point: JtacDirector.tick / CommsSequencer.tick (Track 2,
+    //     Phase 8). They consume this tick's CombatEvents.
+    // [9] Audio and the SHOOT cue.
     this.audioManager.update(this.player, controls, this.entityManager.getHostiles(),
       [...this.entityManager.getAllAircraft(), ...this.entityManager.getWingmen()])
     const radarShootCueActive = this.hud.isRadarShootCueActive()
@@ -981,6 +1018,7 @@ export class FlightSession {
     // G-LOC physiology (oxygen debt / AGSM / incapacitation) is advanced inside
     // PlayerAircraft.update() so it can gate the pilot's control inputs.
 
+    // [10] Mission tracking and end.
     this.sampleFlightState()
     this.updateCoopWaves(dt)
     this.updateMissionEnd(dt)

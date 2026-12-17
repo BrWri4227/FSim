@@ -1,0 +1,120 @@
+/**
+ * Pins the per-tick order documented at the top of FlightSession.tick (the
+ * numbered [1]..[10] block). Moving one of the pinned steps, or stepping the
+ * shared explosion pool anywhere but once in the session tick (research P-18),
+ * fails here by name.
+ *
+ * The session is built with the prototype harness used by FlightSession.test:
+ * no WebGL, no scene, only stubs for the members tick touches.
+ */
+import { describe, expect, it, vi } from 'vitest'
+
+vi.mock('./scene/ExplosionEffect', async importOriginal => ({
+  ...await importOriginal<typeof import('./scene/ExplosionEffect')>(),
+  stepExplosionPool: vi.fn().mockName('stepExplosionPool'),
+}))
+vi.mock('./scene/AircraftExplosion', async importOriginal => ({
+  ...await importOriginal<typeof import('./scene/AircraftExplosion')>(),
+  stepAircraftExplosions: vi.fn().mockName('stepAircraftExplosions'),
+}))
+
+import { FlightSession } from './FlightSession'
+import { stepExplosionPool } from './scene/ExplosionEffect'
+import { stepAircraftExplosions } from './scene/AircraftExplosion'
+
+const DT = 1 / 60
+
+function tickHarness() {
+  const scene = { name: 'scene' }
+  const player = {
+    enginesStarted: true,
+    spec: { engine: { afterburnerThrottleMin: 0.8 }, nation: 'USA' },
+    state: { ejected: false, throttle: 0.5, positionNED: [0, 0, -1000] },
+    autopilot: { navTarget: null, spdActive: false },
+    update: vi.fn().mockName('player.update'),
+    stepJettisoned: vi.fn(),
+    rwr: { addMissileThreats: vi.fn() },
+    cmdsProgrammer: { notifyThreats: vi.fn() },
+  }
+  const entityManager = {
+    commandWingmen: vi.fn(),
+    getHostiles: () => [],
+    getGroundTargets: () => [],
+    update: vi.fn().mockName('entityManager.update'),
+    getAllAircraft: () => [],
+    getWingmen: () => [],
+    getLocalTeam: () => 'BLUE',
+    teamOf: () => 'BLUE',
+    getInboundMissiles: () => [],
+  }
+  const awacs = { update: vi.fn().mockName('awacs.update') }
+  const audioManager = { update: vi.fn().mockName('audioManager.update'), play: vi.fn(), playThrottleClick: vi.fn() }
+  const syncMultiplayer = vi.fn().mockName('syncMultiplayer')
+  const updateMissionEnd = vi.fn().mockName('updateMissionEnd')
+  const session: FlightSession = Object.assign(Object.create(FlightSession.prototype), {
+    simTimeSec: 0,
+    isMultiplayerLive: () => false,
+    inputManager: { getControls: () => ({ throttle: 0.5 }), setThrottle: vi.fn() },
+    switches: {},
+    previousThrottle: null,
+    player,
+    hud: { showCaption: vi.fn(), isRadarShootCueActive: () => false },
+    audioManager,
+    entityManager,
+    cameraManager: { setLookBack: vi.fn(), togglePadlock: vi.fn() },
+    sceneManager: { scene },
+    nav: { route: [] },
+    localNetworkId: null,
+    updatePilotOut: vi.fn(),
+    updatePractice: vi.fn(),
+    syncMultiplayer,
+    awacs,
+    seenInboundMissileIds: new Set<string>(),
+    sortieStats: { onIncomingMissile: vi.fn() },
+    wasRadarShootCueActive: false,
+    sampleFlightState: vi.fn(),
+    updateCoopWaves: vi.fn(),
+    updateMissionEnd,
+  })
+  return { session, scene, player, entityManager, awacs, audioManager, syncMultiplayer, updateMissionEnd }
+}
+
+describe('FlightSession tick order', () => {
+  it('runs the pinned session steps in the documented order', () => {
+    vi.mocked(stepExplosionPool).mockClear()
+    vi.mocked(stepAircraftExplosions).mockClear()
+    const h = tickHarness()
+
+    h.session['tick'](DT)
+
+    // [2] -> [3] -> [4] -> [5] -> [7] -> [9] -> [10]
+    expect(stepExplosionPool).toHaveBeenCalledBefore(h.player.update)
+    expect(h.player.update).toHaveBeenCalledBefore(h.syncMultiplayer)
+    expect(h.syncMultiplayer).toHaveBeenCalledBefore(h.entityManager.update)
+    expect(h.entityManager.update).toHaveBeenCalledBefore(h.awacs.update)
+    expect(h.awacs.update).toHaveBeenCalledBefore(h.audioManager.update)
+    expect(h.audioManager.update).toHaveBeenCalledBefore(h.updateMissionEnd)
+
+    for (const step of [h.player.update, h.syncMultiplayer, h.entityManager.update, h.awacs.update,
+      h.audioManager.update, h.updateMissionEnd]) {
+      expect(step).toHaveBeenCalledTimes(1)
+    }
+  })
+
+  it('steps the shared explosion pool exactly once per tick, on the session scene', () => {
+    vi.mocked(stepExplosionPool).mockClear()
+    vi.mocked(stepAircraftExplosions).mockClear()
+    const h = tickHarness()
+
+    h.session['tick'](DT)
+    expect(stepExplosionPool).toHaveBeenCalledTimes(1)
+    expect(stepExplosionPool).toHaveBeenCalledWith(h.scene, DT)
+    expect(stepAircraftExplosions).toHaveBeenCalledTimes(1)
+    expect(stepAircraftExplosions).toHaveBeenCalledWith(h.scene, DT)
+
+    h.session['tick'](DT)
+    h.session['tick'](DT)
+    expect(stepExplosionPool).toHaveBeenCalledTimes(3)
+    expect(stepAircraftExplosions).toHaveBeenCalledTimes(3)
+  })
+})
