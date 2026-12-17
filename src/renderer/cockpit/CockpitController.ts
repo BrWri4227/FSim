@@ -13,6 +13,7 @@ import { GlassHUD } from './GlassHUD'
 import type { HudTrackSlots } from '../ui/hudSlots'
 import { MFDRenderer, DEFAULT_MFD_PAGES, PAGE_LABEL, nextPage, type MFDPage, type MFDEquipment } from './MFDRenderer'
 import { maverickRounds } from './MFDPages/MaverickPage'
+import { RWRDisplay, RWR_COUNTS_MESH, RWR_SCOPE_MESH } from './RWRDisplay'
 import type { PodImage } from '../scene/PodCamera'
 import { nedToThree, nedQuatToThree } from '../utils/MathUtils'
 import { COCKPIT_VIEW_LAYER } from '../camera/CameraLayers'
@@ -56,6 +57,8 @@ interface MFDPolicy {
   exclusive: boolean
   /** Page tabs along the top edge, lined up with the top bezel keys. */
   tabs: boolean
+  /** Flare and chaff counts on the stores page, amber when a supply is empty. */
+  countermeasureCounts?: boolean
   /** Availability of the equipment behind the FLIR and Maverick pages. Absent: every page is available. */
   equipment?: (spec: AircraftSpec, stores: readonly LoadedStore[]) => MFDEquipment
 }
@@ -71,6 +74,7 @@ const MFD_POLICIES: Record<string, MFDPolicy> = {
     right: 'EW',
     exclusive: true,
     tabs: true,
+    countermeasureCounts: true,
     equipment: (spec, stores) => ({ pod: spec.sensors?.targetingPod === true, maverick: maverickRounds(stores) > 0 }),
   },
 }
@@ -104,6 +108,8 @@ export class CockpitController {
   /** Null when the cockpit layout exposes no bindable MFD face (guarded everywhere). */
   private mfdLeft: MFDRenderer | null = null
   private mfdRight: MFDRenderer | null = null
+  /** The always-on RWR scope and counts; null when the cockpit has no such faces. */
+  private rwrDisplay: RWRDisplay | null = null
   private readonly mfdPolicy: MFDPolicy
   private readonly spec: AircraftSpec
   /** Click pads over the bezel keys; empty for layouts without them. */
@@ -145,10 +151,14 @@ export class CockpitController {
     const lMfd = this.cockpitGroup.getObjectByName('mfd_left') as THREE.Mesh | undefined
     const rMfd = this.cockpitGroup.getObjectByName('mfd_right') as THREE.Mesh | undefined
     const policy = this.mfdPolicy
-    const faceOptions = { pages: policy.pages, tabs: policy.tabs }
+    const faceOptions = { pages: policy.pages, tabs: policy.tabs, countermeasureCounts: policy.countermeasureCounts }
     if (lMfd) this.mfdLeft = new MFDRenderer(policy.left, lMfd, faceOptions)
     if (rMfd) this.mfdRight = new MFDRenderer(policy.right, rMfd, faceOptions)
     this.cockpitGroup.traverse(obj => { if (obj.userData.osb) this.bezelPads.push(obj) })
+    // The dedicated RWR is bound by name and is not an MFD page: it never changes with them.
+    const rwrScope = this.cockpitGroup.getObjectByName(RWR_SCOPE_MESH) as THREE.Mesh | undefined
+    const rwrCounts = this.cockpitGroup.getObjectByName(RWR_COUNTS_MESH) as THREE.Mesh | undefined
+    if (rwrScope && rwrCounts) this.rwrDisplay = new RWRDisplay(rwrScope, rwrCounts)
 
     // Pin the whole interior to the cockpit-view layer so it always renders in
     // first person, and keep it out of frustum culling near the eye.
@@ -332,6 +342,9 @@ export class CockpitController {
     const cmdsStatus = { program: player.cmdsProgrammer.program.name, mode: player.cmdsProgrammer.mode }
     // Equipment is read every frame so a Maverick fired off the rail empties its page at once.
     const equipment = this.mfdPolicy.equipment?.(this.spec, state.loadedStores) ?? null
+    // One clock for every RWR picture this frame, so the MFD page and the dedicated scope flash and strobe together.
+    const rwrTime = performance.now() / 1000
+    this.rwrDisplay?.update(player.rwr.state, player.cmds.flareCount, player.cmds.chaffCount, rwrTime)
     this.mfdLeft?.setOpposite(this.oppositePage('left'))
     this.mfdRight?.setOpposite(this.oppositePage('right'))
     this.mfdLeft?.update(
@@ -340,7 +353,7 @@ export class CockpitController {
       player.cmds.flareCount, player.cmds.chaffCount,
       dataLink, player.targetingPod.state, entityManager.getGroundTargets(),
       entityManager.getHostiles(),
-      cmdsStatus, equipment,
+      cmdsStatus, equipment, rwrTime,
     )
     this.mfdRight?.update(
       state, player.radar.state, player.rwr.state,
@@ -348,7 +361,7 @@ export class CockpitController {
       player.cmds.flareCount, player.cmds.chaffCount,
       dataLink, player.targetingPod.state, entityManager.getGroundTargets(),
       entityManager.getHostiles(),
-      cmdsStatus, equipment,
+      cmdsStatus, equipment, rwrTime,
     )
   }
 
@@ -358,6 +371,7 @@ export class CockpitController {
     this.glassHUD.dispose()
     this.mfdLeft?.dispose()
     this.mfdRight?.dispose()
+    this.rwrDisplay?.dispose()
     this.scene.remove(this.cockpitGroup)
     this.scene.remove(this.floodRig)
     for (const { light } of this.floodLights) light.dispose()

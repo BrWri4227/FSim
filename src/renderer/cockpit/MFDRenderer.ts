@@ -81,6 +81,8 @@ export interface MFDOptions {
   pages?: readonly MFDPage[]
   /** Reserve the top edge for a row of page tabs that line up with the top bezel keys. */
   tabs?: boolean
+  /** Show the flare and chaff counts on the stores page (amber when a supply is empty). */
+  countermeasureCounts?: boolean
 }
 
 /** Canvas x of the n-th top bezel key / tab, as a fraction of the face width. */
@@ -93,6 +95,7 @@ export class MFDRenderer {
   readonly mesh:   THREE.Mesh
   private readonly pages: readonly MFDPage[]
   private readonly tabs: boolean
+  private readonly countermeasureCounts: boolean
   private pageIdx: number
   private flirImage: PodImage | null = null
   /** Page open on the other MFD, for dimming its tab. Set by the controller. */
@@ -103,6 +106,7 @@ export class MFDRenderer {
   constructor(initialPage: MFDPage, quadMesh: THREE.Mesh, options: MFDOptions = {}) {
     this.pages = options.pages ?? DEFAULT_MFD_PAGES
     this.tabs = options.tabs ?? false
+    this.countermeasureCounts = options.countermeasureCounts ?? false
     this.canvas  = document.createElement('canvas')
     this.canvas.width = this.canvas.height = MFD_SIZE
     this.ctx     = this.canvas.getContext('2d')!
@@ -163,6 +167,7 @@ export class MFDRenderer {
     enemies: Aircraft[] = [],
     cmdsStatus: { program: string; mode: string } | null = null,
     equipment: MFDEquipment | null = null,
+    timeSec = performance.now() / 1000,
   ): void {
     const page = this.page
     const top = this.tabs ? TAB_H : 0
@@ -190,10 +195,13 @@ export class MFDRenderer {
         )
         break
       case 'EW':
-        drawEWPage(this.ctx, w, h, rwr, flareCount, chaffCount, performance.now() / 1000, cmdsStatus)
+        drawEWPage(this.ctx, w, h, rwr, flareCount, chaffCount, timeSec, cmdsStatus)
         break
       case 'STORES':
-        drawStoresPage(this.ctx, w, h, stores, gunRounds, selectedWeapon, lar)
+        drawStoresPage(
+          this.ctx, w, h, stores, gunRounds, selectedWeapon, lar,
+          this.countermeasureCounts ? { flares: flareCount, chaff: chaffCount } : null,
+        )
         break
       case 'DATALINK':
         drawDataLinkPage(this.ctx, w, h, dataLink, state.positionNED)

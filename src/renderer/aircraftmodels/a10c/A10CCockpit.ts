@@ -1,5 +1,7 @@
 import * as THREE from 'three'
 import { DetailedCockpit } from '../core/DetailedCockpit'
+import { RWR_COUNTS_H, RWR_COUNTS_MESH, RWR_COUNTS_W, RWR_SCOPE_MESH } from '../../cockpit/RWRDisplay'
+import { RWR_SCOPE_H, RWR_SCOPE_W } from '../../cockpit/MFDPages/EWPage'
 
 /**
  * A-10C interior, built on the shared DetailedCockpit tub, seat, stick, dual
@@ -13,8 +15,9 @@ import { DetailedCockpit } from '../core/DetailedCockpit'
  *   hit pad on top so the keys can be clicked at default zoom;
  * - analog gauges in two columns outboard of the MFDs;
  * - named switch groups on both side consoles, with the countermeasures group
- *   (`CMSPGroup`) and a free bay beside the MFDs (`RWRBay`) kept clear for the
- *   dedicated RWR and counts that plan 06-04 adds;
+ *   (`CMSPGroup`, switches only: the counts are a readout, not a control) and
+ *   the dedicated RWR (`RWRBay`) between the two faces: a scope and, under it,
+ *   the flare and chaff counts, both drawn by `cockpit/RWRDisplay`;
  * - light surface wear: scuffs and edge wear on the main panel, consoles and
  *   glareshield. The display glass is never covered.
  *
@@ -30,6 +33,9 @@ const MFD_Y = 0.95
 
 /** Bezel key positions along an edge, as a fraction of the edge length (see MFDRenderer.tabCenterFraction). */
 const KEY_FRACTION = [0.1, 0.3, 0.5, 0.7, 0.9]
+/** Dedicated RWR: bay width (clear of the MFD frames at 0.08 m) and the width of the scope and counts faces. */
+const RWR_BAY_W_M = 0.14
+const RWR_FACE_W_M = 0.12
 const BUTTON_M = 0.024
 /** Side of the invisible click pad over each key, metres. */
 const PAD_M = 0.044
@@ -115,17 +121,31 @@ export class A10CCockpit extends DetailedCockpit {
   }
 
   /**
-   * Free bay at the centre of the panel, between the two MFDs and below the
-   * UFC. Plan 06-04 mounts the dedicated RWR scope and the countermeasure
-   * counts here; for now it is a blank, recessed plate.
+   * The dedicated RWR, between the two MFDs and clear of both frames and click
+   * pads. Its scope (`rwr_scope`) and counts readout (`rwr_counts`) are plain
+   * basic-material planes the cockpit controller binds canvases to; neither has
+   * a bezel key or a click pad, so nothing here can be pressed.
    */
   private createRwrBay(): void {
     const group = new THREE.Group()
     group.name = 'RWRBay'
     group.position.copy(this.panelMount(0, MFD_Y, 0.02))
     group.rotation.x = this.config.panelRotationX
-    group.add(new THREE.Mesh(new THREE.BoxGeometry(0.12, 0.2, 0.02), this.materials.screenFrame))
+    group.add(new THREE.Mesh(new THREE.BoxGeometry(RWR_BAY_W_M, 0.26, 0.02), this.materials.screenFrame))
+
+    const face = (name: string, heightM: number, y: number): void => {
+      const mesh = new THREE.Mesh(
+        new THREE.PlaneGeometry(RWR_FACE_W_M, heightM),
+        new THREE.MeshBasicMaterial({ color: 0x001a0d, side: THREE.DoubleSide }),
+      )
+      mesh.name = name
+      mesh.position.set(0, y, 0.012)
+      group.add(mesh)
+    }
+    face(RWR_SCOPE_MESH, RWR_FACE_W_M * RWR_SCOPE_H / RWR_SCOPE_W, 0.045)
+    face(RWR_COUNTS_MESH, RWR_FACE_W_M * RWR_COUNTS_H / RWR_COUNTS_W, -0.075)
     this.add(group)
+    this.addLegend(this, 'RWR legend', 'RWR', this.panelMount(0, MFD_Y + 0.114, 0.004), 0.06, 0.02)
   }
 
   /** Orientation of a side console's top face (the console box is tilted, see DetailedCockpit.createConsole). */
