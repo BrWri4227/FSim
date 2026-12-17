@@ -73,6 +73,7 @@ function freeFlight(opts: { ejected: boolean; voluntaryEject: boolean; aglM?: nu
     missionAccomplished: false,
     missionTracker: { evaluate: vi.fn(() => ({ outcome: null, phaseToStart: null })) },
     entityManager: {
+      getKillCredit: () => ({ killerId: null, weaponClass: null }),
       enemiesDestroyed: 0, groundKillCount: 0,
       getEnemyCount: () => 0, getGroundTargetCount: () => 0,
       wreckAircraft,

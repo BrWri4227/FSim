@@ -42,14 +42,14 @@ interface GunInternals {
 }
 
 /** Put one round with exact geometry into the gun's private arrays (test only). */
-function placeRound(gun: GunSystem, scene: THREE.Scene): void {
+function placeRound(gun: GunSystem, scene: THREE.Scene, shooterId = 'player'): void {
   const internals = gun as unknown as GunInternals
   internals.rounds.push({
     positionNED: [...ROUND_POS] as Vec3,
     velocityNED: [...ROUND_VEL] as Vec3,
     ageSec: 0.5,
     active: true,
-    shooterEntityId: 'player',
+    shooterEntityId: shooterId,
     spec: M61A1,
   })
   const mesh = new THREE.Mesh()
@@ -118,7 +118,7 @@ describe('combat feedback tracer: player gun hit to HUD, audio, stats and replay
       targetKind: 'AIR',
       weaponId: M61A1.id,
       weaponClass: 'GUN',
-      damage: 0.22,
+      damage: 0.0085,
     })
     expect(hit.kind === 'HIT' && hit.zone).toBeTruthy()
 
@@ -186,12 +186,11 @@ describe('combat feedback tracer: player gun hit to HUD, audio, stats and replay
     const scene = new THREE.Scene()
     const gun = new GunSystem(M61A1, scene)
     gun.setCombatEventSink(e => bus.emit(e), 'aircraft_7')
-    placeRound(gun, scene)
+    placeRound(gun, scene, 'aircraft_7')
 
     gun.update(DT, [bandit()])
 
     expect(events).toHaveLength(1)
-    // The round itself still says 'player'; the sink owner's id wins.
     expect(events[0]).toMatchObject({ kind: 'HIT', shooterId: 'aircraft_7', weaponClass: 'GUN' })
     expectNoFeedback(deps)
     expect(deps.slots).toEqual({})
@@ -316,20 +315,19 @@ describe('combat feedback tracer: player missile hit to HUD, audio, stats and re
     expect(deps.replay.mark).toHaveBeenCalledTimes(1)
     expect(deps.replay.mark).toHaveBeenCalledWith(CLOCK_T, 'hit-dealt', 'Missile hit')
     expect(deps.slots.combat?.lastHitDealt).toEqual({ weaponClass: 'MISSILE', targetId: 'bandit', t: CLOCK_T })
-    expect(events.map(e => e.kind)).toEqual(['RELEASE', 'HIT'])
+    expect(events.map(e => e.kind)).toEqual(['RELEASE', 'HIT', 'IMPACT'])
   })
 
-  it('one detonation is one HIT event, even when the secondary fragments apply', () => {
+  it('a lethal detonation emits one HIT and stops applying damage', () => {
     const { events, applied, legacy } = fusedShot()
-    // Primary zone plus three silent secondary fragment zones: lethality > 0.7.
-    expect(applied).toHaveBeenCalledTimes(4)
+    expect(applied).toHaveBeenCalledTimes(1)
     expect(legacy).toEqual(['bandit'])
     expect(events.filter(e => e.kind === 'HIT')).toHaveLength(1)
   })
 
   it('a missile system with no sink still hits through its old callback and emits nothing', () => {
     const { deps, events, applied, legacy } = fusedShot(false)
-    expect(applied).toHaveBeenCalledTimes(4)
+    expect(applied).toHaveBeenCalledTimes(1)
     expect(legacy).toEqual(['bandit'])
     expect(events).toHaveLength(0)
     expectNoFeedback(deps)
@@ -425,9 +423,11 @@ describe('combat feedback: kill announcements', () => {
     expectAnnounced(deps, 'MiG-29')
   })
 
-  it('every ground kill is announced, whoever is credited (kept until HIT-07)', () => {
+  it('ground kills only credit the identified local shooter', () => {
     const { bus, deps } = feedbackHarness()
     destroyed(bus, { targetKind: 'GROUND', killerId: null, name: 'T-90 MBT' })
+    expectNoFeedback(deps)
+    destroyed(bus, { targetKind: 'GROUND', killerId: 'player', name: 'T-90 MBT' })
     expectAnnounced(deps, 'T-90 MBT')
   })
 

@@ -1383,8 +1383,7 @@ export class FlightSession {
           targetKind: 'AIR',
           targetDisplayName: this.localDisplayName(),
           friendlyToLocal: true,
-          killerId: null,
-          weaponClass: null,
+          ...this.entityManager.getKillCredit(player.entityId),
         })
         this.wreckFocus = nedToThree(player.state.positionNED)
         this.entityManager.wreckAircraft(player, true)

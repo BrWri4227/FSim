@@ -60,9 +60,9 @@ export class GunSystem {
   private readonly nearMissed = new WeakSet<GunRoundState>()
   private scene: THREE.Scene
   private onTargetHit: ((target: Aircraft, zone: DamageZone, severity: number) => void) | null = null
-  /** Where HIT events go, and whose they are. Wired by the gun's owner, not read from the round. */
+  /** HIT sink and canonical owner for new rounds. */
   private eventSink: CombatEventSink | null = null
-  private eventShooterId = ''
+  private shooterId = ''
 
   private roundMat = new THREE.MeshBasicMaterial({ color: 0xffdd00 })
   private roundGeo = new THREE.SphereGeometry(0.15, 4, 4)
@@ -111,7 +111,7 @@ export class GunSystem {
    */
   setCombatEventSink(sink: CombatEventSink | null, shooterId: string): void {
     this.eventSink = sink
-    this.eventShooterId = shooterId
+    this.shooterId = shooterId
   }
 
   /**
@@ -143,7 +143,7 @@ export class GunSystem {
       velocityNED: vel,
       ageSec: lagSec,
       active: true,
-      shooterEntityId: 'player',
+      shooterEntityId: this.shooterId,
       spec: gun,
     }
     this.rounds.push(round)
@@ -218,7 +218,7 @@ export class GunSystem {
           this.onTargetHit?.(enemy, zone, severity)
           this.eventSink?.({
             kind: 'HIT',
-            shooterId: this.eventShooterId,
+            shooterId: round.shooterEntityId,
             targetId: enemy.entityId,
             targetKind: 'AIR',
             weaponId: round.spec.id,

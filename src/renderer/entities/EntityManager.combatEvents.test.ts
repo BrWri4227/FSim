@@ -65,14 +65,14 @@ interface GunInternals {
 }
 
 /** One round, 8 m short of `target` on a straight line through it (sure hit in one tick). */
-function placeRound(gun: GunSystem, scene: THREE.Scene, at: Vec3): void {
+function placeRound(gun: GunSystem, scene: THREE.Scene, at: Vec3, shooterId: string): void {
   const internals = gun as unknown as GunInternals
   internals.rounds.push({
     positionNED: [at[0] - 8, at[1], at[2]],
     velocityNED: [1000, 0, 0],
     ageSec: 0.5,
     active: true,
-    shooterEntityId: 'player',
+    shooterEntityId: shooterId,
     spec: M61A1,
   })
   const mesh = new THREE.Mesh()
@@ -101,7 +101,7 @@ describe('EntityManager HIT credit subscriber', () => {
     const wm = em.spawnWingman(F16C, [], [FAR_AWAY[0] + 500, 0, -5000], [200, 0, 0])
     wm.state.velocityNED = [0, 0, 0]
     wm.state.attitudeQuat = [1, 0, 0, 0]
-    placeRound(bandit.gun, scene, wm.state.positionNED)
+    placeRound(bandit.gun, scene, wm.state.positionNED, bandit.entityId)
     const losses: Array<{ killerName: string | null }> = []
     em.onWingmanLost = loss => losses.push(loss)
 
@@ -160,14 +160,18 @@ describe('EntityManager HIT credit subscriber', () => {
   })
 
   it('a bandit finished by an AI is credited to that AI, not to the player', () => {
-    const { player, em, announced, events } = setup()
+    const { scene, player, em, announced, events } = setup()
     const ai = em.spawnEnemy(MIG29, [], 'FLY_STRAIGHT', FAR_AWAY, [200, 0, 0])
     em.combatEvents.emit(hit(LOCAL_PLAYER_SOURCE_ID, ai.entityId))
-    em.combatEvents.emit(hit('aircraft_wingman', ai.entityId, { weaponClass: 'GUN' }))
-    ai.damage.structuralFailure = true
+    const wingman = em.spawnWingman(F16C, [], FAR_AWAY, [200, 0, 0])
+    ai.state.velocityNED = [0, 0, 0]
+    ai.damage.zones.FUSELAGE = 0.999
+    placeRound(wingman.gun, scene, ai.state.positionNED, wingman.entityId)
+    wingman.gun.update(DT, [ai])
+    expect(events.at(-1)).toMatchObject({ kind: 'HIT', shooterId: wingman.entityId })
     em.update(DT, player)
 
-    expect(destroyedOf(events)).toEqual([expect.objectContaining({ killerId: 'aircraft_wingman', weaponClass: 'GUN' })])
+    expect(destroyedOf(events)).toEqual([expect.objectContaining({ killerId: wingman.entityId, weaponClass: 'GUN' })])
     expect(em.killCount).toBe(0)
     expect(announced).toEqual([])
   })
@@ -227,13 +231,13 @@ describe('AI hits on remote players', () => {
     peer.state.velocityNED = [0, 0, 0]
     const reported = vi.fn()
     em.onAIHitRemotePlayer = reported
-    placeRound(bandit.gun, scene, peer.state.positionNED)
+    placeRound(bandit.gun, scene, peer.state.positionNED, bandit.entityId)
 
     bandit.gun.update(DT, [peer])
 
     expect(reported).toHaveBeenCalledTimes(1)
     const [shooter, target, zone, severity, weapon] = reported.mock.calls[0]!
-    expect([shooter, target, severity, weapon]).toEqual([bandit.entityId, 'peer_2', 0.22, 'GUN'])
+    expect([shooter, target, severity, weapon]).toEqual([bandit.entityId, 'peer_2', 0.0085, 'GUN'])
     expect(typeof zone).toBe('string')
   })
 
@@ -274,7 +278,7 @@ describe('SAM weapons on the bus', () => {
     m.burnActive = false
     sam.update(DT, player.state, [], player, undefined, [])
 
-    expect(events.map(e => e.kind)).toEqual(['RELEASE', 'HIT'])
+    expect(events.map(e => e.kind)).toEqual(['RELEASE', 'HIT', 'IMPACT'])
     expect(events[0]).toMatchObject({ kind: 'RELEASE', shooterId: 'sam_site_1', weaponClass: 'SAM' })
     expect(events[1]).toMatchObject({ kind: 'HIT', shooterId: 'sam_site_1', targetId: player.entityId, weaponClass: 'SAM' })
     const lastHitBy = (em as unknown as { lastHitBy: Map<string, { sourceId: string; weaponClass?: string }> }).lastHitBy
@@ -322,4 +326,16 @@ describe('EntityManager.setCombatEventBus', () => {
     const lastHitBy = (em as unknown as { lastHitBy: Map<string, unknown> }).lastHitBy
     expect(lastHitBy.size).toBe(0)
   })
+})
+
+it.each(['AAA', 'SAM'] as const)('attributes a resulting loss to the %s owner once', weaponClass => {
+  const { player, em, events } = setup()
+  const bandit = em.spawnEnemy(MIG29, [], 'FLY_STRAIGHT', FAR_AWAY, [200, 0, 0])
+  const shooterId = 'air_defence_site'
+  em.combatEvents.emit(hit(shooterId, bandit.entityId, { weaponClass }))
+  bandit.damage.structuralFailure = true
+  em.update(DT, player)
+  em.update(DT, player)
+  expect(destroyedOf(events)).toEqual([expect.objectContaining({ killerId: shooterId, weaponClass })])
+  expect(em.killCount).toBe(0)
 })

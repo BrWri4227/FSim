@@ -244,7 +244,7 @@ export class EntityManager {
    * Who gets the kill: the last shooter to hit `entityId`, if that hit is
    * inside the credit window, else nobody (terrain, a stall, an old hit).
    */
-  private killCredit(entityId: string): { killerId: string | null; weaponClass: WeaponClass | null } {
+  getKillCredit(entityId: string): { killerId: string | null; weaponClass: WeaponClass | null } {
     const hit = this.lastHitBy.get(entityId)
     if (hit === undefined || this.simTimeSec - hit.atSec > KILL_CREDIT_WINDOW_SEC) {
       return { killerId: null, weaponClass: null }
@@ -254,7 +254,7 @@ export class EntityManager {
 
   /** True if the local player's weapons should be credited with this AI's death. */
   private isPlayerKill(entityId: string): boolean {
-    return this.killCredit(entityId).killerId === LOCAL_PLAYER_SOURCE_ID
+    return this.getKillCredit(entityId).killerId === LOCAL_PLAYER_SOURCE_ID
   }
 
   /** Put an AI's gun and missiles on the bus under its own id. */
@@ -366,7 +366,7 @@ export class EntityManager {
       targetKind: 'AIR',
       targetDisplayName: ai.spec.displayName,
       friendlyToLocal: false,
-      ...this.killCredit(ai.entityId),
+      ...this.getKillCredit(ai.entityId),
     })
     this.retireAI(ai)
     this.enemies.splice(idx, 1)
@@ -446,7 +446,7 @@ export class EntityManager {
       targetKind: 'GROUND',
       targetDisplayName: gt.spec.displayName,
       friendlyToLocal: false,
-      ...this.killCredit(gt.entityId),
+      ...this.getKillCredit(gt.entityId),
     })
     gt.dispose()
     this.groundTargets.splice(idx, 1)
@@ -569,7 +569,7 @@ export class EntityManager {
       targetKind: 'AIR',
       targetDisplayName: wm.spec.displayName,
       friendlyToLocal: true,
-      ...this.killCredit(wm.entityId),
+      ...this.getKillCredit(wm.entityId),
     })
     this.lastHitBy.delete(wm.entityId)
     this.onWingmanLost?.({
