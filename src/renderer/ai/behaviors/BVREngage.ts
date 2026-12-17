@@ -1,6 +1,7 @@
 import type { ControlInputs } from '../../types/aircraft'
 import type { AIAircraft } from '../AIAircraft'
 import type { Aircraft } from '../../entities/Aircraft'
+import { isAirframeLost } from '../../types/damage'
 import { v3sub, v3len, quatRotateVec, quatConjugate, RAD2DEG, clamp } from '../../utils/MathUtils'
 import { wvrEngage, WVR_MERGE_RANGE_M } from './WVREngage'
 import { neutralControls } from '../../input/neutralControls'
@@ -57,7 +58,11 @@ export function launchEnvelopeM(closingMS: number): number {
 export function bvrEngage(self: AIAircraft, target: Aircraft, dt: number): ControlInputs {
   const toTarget = v3sub(target.state.positionNED, self.state.positionNED)
   const range = v3len(toTarget)
-  if (range < WVR_MERGE_RANGE_M) return wvrEngage(self, target, dt)
+  if (self.visualFight?.targetId !== target.entityId) self.visualFight = null
+  if (!isAirframeLost(target.damage) && (
+    range < WVR_MERGE_RANGE_M || (self.visualFight !== null && range < WVR_MERGE_RANGE_M * 1.2)
+  )) return wvrEngage(self, target, dt)
+  self.visualFight = null
   const bodyDir = quatRotateVec(quatConjugate(self.state.attitudeQuat), toTarget)
   const azDeg = Math.atan2(bodyDir[1], bodyDir[0]) * RAD2DEG
   const elDeg = Math.atan2(-bodyDir[2], Math.max(0.1, bodyDir[0])) * RAD2DEG

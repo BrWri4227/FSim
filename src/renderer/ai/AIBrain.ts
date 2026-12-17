@@ -60,6 +60,7 @@ export function runAIBrain(
   behavior: AIBehavior = self.behavior,
 ): ControlInputs {
   self.beginBrainTick()
+  if (behavior !== 'BVR_ENGAGE' || self.terrainRecovery) self.visualFight = null
   // A takeoff is meant to be near the ground; it flies its own climb-out.
   if (behavior === 'TAKEOFF') return takeoff(self, player, dt)
   return applyTerrainAvoidance(self, chooseControls(self, player, dt, inboundThreats, behavior))
