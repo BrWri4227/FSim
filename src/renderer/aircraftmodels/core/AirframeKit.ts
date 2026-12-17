@@ -440,8 +440,12 @@ export interface SurfaceOptions {
   controls?: ControlSurfaceSpec[]
 }
 
-/** What a hinged panel does; ControlSurfaces.ts maps each role to a deflection law. */
-export type ControlRole = 'stabilator' | 'aileron' | 'flaperon' | 'flap' | 'rudder' | 'lef' | 'levcon'
+/**
+ * What a hinged panel does; ControlSurfaces.ts maps each role to a deflection law.
+ * `stabilator` is an all-moving tail that also rolls (tailerons); `elevator` is
+ * a hinged pitch-only panel on a fixed tailplane.
+ */
+export type ControlRole = 'stabilator' | 'elevator' | 'aileron' | 'flaperon' | 'flap' | 'rudder' | 'lef' | 'levcon'
 
 /**
  * A movable panel cut out of a lifting surface. The panel covers chord

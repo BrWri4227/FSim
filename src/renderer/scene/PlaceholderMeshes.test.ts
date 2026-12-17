@@ -14,6 +14,7 @@ const ENGINE_NOZZLES: Record<string, number> = {
   su27: 2,
   su35: 2,
   su57: 2,
+  a10c: 2,
 }
 
 function meshBounds(mesh: THREE.Group) {
@@ -92,6 +93,7 @@ const REAL_DIMENSIONS: Record<string, [number, number, number]> = {
   su27: [21.94, 14.7, 5.93],
   su35: [21.9, 15.3, 5.9],
   su57: [20.1, 14.1, 4.6],
+  a10c: [16.26, 17.53, 4.47],
 }
 
 describe('aircraft models at real-world scale', () => {
