@@ -1,0 +1,56 @@
+---
+status: testing
+phase: 06-a-10-airframe-cockpit
+source: [06-VERIFICATION.md]
+started: 2026-12-17T22:09:50.227Z
+updated: 2026-12-17T22:09:50.227Z
+---
+
+## Current Test
+
+number: 1
+name: Pick the A-10C in the single-player loadout screen, launch Free Flight, view in chase and external view, cycle gear and flaps, deflect pitch/roll/yaw, load a full store set
+expected: |
+  Reads as an A-10 (nacelles, twin fins, tall canopy, drooped tip); gear legs fold into the pods with no visible clipping mid-travel; elevators, ailerons and twin rudders move the right way; stores meet the pylons and do not hang through the gear pods
+awaiting: user response
+
+## Tests
+
+### 1. Pick the A-10C in the single-player loadout screen, launch Free Flight, view in chase and external view, cycle gear and flaps, deflect pitch/roll/yaw, load a full store set
+expected: Reads as an A-10 (nacelles, twin fins, tall canopy, drooped tip); gear legs fold into the pods with no visible clipping mid-travel; elevators, ailerons and twin rudders move the right way; stores meet the pylons and do not hang through the gear pods
+result: [pending]
+
+### 2. Sit in the A-10C cockpit at the default seat without zooming
+expected: Both MFDs, the tab row, the gauges, the dedicated RWR scope and the FLARE/CHAFF readout are legible at about 9 degrees (MFDs) and about 5 degrees (RWR, counts); no shimmer or z-fighting on the wear decals or the canvas faces; legends face the seat the right way up; HUD sight line is clear
+result: [pending]
+
+### 3. Click bezel keys with the mouse, press F1/F2, switch camera twice, click the RWR and counts
+expected: Pages change from both routes, both selections survive camera changes, the right button still freelooks, and clicking the RWR/counts does nothing
+result: [pending]
+
+### 4. Run a mission with a SAM site or hostile fighter in the A-10C with both MFDs on other pages; dispense flares and chaff with the existing keys
+expected: The dedicated scope reacts to a real lock, SAM and launch; counts fall on the panel and the stores page and turn amber at zero; EW page FLR/CHF agree
+result: [pending]
+
+### 5. Jet-select menu for head_on_bvr, cap_wingman and base_defense; loading-screen intro; base_defense wave 3; press the radar-mode key (R)
+expected: Amber 'No onboard radar' note on the A-10C card only for radar-mentioning missions; reworded intro and wave call read naturally; NO ONBOARD RADAR shows once per press and not while held
+result: [pending]
+
+### 6. Fly at least one air-to-air mission (head_on_bvr or cap_wingman) and one chained mission to the end in the A-10C
+expected: The mission can actually be won with the A-10C's available stores (no gun, no radar page) and the 170 m/s start does not make it tedious
+result: [pending]
+
+### 7. Re-check the published anchors against their sources: 381 kn sea-level level speed, 120 kn stall, 6,000 ft/min climb, +7.33 g at 31,000 lb
+expected: Figures match the cited USAF/manufacturer data
+result: [pending]
+
+## Summary
+
+total: 7
+passed: 0
+issues: 0
+pending: 7
+skipped: 0
+blocked: 0
+
+## Gaps
