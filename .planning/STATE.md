@@ -1,19 +1,19 @@
 ---
 gsd_state_version: "1.0"
-current_phase: 01
-current_phase_name: Foundations & Track Seams
-status: executing
-stopped_at: Plan 01-10 partially complete; CAS briefing and attack-restriction types remain open
-last_updated: "2026-12-17T16:45:50.202Z"
+current_phase: 2
+current_phase_name: Hits That Register
+status: planning
+stopped_at: Phase 1 complete, ready to plan Phase 2
+last_updated: "2026-12-17T16:48:45.109Z"
 last_activity: 2026-12-17
-last_activity_desc: Plan 01-10 partially implemented and verified
-state_head: 4925b8b5978abc4b9da99b06809baed0bf062c24
+last_activity_desc: Phase 1 complete, transitioned to Phase 2
+state_head: 430776f1ab86e05e13cd86e9f5212e834d4b0263
 progress:
   total_phases: 13
-  completed_phases: 0
+  completed_phases: 1
   total_plans: 10
-  completed_plans: 9
-  percent: 0
+  completed_plans: 10
+  percent: 8
 ---
 
 # Project State
@@ -23,16 +23,16 @@ progress:
 See: .planning/PROJECT.md (updated 2026-12-16)
 
 **Core value:** A 1v1 guns dogfight against the AI is fair and readable: hits that should land do land and register, the AI commits to a turning fight, and the player can tell what is happening. It is winnable and losable on skill.
-**Current focus:** Phase 01 — Foundations & Track Seams
+**Current focus:** Phase 1 verified on the phase branch. Track work awaits merge to main.
 
 ## Current Position
 
-Phase: 01 (Foundations & Track Seams) — EXECUTING
-Plan: 10 of 10
-Status: Plan 10 incomplete
-Last activity: 2026-12-17 — Plan 01-10 partially implemented and verified
+Phase: 2 — Hits That Register
+Plan: Not started
+Status: Ready to plan
+Last activity: 2026-12-17 — Phase 1 complete, transitioned to Phase 2
 
-Progress: [░░░░░░░░░░] 0%
+Progress: [█░░░░░░░░░] 8%
 
 **Track positions (after Phase 1 lands):**
 - Track 1 / Session A (Dogfighting): next is Phase 2, waiting on Phase 1
@@ -41,7 +41,7 @@ Progress: [░░░░░░░░░░] 0%
 ## Performance Metrics
 
 **Velocity:**
-- Total plans completed: 0
+- Total plans completed: 10
 - Average duration: -
 - Total execution time: 0.0 hours
 
@@ -49,7 +49,7 @@ Progress: [░░░░░░░░░░] 0%
 
 | Phase | Plans | Total | Avg/Plan |
 |-------|-------|-------|----------|
-| - | - | - | - |
+| 1 | 10 | - | - |
 
 **Recent Trend:**
 - Last 5 plans: -
@@ -114,7 +114,7 @@ None yet.
 
 ### Blockers/Concerns
 
-- [Phase 1]: Plan 10 ground IDs, aircraft metadata and spawn roles passed CI (125 files, 1348 passed, 4 expected failures), desktop build and server build on the current main baseline (4a47e3b). The operational CAS briefing and attack-restriction types remain open. Phase verification and track branching are pending.
+- [Phase 1]: All ten plans verified on the phase branch. Both tracks await merge to main (D-02).
 - [Cross-track]: Phase 9 hard-waits on Phase 2. Phase 5 (FDBK-08 only) waits on Phase 8. Phase 10 waits on Phase 8.
 - [Balance]: Track 2 is about 1.6x Track 1 (51 vs 32 requirements). Session A can take floater Phase 7 or 8 if it finishes early.
 - [Phase 6]: No public A-10 drag polar or CLmax; tune against the envelope test (research/STACK.md gaps)
@@ -131,5 +131,5 @@ Items acknowledged and deferred at milestone close, most recent first:
 ## Session Continuity
 
 Last session: 2026-12-17T16:34:27.781Z
-Stopped at: Plan 01-10 partially complete; CAS briefing and attack-restriction types remain open
+Stopped at: Phase 1 complete, ready to plan Phase 2
 Resume file: None
