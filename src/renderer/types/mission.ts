@@ -25,6 +25,15 @@ export interface MissionObjective {
   waypoint?: MissionWaypoint
 }
 
+/** Ordered story cues for a fictional mission's existing objectives. */
+export interface ObjectiveBriefing {
+  title: string
+  entries: readonly {
+    objectiveId: MissionObjective['id']
+    cue: string
+  }[]
+}
+
 export interface MissionWaypoint {
   north: number
   east: number
@@ -112,6 +121,8 @@ export type LoseCondition = 'player_killed' | 'player_ejected' | 'time_limit'
 export type ScenarioMultiplayerKind = 'versus' | 'coop' | 'none'
 
 export interface ScenarioDescriptor {
+  /** Optional story cues keyed to playable objectives in the scenario. */
+  objectiveBriefing?: ObjectiveBriefing
   id: string
   name: string
   description: string

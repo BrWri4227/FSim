@@ -5,9 +5,9 @@ import { AIRCRAFT_ROSTER } from '../data/aircraft/catalog'
 import { PlayerAircraft } from '../entities/PlayerAircraft'
 import { EntityManager } from '../entities/EntityManager'
 import { spawnPhase, spawnScenario } from '../mission/ScenarioSpawner'
-import { SCENARIO_CATALOG } from '../mission/scenarios'
+import { FREE_FLIGHT, SCENARIO_CATALOG } from '../mission/scenarios'
 import type { AircraftSpec } from './aircraft'
-import type { ScenarioEnemySpawn, ScenarioGroundSpawn } from './mission'
+import type { ScenarioDescriptor, ScenarioEnemySpawn, ScenarioGroundSpawn } from './mission'
 
 it('preserves roster defaults and accepts an aircraft-specific volume', () => {
   const scene = new Scene()
@@ -27,6 +27,7 @@ it('preserves roster defaults and accepts an aircraft-specific volume', () => {
 
 it('preserves enemy and ground spawn counts in authored missions', () => {
   for (const scenario of SCENARIO_CATALOG) {
+    expect(scenario.objectiveBriefing).toBeUndefined()
     const scene = new Scene()
     const player = new PlayerAircraft(AIRCRAFT_ROSTER[0]!, [], scene, true, false)
     const manager = new EntityManager(scene, player)
@@ -50,4 +51,21 @@ it('accepts optional spawn metadata', () => {
   const skill: Pick<ScenarioEnemySpawn, 'skill'> = { skill: 'ROOKIE' }
   const role: Pick<ScenarioGroundSpawn, 'role'> = { role: 'NEUTRAL' }
   expect([skill.skill, role.role]).toEqual(['ROOKIE', 'NEUTRAL'])
+})
+
+it('can brief a fictional waypoint objective alongside the existing briefing', () => {
+  const scenario: ScenarioDescriptor = {
+    ...FREE_FLIGHT,
+    briefing: 'Fly the lantern festival route.',
+    objectives: [{
+      id: 'lantern-arch', type: 'reach_waypoint', description: 'Visit the lantern arch',
+      waypoint: { north: 100, east: 200, label: 'Arch' },
+    }],
+    objectiveBriefing: {
+      title: 'Lantern festival',
+      entries: [{ objectiveId: 'lantern-arch', cue: 'Look for the floating lanterns.' }],
+    },
+  }
+  expect(scenario.objectiveBriefing?.entries.map(entry => entry.objectiveId))
+    .toEqual(scenario.objectives.map(objective => objective.id))
 })
