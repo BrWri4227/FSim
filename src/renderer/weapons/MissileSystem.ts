@@ -5,6 +5,7 @@ import type { DamageZone } from '../types/damage'
 import type { Aircraft } from '../entities/Aircraft'
 import type { GroundTarget } from '../entities/GroundTarget'
 import { guideMissile, guideMissileCoast, checkIRSeekerLock } from './MissileGuidance'
+import { updateAGMGuidance } from './AGMGuidance'
 import { checkARHLock, targetRadialSpeedMS, targetRcsM2 } from './ActiveRadarSeeker'
 import { evaluateFlareSeduction, selectBestFlare, computeHeatSignatureKW, irradiance, flareAspectEffectiveness } from './IRSeeker'
 import { advanceFlare, advanceChaff } from '../avionics/CMDS'
@@ -338,20 +339,11 @@ export class MissileSystem {
       // ── Guidance mode state machine ────────────────────────────────────────
 
       if (m.spec.category === 'AGM_MISSILE') {
-        // Air-to-ground guidance — fixed-point pursuit against a GroundTarget.
-        const gt = groundById.get(m.targetEntityId)
-        if (gt && !gt.state.destroyed) {
-          const gtVel = gt.state.velocityNED as [number, number, number]
-          guidanceTargetPos = [...gt.state.positionNED] as [number,number,number]
-          guidanceTargetVel = [...gtVel] as [number,number,number]
-          m.lastKnownTargetPos = [...guidanceTargetPos] as [number,number,number]
-          m.lastKnownTargetVel = [...guidanceTargetVel] as [number,number,number]
-          m.locked = true
-          m.guidanceMode = 'IR_TRACK'
-        } else if (m.guidanceMode !== 'COAST') {
-          // Target destroyed or not found — coast onto last known point
-          m.guidanceMode = 'COAST'
-          m.locked = false
+        // Ground-attack rounds steer in weapons/AGMGuidance.
+        const agm = updateAGMGuidance(m, groundById.get(m.targetEntityId))
+        if (agm) {
+          guidanceTargetPos = agm.targetPos
+          guidanceTargetVel = agm.targetVel
         }
       } else if (target !== undefined) {
         const tPos = target.state.positionNED
