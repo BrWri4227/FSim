@@ -5,13 +5,15 @@
  * and velocity are read live from the wrapped entity, so an adapter built at
  * the start of an update stays correct for the rest of it.
  *
- * Render-free: the Aircraft class is a type-only import.
+ * Render-free: the Aircraft and GroundTarget classes are type-only imports.
  */
 import type { Aircraft } from '../entities/Aircraft'
+import type { GroundTarget } from '../entities/GroundTarget'
 import type { Vec3 } from '../types/common'
+import type { GroundCategory } from '../types/groundTarget'
 import { isAirframeLost } from '../types/damage'
 import type { TargetKind } from './CombatEvents'
-import { DEFAULT_AIR_HIT_VOLUME, type HitVolume } from './HitVolume'
+import { DEFAULT_AIR_HIT_VOLUME, GROUND_POINT_VOLUME, type HitVolume } from './HitVolume'
 
 export type TargetClass = 'FIGHTER' | 'ATTACKER' | 'ARMOR' | 'SOFT' | 'SAM' | 'AAA' | 'SHIP' | 'STRUCTURE'
 
@@ -35,5 +37,31 @@ export function hittableFromAircraft(a: Aircraft): Hittable {
     get velocityNED() { return a.state.velocityNED },
     volume: DEFAULT_AIR_HIT_VOLUME,
     isDestroyed: () => isAirframeLost(a.damage),
+  }
+}
+
+/** Weapon-facing class for each ground category. */
+const GROUND_TARGET_CLASS: Readonly<Record<GroundCategory, TargetClass>> = Object.freeze({
+  SAM_SITE: 'SAM',
+  ARMOR: 'ARMOR',
+  SHIP: 'SHIP',
+  STRUCTURE: 'STRUCTURE',
+})
+
+/**
+ * A ground unit as a point target: zero velocity (every ground check today
+ * tests position only) and the 0 m point volume, so each weapon applies its
+ * own fuze or blast radius. Position and destroyed state are read live.
+ */
+export function hittableFromGround(gt: GroundTarget): Hittable {
+  const velocityNED: Vec3 = [0, 0, 0]
+  return {
+    entityId: gt.entityId,
+    kind: 'GROUND',
+    targetClass: GROUND_TARGET_CLASS[gt.spec.category],
+    get positionNED() { return gt.state.positionNED },
+    velocityNED,
+    volume: GROUND_POINT_VOLUME,
+    isDestroyed: () => gt.state.destroyed,
   }
 }

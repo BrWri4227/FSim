@@ -11,17 +11,23 @@
  * function as it stood before the move (MathUtils v3sub, v3dot, clamp, v3len),
  * so the parity check does not just compare the wrapper with itself.
  *
+ * Point and blast half (plan 01-05): pointProximity and blastTargets copy the
+ * ground-fuze, bomb-proximity and terrain-splash comparisons (strict <), skip
+ * destroyed targets and keep input order. hittableFromGround maps categories.
+ *
  * Every test builds its own scene, gun, missile and targets; nothing is shared.
  */
 import { describe, expect, it, vi } from 'vitest'
 import * as THREE from 'three'
-import { proximityFuse, sweepRound } from './HitResolver'
-import { DEFAULT_AIR_HIT_VOLUME, type HitVolume } from './HitVolume'
-import type { Hittable } from './Hittable'
+import { blastTargets, pointProximity, proximityFuse, sweepRound } from './HitResolver'
+import { DEFAULT_AIR_HIT_VOLUME, GROUND_POINT_VOLUME, type HitVolume } from './HitVolume'
+import { hittableFromGround, type Hittable } from './Hittable'
 import type { CombatEventDraft } from './CombatEvents'
 import { clamp, segmentPointDistance, v3dot, v3len, v3sub } from '../utils/MathUtils'
 import { GunSystem } from '../weapons/GunSystem'
 import { PlayerAircraft } from '../entities/PlayerAircraft'
+import { GroundTarget } from '../entities/GroundTarget'
+import { FRIGATE, HARDENED_SHELTER, SA10, T90 } from '../data/groundTargets/catalog'
 import { F16C } from '../data/aircraft/f16c'
 import { M61A1 } from '../data/weapons/m61a1'
 import { AIM120B } from '../data/weapons/aim120b'
@@ -294,5 +300,144 @@ describe('proximityFuse closest-approach outputs', () => {
     const a = proximityFuse([0, 0, ALT_M], [900, 0, 0], live, DT, 12)
     const b = proximityFuse([0, 0, ALT_M], [900, 0, 0], odd, DT, 12)
     expect(b).toEqual(a)
+  })
+})
+
+// ── Point and blast half (plan 01-05) ───────────────────────────────────────
+
+function groundPoint(id: string, pos: Vec3, destroyed = false): Hittable {
+  return {
+    entityId: id,
+    kind: 'GROUND',
+    targetClass: 'ARMOR',
+    positionNED: pos,
+    velocityNED: [0, 0, 0],
+    volume: GROUND_POINT_VOLUME,
+    isDestroyed: () => destroyed,
+  }
+}
+
+describe('pointProximity radius edges (3-D squared distance, strict <)', () => {
+  const R = 12
+
+  it('0.01 m inside the radius is a contact', () => {
+    const c = pointProximity([0, 0, 0], groundPoint('g1', [R - 0.01, 0, 0]), R)
+    expect(c).not.toBeNull()
+    expect(c!.targetId).toBe('g1')
+    expect(c!.missDistanceM).toBeCloseTo(R - 0.01, 9)
+    expect(c!.impactNED).toEqual([0, 0, 0])
+  })
+
+  it('exactly on the radius is outside', () => {
+    expect(pointProximity([0, 0, 0], groundPoint('g1', [0, 0, R]), R)).toBeNull()
+  })
+
+  it('0.01 m outside the radius is outside', () => {
+    expect(pointProximity([0, 0, 0], groundPoint('g1', [0, R + 0.01, 0]), R)).toBeNull()
+  })
+
+  it('uses all three axes: a target straight below by less than the radius is a contact', () => {
+    expect(pointProximity([0, 0, -10], groundPoint('g1', [0, 0, 0]), R)).not.toBeNull()
+    expect(pointProximity([0, 0, -20], groundPoint('g1', [0, 0, 0]), R)).toBeNull()
+  })
+
+  it('matches the inline loops on an off-axis point, missDistanceM = Math.sqrt(d2)', () => {
+    const p: Vec3 = [3.25, -4.5, -6.75]
+    const t: Vec3 = [-1, 2, 0.5]
+    const dx = p[0] - t[0], dy = p[1] - t[1], dz = p[2] - t[2]
+    const d2 = dx * dx + dy * dy + dz * dz
+    const c = pointProximity(p, groundPoint('g1', t), R)
+    expect(c !== null).toBe(d2 < R * R)
+    expect(c!.missDistanceM).toBe(Math.sqrt(d2))
+  })
+
+  it('a destroyed target never throws and is never a contact', () => {
+    const dead = groundPoint('g1', [0, 0, 0], true)
+    expect(() => pointProximity([0, 0, 0], dead, R)).not.toThrow()
+    expect(pointProximity([0, 0, 0], dead, R)).toBeNull()
+  })
+})
+
+describe('blastTargets', () => {
+  const R = 10
+
+  it('horizontal ignores altitude; the default 3-D test does not', () => {
+    // Straight above the centre, higher than the radius.
+    const above = groundPoint('above', [0, 0, -(R + 5)])
+    expect(blastTargets([0, 0, 0], R, [above], { horizontal: true }).map((h) => h.target.entityId)).toEqual(['above'])
+    expect(blastTargets([0, 0, 0], R, [above])).toEqual([])
+    expect(blastTargets([0, 0, 0], R, [above], { horizontal: false })).toEqual([])
+  })
+
+  it('horizontal edges: Math.hypot(dx, dy) < radius, exactly on the radius is outside', () => {
+    const hits = blastTargets([0, 0, 0], R, [
+      groundPoint('inside', [R - 0.01, 0, 0]),
+      groundPoint('on', [6, 8, 0]), // hypot = 10 exactly
+      groundPoint('outside', [0, R + 0.01, 0]),
+    ], { horizontal: true })
+    expect(Math.hypot(6, 8)).toBe(R)
+    expect(hits.map((h) => h.target.entityId)).toEqual(['inside'])
+    expect(hits[0]!.distanceM).toBe(Math.hypot(0 - (R - 0.01), 0))
+  })
+
+  it('3-D edges: squared distance < radius squared, exactly on the radius is outside', () => {
+    const hits = blastTargets([0, 0, 0], R, [
+      groundPoint('inside', [0, 0, R - 0.01]),
+      groundPoint('on', [0, 6, 8]),
+      groundPoint('outside', [R + 0.01, 0, 0]),
+    ])
+    expect(hits.map((h) => h.target.entityId)).toEqual(['inside'])
+    expect(hits[0]!.distanceM).toBeCloseTo(R - 0.01, 9)
+  })
+
+  it('skips destroyed targets and keeps input order', () => {
+    const targets = [
+      groundPoint('c', [3, 0, 0]),
+      groundPoint('dead', [0, 0, 0], true),
+      groundPoint('a', [1, 0, 0]),
+      groundPoint('far', [50, 0, 0]),
+      groundPoint('b', [0, 2, 0]),
+    ]
+    for (const horizontal of [true, false]) {
+      const hits = blastTargets([0, 0, 0], R, targets, { horizontal })
+      expect(hits.map((h) => h.target.entityId)).toEqual(['c', 'a', 'b'])
+    }
+  })
+
+  it('an empty list returns []', () => {
+    expect(blastTargets([0, 0, 0], R, [])).toEqual([])
+    expect(blastTargets([0, 0, 0], R, [], { horizontal: true })).toEqual([])
+  })
+})
+
+describe('hittableFromGround', () => {
+  const cases = [
+    { spec: SA10, expected: 'SAM' },
+    { spec: T90, expected: 'ARMOR' },
+    { spec: FRIGATE, expected: 'SHIP' },
+    { spec: HARDENED_SHELTER, expected: 'STRUCTURE' },
+  ] as const
+
+  for (const c of cases) {
+    it(`${c.spec.category} maps to ${c.expected}`, () => {
+      const gt = new GroundTarget(c.spec, new THREE.Scene(), [1000, 200, 0], 0, `gt_${c.spec.id}`)
+      const h = hittableFromGround(gt)
+      expect(h.targetClass).toBe(c.expected)
+      expect(h.kind).toBe('GROUND')
+      expect(h.entityId).toBe(`gt_${c.spec.id}`)
+      expect(h.velocityNED).toEqual([0, 0, 0])
+      expect(h.volume).toBe(GROUND_POINT_VOLUME)
+    })
+  }
+
+  it('reads position and destroyed state live from the wrapped unit', () => {
+    const gt = new GroundTarget(T90, new THREE.Scene(), [1000, 200, 0], 0, 'tank')
+    const h = hittableFromGround(gt)
+    expect(h.positionNED).toBe(gt.state.positionNED)
+    expect(h.isDestroyed()).toBe(false)
+    gt.state.positionNED = [5, 6, 7]
+    expect(h.positionNED).toEqual([5, 6, 7])
+    gt.state.destroyed = true
+    expect(h.isDestroyed()).toBe(true)
   })
 })

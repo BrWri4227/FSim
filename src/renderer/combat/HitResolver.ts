@@ -107,3 +107,69 @@ export function proximityFuse(
     impactNED: [posNED[0] + velNED[0] * t, posNED[1] + velNED[1] * t, posNED[2] + velNED[2] * t],
   }
 }
+
+/**
+ * Point test: is `pointNED` strictly inside `radiusM` of the target's centre?
+ *
+ * Operator copied from the two inline checks it replaces (plan 01-06 moves them):
+ * - MissileSystem ground fuze (MissileSystem.ts:579-587):
+ *   `dx*dx + dy*dy + dz*dz < fuseSq`, with fuseSq = groundFuse * groundFuse
+ * - BombSystem proximity (BombSystem.ts:155-160):
+ *   `d2 < lethalRadiusM * lethalRadiusM`, then `d = Math.sqrt(d2)`
+ *
+ * So a target exactly on the radius is outside. The deltas are point minus
+ * target, as in both loops. A destroyed target is never a contact (both loops
+ * `continue` past it first). `missDistanceM` is `Math.sqrt(d2)`, the same value
+ * BombSystem feeds its falloff; `impactNED` is the point itself.
+ */
+export function pointProximity(pointNED: Vec3, target: Hittable, radiusM: number): HitContact | null {
+  if (target.isDestroyed()) return null
+  const c = target.positionNED
+  const dx = pointNED[0] - c[0]
+  const dy = pointNED[1] - c[1]
+  const dz = pointNED[2] - c[2]
+  const d2 = dx * dx + dy * dy + dz * dz
+  if (!(d2 < radiusM * radiusM)) return null
+  return {
+    targetId: target.entityId,
+    missDistanceM: Math.sqrt(d2),
+    impactNED: [pointNED[0], pointNED[1], pointNED[2]],
+  }
+}
+
+/**
+ * Every live target strictly inside `radiusM` of a blast centre, in input order.
+ *
+ * - `horizontal: true` is the terrain-splash test, copied from the missile
+ *   splash (MissileSystem.ts:606) and the bomb splash (BombSystem.ts:175):
+ *   `Math.hypot(dx, dy) < lethalRadiusM`. Altitude is ignored.
+ * - The default is 3-D: squared distance `< radiusM * radiusM`, the same
+ *   comparison as pointProximity, with `distanceM = Math.sqrt(d2)`.
+ *
+ * A target exactly on the radius is outside. Destroyed targets are skipped,
+ * as every inline loop does. An empty list returns [].
+ */
+export function blastTargets(
+  centreNED: Vec3,
+  radiusM: number,
+  targets: readonly Hittable[],
+  opts?: { horizontal?: boolean },
+): Array<{ target: Hittable; distanceM: number }> {
+  const horizontal = opts?.horizontal === true
+  const out: Array<{ target: Hittable; distanceM: number }> = []
+  for (const target of targets) {
+    if (target.isDestroyed()) continue
+    const c = target.positionNED
+    const dx = centreNED[0] - c[0]
+    const dy = centreNED[1] - c[1]
+    if (horizontal) {
+      const d = Math.hypot(dx, dy)
+      if (d < radiusM) out.push({ target, distanceM: d })
+    } else {
+      const dz = centreNED[2] - c[2]
+      const d2 = dx * dx + dy * dy + dz * dz
+      if (d2 < radiusM * radiusM) out.push({ target, distanceM: Math.sqrt(d2) })
+    }
+  }
+  return out
+}
