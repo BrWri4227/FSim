@@ -9,6 +9,7 @@
  */
 import { describe, expect, it } from 'vitest'
 import { AIRCRAFT_ROSTER } from '../data/aircraft/catalog'
+import { getEnvelope } from '../data/aircraft/envelopes'
 import { computeAeroCoeffs } from './AeroCoefficients'
 import { computeControlDeltas } from './ControlEffectiveness'
 import { computeAtmosphere } from './Atmosphere'
@@ -27,11 +28,6 @@ const NO_DAMAGE: FlightPenalties = {
   asymmetricDragCD: 0, fuelLeakMultiplier: 1,
 }
 
-/** Published clean top speed at altitude (Mach). */
-const PUBLISHED_VMAX_HIGH: Record<string, number> = {
-  f22: 2.25, f35a: 1.6, f16c: 2.05, f15c: 2.5, fa18c: 1.8,
-  fa18e: 1.6, mig29: 2.25, su57: 2.0, su27: 2.35, su35: 2.25,
-}
 /** Jets that genuinely supercruise (sustain > M1.15 without afterburner). */
 const SUPERCRUISERS = new Set(['f22', 'su57'])
 
@@ -98,9 +94,17 @@ function maxPull(s: AircraftSpec, kias: number): { peak: number; settled: number
 
 describe('performance envelope vs published figures', () => {
   for (const s of AIRCRAFT_ROSTER) {
-    it(`${s.id}: top speed at 11 km within 0.15 M of published`, () => {
-      expect(Math.abs(vmax(s, 11000, 1) - PUBLISHED_VMAX_HIGH[s.id]!)).toBeLessThan(0.15)
-    })
+    const env = getEnvelope(s.id)
+    const vmaxHigh = env.vmaxMachAt11km
+
+    it.skipIf(vmaxHigh === null)(
+      vmaxHigh === null
+        ? `${s.id}: top speed at 11 km skipped - no published Vmax at altitude for this ${env.aircraftClass}; the sea-level dash band is its top-speed check`
+        : `${s.id}: top speed at 11 km within ${env.vmaxToleranceMach} M of published`,
+      () => {
+        expect(Math.abs(vmax(s, 11000, 1) - vmaxHigh!)).toBeLessThan(env.vmaxToleranceMach)
+      },
+    )
 
     it(`${s.id}: sea-level dash is transonic, not Mach 1.5`, () => {
       const v = vmax(s, 0, 1)
