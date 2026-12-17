@@ -199,7 +199,10 @@ export class App {
     this.loadoutScreen = new LoadoutScreen(
       this.uiOverlay,
       (spec, stores, multiplayer, client, options) => {
-        this.enterFlight({ spec, stores, multiplayer, client, options })
+        this.enterFlight({
+          spec, stores, multiplayer, client,
+          options: multiplayer.mode === 'single' ? { ...options, aiSkill: loadSettings().aiSkill } : options,
+        })
       },
       {
         scenario: this.selectedScenario,

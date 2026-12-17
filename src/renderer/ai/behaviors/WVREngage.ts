@@ -24,14 +24,15 @@ export const WVR_MERGE_RANGE_M = MERGE_RANGE_M
  *   2. IR SHOT  — inside ~3.5 km, aspect < 35°, fire IR missile
  *   3. GUN TRACK — lead-computed pipper inside ~1.2 km
  */
-export function pursuitMode(range: number, closure: number, targetAhead: boolean): 'lead' | 'pure' | 'lag' {
-  if (targetAhead && range < 1800 && closure > EXTEND_CLOSURE_MS) return 'lag'
+export function pursuitMode(range: number, closure: number, targetAhead: boolean, overshootClosure = EXTEND_CLOSURE_MS): 'lead' | 'pure' | 'lag' {
+  if (targetAhead && range < 1800 && closure > overshootClosure) return 'lag'
   if (targetAhead && range > 800) return 'lead'
   return 'pure'
 }
 
 export function wvrEngage(self: AIAircraft, target: Aircraft, dt: number): ControlInputs {
   const fight = self.visualFight ??= { targetId: target.entityId, elapsed: 0, stance: 'neutral', dwell: 0 }
+  const profile = self.pilotProfile
   fight.elapsed += dt
   fight.dwell += dt
   const relPos = v3sub(target.state.positionNED, self.state.positionNED)
@@ -44,11 +45,11 @@ export function wvrEngage(self: AIAircraft, target: Aircraft, dt: number): Contr
   const ahead = relPos[0] * forward[0] + relPos[1] * forward[1] + relPos[2] * forward[2]
   const headingCos = ahead / Math.max(range, 1)
   const stance = headingCos > 0.65 ? 'offensive' : headingCos < -0.35 ? 'defensive' : 'neutral'
-  if (fight.dwell >= 0.5 && stance !== fight.stance) {
+  if (fight.dwell >= profile.reactionSec && stance !== fight.stance) {
     fight.stance = stance
     fight.dwell = 0
   }
-  const mode = pursuitMode(range, closing, headingCos > 0.2)
+  const mode = profile.advancedPursuit ? pursuitMode(range, closing, headingCos > 0.2, profile.overshootClosure) : 'pure'
   const leadT = mode === 'lag' ? -0.45 : mode === 'lead' ? 0.7 : 0
   const leadPos = v3add(target.state.positionNED, v3scale(target.state.velocityNED, leadT))
   const toLead = v3sub(leadPos, self.state.positionNED)
@@ -88,25 +89,25 @@ export function wvrEngage(self: AIAircraft, target: Aircraft, dt: number): Contr
   const aim = lead ? quatRotateVec(quatConjugate(self.state.attitudeQuat), v3sub(lead.aimPointNED, muzzle)) : null
   const aimError = aim ? Math.atan2(Math.hypot(aim[1], aim[2]), aim[0]) * RAD2DEG : Infinity
   const onGunSolution = !!(gun && lead?.converged && gunTier(lead, gun) !== 'FAR' &&
-    aimError < GUN_AZ_LIMIT_DEG && mode !== 'lag')
+    aimError + profile.aimErrorDeg < GUN_AZ_LIMIT_DEG && mode !== 'lag')
   if (!onGunSolution || self.gunBurstTargetId !== target.entityId) self.gunBurstLeft = 0
   if (onGunSolution && self.gunBurstLeft <= 0 && self.gunBurstCooldown <= 0) {
     self.gunBurstTargetId = target.entityId
-    self.gunBurstLeft = 0.45
-    self.gunBurstCooldown = 1.4
+    self.gunBurstCooldown = 1.4 / profile.aggression
+    if (self.decisionRng() >= profile.mistakeChance) self.gunBurstLeft = profile.burstSec
   }
 
   const incomingGun = (target as Aircraft & { gun?: GunSystem }).gun?.firedRecently
   if (incomingGun && range < GUN_RANGE_M && headingCos < -0.45 && self.defenseCooldown <= 0) {
-    self.defenseLeft = 0.8
-    self.defenseCooldown = 2.3
+    self.defenseLeft = profile.defenseDuration
+    self.defenseCooldown = profile.defenseDuration + 1.5 * profile.reactionSec
     self.defenseRoll = aspectBody[1] >= 0 ? -1 : 1
     fight.stance = 'defensive'
     fight.dwell = 0
   }
   if (self.defenseLeft > 0) {
     self.gunBurstLeft = 0
-    return neutralControls({ roll: self.defenseRoll * 0.85, pitch: 0.65, throttle: 1 })
+    return neutralControls({ roll: self.defenseRoll * 0.85, pitch: 0.65 * profile.pullScale, throttle: 1 })
   }
 
   // Energy fighting: extend vertically when closing fast (overshoot risk).
@@ -131,7 +132,7 @@ export function wvrEngage(self: AIAircraft, target: Aircraft, dt: number): Contr
     throttle = 0.85
   }
 
-  const pitch = clamp(pitchTarget / 16, -0.5, 0.95)
+  const pitch = clamp(pitchTarget / 16, -0.5, 0.95) * profile.pullScale
   const roll = clamp(rollTarget / 16, -1, 1)
 
   return neutralControls({ pitch, roll, throttle, fireMissile, fireGun: onGunSolution && self.gunBurstLeft > 0 })

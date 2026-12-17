@@ -1,5 +1,8 @@
 import type { AircraftSpec, ControlInputs } from '../types/aircraft'
 import type { Vec3 } from '../types/common'
+import type { AISkill } from '../types/mission'
+import { createSeededRng, type Rng } from '../combat/rng'
+import { AI_PROFILES } from './AISkillProfiles'
 import type { LoadedStore } from '../types/weapons'
 import { Aircraft } from '../entities/Aircraft'
 import { Radar } from '../avionics/Radar'
@@ -46,6 +49,7 @@ export class AIAircraft extends Aircraft {
    * wingman — kept so it does not flip-flop between similar targets.
    */
   targetId: string | null = null
+  get pilotProfile() { return AI_PROFILES[this.skill] }
   gunBurstLeft = 0
   gunBurstCooldown = 0
   gunBurstTargetId: string | null = null
@@ -82,7 +86,11 @@ export class AIAircraft extends Aircraft {
     return d.wingLeftLost || d.wingRightLost || d.tailLost || (d.engineFailed && this.state.fuelKg > 0)
   }
 
-  constructor(spec: AircraftSpec, stores: LoadedStore[], scene: THREE.Scene, behavior: AIBehavior, spawnPos: Vec3, spawnVel: Vec3) {
+  constructor(
+    spec: AircraftSpec, stores: LoadedStore[], scene: THREE.Scene, behavior: AIBehavior,
+    spawnPos: Vec3, spawnVel: Vec3, readonly skill: AISkill = 'REGULAR',
+    readonly decisionRng: Rng = createSeededRng(Math.floor(Math.random() * 0x100000000)),
+  ) {
     super(spec, stores, scene)
     this.radar = new Radar(spec)
     this.gun = new GunSystem(spec.gunSpec, scene, this.mesh)

@@ -1,3 +1,4 @@
+import { aiDifficultyControl } from './PilotOptions'
 import type { ScenarioDescriptor } from '../types/mission'
 import { SOLO_SCENARIOS, DEFAULT_SCENARIO } from '../mission/scenarios'
 
@@ -56,6 +57,8 @@ export class MissionSelectScreen {
       back.onclick = () => this.onBack!()
       this.contentEl.appendChild(back)
     }
+
+    this.contentEl.appendChild(aiDifficultyControl())
 
     const grid = document.createElement('div')
     grid.style.cssText =

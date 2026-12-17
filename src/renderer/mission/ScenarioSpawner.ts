@@ -293,6 +293,6 @@ function spawnEnemyList(
       const speed = enemy.speedMS ?? basis.speed
       spawnVel = [basis.uN * speed, basis.uE * speed, 0]
     }
-    entityManager.spawnEnemy(spec, DEFAULT_IR_STORES, enemy.behavior, spawnPos, spawnVel)
+    entityManager.spawnEnemy(spec, DEFAULT_IR_STORES, enemy.behavior, spawnPos, spawnVel, enemy.skill)
   }
 }

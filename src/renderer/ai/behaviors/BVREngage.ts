@@ -59,8 +59,9 @@ export function bvrEngage(self: AIAircraft, target: Aircraft, dt: number): Contr
   const toTarget = v3sub(target.state.positionNED, self.state.positionNED)
   const range = v3len(toTarget)
   if (self.visualFight?.targetId !== target.entityId) self.visualFight = null
+  const mergeRange = WVR_MERGE_RANGE_M * self.pilotProfile.visualRangeScale
   if (!isAirframeLost(target.damage) && (
-    range < WVR_MERGE_RANGE_M || (self.visualFight !== null && range < WVR_MERGE_RANGE_M * 1.2)
+    range < mergeRange || (self.visualFight !== null && range < mergeRange * 1.2)
   )) return wvrEngage(self, target, dt)
   self.visualFight = null
   const bodyDir = quatRotateVec(quatConjugate(self.state.attitudeQuat), toTarget)

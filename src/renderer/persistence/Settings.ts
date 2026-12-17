@@ -1,3 +1,5 @@
+import type { AISkill } from '../types/mission'
+import { AI_SKILLS } from '../ai/AISkillProfiles'
 /**
  * Persisted pilot preferences — aircraft/loadout choices and flight options that
  * should survive an app restart. Backed by [Storage].
@@ -36,6 +38,7 @@ export interface SavedServer {
 export const MAX_SAVED_SERVERS = 20
 
 export interface PilotSettings {
+  aiSkill: AISkill
   lastAircraftId: string | null
   lastScenarioId: string | null
   glocEnabled: boolean
@@ -65,6 +68,7 @@ export interface PilotSettings {
 }
 
 export const DEFAULT_SETTINGS: PilotSettings = {
+  aiSkill: 'REGULAR',
   lastAircraftId: null,
   lastScenarioId: null,
   // Off by default: a newcomer who greys out in their first hard turn has no way
@@ -122,6 +126,7 @@ function sanitizeSettings(raw: unknown): PilotSettings {
   return {
     lastAircraftId: typeof s.lastAircraftId === 'string' && getAircraftById(s.lastAircraftId) ? s.lastAircraftId : null,
     lastScenarioId: typeof s.lastScenarioId === 'string' && getScenarioById(s.lastScenarioId) ? s.lastScenarioId : null,
+    aiSkill: oneOf(s.aiSkill, AI_SKILLS, d.aiSkill),
     glocEnabled: typeof s.glocEnabled === 'boolean' ? s.glocEnabled : d.glocEnabled,
     autoRudder: typeof s.autoRudder === 'boolean' ? s.autoRudder : d.autoRudder,
     invertPitch: typeof s.invertPitch === 'boolean' ? s.invertPitch : d.invertPitch,

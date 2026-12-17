@@ -1,3 +1,4 @@
+import type { AISkill } from './types/mission'
 import { viewReplay } from './ui/ReplayViewer'
 import { FlightDesk } from './ui/FlightDesk'
 import { plan, cruiseStart, eventWind, Navigator, routes } from './mission/Excursion'
@@ -85,6 +86,7 @@ const FIXED_DT = 1 / 60
 
 /** Per-sortie options chosen on the Loadout screen. */
 export interface FlightOptions {
+  aiSkill?: AISkill
   glocEnabled: boolean
   autoRudder: boolean
   invertPitch: boolean
@@ -434,7 +436,7 @@ export class FlightSession {
     this.player.setOnGPWSEvent(event => {
       this.audioManager.play(event)
     })
-    this.entityManager = new EntityManager(this.sceneManager.scene, this.player)
+    this.entityManager = new EntityManager(this.sceneManager.scene, this.player, options.aiSkill)
     // AI and SAM weapons, kill credit and DESTROYED events all run on the
     // session bus; combatFeedback announces the kills.
     this.entityManager.setCombatEventBus(this.combatEvents)

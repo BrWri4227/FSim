@@ -7,7 +7,7 @@ import { pursuitMode } from './WVREngage'
 
 export function engagement(range = 4000) {
   const scene = new Scene()
-  const pilot = new AIAircraft(F16C, [], scene, 'BVR_ENGAGE', [0, 0, -5000], [250, 0, 0])
+  const pilot = new AIAircraft(F16C, [], scene, 'BVR_ENGAGE', [0, 0, -5000], [250, 0, 0], 'REGULAR', () => 0.99)
   const opponent = new AIAircraft(F16C, [], scene, 'BVR_ENGAGE', [range, 0, -5000], [240, 0, 0])
   return { pilot, opponent }
 }

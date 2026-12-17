@@ -1,3 +1,5 @@
+import { AI_SKILLS, AI_SKILL_LABELS } from '../ai/AISkillProfiles'
+import { loadSettings, saveSettings } from '../persistence/Settings'
 import { renderControlsReference } from '../input/controlsReference'
 import { choices, flags, plan, ranges, savePlan } from '../mission/Excursion'
 import { FIELDS } from '../scene/Fields'
@@ -23,6 +25,19 @@ export function panel(): HTMLDivElement {
 const style = 'background:#09241b;color:#afffc7;border:1px solid #358263;padding:6px;max-width:145px'
 const gridCSS = 'display:grid;grid-template-columns:repeat(auto-fit,minmax(245px,1fr));gap:10px 22px;margin:12px 0'
 const rowCSS = 'display:flex;align-items:center;justify-content:space-between'
+export function aiDifficultyControl(): HTMLLabelElement {
+  const label = element('label', 'AI difficulty', 'display:flex;align-items:center;gap:12px')
+  const select = element('select', '', style)
+  for (const skill of AI_SKILLS) select.add(new Option(AI_SKILL_LABELS[skill], skill))
+  select.value = loadSettings().aiSkill
+  select.onchange = () => {
+    const skill = AI_SKILLS.find(option => option === select.value)
+    if (skill) saveSettings({ aiSkill: skill })
+  }
+  label.append(select)
+  return label
+}
+
 function flightSetup(): HTMLElement {
   const root = element('details', '', 'margin:14px 0;border:1px solid #358263;padding:12px')
   root.append(element('summary', 'FREE FLIGHT  /  INSTRUCTOR  /  DISPLAYS', 'cursor:pointer;font-weight:bold'))
@@ -80,6 +95,7 @@ export function pilotOptions(): void {
   top.append(element('strong', 'PILOT SETTINGS'), status, button('DONE', close))
   const grid = element('div', '', 'display:grid;grid-template-columns:repeat(auto-fit,minmax(260px,1fr));gap:12px 30px;margin:20px auto')
   body.append(top, grid)
+  grid.append(aiDifficultyControl())
   const preview = element('div', '◆ BLUE   ◇ RED     250 KT    +05°    5,000 FT', 'text-align:center;color:#50ff87;font-weight:bold;padding:24px 0;background:linear-gradient(110deg,#b0cbdb 0%,#df8649 50%,#314943 85%)')
   const update = () => {
     preview.style.fontSize = p.hud * 0.15 + 'px'

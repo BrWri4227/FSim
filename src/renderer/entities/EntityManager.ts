@@ -6,6 +6,7 @@ import type { FlareContact } from '../types/ir'
 import type { ChaffCloud } from '../avionics/CMDS'
 import { AIAircraft, type AIBehavior, type AISide } from '../ai/AIAircraft'
 import { runAIBrain } from '../ai/AIBrain'
+import type { AISkill } from '../types/mission'
 import type { MissileThreat } from '../ai/behaviors/EvadeMissile'
 import { WVR_MERGE_RANGE_M } from '../ai/behaviors/WVREngage'
 import { MIN_FIRE_INTERVAL_S } from '../ai/behaviors/BVREngage'
@@ -152,7 +153,7 @@ export class EntityManager {
     this._friendlyCache = null
   }
 
-  constructor(scene: THREE.Scene, player: PlayerAircraft) {
+  constructor(scene: THREE.Scene, player: PlayerAircraft, private readonly aiSkill: AISkill = 'REGULAR') {
     this.scene  = scene
     this.player = player
     this.wreckage = new JettisonedStores(scene)
@@ -200,8 +201,8 @@ export class EntityManager {
     this.onAIHitRemotePlayer?.(e.shooterId, e.targetId, e.zone, e.damage, e.weaponClass)
   }
 
-  spawnEnemy(spec: AircraftSpec, stores: LoadedStore[], behavior: AIBehavior, spawnPos: Vec3, spawnVel: Vec3): AIAircraft {
-    const ai = new AIAircraft(spec, stores, this.scene, behavior, spawnPos, spawnVel)
+  spawnEnemy(spec: AircraftSpec, stores: LoadedStore[], behavior: AIBehavior, spawnPos: Vec3, spawnVel: Vec3, skill = this.aiSkill): AIAircraft {
+    const ai = new AIAircraft(spec, stores, this.scene, behavior, spawnPos, spawnVel, skill)
     this.enemies.push(ai)
     this.wireAIHitReporting(ai)
     this.invalidateContactCaches()
@@ -209,7 +210,7 @@ export class EntityManager {
   }
 
   spawnWingman(spec: AircraftSpec, stores: LoadedStore[], spawnPos: Vec3, spawnVel: Vec3): AIAircraft {
-    const wm = new AIAircraft(spec, stores, this.scene, 'WINGMAN_REJOIN', spawnPos, spawnVel)
+    const wm = new AIAircraft(spec, stores, this.scene, 'WINGMAN_REJOIN', spawnPos, spawnVel, this.aiSkill)
     wm.side = 'WINGMAN'
     wm.callsign = WINGMAN_CALLSIGNS[this.wingmenSpawned++] ?? `Wingman ${this.wingmenSpawned + 1}`
     this.wingmen.push(wm)
