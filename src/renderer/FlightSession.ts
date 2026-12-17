@@ -42,6 +42,7 @@ import { getAircraftById } from './data/aircraft/catalog'
 import { netStores } from './data/weapons/netStores'
 import type { FlightResult, MissionOutcome, ScenarioDescriptor } from './types/mission'
 import { MissionTracker } from './mission/MissionTracker'
+import { NO_RADAR_KEY_MESSAGE, hasOnboardRadar, phaseMessageFor } from './mission/scenarios'
 import type { MissionHudStatus } from './ui/HUD'
 import { applyPlayerSpawn, spawnEnemies, spawnPhase, spawnScenario } from './mission/ScenarioSpawner'
 import {
@@ -962,6 +963,12 @@ export class FlightSession {
       }
     }
     this.previousThrottle = lever
+    // The radar-mode key in a jet with no radar does nothing but say so. The key
+    // arrives as a one-frame edge, so holding it reports once and each fresh press reports again.
+    if (controls.radarAirGroundToggle && !hasOnboardRadar(this.player.spec)) {
+      controls.radarAirGroundToggle = false
+      this.hud.showCaption(NO_RADAR_KEY_MESSAGE, 1)
+    }
     delete this.switches.toggleGear
     delete this.switches.cycleFlaps
     delete this.switches.speedBrakeToggle
@@ -1162,11 +1169,13 @@ export class FlightSession {
     const tracker = this.missionTracker
     const phase = tracker?.currentPhase
     if (!tracker || !phase) return
+    // Worded for this jet at display time; the shared mission data is never edited.
+    const message = phaseMessageFor(phase, this.player.spec)
     this.hud.notifyPhase(
       `PHASE ${tracker.currentPhaseIndex + 1}/${tracker.phaseCount} — ${phase.name.toUpperCase()}`,
-      phase.message,
+      message,
     )
-    this.audioManager.speakUtterance(phase.message, { rate: 1.0, pitch: 0.95 })
+    this.audioManager.speakUtterance(message, { rate: 1.0, pitch: 0.95 })
   }
 
   private missionStatusForHud(): MissionHudStatus | null {

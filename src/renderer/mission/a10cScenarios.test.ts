@@ -7,20 +7,33 @@
  * shared mission data is never edited, and that every mission still starts and
  * can be completed.
  */
-import { describe, expect, it } from 'vitest'
+import { describe, expect, it, vi } from 'vitest'
 import * as THREE from 'three'
 
+vi.mock('../scene/ExplosionEffect', async importOriginal => ({
+  ...await importOriginal<typeof import('../scene/ExplosionEffect')>(),
+  stepExplosionPool: vi.fn().mockName('stepExplosionPool'),
+}))
+vi.mock('../scene/AircraftExplosion', async importOriginal => ({
+  ...await importOriginal<typeof import('../scene/AircraftExplosion')>(),
+  stepAircraftExplosions: vi.fn().mockName('stepAircraftExplosions'),
+}))
+
+import { FlightSession } from '../FlightSession'
 import { EntityManager } from '../entities/EntityManager'
 import { PlayerAircraft } from '../entities/PlayerAircraft'
 import { AIRCRAFT_ROSTER, MULTIPLAYER_ROSTER, getAircraftById } from '../data/aircraft/catalog'
 import { A10C } from '../data/aircraft/a10c'
 import { F16C } from '../data/aircraft/f16c'
 import { F22 } from '../data/aircraft/f22'
+import { InputManager } from '../input/InputManager'
+import { GamepadManager } from '../input/GamepadManager'
+import { preferences } from '../input/PilotPreferences'
 import { MissionTracker } from './MissionTracker'
 import { applyPlayerSpawn, spawnPhase, spawnScenario } from './ScenarioSpawner'
 import {
   BASE_DEFENSE, CAP_WITH_WINGMAN, HEAD_ON_BVR, SCENARIO_CATALOG, SOLO_SCENARIOS, STRIKE_PACKAGE,
-  NO_RADAR_NOTE,
+  NO_RADAR_KEY_MESSAGE, NO_RADAR_NOTE,
   hasOnboardRadar, menuRadarNote, phaseMessageFor, scenarioForAircraft, scenarioMentionsRadar,
 } from './scenarios'
 import type { AircraftSpec } from '../types/aircraft'
@@ -127,6 +140,109 @@ describe('later wave messages and spotter calls', () => {
     expect(scenarioForAircraft(BASE_DEFENSE, A10C).briefing).toContain('AWACS will call out long before you can see them')
     expect(spotterMentions(HEAD_ON_BVR)).toBe(0)
     expect(spotterMentions(scenarioForAircraft(HEAD_ON_BVR, A10C))).toBe(0)
+  })
+})
+
+/** A session built the way FlightSession.tickOrder.test builds one: no WebGL, stubs for what tick touches. */
+function sessionIn(spec: Pick<AircraftSpec, 'sensors'> & Partial<AircraftSpec>, input: InputManager) {
+  const player = {
+    enginesStarted: true,
+    spec: { engine: { afterburnerThrottleMin: 0.8 }, nation: 'USA', ...spec },
+    state: { ejected: false, throttle: 0.5, positionNED: [0, 0, -1000] },
+    autopilot: { navTarget: null, spdActive: false },
+    update: vi.fn(),
+    stepJettisoned: vi.fn(),
+    rwr: { addMissileThreats: vi.fn() },
+    cmdsProgrammer: { notifyThreats: vi.fn() },
+  }
+  const entityManager = {
+    commandWingmen: vi.fn(),
+    getHostiles: () => [],
+    getGroundTargets: () => [],
+    update: vi.fn(),
+    getAllAircraft: () => [],
+    getWingmen: () => [],
+    getLocalTeam: () => 'BLUE',
+    teamOf: () => 'BLUE',
+    getInboundMissiles: () => [],
+  }
+  const hud = { showCaption: vi.fn(), isRadarShootCueActive: () => false }
+  const session: FlightSession = Object.assign(Object.create(FlightSession.prototype), {
+    simTimeSec: 0,
+    isMultiplayerLive: () => false,
+    inputManager: input,
+    switches: {},
+    previousThrottle: null,
+    player,
+    hud,
+    audioManager: { update: vi.fn(), play: vi.fn(), playThrottleClick: vi.fn() },
+    entityManager,
+    cameraManager: { setLookBack: vi.fn(), togglePadlock: vi.fn() },
+    sceneManager: { scene: { name: 'scene' } },
+    nav: { route: [] },
+    localNetworkId: null,
+    updatePilotOut: vi.fn(),
+    updatePractice: vi.fn(),
+    syncMultiplayer: vi.fn(),
+    awacs: { update: vi.fn() },
+    seenInboundMissileIds: new Set<string>(),
+    sortieStats: { onIncomingMissile: vi.fn() },
+    wasRadarShootCueActive: false,
+    sampleFlightState: vi.fn(),
+    updateCoopWaves: vi.fn(),
+    updateMissionEnd: vi.fn(),
+  })
+  const radarMessages = () => hud.showCaption.mock.calls.filter(c => c[0] === NO_RADAR_KEY_MESSAGE).length
+  const radarToggleSeenByPlayer = () => player.update.mock.calls.map(c => c[1].radarAirGroundToggle as boolean)
+  return { session, hud, player, radarMessages, radarToggleSeenByPlayer }
+}
+
+function newInput(): InputManager {
+  return new InputManager({ gamepad: new GamepadManager({ getGamepads: () => [null], target: null }) })
+}
+
+describe('radar-mode key in a jet with no radar', () => {
+  it('shows NO ONBOARD RADAR once per press: not while held, again after release and a new press', () => {
+    const input = newInput()
+    const h = sessionIn(A10C, input)
+    const key = preferences.keys.radarAirGround
+    const tick = (n = 1) => { for (let i = 0; i < n; i++) h.session['tick'](DT) }
+
+    tick(3)
+    expect(h.radarMessages()).toBe(0)
+
+    input.handleKey(key, true)       // press
+    tick()
+    expect(h.radarMessages()).toBe(1)
+    tick(120)                         // held for two seconds
+    expect(h.radarMessages()).toBe(1)
+
+    input.handleKey(key, false)      // release
+    tick(5)
+    expect(h.radarMessages()).toBe(1)
+
+    input.handleKey(key, true)       // press again
+    tick()
+    expect(h.radarMessages()).toBe(2)
+    tick(30)
+    expect(h.radarMessages()).toBe(2)
+
+    // The key does nothing else: the aircraft never sees a mode toggle.
+    expect(h.radarToggleSeenByPlayer().some(Boolean)).toBe(false)
+    input.dispose()
+  })
+
+  it('stays silent and passes the key to a jet that has radar', () => {
+    const input = newInput()
+    const h = sessionIn(F16C, input)
+    const key = preferences.keys.radarAirGround
+    h.session['tick'](DT)
+    input.handleKey(key, true)
+    h.session['tick'](DT)
+    h.session['tick'](DT)
+    expect(h.radarMessages()).toBe(0)
+    expect(h.radarToggleSeenByPlayer()).toEqual([false, true, false])
+    input.dispose()
   })
 })
 
