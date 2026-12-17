@@ -1,7 +1,7 @@
 ---
 phase: 03
 slug: dogfight-ai-difficulty-tiers
-status: draft
+status: human_needed
 nyquist_compliant: false
 wave_0_complete: false
 ---

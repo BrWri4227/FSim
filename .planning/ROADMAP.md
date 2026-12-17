@@ -150,20 +150,20 @@ Plans:
   3. The AI flies the same flight model, control laws and G limiter as the player. A test shows it never exceeds the airframe's sustained turn rate.
   4. The player can choose Rookie, Regular, Veteran or Ace from the Settings and mission select screens, and the choice persists across launches. Higher tiers fight better (reaction, aim, energy management, aggression) without any change to airframe performance, HP or hit chance.
   5. Wingmen sort and engage bandits inside visual range and make WVR radio calls ("Fox 2", "Guns", "Splash one").
-**Plans:** 0/4 plans complete
+**Plans:** 4/4 plans implemented, human verification pending
 
 Plans:
 **Wave 1**
-- [ ] 03-01-PLAN.md — Committed visual-range engagement
+- [x] 03-01-PLAN.md — Committed visual-range engagement
 
 **Wave 2** *(blocked on Wave 1 completion)*
-- [ ] 03-02-PLAN.md — Burst discipline and threat reactions
+- [x] 03-02-PLAN.md — Burst discipline and threat reactions
 
 **Wave 3** *(blocked on Wave 2 completion)*
-- [ ] 03-03-PLAN.md — Difficulty across settings and mission launch
+- [x] 03-03-PLAN.md — Difficulty across settings and mission launch
 
 **Wave 4** *(blocked on Wave 3 completion)*
-- [ ] 03-04-PLAN.md — Wingman sorting, engagement and radio
+- [x] 03-04-PLAN.md — Wingman sorting, engagement and radio
 **UI hint**: yes
 
 ### Phase 4: Aiming Aids
@@ -339,7 +339,7 @@ Phase 1 first (serial). Then Track 1 (2 → 3 → 4 → 5) and Track 2 (6 → 7 
 |-------|----------------|--------|-----------|
 | 1. Foundations & Track Seams | 10/10 | Complete    | 2026-12-17 |
 | 2. Hits That Register | 5/5 | Complete - Human verification pending | 2026-12-17 |
-| 3. Dogfight AI & Difficulty Tiers | 0/4 | Planned | - |
+| 3. Dogfight AI & Difficulty Tiers | 4/4 | Human verification pending | - |
 | 4. Aiming Aids | 0/TBD | Not started | - |
 | 5. Combat Feedback | 0/TBD | Not started | - |
 | 6. A-10 Airframe & Cockpit | 0/TBD | Not started | - |
