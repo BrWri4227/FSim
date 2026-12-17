@@ -20,4 +20,3 @@ The user selected this area from gunsight modes and range cues, dogfight auto-ac
 | Chase view | Same information, adapted placement / Compact chase view with pipper and range only | Same information, adapted placement |
 
 The user requested a follow-up round after the first four questions, then approved writing the Phase 4 context.
-
