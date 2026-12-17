@@ -2,13 +2,14 @@ import * as THREE from 'three'
 import { buildStoreMesh, createPlaceholderAircraftMesh, createNozzlePoints, getGroundClearance, setFlapsVisible, setGearAnimT, setGearVisible } from '../scene/PlaceholderMeshes'
 import { getAircraftById } from '../data/aircraft/catalog'
 import { createControlSurfaceRig, updateControlSurfaceRig, type ControlSurfaceRig } from '../scene/ControlSurfaces'
+import { AIRCRAFT_IDS } from '../../shared/registry/ids'
 
 /**
  * Dev-only aircraft model viewer (renderer dev server: /debug/model-viewer.html?id=f16c).
  * Four viewports — top, side, front (orthographic, 1 grid square = 1 m) and a
  * 3/4 perspective — for checking the procedural exteriors against 3-view drawings.
+ * The aircraft list is the shared registry, in roster order.
  */
-const IDS = ['f16c', 'f15c', 'fa18c', 'fa18e', 'f22', 'f35a', 'mig29', 'su27', 'su35', 'su57']
 
 const params = new URLSearchParams(location.search)
 const select = document.getElementById('id') as HTMLSelectElement
@@ -22,7 +23,7 @@ const cycleGearBox = document.getElementById('cycleGear') as HTMLInputElement
 gearTSlider.value = params.get('gearT') ?? '1'
 cycleGearBox.checked = params.get('cycle') === '1'
 const info = document.getElementById('info') as HTMLSpanElement
-for (const id of IDS) select.add(new Option(id, id))
+for (const id of AIRCRAFT_IDS) select.add(new Option(id, id))
 select.value = params.get('id') ?? 'f16c'
 gearBox.checked = params.get('gear') !== '0'
 storesBox.checked = params.get('stores') === '1'
