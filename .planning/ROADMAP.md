@@ -79,7 +79,7 @@ Decimal phases appear between their surrounding integers in numeric order. Phase
   2. Removing any aircraft id from a per-aircraft table (data, hardpoints, turn table, models, network validation) makes the roster-completeness test fail and name the missing table. The envelope and turn-rate tests read per-class descriptors instead of jet-only constants.
   3. In a free-flight sortie, guns, missiles and bombs hit and damage targets exactly as before. Every hit, kill, release and launch refusal now goes through one render-free hit resolver and reaches HUD, audio, sortie stats and replay as one typed combat event.
   4. Loading the same scenario twice, or on two machines, gives identical ground-unit ids.
-**Plans:** 6/10 plans executed
+**Plans:** 7/10 plans executed
 
 Plans:
 **Wave 1**
@@ -99,7 +99,7 @@ Plans:
 - [x] 01-06-PLAN.md — S3 (PR 3): missiles, bombs, AI and SAM weapons on the resolver and bus, plus DESTROYED/RELEASE/IMPACT and one credit subscriber
 
 **Wave 6** *(blocked on Wave 5 completion)*
-- [ ] 01-07-PLAN.md — S4 (PR 3): ordered session-systems block with a tick-order test, and the HUD/GlassHUD state slots
+- [x] 01-07-PLAN.md — S4 (PR 3): ordered session-systems block with a tick-order test, and the HUD/GlassHUD state slots
 - [ ] 01-09-PLAN.md — S5 (PR 3): SAM loop moved to battlefield/AirDefence.ts and the AGM branch to weapons/AGMGuidance.ts
 
 **Wave 7** *(blocked on Wave 6 completion)*
@@ -308,7 +308,7 @@ Phase 1 first (serial). Then Track 1 (2 → 3 → 4 → 5) and Track 2 (6 → 7 
 
 | Phase | Plans Complete | Status | Completed |
 |-------|----------------|--------|-----------|
-| 1. Foundations & Track Seams | 6/10 | In Progress | - |
+| 1. Foundations & Track Seams | 7/10 | In Progress | - |
 | 2. Hits That Register | 0/TBD | Not started | - |
 | 3. Dogfight AI & Difficulty Tiers | 0/TBD | Not started | - |
 | 4. Aiming Aids | 0/TBD | Not started | - |

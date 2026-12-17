@@ -3,16 +3,16 @@ gsd_state_version: "1.0"
 current_phase: 01
 current_phase_name: Foundations & Track Seams
 status: executing
-stopped_at: Completed 01-06-PLAN.md
-last_updated: "2026-12-17T16:08:42.363Z"
+stopped_at: Completed 01-07-PLAN.md
+last_updated: "2026-12-17T16:16:09.799Z"
 last_activity: 2026-12-17
 last_activity_desc: Phase 01 execution started
-state_head: b9d74e1517b6175ebb1403d7ba8ee92d6465ce94
+state_head: e18ac51debfdea0361d7992e0e0b2fd21b854ac1
 progress:
   total_phases: 13
   completed_phases: 0
   total_plans: 10
-  completed_plans: 6
+  completed_plans: 7
   percent: 0
 ---
 
@@ -28,7 +28,7 @@ See: .planning/PROJECT.md (updated 2026-12-16)
 ## Current Position
 
 Phase: 01 (Foundations & Track Seams) — EXECUTING
-Plan: 7 of 10
+Plan: 8 of 10
 Status: Ready to execute
 Last activity: 2026-12-17 — Phase 01 execution started
 
@@ -66,6 +66,7 @@ Progress: [░░░░░░░░░░] 0%
 | Phase 01 P04 | 6min | 2 tasks | 12 files |
 | Phase 01 P05 | 12min | 3 tasks | 9 files |
 | Phase 01 P06 | 15min | 3 tasks | 11 files |
+| Phase 01 P07 | 6 min | 2 tasks | 8 files |
 
 ## Accumulated Context
 
@@ -96,6 +97,9 @@ Recent decisions affecting current work:
 - [Phase 01]: 01-06: onAIHitRemotePlayer is gated on a set of every AI id ever wired (kept after death) so orphaned missiles still report, as the old per-AI closure did
 - [Phase 01]: 01-06: PlayerAircraft.setOnTargetHit and setOnMissileLaunch deleted (no remaining callers); launch sound/count and kill announcements come from RELEASE/DESTROYED via combatFeedback
 - [Phase 01]: 01-06: A missile that ends in terrain through the expiry branch also publishes IMPACT, so every terrain detonation has one
+- [Phase 01]: 01-07: Tick order tested in place (about 20 members touched); the runSessionSystems extraction was not taken
+- [Phase 01]: 01-07: One HudTrackSlots object per session is shared by the HUD, the GlassHUD and combatFeedback; combat.lastHitDealt is written only on local GUN/MISSILE air hits; no HUD reads the slots in Phase 1
+- [Phase 01]: 01-07: FlightSession.tick insertion points: [5b] AirDefence.tick, [6] Marks.tick, [8] JtacDirector.tick / CommsSequencer.tick
 
 ### Pending Todos
 
@@ -119,6 +123,6 @@ Items acknowledged and deferred at milestone close, most recent first:
 
 ## Session Continuity
 
-Last session: 2026-12-17T16:08:42.240Z
-Stopped at: Completed 01-06-PLAN.md
+Last session: 2026-12-17T16:16:09.678Z
+Stopped at: Completed 01-07-PLAN.md
 Resume file: None
