@@ -84,22 +84,45 @@ export function heldPullOverrideFraction(heldSec: number): number {
  * given share of authority released. Opens from placard (0) toward 2× placard,
  * then unlimited at 1 — the stick goes straight to the surfaces.
  */
-export function overrideGLimits(spec: AircraftSpec, fraction = 1): { pos: number; neg: number } {
+export function overrideGLimits(spec: AircraftSpec, fraction = 1, massKg?: number): { pos: number; neg: number } {
   const f = clamp(fraction, 0, 1)
   if (f >= 1) return { pos: Infinity, neg: -Infinity }
-  return { pos: spec.maxGPositive * (1 + f), neg: spec.maxGNegative * (1 + f) }
+  return { pos: positiveGLimit(spec, massKg) * (1 + f), neg: spec.maxGNegative * (1 + f) }
+}
+
+/**
+ * Positive G placard at a gross mass. Aircraft without `loadFactorLimits` (and
+ * any caller that does not know the mass) get `maxGPositive`, so the fighter
+ * fleet is unchanged. With a table the limit is interpolated between mass
+ * breakpoints and held at the end values outside them.
+ */
+export function positiveGLimit(spec: AircraftSpec, massKg?: number): number {
+  const table = spec.loadFactorLimits
+  if (!table || table.length === 0 || massKg === undefined || !Number.isFinite(massKg)) return spec.maxGPositive
+  const first = table[0]!
+  if (massKg <= first.massKg) return first.positiveG
+  for (let i = 1; i < table.length; i++) {
+    const hi = table[i]!
+    if (massKg <= hi.massKg) {
+      const lo = table[i - 1]!
+      const t = (massKg - lo.massKg) / Math.max(hi.massKg - lo.massKg, 1e-6)
+      return lo.positiveG + (hi.positiveG - lo.positiveG) * t
+    }
+  }
+  return table[table.length - 1]!.positiveG
 }
 
 /** How far over its placard the airframe is, as a fraction (0 = within limits). */
-export function overGExcess(g: number, spec: AircraftSpec): number {
-  if (g > spec.maxGPositive) return g / spec.maxGPositive - 1
+export function overGExcess(g: number, spec: AircraftSpec, massKg?: number): number {
+  const limit = positiveGLimit(spec, massKg)
+  if (g > limit) return g / limit - 1
   if (spec.maxGNegative < 0 && g < spec.maxGNegative) return g / spec.maxGNegative - 1
   return 0
 }
 
 /** Wing damage per second at load factor `g`. */
-export function overGDamageRate(g: number, spec: AircraftSpec): number {
-  const e = overGExcess(g, spec) - OVER_G_DEADBAND
+export function overGDamageRate(g: number, spec: AircraftSpec, massKg?: number): number {
+  const e = overGExcess(g, spec, massKg) - OVER_G_DEADBAND
   return e > 0 ? WING_DAMAGE_RATE * e ** DAMAGE_EXPONENT : 0
 }
 
@@ -147,12 +170,13 @@ export function applyOverG(
   dt: number,
   invincible = false,
   rollRateRadS = 0,
+  massKg?: number,
 ): boolean {
   if (dt > 0) mem.loadG += (g - mem.loadG) * (1 - Math.exp(-dt / LOAD_TAU_SEC))
   const load = mem.loadG
-  const excess = overGExcess(load, spec)
+  const excess = overGExcess(load, spec, massKg)
   mem.pastUltimateSec = excess > ULTIMATE_FACTOR - 1 ? mem.pastUltimateSec + dt : 0
-  const rate = overGDamageRate(load, spec)
+  const rate = overGDamageRate(load, spec, massKg)
   if (invincible || dt <= 0) return rate > CAUTION_RATE
 
   const [shareL, shareR] = wingLoadShare(dmg, rollRateRadS)

@@ -10,8 +10,10 @@ import { PlayerAircraft } from '../entities/PlayerAircraft'
  *
  * The start condition (speed, altitude, bank), the reference band and the
  * relaxation factors come from each aircraft's `sustainedTurn` descriptor in
- * data/aircraft/envelopes.ts. The step size and stick inputs below are harness
- * constants, not aircraft data.
+ * data/aircraft/envelopes.ts. The step size is a harness constant. The stick
+ * inputs default to the fighters' 65 percent pull and slight left roll; an
+ * airframe whose descriptor sets `pitchInput` / `rollInput` (the A-10C, which
+ * rolls out of its bank at -0.10) flies those instead.
  */
 import { describe, expect, it } from 'vitest'
 import { stepRK4, computeDerivedState } from './FlightModel'

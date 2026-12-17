@@ -59,8 +59,17 @@ const Cm: number[][] = [
   [-0.180, -0.180, -0.180, -0.185, -0.185, -0.16, -0.14],
 ]
 
-/** PUBLISHED: +7.33 g symmetric limit at the air-to-surface design gross weight (31,000 lb, 14,100 kg). */
+/**
+ * Gross-mass to load-factor table. PUBLISHED anchor: +7.33 g symmetric limit at
+ * the air-to-surface design gross weight (31,000 lb, 14,100 kg). DERIVED: above
+ * that weight the limit follows constant structural load (n x W = constant),
+ * 4.49 g at the 23,000 kg (51,000 lb) maximum takeoff weight. The flight
+ * manual's own intermediate figures are not available here; this rule is the
+ * standard approximation and is labelled as such in the envelope test.
+ */
+const DESIGN_GROSS_KG = 14100
 const DESIGN_G = 7.33
+const loadLimit = (massKg: number) => ({ massKg, positiveG: +(DESIGN_G * DESIGN_GROSS_KG / massKg).toFixed(2) })
 
 export const A10C: AircraftSpec = {
   id: 'a10c',
@@ -119,8 +128,12 @@ export const A10C: AircraftSpec = {
   // Placard AoA just short of CL max: the A-10 stalls, mildly, near 17 degrees (ESTIMATE).
   maxAoADeg: 16,
   approachAoADeg: 11,
-  // +7.33 g at the air-to-surface design weight.
+  // +7.33 g at or below the air-to-surface design weight; falls with gross mass.
   maxGPositive: DESIGN_G, maxGNegative: -3.0,
+  loadFactorLimits: [
+    { massKg: DESIGN_GROSS_KG, positiveG: DESIGN_G },
+    loadLimit(16000), loadLimit(18000), loadLimit(20000), loadLimit(23000),
+  ],
   // The GAU-8/A and the A-10's air-to-air gun role arrive with the weapons
   // phases; until then the free-flight jet carries no cannon.
   gunSpec: null,

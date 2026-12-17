@@ -296,6 +296,7 @@ export class PlayerAircraft extends Aircraft {
     this.integrate(controls, dt)
     this.overGStressed = applyOverG(
       this.damage, this.state.gCurrent, this.spec, this.overG, dt, this.state.invincible, this.state.angularRateBody[0],
+      this.state.totalMassKg,
     )
 
     if (this.weaponInhibitRemainSec > 0)

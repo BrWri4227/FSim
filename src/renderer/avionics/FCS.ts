@@ -1,6 +1,6 @@
 import type { ControlInputs, AircraftSpec, AircraftState } from '../types/aircraft'
 import { clamp, lerp, DEG2RAD } from '../utils/MathUtils'
-import { overrideGLimits } from '../systems/OverGModel'
+import { overrideGLimits, positiveGLimit } from '../systems/OverGModel'
 
 /**
  * Flight Control System — "carefree handling" AoA/G limiter.
@@ -150,8 +150,8 @@ export function applyFCSLimits(
   // little lead and the backstop hunts at high q-bar (see G_LEAD_WEIGHT).
   const gPred = state.gCurrent + G_LEAD_WEIGHT * (gLead - state.gCurrent)
   const limits = state.gLimiterOff
-    ? overrideGLimits(spec, release)
-    : { pos: spec.maxGPositive, neg: spec.maxGNegative }
+    ? overrideGLimits(spec, release, state.totalMassKg)
+    : { pos: positiveGLimit(spec, state.totalMassKg), neg: spec.maxGNegative }
   const gUpperMargin = limits.pos - Math.max(state.gCurrent, gPred)
   if (memory && dt > 0) {
     if (controls.pitch > 0) {

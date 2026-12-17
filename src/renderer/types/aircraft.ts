@@ -156,6 +156,14 @@ export interface AircraftSpec {
   landingLaws?: LandingLaws
   maxGPositive: number
   maxGNegative: number
+  /**
+   * Positive load-factor limit by gross mass, for airframes whose placard falls
+   * as stores and fuel are added (the A-10C). Breakpoints ascend by mass; the
+   * limit is interpolated between them and held at the end values outside them.
+   * `maxGPositive` is the lightest-weight limit and must equal the first entry.
+   * Absent means the limit is `maxGPositive` at any weight (the whole fighter fleet).
+   */
+  loadFactorLimits?: ReadonlyArray<{ massKg: number; positiveG: number }>
   gunSpec: GunSpec | null
   /**
    * Gun muzzle location relative to CG in body frame (+x fwd, +y right, +z down),
