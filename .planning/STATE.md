@@ -3,16 +3,16 @@ gsd_state_version: "1.0"
 current_phase: 01
 current_phase_name: Foundations & Track Seams
 status: executing
-stopped_at: Completed 01-02-PLAN.md
-last_updated: "2026-12-17T15:26:04.018Z"
+stopped_at: Completed 01-03-PLAN.md
+last_updated: "2026-12-17T15:32:09.290Z"
 last_activity: 2026-12-17
 last_activity_desc: Phase 01 execution started
-state_head: 6ce87e740c2a10850e6a1448b790491e883b13d8
+state_head: 03c2545b58054f2eb9baccfecc4452f23da6eedf
 progress:
   total_phases: 13
   completed_phases: 0
   total_plans: 10
-  completed_plans: 2
+  completed_plans: 3
   percent: 0
 ---
 
@@ -28,7 +28,7 @@ See: .planning/PROJECT.md (updated 2026-12-16)
 ## Current Position
 
 Phase: 01 (Foundations & Track Seams) — EXECUTING
-Plan: 3 of 10
+Plan: 4 of 10
 Status: Ready to execute
 Last activity: 2026-12-17 — Phase 01 execution started
 
@@ -62,6 +62,7 @@ Progress: [░░░░░░░░░░] 0%
 |------|----------|-------|-------|
 | Phase 01 P01 | 33min | 3 tasks | 6 files |
 | Phase 01 P02 | 5min | 3 tasks | 11 files |
+| Phase 01 P03 | 5 min | 2 tasks | 4 files |
 
 ## Accumulated Context
 
@@ -80,6 +81,8 @@ Recent decisions affecting current work:
 - [Phase 01]: 01-01: CONCERNS 'Release gate is red' is stale (FA-18E turn entry exists); fix in the D-03 .planning docs PR
 - [Phase 01]: 01-02: AIRCRAFT_IDS in src/shared/registry/ids.ts is the one aircraft id list; network validation reads it; rosterCompleteness.test.ts checks 11 named tables both ways
 - [Phase 01]: 01-02: WEAPON_IDS keeps the legacy aim9m alias to match MISSILE_SPECS keys; 01-03 must keep sustainedTurnTableIds exported if turnPerformance.ts becomes a re-export
+- [Phase 01]: 01-03: envelopes.ts reads turn bands from turnPerformance.ts (left untouched); descriptor table typed satisfies Record<AircraftId, EnvelopeDescriptor> so a new registry id fails typecheck until it has a descriptor
+- [Phase 01]: 01-03: only the null-Vmax case is class-guarded (it.skipIf); supercruise, dash and G-check cases run for every class with per-descriptor values
 
 ### Pending Todos
 
@@ -103,6 +106,6 @@ Items acknowledged and deferred at milestone close, most recent first:
 
 ## Session Continuity
 
-Last session: 2026-12-17T15:26:03.896Z
-Stopped at: Completed 01-02-PLAN.md
+Last session: 2026-12-17T15:32:09.172Z
+Stopped at: Completed 01-03-PLAN.md
 Resume file: None
