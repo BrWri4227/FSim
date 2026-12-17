@@ -3,7 +3,7 @@ status: testing
 phase: 06-a-10-airframe-cockpit
 source: [06-VERIFICATION.md]
 started: 2026-12-17T22:09:50.227Z
-updated: 2026-12-17T22:09:50.227Z
+updated: 2026-12-17T22:15:27.122Z
 ---
 
 ## Current Test
@@ -44,12 +44,20 @@ result: [pending]
 expected: Figures match the cited USAF/manufacturer data
 result: [pending]
 
+### 8. Sit in the A-10C cockpit, put the FLIR page on an MFD, press the TGP key and look at a ground target
+expected: The FLIR page reads FLIR OFF until the pod is switched on, then draws the pod picture and agrees with the HUD inset and the Maverick page's lock; it never reads NO POD FITTED
+result: [pending]
+
+### 9. Jet-select menu for head_on_bvr, cap_wingman and base_defense; loading-screen intro; base_defense wave 3; press the radar-mode, next-track and lock keys in the A-10C (and once in an F-16 as a control)
+expected: Amber 'No onboard radar' note on the A-10C card only for radar-mentioning missions; reworded intro and wave call read naturally; NO ONBOARD RADAR shows once per press and not while held; in the A-10C no radar track or lock appears on the HUD, gunsight or stores page, while the F-16 still locks
+result: [pending]
+
 ## Summary
 
-total: 7
+total: 9
 passed: 0
 issues: 0
-pending: 7
+pending: 9
 skipped: 0
 blocked: 0
 
