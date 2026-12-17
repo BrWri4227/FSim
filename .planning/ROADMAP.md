@@ -79,7 +79,34 @@ Decimal phases appear between their surrounding integers in numeric order. Phase
   2. Removing any aircraft id from a per-aircraft table (data, hardpoints, turn table, models, network validation) makes the roster-completeness test fail and name the missing table. The envelope and turn-rate tests read per-class descriptors instead of jet-only constants.
   3. In a free-flight sortie, guns, missiles and bombs hit and damage targets exactly as before. Every hit, kill, release and launch refusal now goes through one render-free hit resolver and reaches HUD, audio, sortie stats and replay as one typed combat event.
   4. Loading the same scenario twice, or on two machines, gives identical ground-unit ids.
-**Plans**: TBD
+**Plans:** 10 plans
+
+Plans:
+**Wave 1**
+- [ ] 01-01-PLAN.md — S0 (PR 1): verified green baseline re-run after the D-04 rebase, plus a named repro or already-fixed test for each of the six CONCERNS combat bugs
+
+**Wave 2** *(blocked on Wave 1 completion)*
+- [ ] 01-02-PLAN.md — S1 (PR 2): shared aircraft id registry, network validation on it, and a roster-completeness test that names the missing table
+- [ ] 01-03-PLAN.md — S2 (PR 2): per-class envelope descriptors read by the performance-envelope and turn-rate tests, pinned to the legacy values
+
+**Wave 3** *(blocked on Wave 2 completion)*
+- [ ] 01-04-PLAN.md — S3 (PR 3): combat/ contracts (Hittable, HitVolume, HitResolver.sweepRound, CombatEvents, bus) proven by the gun tracer running resolver, then HIT event, then combatFeedback, plus bus and gun edge tests
+
+**Wave 4** *(blocked on Wave 3 completion)*
+- [ ] 01-05-PLAN.md — S3 (PR 3): missile fuze delegated to HitResolver.proximityFuse, point and blast checks, ground adapter, render-free boundary test, and the rng seam
+
+**Wave 5** *(blocked on Wave 4 completion)*
+- [ ] 01-06-PLAN.md — S3 (PR 3): missiles, bombs, AI and SAM weapons on the resolver and bus, plus DESTROYED/RELEASE/IMPACT and one credit subscriber
+
+**Wave 6** *(blocked on Wave 5 completion)*
+- [ ] 01-07-PLAN.md — S4 (PR 3): ordered session-systems block with a tick-order test, and the HUD/GlassHUD state slots
+- [ ] 01-09-PLAN.md — S5 (PR 3): SAM loop moved to battlefield/AirDefence.ts and the AGM branch to weapons/AGMGuidance.ts
+
+**Wave 7** *(blocked on Wave 6 completion)*
+- [ ] 01-08-PLAN.md — S5 (PR 3): LAUNCH_REFUSED events, the fireMissile split into AirToGroundRelease, and BOMB_SPECS moved to data/weapons/bombs.ts
+
+**Wave 8** *(blocked on Wave 7 completion)*
+- [ ] 01-10-PLAN.md — S6 (PR 4): deterministic ground-unit ids and the additive optional types
 
 ### Phase 2: Hits That Register
 **Goal**: In a 1v1 against the AI, shots that should hit do hit, register and do believable damage. The shooter gets the credit, and death never freezes the session.
@@ -281,7 +308,7 @@ Phase 1 first (serial). Then Track 1 (2 → 3 → 4 → 5) and Track 2 (6 → 7 
 
 | Phase | Plans Complete | Status | Completed |
 |-------|----------------|--------|-----------|
-| 1. Foundations & Track Seams | 0/TBD | Not started | - |
+| 1. Foundations & Track Seams | 0/10 | Not started | - |
 | 2. Hits That Register | 0/TBD | Not started | - |
 | 3. Dogfight AI & Difficulty Tiers | 0/TBD | Not started | - |
 | 4. Aiming Aids | 0/TBD | Not started | - |
