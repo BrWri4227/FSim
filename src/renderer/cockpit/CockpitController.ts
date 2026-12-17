@@ -9,6 +9,7 @@ import type { AircraftSpec } from '../types/aircraft'
 import type { DataLinkContact } from '../types/radar'
 import { createPlaceholderCockpit } from './PlaceholderCockpits'
 import { GlassHUD } from './GlassHUD'
+import type { HudTrackSlots } from '../ui/hudSlots'
 import { MFDRenderer } from './MFDRenderer'
 import type { PodImage } from '../scene/PodCamera'
 import { nedToThree, nedQuatToThree } from '../utils/MathUtils'
@@ -134,6 +135,9 @@ export class CockpitController {
   }
 
   setCinematic(hidden: boolean): void { this.glassHUD.mesh.visible = !hidden }
+
+  /** Hands the session's shared track slots (ui/hudSlots) to the GlassHUD. */
+  setHudTrackSlots(slots: HudTrackSlots): void { this.glassHUD.setTrackSlots(slots) }
 
   private setFloodLit(lit: boolean): void {
     for (const { light, intensity } of this.floodLights) light.intensity = lit ? intensity * plan.lighting / 100 : 0

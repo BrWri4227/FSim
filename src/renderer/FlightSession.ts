@@ -33,6 +33,7 @@ import { quantizePlayerState } from '../shared/network/serialization'
 import { encodeDamageParts, type DamageZone } from './types/damage'
 import { CombatEventBus } from './combat/CombatEventBus'
 import { createCombatFeedback } from './ui/combatFeedback'
+import { createHudTrackSlots, type HudTrackSlots } from './ui/hudSlots'
 import type { MatchState } from './network/MultiplayerTypes'
 import type { AircraftSpec, ControlInputs } from './types/aircraft'
 import type { LoadedStore } from './types/weapons'
@@ -217,6 +218,8 @@ export class FlightSession {
   private readonly combatEvents: CombatEventBus
   /** HUD, audio, sortie-stats and replay consumer of combatEvents. */
   private readonly combatFeedback: { dispose(): void }
+  /** Track-owned HUD state, one object shared by the HUD, the GlassHUD and combatFeedback. */
+  private readonly hudTrackSlots: HudTrackSlots = createHudTrackSlots()
   private readonly lowFlight: LowFlight
   private readonly airfieldLife: AirfieldLife
   private practiceClockSec = 0
@@ -491,6 +494,10 @@ export class FlightSession {
     this.cockpit = new CockpitController(this.sceneManager.scene, spec)
 
     this.hud = new HUD(hudCanvas, this.player, this.entityManager)
+    // Both HUDs hold the same slot object, so track-owned state written once
+    // reaches the 2-D HUD and the cockpit glass alike.
+    this.hud.setTrackSlots(this.hudTrackSlots)
+    this.cockpit.setHudTrackSlots(this.hudTrackSlots)
 
     // Warning captions for muted players (roadmap 6).
 
@@ -511,6 +518,7 @@ export class FlightSession {
       localShooterId: LOCAL_PLAYER_SOURCE_ID,
       localDisplayName: () => this.localDisplayName(),
       isMultiplayerLive: () => this.isMultiplayerLive(),
+      slots: this.hudTrackSlots,
     })
     this.combatEvents.on('HIT', e => {
       if (e.shooterId !== LOCAL_PLAYER_SOURCE_ID || e.targetKind !== 'AIR') return

@@ -34,6 +34,7 @@ import {
 import type { CameraMode } from '../camera/CameraManager'
 import { drawFLIRPage } from '../cockpit/MFDPages/FLIRPage'
 import type { PodImage } from '../scene/PodCamera'
+import type { HudTrackSlots } from './hudSlots'
 import type { LoadedStore } from '../types/weapons'
 import { MISSILE_SPECS } from '../data/weapons/catalog'
 import { computeAtmosphere } from '../physics/Atmosphere'
@@ -103,6 +104,8 @@ export class HUD {
   private static readonly KILL_FLASH_SEC = 1.4
   private killFeed: KillFeedEntry[] = []
   private missionStatus: MissionHudStatus | null = null
+  /** Track-owned HUD state shared with the GlassHUD; set by FlightSession. */
+  private trackSlots: HudTrackSlots = {}
   /** Phase-change banner: title, radio line, and seconds left on screen. */
   private phaseBanner: { title: string; message: string; remainSec: number } | null = null
   private static readonly PHASE_BANNER_SEC = 7
@@ -309,6 +312,18 @@ export class HUD {
   setLinkQuality(rttMs: number | null, staleSec: number): void {
     this.linkRttMs = rttMs
     this.linkStaleSec = staleSec
+  }
+
+  /**
+   * The session's shared track slots (see ui/hudSlots). The GlassHUD holds
+   * the same object. Not drawn yet: each track renders its own slot later.
+   */
+  setTrackSlots(slots: HudTrackSlots): void {
+    this.trackSlots = slots
+  }
+
+  getTrackSlots(): Readonly<HudTrackSlots> {
+    return this.trackSlots
   }
 
   notifyKill(killer: string | null, victim: string, ownKill: boolean, ownDeath: boolean): void {

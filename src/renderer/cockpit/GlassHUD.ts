@@ -10,6 +10,7 @@ import type { GroundTarget } from '../entities/GroundTarget'
 import { drawHeadingTape } from '../ui/HUDElements/HeadingTape'
 import { drawAttitudeIndicator } from '../ui/HUDElements/AttitudeIndicator'
 import { boresightAngles, HudProjection } from '../ui/HUDElements/angleProject'
+import type { HudTrackSlots } from '../ui/hudSlots'
 import {
   computeRelativeKinematics,
   resolveShootCue,
@@ -61,6 +62,8 @@ export class GlassHUD {
   /** STT id currently locked, for the acquisition animation. */
   private sttLockId: string | null = null
   private sttLockStartMs = 0
+  /** Track-owned HUD state shared with the 2-D HUD; set via CockpitController. */
+  private trackSlots: HudTrackSlots = {}
   readonly mesh: THREE.Mesh
 
   constructor() {
@@ -91,6 +94,18 @@ export class GlassHUD {
     this.mesh = new THREE.Mesh(new THREE.PlaneGeometry(planeW, planeH), mat)
     this.mesh.name = 'glass_hud'
     this.mesh.position.set(0, 0, -d)
+  }
+
+  /**
+   * The session's shared track slots (see ui/hudSlots). The 2-D HUD holds
+   * the same object. Not drawn yet: each track renders its own slot later.
+   */
+  setTrackSlots(slots: HudTrackSlots): void {
+    this.trackSlots = slots
+  }
+
+  getTrackSlots(): Readonly<HudTrackSlots> {
+    return this.trackSlots
   }
 
   update(player: PlayerAircraft, entityManager: EntityManager): void {

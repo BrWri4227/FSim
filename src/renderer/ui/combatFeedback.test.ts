@@ -1,7 +1,8 @@
 /**
  * End-to-end tracer for one player gun hit:
  * GunSystem -> HitResolver.sweepRound -> HIT event on a CombatEventBus ->
- * createCombatFeedback -> HUD, audio, sortie stats and replay.
+ * createCombatFeedback -> HUD, audio, sortie stats, replay and the shared
+ * HUD track slots.
  *
  * The geometry is the 01-01 tunnelling control: a round flying north at
  * 1000 m/s and a stationary F-16C 8 m up its path, so one tick is a sure hit.
@@ -18,6 +19,10 @@ import { MISSILE_SPECS } from '../data/weapons/catalog'
 import { CombatEventBus } from '../combat/CombatEventBus'
 import type { CombatEvent } from '../combat/CombatEvents'
 import { createCombatFeedback } from './combatFeedback'
+import { createHudTrackSlots } from './hudSlots'
+import { HUD } from './HUD'
+import { GlassHUD } from '../cockpit/GlassHUD'
+import { CockpitController } from '../cockpit/CockpitController'
 import type { Vec3 } from '../types/common'
 import type { GunRoundState } from '../types/weapons'
 
@@ -70,6 +75,7 @@ function feedbackHarness() {
     localShooterId: 'player',
     localDisplayName: () => LOCAL_NAME,
     isMultiplayerLive: () => live,
+    slots: createHudTrackSlots(),
   }
   const feedback = createCombatFeedback(bus, deps)
   const events: CombatEvent[] = []
@@ -126,6 +132,51 @@ describe('combat feedback tracer: player gun hit to HUD, audio, stats and replay
     expect(deps.audio.play).toHaveBeenCalledBefore(deps.replay.mark)
   })
 
+  it('a player gun hit writes the shared combat slot that both HUDs read back', () => {
+    const { bus, deps } = feedbackHarness()
+    // The way FlightSession wires them: one slot object, handed to both HUDs
+    // (the GlassHUD through its CockpitController) and to combatFeedback.
+    const hud = Object.create(HUD.prototype) as HUD
+    hud.setTrackSlots(deps.slots)
+    const glass = Object.create(GlassHUD.prototype) as GlassHUD
+    const cockpit = Object.create(CockpitController.prototype) as CockpitController
+    ;(cockpit as unknown as { glassHUD: GlassHUD }).glassHUD = glass
+    cockpit.setHudTrackSlots(deps.slots)
+
+    const scene = new THREE.Scene()
+    const shooter = new PlayerAircraft(F16C, [], scene, true, false)
+    shooter.setCombatEventBus(bus, 'player')
+    placeRound(shooter.gun, scene)
+    shooter.gun.update(DT, [bandit()])
+
+    expect(deps.slots.combat?.lastHitDealt).toEqual({ weaponClass: 'GUN', targetId: 'bandit', t: CLOCK_T })
+    expect(hud.getTrackSlots()).toBe(deps.slots)
+    expect(glass.getTrackSlots()).toBe(deps.slots)
+    expect(hud.getTrackSlots().combat?.lastHitDealt).toEqual({ weaponClass: 'GUN', targetId: 'bandit', t: CLOCK_T })
+    expect(glass.getTrackSlots().combat?.lastHitDealt?.targetId).toBe('bandit')
+  })
+
+  it('a later hit replaces lastHitDealt and keeps the rest of the combat slot', () => {
+    const { bus, deps } = feedbackHarness()
+    const refusal = { reason: 'NO_RADAR_TRACK' as const, weaponId: 'aim120b', t: 1 }
+    deps.slots.combat = { lastRefusal: refusal }
+    bus.emit({
+      kind: 'HIT',
+      shooterId: 'player',
+      targetId: 'bandit_2',
+      targetKind: 'AIR',
+      weaponId: 'aim120b',
+      weaponClass: 'MISSILE',
+      zone: 'FUSELAGE',
+      damage: 1,
+      impactNED: [0, 0, 0],
+    })
+    expect(deps.slots.combat).toEqual({
+      lastRefusal: refusal,
+      lastHitDealt: { weaponClass: 'MISSILE', targetId: 'bandit_2', t: CLOCK_T },
+    })
+  })
+
   it('an AI gun hit is emitted under its owner id and gives the local pilot no feedback', () => {
     const { bus, deps, events } = feedbackHarness()
     const scene = new THREE.Scene()
@@ -139,6 +190,7 @@ describe('combat feedback tracer: player gun hit to HUD, audio, stats and replay
     // The round itself still says 'player'; the sink owner's id wins.
     expect(events[0]).toMatchObject({ kind: 'HIT', shooterId: 'aircraft_7', weaponClass: 'GUN' })
     expectNoFeedback(deps)
+    expect(deps.slots).toEqual({})
   })
 
   it('a ground hit by the local pilot gives no hit-dealt feedback', () => {
@@ -154,6 +206,7 @@ describe('combat feedback tracer: player gun hit to HUD, audio, stats and replay
       impactNED: [0, 0, 0],
     })
     expectNoFeedback(deps)
+    expect(deps.slots).toEqual({})
   })
 
   it('after dispose, a player gun hit gives no feedback', () => {
@@ -258,6 +311,7 @@ describe('combat feedback tracer: player missile hit to HUD, audio, stats and re
     expect(deps.stats.onMissileLaunch).toHaveBeenCalledTimes(1)
     expect(deps.replay.mark).toHaveBeenCalledTimes(1)
     expect(deps.replay.mark).toHaveBeenCalledWith(CLOCK_T, 'hit-dealt', 'Missile hit')
+    expect(deps.slots.combat?.lastHitDealt).toEqual({ weaponClass: 'MISSILE', targetId: 'bandit', t: CLOCK_T })
     expect(events.map(e => e.kind)).toEqual(['RELEASE', 'HIT'])
   })
 

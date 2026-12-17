@@ -1,9 +1,10 @@
 /**
  * Turns the local pilot's combat events into what the pilot sees and hears.
  *
- * - HIT: the HUD hit cue, the hit-dealt sound, the sortie stat and the replay
- *   mark, for the local shooter's gun or missile hits on aircraft only. AI
- *   hits and ground hits produce no feedback here.
+ * - HIT: the HUD hit cue, the hit-dealt sound, the sortie stat, the replay
+ *   mark and the shared combat HUD slot (`slots.combat.lastHitDealt`), for
+ *   the local shooter's gun or missile hits on aircraft only. AI hits and
+ *   ground hits produce no feedback here and leave the slot untouched.
  * - RELEASE: the IR or radar missile launch sound and the sortie launch count,
  *   for the local shooter's air-to-air missiles. Air-to-ground missiles and
  *   bombs leave the rail silently, as they always have.
@@ -23,6 +24,7 @@ import type { AudioManager } from '../audio/AudioManager'
 import type { SortieStats } from '../mission/SortieStats'
 import type { Replay } from '../mission/Replay'
 import { MISSILE_SPECS } from '../data/weapons/catalog'
+import type { HudTrackSlots } from './hudSlots'
 
 export interface CombatFeedbackDeps {
   hud: Pick<HUD, 'notifyHitDealt' | 'notifyKillScored' | 'notifyKill'>
@@ -35,6 +37,8 @@ export interface CombatFeedbackDeps {
   localDisplayName: () => string
   /** True while a multiplayer session is connected. */
   isMultiplayerLive: () => boolean
+  /** The session's shared HUD slots; the local pilot's air hits land in `combat`. */
+  slots: HudTrackSlots
 }
 
 export function createCombatFeedback(bus: CombatEventBus, deps: CombatFeedbackDeps): { dispose(): void } {
@@ -46,6 +50,7 @@ export function createCombatFeedback(bus: CombatEventBus, deps: CombatFeedbackDe
     deps.hud.notifyHitDealt(w)
     deps.audio.play(w === 'GUN' ? 'HIT_DEALT_GUN' : 'HIT_DEALT_MISSILE')
     deps.replay.mark(e.t, 'hit-dealt', w === 'GUN' ? 'Gun hit' : 'Missile hit')
+    deps.slots.combat = { ...deps.slots.combat, lastHitDealt: { weaponClass: w, targetId: e.targetId, t: e.t } }
   })
 
   const offRelease = bus.on('RELEASE', e => {
