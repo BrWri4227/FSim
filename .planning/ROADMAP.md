@@ -193,7 +193,21 @@ Plans:
   3. A kill is confirmed by a splash call, a kill-feed entry and an explosion. The explosion and its audio play at correct real-time speed.
   4. Incoming fire is readable in single-player and multiplayer: RWR, missile warning, inbound-missile HUD markers and visible enemy tracers. Multiplayer uses existing wire messages. Any new wire content goes to Phase 13.
   5. Replays mark hit points and aim error over time. Wingmen and AWACS speak generated voice calls ("Splash one", "Bandit, nose") from the offline voice pipeline.
-**Plans**: TBD
+**Plans**: 5 plans
+**Wave 1**
+- [ ] 05-01-PLAN.md — Visual hit confirmation and impact effects
+
+**Wave 2** *(blocked on Wave 1 completion)*
+- [ ] 05-02-PLAN.md — Kill feed, real-time explosions and pre-voice comms
+
+**Wave 3** *(blocked on Wave 2 completion)*
+- [ ] 05-03-PLAN.md — Damage and incoming-fire alerts
+
+**Wave 4** *(blocked on Wave 3 completion)*
+- [ ] 05-04-PLAN.md — Replay aim-error trace and recorded impacts
+
+**Wave 5** *(blocked on Wave 4 completion)*
+- [ ] 05-05-PLAN.md — Generated wingman and AWACS voice after Phase 8
 **UI hint**: yes
 
 ### Phase 6: A-10 Airframe & Cockpit
