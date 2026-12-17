@@ -74,13 +74,15 @@ describe('combat audio', () => {
     audio.setRWRMode(null)
   })
 
-  it('sounds once for a new lock and once for a refused launch', () => {
+  // The refused-launch sound is played by combatFeedback on the LAUNCH_REFUSED
+  // event (see combatFeedback.test.ts); a rising inhibit timer alone is silent here.
+  it('sounds once for a new lock', () => {
     const audio = new AudioManager()
     const play = vi.spyOn(audio, 'play')
     const locked = player({ radar: { getSttTargetId: () => 'bandit' }, weaponInhibitRemainSec: 1.6 })
     audio.update(locked)
     audio.update(locked)
-    expect(play.mock.calls.map(c => c[0])).toEqual(['LOCK_ACQUIRED', 'LAUNCH_REFUSED'])
+    expect(play.mock.calls.map(c => c[0])).toEqual(['LOCK_ACQUIRED'])
     audio.setRWRMode(null)
   })
 

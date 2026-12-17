@@ -172,7 +172,6 @@ export class AudioManager {
   private radarLockSrc:      AudioBufferSourceNode | null = null
   private activeRWRMode: 'TRACK' | 'LOCK' | 'INCOMING' | null = null
   private prevLockId: string | null = null
-  private prevInhibitSec = 0
   private lastShootMs = -Infinity
   private seenSearchIds     = new Set<string>()
   private seenSearchIdsPrev = new Set<string>()  // swap buffer — avoids per-frame Set allocation
@@ -469,12 +468,11 @@ export class AudioManager {
       this.setIRSeekerState(false, false, 0)
     }
 
-    // Our own radar lock, and a trigger pull that released nothing.
+    // Our own radar lock. A trigger pull that released nothing is a
+    // LAUNCH_REFUSED combat event; combatFeedback plays its sound.
     const lockId = player.radar.getSttTargetId()
     if (lockId && lockId !== this.prevLockId) this.play('LOCK_ACQUIRED')
     this.prevLockId = lockId
-    if (player.weaponInhibitRemainSec > this.prevInhibitSec) this.play('LAUNCH_REFUSED')
-    this.prevInhibitSec = player.weaponInhibitRemainSec
 
     // RWR tones — priority: MISSILE > STT LOCK > TRACK > SEARCH
     const rwrState = player.rwr.state

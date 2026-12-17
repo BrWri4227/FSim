@@ -7,6 +7,9 @@
  * The geometry is the 01-01 tunnelling control: a round flying north at
  * 1000 m/s and a stationary F-16C 8 m up its path, so one tick is a sure hit.
  *
+ * The refused-launch tracer runs a real PlayerAircraft trigger pull through
+ * the bus to the refused-launch sound and the combat HUD slot.
+ *
  * Every test builds its own scene, gun, bus and target; nothing is shared.
  */
 import { afterEach, describe, expect, it, vi } from 'vitest'
@@ -15,16 +18,17 @@ import { GunSystem } from '../weapons/GunSystem'
 import { PlayerAircraft } from '../entities/PlayerAircraft'
 import { F16C } from '../data/aircraft/f16c'
 import { M61A1 } from '../data/weapons/m61a1'
-import { MISSILE_SPECS } from '../data/weapons/catalog'
+import { MISSILE_SPECS, getStoreDragPenalty } from '../data/weapons/catalog'
 import { CombatEventBus } from '../combat/CombatEventBus'
-import type { CombatEvent } from '../combat/CombatEvents'
+import { LAUNCH_REFUSAL, type CombatEvent, type LaunchRefusal } from '../combat/CombatEvents'
 import { createCombatFeedback } from './combatFeedback'
 import { createHudTrackSlots } from './hudSlots'
 import { HUD } from './HUD'
 import { GlassHUD } from '../cockpit/GlassHUD'
 import { CockpitController } from '../cockpit/CockpitController'
 import type { Vec3 } from '../types/common'
-import type { GunRoundState } from '../types/weapons'
+import type { GunRoundState, LoadedStore } from '../types/weapons'
+import { neutralControls } from '../input/neutralControls'
 
 const DT = 1 / 60
 const ALT_M = -5000
@@ -459,5 +463,117 @@ describe('combat feedback: kill announcements', () => {
     feedback.dispose()
     destroyed(bus)
     expectNoFeedback(deps)
+  })
+})
+
+// ── Launch refusals ─────────────────────────────────────────────────────────
+
+describe('combat feedback tracer: refused launch to sound and HUD slot', () => {
+  function storeFor(weaponId: string): LoadedStore {
+    const spec = MISSILE_SPECS[weaponId]!
+    const hp = F16C.hardpoints.find(h => h.compatibleTypes.includes(spec.category))!
+    return {
+      hardpointId: hp.id,
+      weaponId,
+      category: spec.category,
+      massKg: spec.massKg,
+      dragPenalty: getStoreDragPenalty(spec),
+      remainingRounds: 1,
+    }
+  }
+
+  /** A real F-16C carrying one store, wired to the bus under shooterId (the combatFixes jet() pattern). */
+  function shooterWith(bus: CombatEventBus, weaponId: string, shooterId = 'player'): PlayerAircraft {
+    const stores = [storeFor(weaponId)]
+    const jet = new PlayerAircraft(F16C, stores, new THREE.Scene(), true, false)
+    jet.state.loadedStores = stores
+    jet.state.positionNED = [0, 0, ALT_M]
+    jet.state.velocityNED = [250, 0, 0]
+    jet.state.attitudeQuat = [1, 0, 0, 0]
+    jet.setCombatEventBus(bus, shooterId)
+    return jet
+  }
+
+  /** One trigger pull with the fire control set and nothing to shoot at. */
+  function pullTrigger(jet: PlayerAircraft): void {
+    jet.update(DT, neutralControls({ throttle: 0.8, fireMissile: true }), [], undefined, [])
+  }
+
+  function expectOneRefusal(
+    h: ReturnType<typeof feedbackHarness>,
+    jet: PlayerAircraft,
+    weaponId: string,
+    reason: LaunchRefusal,
+  ): void {
+    const refusals = h.events.filter(e => e.kind === 'LAUNCH_REFUSED')
+    expect(refusals).toEqual([{ kind: 'LAUNCH_REFUSED', t: CLOCK_T, shooterId: 'player', weaponId, reason }])
+    expect(h.deps.audio.play.mock.calls).toEqual([['LAUNCH_REFUSED']])
+    expect(h.deps.slots.combat?.lastRefusal).toEqual({ reason, weaponId, t: CLOCK_T })
+    // The NO LOCK cue's timer is unchanged, and nothing left the rail.
+    expect(jet.weaponInhibitRemainSec).toBe(1.6)
+    expect(jet.missiles.getMissiles()).toHaveLength(0)
+    expect(jet.state.loadedStores[0]!.remainingRounds).toBe(1)
+  }
+
+  it('a heat-seeker with no seeker target is refused with NO_SEEKER_TARGET', () => {
+    const h = feedbackHarness()
+    const jet = shooterWith(h.bus, 'aim9x')
+    pullTrigger(jet)
+    expectOneRefusal(h, jet, 'aim9x', LAUNCH_REFUSAL.NO_SEEKER_TARGET)
+  })
+
+  it('a datalink radar missile with no launch track is refused with NO_RADAR_TRACK', () => {
+    const h = feedbackHarness()
+    const jet = shooterWith(h.bus, 'aim120b')
+    pullTrigger(jet)
+    expectOneRefusal(h, jet, 'aim120b', LAUNCH_REFUSAL.NO_RADAR_TRACK)
+  })
+
+  it('an air-to-ground missile with no ground target in its cone is refused with NO_GROUND_TARGET', () => {
+    const h = feedbackHarness()
+    const jet = shooterWith(h.bus, 'agm65')
+    jet.cycleWeapon()   // gun first; step to the AGM
+    expect(jet.getSelectedWeaponName()).toBe('AGM65')
+    pullTrigger(jet)
+    expectOneRefusal(h, jet, 'agm65', LAUNCH_REFUSAL.NO_GROUND_TARGET)
+  })
+
+  it('a later refusal replaces lastRefusal and keeps the rest of the combat slot', () => {
+    const h = feedbackHarness()
+    h.deps.slots.combat = { lastHitDealt: { weaponClass: 'GUN', targetId: 'bandit', t: 1 } }
+    pullTrigger(shooterWith(h.bus, 'aim9x'))
+    pullTrigger(shooterWith(h.bus, 'aim120b'))
+    expect(h.deps.slots.combat).toEqual({
+      lastHitDealt: { weaponClass: 'GUN', targetId: 'bandit', t: 1 },
+      lastRefusal: { reason: LAUNCH_REFUSAL.NO_RADAR_TRACK, weaponId: 'aim120b', t: CLOCK_T },
+    })
+  })
+
+  it('a refusal by another shooter is published but silent for the local pilot', () => {
+    const h = feedbackHarness()
+    const jet = shooterWith(h.bus, 'aim9x', 'aircraft_7')
+    pullTrigger(jet)
+    expect(h.events.filter(e => e.kind === 'LAUNCH_REFUSED')).toHaveLength(1)
+    expectNoFeedback(h.deps)
+    expect(h.deps.slots.combat).toBeUndefined()
+    expect(jet.weaponInhibitRemainSec).toBe(1.6)
+  })
+
+  it('a jet with no bus still sets the NO LOCK timer and emits nothing', () => {
+    const h = feedbackHarness()
+    const jet = shooterWith(h.bus, 'aim9x')
+    jet.setCombatEventBus(null, 'player')
+    pullTrigger(jet)
+    expect(h.events).toHaveLength(0)
+    expectNoFeedback(h.deps)
+    expect(jet.weaponInhibitRemainSec).toBe(1.6)
+  })
+
+  it('after dispose, a refusal gives no feedback', () => {
+    const h = feedbackHarness()
+    h.feedback.dispose()
+    pullTrigger(shooterWith(h.bus, 'aim9x'))
+    expectNoFeedback(h.deps)
+    expect(h.deps.slots.combat).toBeUndefined()
   })
 })

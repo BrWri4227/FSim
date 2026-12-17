@@ -13,6 +13,9 @@
  *   a friendly loss, and only for a bandit the local pilot gets credit for or
  *   any ground unit. Every ground kill counting as the pilot's is today's
  *   behaviour, kept on purpose; HIT-07 corrects it in Phase 2.
+ * - LAUNCH_REFUSED: the refused-launch sound and the shared combat HUD slot
+ *   (`slots.combat.lastRefusal`), for the local shooter only. The HUD's
+ *   NO LOCK cue still runs off the aircraft's own inhibit timer.
  *
  * Each condition is exactly when the old FlightSession callback it replaces
  * fired. Kill credit and multiplayer replication live elsewhere (EntityManager
@@ -37,7 +40,7 @@ export interface CombatFeedbackDeps {
   localDisplayName: () => string
   /** True while a multiplayer session is connected. */
   isMultiplayerLive: () => boolean
-  /** The session's shared HUD slots; the local pilot's air hits land in `combat`. */
+  /** The session's shared HUD slots; the local pilot's air hits and refusals land in `combat`. */
   slots: HudTrackSlots
 }
 
@@ -61,6 +64,12 @@ export function createCombatFeedback(bus: CombatEventBus, deps: CombatFeedbackDe
     deps.stats.onMissileLaunch()
   })
 
+  const offRefused = bus.on('LAUNCH_REFUSED', e => {
+    if (e.shooterId !== deps.localShooterId) return
+    deps.audio.play('LAUNCH_REFUSED')
+    deps.slots.combat = { ...deps.slots.combat, lastRefusal: { reason: e.reason, weaponId: e.weaponId, t: e.t } }
+  })
+
   const offDestroyed = bus.on('DESTROYED', e => {
     // In a live session the host reports the death and the server echoes it
     // back to everyone, sender included — announcing it here as well put two
@@ -77,6 +86,7 @@ export function createCombatFeedback(bus: CombatEventBus, deps: CombatFeedbackDe
     dispose(): void {
       offHit()
       offRelease()
+      offRefused()
       offDestroyed()
     },
   }

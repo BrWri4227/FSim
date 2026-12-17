@@ -7,7 +7,7 @@ import type { AircraftSpec, ControlInputs } from '../types/aircraft'
 import type { LoadedStore, MissileState, MissileSpec } from '../types/weapons'
 import { GunSystem } from '../weapons/GunSystem'
 import type { CombatEventBus } from '../combat/CombatEventBus'
-import type { CombatEventDraft } from '../combat/CombatEvents'
+import { LAUNCH_REFUSAL, type CombatEventDraft, type CombatEventSink, type LaunchRefusal } from '../combat/CombatEvents'
 import { GunSight } from '../weapons/GunSight'
 import { irSeekerTarget } from '../weapons/SeekerCue'
 import { MissileSystem } from '../weapons/MissileSystem'
@@ -104,6 +104,10 @@ export class PlayerAircraft extends Aircraft {
   private onMissileRadarStateChange: ((missileId: string, mode: MissileState['guidanceMode']) => void) | null = null
   private onGPWSEvent: ((event: 'PULL_UP' | 'PULL_UP_URGENT') => void) | null = null
   private missileRadarModes = new Map<string, MissileState['guidanceMode']>()
+  /** The session bus sink wired by setCombatEventBus; null when disconnected. */
+  private combatEventSink: CombatEventSink | null = null
+  /** The id this jet's own events (launch refusals, gun hits, bomb drops) carry. */
+  private combatShooterId = 'player'
 
   constructor(
     spec: AircraftSpec,
@@ -366,12 +370,14 @@ export class PlayerAircraft extends Aircraft {
   }
 
   /**
-   * Send this jet's weapon events to the session's combat bus. Gun hits and
-   * bomb drops are credited to `shooterId`; missiles carry the id they were
-   * launched under. Null disconnects.
+   * Send this jet's weapon events to the session's combat bus. Gun hits, bomb
+   * drops and launch refusals are credited to `shooterId`; missiles carry the
+   * id they were launched under. Null disconnects.
    */
   setCombatEventBus(bus: CombatEventBus | null, shooterId: string): void {
     const sink = bus ? (e: CombatEventDraft): void => bus.emit(e) : null
+    this.combatEventSink = sink
+    this.combatShooterId = shooterId
     this.gun.setCombatEventSink(sink, shooterId)
     this.missiles.setCombatEventSink(sink)
     this.bombs.setCombatEventSink(sink, shooterId)
@@ -445,6 +451,7 @@ export class PlayerAircraft extends Aircraft {
       }
       if (!best) {
         this.weaponInhibitRemainSec = 1.6
+        this.emitLaunchRefused(store, LAUNCH_REFUSAL.NO_GROUND_TARGET)
         return
       }
       targetId = best.entityId
@@ -452,7 +459,8 @@ export class PlayerAircraft extends Aircraft {
       tgtVel = [...best.state.velocityNED] as [number,number,number]
     } else {
       let target: Aircraft | null = null
-      if (LAUNCHER_DATALINK_MISSILES.has(store.weaponId)) {
+      const datalink = LAUNCHER_DATALINK_MISSILES.has(store.weaponId)
+      if (datalink) {
         // Radar missiles need a track that can support them: the STT lock, or the
         // TWS system target (step it with select-next to engage several bandits).
         const launchId = this.radar.getLaunchTrackId()
@@ -462,9 +470,13 @@ export class PlayerAircraft extends Aircraft {
         if (spec) target = this.seekerTarget(spec, enemies)
       }
       // Silently swallowing the trigger reads as a broken game, so flag it
-      // for the HUD and audio to explain why nothing came off the rail.
+      // for the HUD (the NO LOCK cue) and publish why nothing came off the
+      // rail (combatFeedback plays the refused-launch sound).
       if (!target) {
         this.weaponInhibitRemainSec = 1.6
+        this.emitLaunchRefused(store, datalink
+          ? LAUNCH_REFUSAL.NO_RADAR_TRACK
+          : LAUNCH_REFUSAL.NO_SEEKER_TARGET)
         return
       }
       targetId = target.entityId
@@ -480,6 +492,16 @@ export class PlayerAircraft extends Aircraft {
     // radar launch sound and counts it for the sortie stats.
     this.missiles.launch(store.weaponId, this.state, targetId, 'player', tgtPos, tgtVel, hpBody)
     store.remainingRounds = 0
+  }
+
+  /** Publish one refused launch on the session bus, under this jet's shooter id. */
+  private emitLaunchRefused(store: LoadedStore, reason: LaunchRefusal): void {
+    this.combatEventSink?.({
+      kind: 'LAUNCH_REFUSED',
+      shooterId: this.combatShooterId,
+      weaponId: store.weaponId,
+      reason,
+    })
   }
 
   /** What a heat-seeker fired now would guide on. Also drives the seeker tone. */

@@ -7,7 +7,8 @@
  * is visible to both displays with no further wiring.
  *
  * - `combat` belongs to Track 1 (weapons and hits). combatFeedback writes
- *   `lastHitDealt` on the local pilot's air hits.
+ *   `lastHitDealt` on the local pilot's air hits and `lastRefusal` on
+ *   their refused launches.
  * - `comms` belongs to Track 2 (radio and controller calls).
  *
  * Drawing from the slots is each track's own work. In Phase 1 neither HUD
