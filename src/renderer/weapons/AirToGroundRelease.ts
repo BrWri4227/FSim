@@ -1,0 +1,128 @@
+/**
+ * Air-to-ground release: target selection and store release for bombs,
+ * laser-guided bombs and air-to-ground missiles, moved out of
+ * PlayerAircraft.fireMissile.
+ *
+ * This is the Track 2 boundary for air-to-ground release. Pod designation,
+ * CCIP and the GBU-12 / JDAM work extend this file; Track 1's air-to-air
+ * launch gating stays in PlayerAircraft.launchAirToAir, so neither track
+ * edits the other's code.
+ *
+ * The caller owns the store's remaining rounds, the "launch refused" timer
+ * and the LAUNCH_REFUSED event; this module only picks, releases and reports.
+ */
+import type { AircraftState } from '../types/aircraft'
+import type { LoadedStore } from '../types/weapons'
+import type { Vec3 } from '../types/common'
+import type { GroundTarget } from '../entities/GroundTarget'
+import type { BombSystem } from './BombSystem'
+import type { MissileSystem } from './MissileSystem'
+import { BOMB_SPECS } from './BombSystem'
+import { LAUNCH_REFUSAL, type LaunchRefusal } from '../combat/CombatEvents'
+import { quatRotateVec } from '../utils/MathUtils'
+
+/** Laser-guided bomb auto-designation cone: cos 45 degrees off the nose. */
+const LGB_DESIGNATION_MIN_DOT = 0.7071
+/** Air-to-ground missile target cone: cos 30 degrees off the nose. */
+const AGM_TARGET_MIN_DOT = 0.866
+/** Air-to-ground missile maximum target range (m). */
+const AGM_MAX_RANGE_M = 12000
+
+export type AirToGroundReleaseResult =
+  | { kind: 'RELEASED' }
+  | { kind: 'REFUSED'; reason: LaunchRefusal }
+  /** Unknown store: nothing happened (no release, no refusal). */
+  | { kind: 'NONE' }
+
+/**
+ * The closest live ground target inside a forward cone of the shooter's nose.
+ *
+ * - Destroyed targets are skipped.
+ * - With a finite `maxRangeM`, a target further than it is skipped (a target
+ *   at exactly `maxRangeM` is kept).
+ * - A target is in the cone when (d . fwd) / max(|d|, 1) >= `minDot`.
+ * - The closest by distance wins; null when none qualifies.
+ */
+export function pickGroundTargetInCone(
+  shooter: AircraftState,
+  targets: readonly GroundTarget[],
+  minDot: number,
+  maxRangeM: number,
+): GroundTarget | null {
+  const ps = shooter.positionNED
+  const fwd = quatRotateVec(shooter.attitudeQuat, [1, 0, 0])
+  const rangeLimited = Number.isFinite(maxRangeM)
+  const maxRange2 = maxRangeM * maxRangeM
+  let best: GroundTarget | null = null
+  let bestDist2 = Infinity
+  for (const gt of targets) {
+    if (gt.state.destroyed) continue
+    const dx = gt.state.positionNED[0] - ps[0]
+    const dy = gt.state.positionNED[1] - ps[1]
+    const dz = gt.state.positionNED[2] - ps[2]
+    const d2 = dx*dx + dy*dy + dz*dz
+    if (rangeLimited && d2 > maxRange2) continue
+    const d = Math.sqrt(d2)
+    const dot = (dx*fwd[0] + dy*fwd[1] + dz*fwd[2]) / Math.max(d, 1)
+    if (dot < minDot) continue
+    if (d2 < bestDist2) { bestDist2 = d2; best = gt }
+  }
+  return best
+}
+
+export interface AirToGroundReleaseArgs {
+  store: LoadedStore
+  state: AircraftState
+  /** Body-frame offset of the store's hardpoint, when the airframe defines one. */
+  hardpointBodyM?: Vec3
+  groundTargets: readonly GroundTarget[]
+  bombs: BombSystem
+  missiles: MissileSystem
+  /** Shooter id the missile launches under. */
+  shooterId: string
+}
+
+/**
+ * Release one air-to-ground store.
+ *
+ * - BOMB / LGB: an unknown bomb id is NONE. Otherwise the bomb drops (an LGB
+ *   auto-designates the closest live target in a 45-degree cone) and the
+ *   result is RELEASED.
+ * - AGM_MISSILE: with no live target within 12 km in a 30-degree cone the
+ *   result is REFUSED (NO_GROUND_TARGET); otherwise the missile launches at
+ *   it and the result is RELEASED.
+ * - Any other category is NONE.
+ */
+export function releaseAirToGround(args: AirToGroundReleaseArgs): AirToGroundReleaseResult {
+  const { store, state, hardpointBodyM, groundTargets, bombs, missiles, shooterId } = args
+
+  if (store.category === 'BOMB' || store.category === 'LGB') {
+    const bombSpec = BOMB_SPECS[store.weaponId]
+    if (!bombSpec) return { kind: 'NONE' }
+    // An LGB auto-designates the closest ground target in its forward cone.
+    let designated: Vec3 | null = null
+    if (store.category === 'LGB' && groundTargets.length > 0) {
+      const best = pickGroundTargetInCone(state, groundTargets, LGB_DESIGNATION_MIN_DOT, Infinity)
+      if (best) designated = [...best.state.positionNED] as Vec3
+    }
+    bombs.drop(bombSpec, state.positionNED, state.velocityNED, state.attitudeQuat, hardpointBodyM, designated)
+    return { kind: 'RELEASED' }
+  }
+
+  if (store.category === 'AGM_MISSILE') {
+    const best = pickGroundTargetInCone(state, groundTargets, AGM_TARGET_MIN_DOT, AGM_MAX_RANGE_M)
+    if (!best) return { kind: 'REFUSED', reason: LAUNCH_REFUSAL.NO_GROUND_TARGET }
+    missiles.launch(
+      store.weaponId,
+      state,
+      best.entityId,
+      shooterId,
+      [...best.state.positionNED] as Vec3,
+      [...best.state.velocityNED] as Vec3,
+      hardpointBodyM,
+    )
+    return { kind: 'RELEASED' }
+  }
+
+  return { kind: 'NONE' }
+}

@@ -11,7 +11,9 @@ import { LAUNCH_REFUSAL, type CombatEventDraft, type CombatEventSink, type Launc
 import { GunSight } from '../weapons/GunSight'
 import { irSeekerTarget } from '../weapons/SeekerCue'
 import { MissileSystem } from '../weapons/MissileSystem'
-import { BombSystem, BOMB_SPECS } from '../weapons/BombSystem'
+import { BombSystem } from '../weapons/BombSystem'
+import { releaseAirToGround as releaseGroundStore } from '../weapons/AirToGroundRelease'
+import type { GroundTarget } from './GroundTarget'
 import { Radar } from '../avionics/Radar'
 import { RWR } from '../avionics/RWR'
 import { CMDS, flarePairSpawns } from '../avionics/CMDS'
@@ -26,7 +28,7 @@ import type { RWRState } from '../types/radar'
 import type { HMSState } from '../types/ir'
 import { defaultDamageState } from '../types/damage'
 import { getMissileSpec, getStoreDragPenalty, LAUNCHER_DATALINK_MISSILES } from '../data/weapons/catalog'
-import { quatRotateVec, nedToThree, nedQuatToThree, MESH_BIAS_QUAT } from '../utils/MathUtils'
+import { nedToThree, nedQuatToThree, MESH_BIAS_QUAT } from '../utils/MathUtils'
 import { neutralControls } from '../input/neutralControls'
 import { refillExternalTanks } from '../data/weapons/fuelTanks'
 import { applyOverG, createOverGMemory } from '../systems/OverGModel'
@@ -391,107 +393,90 @@ export class PlayerAircraft extends Aircraft {
     this.onGPWSEvent = cb
   }
 
+  /**
+   * One trigger pull. Ground stores (bombs, LGBs, air-to-ground missiles) go to
+   * releaseAirToGround, everything else to launchAirToAir. A refusal sets the
+   * 1.6 s timer behind the HUD's NO LOCK cue and publishes LAUNCH_REFUSED
+   * (combatFeedback plays the refused-launch sound).
+   */
   private fireMissile(enemies: Aircraft[], groundTargets: import('./GroundTarget').GroundTarget[] = []): void {
     const store = this.getSelectedMissileStore()
     if (!store || store.remainingRounds <= 0) return
 
-    // Bomb drop branch — dispatched from the same fire button.
-    if (store.category === 'BOMB' || store.category === 'LGB') {
-      const bombSpec = BOMB_SPECS[store.weaponId]
-      if (!bombSpec) return
-      const hpDef = this.spec.hardpoints.find(h => h.id === store.hardpointId)
-      const hpBody = hpDef?.posBodyM as [number,number,number] | undefined
-      // LGB uses STT-locked ground target as designation if available
-      let designated: [number, number, number] | null = null
-      if (store.category === 'LGB' && groundTargets.length > 0) {
-        // Use closest ground target inside forward 45° cone as auto-designation
-        const ps = this.state.positionNED
-        const fwd = quatRotateVec(this.state.attitudeQuat, [1, 0, 0])
-        let best: import('./GroundTarget').GroundTarget | null = null
-        let bestDist2 = Infinity
-        for (const gt of groundTargets) {
-          if (gt.state.destroyed) continue
-          const dx = gt.state.positionNED[0] - ps[0]
-          const dy = gt.state.positionNED[1] - ps[1]
-          const dz = gt.state.positionNED[2] - ps[2]
-          const d2 = dx*dx + dy*dy + dz*dz
-          const d = Math.sqrt(d2)
-          const dot = (dx*fwd[0] + dy*fwd[1] + dz*fwd[2]) / Math.max(d, 1)
-          if (dot < 0.7071) continue   // ~45° cone
-          if (d2 < bestDist2) { bestDist2 = d2; best = gt }
-        }
-        if (best) designated = [...best.state.positionNED] as [number, number, number]
+    if (store.category === 'BOMB' || store.category === 'LGB' || store.category === 'AGM_MISSILE') {
+      const refusal = this.releaseAirToGround(store, groundTargets)
+      if (refusal) {
+        this.weaponInhibitRemainSec = 1.6
+        this.emitLaunchRefused(store, refusal)
       }
-      this.bombs.drop(bombSpec, this.state.positionNED, this.state.velocityNED, this.state.attitudeQuat, hpBody, designated)
-      store.remainingRounds = 0
       return
     }
 
-    let targetId: string | null = null
-    let tgtPos: [number,number,number] | undefined
-    let tgtVel: [number,number,number] | undefined
-
-    if (store.category === 'AGM_MISSILE') {
-      // Find closest ground target inside a 30° forward cone, max 12 km
-      const ps = this.state.positionNED
-      const fwd = quatRotateVec(this.state.attitudeQuat, [1, 0, 0])
-      let best: import('./GroundTarget').GroundTarget | null = null
-      let bestDist2 = Infinity
-      for (const gt of groundTargets) {
-        if (gt.state.destroyed) continue
-        const dx = gt.state.positionNED[0] - ps[0]
-        const dy = gt.state.positionNED[1] - ps[1]
-        const dz = gt.state.positionNED[2] - ps[2]
-        const d2 = dx*dx + dy*dy + dz*dz
-        if (d2 > 12000 * 12000) continue
-        const d = Math.sqrt(d2)
-        const dot = (dx*fwd[0] + dy*fwd[1] + dz*fwd[2]) / Math.max(d, 1)
-        if (dot < 0.866) continue   // ~30° cone
-        if (d2 < bestDist2) { bestDist2 = d2; best = gt }
-      }
-      if (!best) {
-        this.weaponInhibitRemainSec = 1.6
-        this.emitLaunchRefused(store, LAUNCH_REFUSAL.NO_GROUND_TARGET)
-        return
-      }
-      targetId = best.entityId
-      tgtPos = [...best.state.positionNED] as [number,number,number]
-      tgtVel = [...best.state.velocityNED] as [number,number,number]
-    } else {
-      let target: Aircraft | null = null
-      const datalink = LAUNCHER_DATALINK_MISSILES.has(store.weaponId)
-      if (datalink) {
-        // Radar missiles need a track that can support them: the STT lock, or the
-        // TWS system target (step it with select-next to engage several bandits).
-        const launchId = this.radar.getLaunchTrackId()
-        target = launchId ? enemies.find(e => e.entityId === launchId) ?? null : null
-      } else {
-        const spec = getMissileSpec(store.weaponId)
-        if (spec) target = this.seekerTarget(spec, enemies)
-      }
-      // Silently swallowing the trigger reads as a broken game, so flag it
-      // for the HUD (the NO LOCK cue) and publish why nothing came off the
-      // rail (combatFeedback plays the refused-launch sound).
-      if (!target) {
-        this.weaponInhibitRemainSec = 1.6
-        this.emitLaunchRefused(store, datalink
-          ? LAUNCH_REFUSAL.NO_RADAR_TRACK
-          : LAUNCH_REFUSAL.NO_SEEKER_TARGET)
-        return
-      }
-      targetId = target.entityId
-      tgtPos = target.state.positionNED as [number,number,number]
-      tgtVel = target.state.velocityNED as [number,number,number]
+    // Silently swallowing the trigger reads as a broken game, so flag it
+    // for the HUD and publish why nothing came off the rail.
+    const refusal = this.launchAirToAir(store, enemies)
+    if (refusal) {
+      this.weaponInhibitRemainSec = 1.6
+      this.emitLaunchRefused(store, refusal)
     }
+  }
 
-    // Find the hardpoint definition to get the body-frame launch offset
-    const hpDef = this.spec.hardpoints.find(h => h.id === store.hardpointId)
-    const hpBody = hpDef?.posBodyM as [number,number,number] | undefined
+  /**
+   * Air-to-ground path (Track 2): target selection and release live in
+   * weapons/AirToGroundRelease. A release spends the store; an unknown store
+   * does nothing. Returns the refusal reason, or null.
+   */
+  private releaseAirToGround(store: LoadedStore, groundTargets: readonly GroundTarget[]): LaunchRefusal | null {
+    const result = releaseGroundStore({
+      store,
+      state: this.state,
+      hardpointBodyM: this.hardpointBody(store),
+      groundTargets,
+      bombs: this.bombs,
+      missiles: this.missiles,
+      shooterId: 'player',
+    })
+    if (result.kind === 'REFUSED') return result.reason
+    if (result.kind === 'RELEASED') store.remainingRounds = 0
+    return null
+  }
+
+  /**
+   * Air-to-air path (Track 1): pick the missile's target and launch it.
+   * Radar missiles need a launch track, heat-seekers a seeker target.
+   * Returns the refusal reason, or null after a launch.
+   */
+  private launchAirToAir(store: LoadedStore, enemies: Aircraft[]): LaunchRefusal | null {
+    let target: Aircraft | null = null
+    const datalink = LAUNCHER_DATALINK_MISSILES.has(store.weaponId)
+    if (datalink) {
+      // Radar missiles need a track that can support them: the STT lock, or the
+      // TWS system target (step it with select-next to engage several bandits).
+      const launchId = this.radar.getLaunchTrackId()
+      target = launchId ? enemies.find(e => e.entityId === launchId) ?? null : null
+    } else {
+      const spec = getMissileSpec(store.weaponId)
+      if (spec) target = this.seekerTarget(spec, enemies)
+    }
+    if (!target) {
+      return datalink
+        ? LAUNCH_REFUSAL.NO_RADAR_TRACK
+        : LAUNCH_REFUSAL.NO_SEEKER_TARGET
+    }
 
     // The launch publishes a RELEASE event; combatFeedback plays the IR or
     // radar launch sound and counts it for the sortie stats.
-    this.missiles.launch(store.weaponId, this.state, targetId, 'player', tgtPos, tgtVel, hpBody)
+    const tgtPos = target.state.positionNED as [number,number,number]
+    const tgtVel = target.state.velocityNED as [number,number,number]
+    this.missiles.launch(store.weaponId, this.state, target.entityId, 'player', tgtPos, tgtVel, this.hardpointBody(store))
     store.remainingRounds = 0
+    return null
+  }
+
+  /** Body-frame launch offset of the store's hardpoint, if the airframe defines one. */
+  private hardpointBody(store: LoadedStore): [number, number, number] | undefined {
+    const hpDef = this.spec.hardpoints.find(h => h.id === store.hardpointId)
+    return hpDef?.posBodyM as [number, number, number] | undefined
   }
 
   /** Publish one refused launch on the session bus, under this jet's shooter id. */
