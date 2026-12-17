@@ -1,5 +1,6 @@
 import type { AircraftSpec } from '../types/aircraft'
 import type { MissionPhase, ScenarioDescriptor } from '../types/mission'
+import { hasOnboardRadar } from '../data/aircraft/capabilities'
 
 /**
  * How far ahead a hostile fighter spawns in a PvE scenario.
@@ -765,14 +766,8 @@ export const NO_RADAR_NOTE = 'No onboard radar'
 /** Caption shown once per press of the radar-mode key in a jet with no radar. */
 export const NO_RADAR_KEY_MESSAGE = 'NO ONBOARD RADAR'
 
-/**
- * Whether the airframe carries a search radar. Reads the aircraft's sensor
- * data: a spec that says nothing about its sensors has one, which is every jet
- * on the roster except the ones that declare `sensors.radar: false`.
- */
-export function hasOnboardRadar(spec: Pick<AircraftSpec, 'sensors'>): boolean {
-  return spec.sensors?.radar !== false
-}
+// The capability check lives with the aircraft data; re-exported for the mission-text callers.
+export { hasOnboardRadar }
 
 const RADAR_WORD = /\bradar\b/i
 
