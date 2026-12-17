@@ -1,6 +1,36 @@
 ---
 phase: 03-dogfight-ai-difficulty-tiers
 status: human_needed
+covered_digest: v4:sha256:68d9bf2b1fd1e542eebc025d273a458b34a02b59254a453c8babd12288696e14
+covered_files:
+  - .planning/phases/03-dogfight-ai-difficulty-tiers/03-01-PLAN.md
+  - .planning/phases/03-dogfight-ai-difficulty-tiers/03-01-SUMMARY.md
+  - .planning/phases/03-dogfight-ai-difficulty-tiers/03-02-PLAN.md
+  - .planning/phases/03-dogfight-ai-difficulty-tiers/03-02-SUMMARY.md
+  - .planning/phases/03-dogfight-ai-difficulty-tiers/03-03-PLAN.md
+  - .planning/phases/03-dogfight-ai-difficulty-tiers/03-03-SUMMARY.md
+  - .planning/phases/03-dogfight-ai-difficulty-tiers/03-04-PLAN.md
+  - .planning/phases/03-dogfight-ai-difficulty-tiers/03-04-SUMMARY.md
+  - src/renderer/App.ts
+  - src/renderer/FlightSession.ts
+  - src/renderer/ai/AIAircraft.ts
+  - src/renderer/ai/AIBrain.ts
+  - src/renderer/ai/AISkillProfiles.test.ts
+  - src/renderer/ai/AISkillProfiles.ts
+  - src/renderer/ai/behaviors/BVREngage.ts
+  - src/renderer/ai/behaviors/WVREngage.test.ts
+  - src/renderer/ai/behaviors/WVREngage.ts
+  - src/renderer/entities/EntityManager.combatEvents.test.ts
+  - src/renderer/entities/EntityManager.ts
+  - src/renderer/entities/EntityManager.wingmen.test.ts
+  - src/renderer/mission/ScenarioSpawner.ts
+  - src/renderer/persistence/Settings.test.ts
+  - src/renderer/persistence/Settings.ts
+  - src/renderer/physics/Ballistics.ts
+  - src/renderer/physics/TurnRateRegression.test.ts
+  - src/renderer/ui/MissionSelectScreen.ts
+  - src/renderer/ui/PilotOptions.ts
+  - src/renderer/weapons/GunSystem.ts
 human_verification:
   - test: "Fly a close-range 1v1 on Rookie and Ace"
     expected: "The bandit stays engaged through the merge, uses short gun bursts, responds to threats and returns to the fight. The two tiers behave differently on the same airframe."
