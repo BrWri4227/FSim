@@ -367,14 +367,15 @@ export class PlayerAircraft extends Aircraft {
   }
 
   /**
-   * Send this jet's weapon events to the session's combat bus. Gun hits are
-   * credited to `shooterId`; missiles carry the id they were launched under.
-   * Null disconnects.
+   * Send this jet's weapon events to the session's combat bus. Gun hits and
+   * bomb drops are credited to `shooterId`; missiles carry the id they were
+   * launched under. Null disconnects.
    */
   setCombatEventBus(bus: CombatEventBus | null, shooterId: string): void {
     const sink = bus ? (e: CombatEventDraft): void => bus.emit(e) : null
     this.gun.setCombatEventSink(sink, shooterId)
     this.missiles.setCombatEventSink(sink)
+    this.bombs.setCombatEventSink(sink, shooterId)
   }
 
   setOnMissileLaunch(cb: ((category: 'IR_MISSILE' | 'ARH_MISSILE') => void) | null): void {

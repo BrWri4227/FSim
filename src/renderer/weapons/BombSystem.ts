@@ -5,6 +5,9 @@ import { computeAtmosphere } from '../physics/Atmosphere'
 import { getTerrainHeightAtNED } from '../scene/TerrainHeight'
 import { ExplosionManager, impactSurface } from '../scene/ExplosionEffect'
 import { nedToThree, v3add, v3scale, v3norm, v3len, quatRotateVec } from '../utils/MathUtils'
+import type { CombatEventSink } from '../combat/CombatEvents'
+import { blastTargets, pointProximity } from '../combat/HitResolver'
+import { hittableFromGround, type Hittable } from '../combat/Hittable'
 
 export interface BombSpec {
   id: string
@@ -68,11 +71,24 @@ export class BombSystem {
   private explosions: ExplosionManager
   private bombMat = new THREE.MeshPhongMaterial({ color: 0x303a30, shininess: 30 })
   private bombGeo = new THREE.CylinderGeometry(0.14, 0.14, 2.2, 8)
+  /** Where RELEASE, HIT and IMPACT drafts go; null emits nothing. */
+  private eventSink: CombatEventSink | null = null
+  /** Who dropped these bombs, as the events report it. */
+  private eventShooterId = ''
 
   constructor(scene: THREE.Scene) {
     this.scene = scene
     this.explosions = new ExplosionManager(scene)
     this.bombGeo.rotateX(Math.PI / 2)  // long axis along +Z
+  }
+
+  /**
+   * Publish this system's drops, hits and terrain impacts as combat events,
+   * credited to `shooterId` (the system's owner). Null disconnects.
+   */
+  setCombatEventSink(sink: CombatEventSink | null, shooterId: string): void {
+    this.eventSink = sink
+    this.eventShooterId = shooterId
   }
 
   /** Drop a bomb — initial velocity equals shooter velocity, no separation impulse. */
@@ -103,6 +119,16 @@ export class BombSystem {
       mesh,
       active: true,
     })
+    this.eventSink?.({
+      kind: 'RELEASE',
+      shooterId: this.eventShooterId,
+      weaponId: spec.id,
+      weaponClass: 'BOMB',
+      shooterState: {
+        positionNED: [shooterPos[0], shooterPos[1], shooterPos[2]],
+        velocityNED: [shooterVel[0], shooterVel[1], shooterVel[2]],
+      },
+    })
   }
 
   setDesignation(bombId: number, designatedNED: Vec3 | null): void {
@@ -113,6 +139,8 @@ export class BombSystem {
   update(dt: number, groundTargets: GroundTarget[]): void {
     // Explosion particle pool is shared per-scene and stepped once per tick from
     // FlightSession.tick() via stepExplosionPool — see the note in MissileSystem.update.
+    // How the resolver sees the ground units: built once, read live.
+    const groundHittables: Hittable[] = this.bombs.length > 0 ? groundTargets.map(hittableFromGround) : []
     for (let i = this.bombs.length - 1; i >= 0; i--) {
       const b = this.bombs[i]!
       if (!b.active) continue
@@ -151,33 +179,36 @@ export class BombSystem {
 
       // Ground impact OR ground-target proximity
       let detonated = false
-      for (const gt of groundTargets) {
-        if (gt.state.destroyed) continue
-        const dx = b.positionNED[0] - gt.state.positionNED[0]
-        const dy = b.positionNED[1] - gt.state.positionNED[1]
-        const dz = b.positionNED[2] - gt.state.positionNED[2]
-        const d2 = dx*dx + dy*dy + dz*dz
-        if (d2 < b.spec.lethalRadiusM * b.spec.lethalRadiusM) {
-          const d = Math.sqrt(d2)
-          const falloff = 1 - d / b.spec.lethalRadiusM
-          gt.applyDamage(b.spec.damageAtCenter * falloff)
-          detonated = true
-          break
-        }
+      for (let g = 0; g < groundTargets.length; g++) {
+        const contact = pointProximity(b.positionNED, groundHittables[g]!, b.spec.lethalRadiusM)
+        if (!contact) continue
+        const gt = groundTargets[g]!
+        const falloff = 1 - contact.missDistanceM / b.spec.lethalRadiusM
+        const damage = b.spec.damageAtCenter * falloff
+        gt.applyDamage(damage)
+        this.emitHit(b, gt.entityId, damage)
+        detonated = true
+        break
       }
       const height = getTerrainHeightAtNED(b.positionNED)
       if (!detonated && -b.positionNED[2] <= height) {
         // Apply splash damage to nearby ground targets too
-        for (const gt of groundTargets) {
-          if (gt.state.destroyed) continue
-          const dx = b.positionNED[0] - gt.state.positionNED[0]
-          const dy = b.positionNED[1] - gt.state.positionNED[1]
-          const d = Math.hypot(dx, dy)
-          if (d < b.spec.lethalRadiusM) {
-            const falloff = 1 - d / b.spec.lethalRadiusM
-            gt.applyDamage(b.spec.damageAtCenter * falloff * 0.85)
-          }
+        const splash = blastTargets(b.positionNED, b.spec.lethalRadiusM, groundHittables, { horizontal: true })
+        for (const { target: h, distanceM: d } of splash) {
+          const gt = groundTargets[groundHittables.indexOf(h)]
+          if (!gt) continue
+          const falloff = 1 - d / b.spec.lethalRadiusM
+          const damage = b.spec.damageAtCenter * falloff * 0.85
+          gt.applyDamage(damage)
+          this.emitHit(b, gt.entityId, damage)
         }
+        this.eventSink?.({
+          kind: 'IMPACT',
+          shooterId: this.eventShooterId,
+          weaponId: b.spec.id,
+          weaponClass: 'BOMB',
+          impactNED: [b.positionNED[0], b.positionNED[1], b.positionNED[2]],
+        })
         detonated = true
       }
       if (detonated) {
@@ -204,6 +235,20 @@ export class BombSystem {
         this.bombs.splice(i, 1)
       }
     }
+  }
+
+  /** A ground unit damaged by this bomb: one HIT, no zone, at the bomb. */
+  private emitHit(b: BombInstance, targetId: string, damage: number): void {
+    this.eventSink?.({
+      kind: 'HIT',
+      shooterId: this.eventShooterId,
+      targetId,
+      targetKind: 'GROUND',
+      weaponId: b.spec.id,
+      weaponClass: 'BOMB',
+      damage,
+      impactNED: [b.positionNED[0], b.positionNED[1], b.positionNED[2]],
+    })
   }
 
   getBombs(): ReadonlyArray<{ positionNED: Vec3; velocityNED: Vec3; spec: BombSpec }> {

@@ -20,6 +20,8 @@ import { getTerrainHeightAtNED } from '../scene/Terrain'
 import { reportNearMiss } from './NearMiss'
 import { defaultRng, type Rng } from '../combat/rng'
 import type { CombatEventSink, WeaponClass } from '../combat/CombatEvents'
+import { blastTargets, pointProximity } from '../combat/HitResolver'
+import { hittableFromGround, type Hittable } from '../combat/Hittable'
 import { buildMissileModel, createMissileModelMaterials, missileModelIds } from './MissileModels'
 
 // Reusable temporaries for mesh orientation — avoids per-frame Vector3 allocations
@@ -267,6 +269,16 @@ export class MissileSystem {
       shooterEntityId,
     }
     this.missiles.push(missile)
+    this.eventSink?.({
+      kind: 'RELEASE',
+      shooterId: shooterEntityId,
+      weaponId: spec.id,
+      weaponClass: this.eventWeaponClass,
+      shooterState: {
+        positionNED: [shooterState.positionNED[0], shooterState.positionNED[1], shooterState.positionNED[2]],
+        velocityNED: [shooterState.velocityNED[0], shooterState.velocityNED[1], shooterState.velocityNED[2]],
+      },
+    })
 
     // Visual mesh
     const mesh = buildMissileMesh(this.bodyMat, this.finMat, weaponId)
@@ -304,6 +316,8 @@ export class MissileSystem {
     for (const e of enemies) enemyById.set(e.entityId, e)
     const groundById = new Map<string, GroundTarget>()
     for (const g of groundTargets) groundById.set(g.entityId, g)
+    // How the resolver sees the ground units: built once, read live.
+    const groundHittables: Hittable[] = this.missiles.length > 0 ? groundTargets.map(hittableFromGround) : []
 
     for (let i = this.missiles.length - 1; i >= 0; i--) {
       const m = this.missiles[i]!
@@ -616,19 +630,17 @@ export class MissileSystem {
       if (groundTargets.length > 0 && m.ageSec > 0.6) {
         let hitGT: GroundTarget | null = null
         const groundFuse = Math.max(m.spec.proxFuseRadiusM, m.spec.lethalRadiusM * 0.6)
-        const fuseSq = groundFuse * groundFuse
-        for (const gt of groundTargets) {
+        for (let g = 0; g < groundTargets.length; g++) {
+          const gt = groundTargets[g]!
           if (gt.state.destroyed) continue
           if (gt.entityId === m.shooterEntityId) continue
-          const dx = m.positionNED[0] - gt.state.positionNED[0]
-          const dy = m.positionNED[1] - gt.state.positionNED[1]
-          const dz = m.positionNED[2] - gt.state.positionNED[2]
-          if (dx*dx + dy*dy + dz*dz < fuseSq) { hitGT = gt; break }
+          if (pointProximity(m.positionNED, groundHittables[g]!, groundFuse)) { hitGT = gt; break }
         }
         if (hitGT) {
           const lethality = computeLethality(v3dist(m.positionNED, hitGT.state.positionNED), m.spec.lethalRadiusM)
           const damage = (m.spec.lethalRadiusM * 4) * Math.max(0.3, lethality)
           hitGT.applyDamage(damage)
+          this.emitGroundHit(m, hitGT.entityId, damage)
           this.explode(i, m)
           continue
         }
@@ -637,17 +649,17 @@ export class MissileSystem {
       // Ground-impact splash — terrain-aware collision
       const terrainZ = getTerrainHeightAtNED(m.positionNED)
       if (-m.positionNED[2] <= terrainZ + 0.5 && m.ageSec > 0.6) {
-        for (const gt of groundTargets) {
-          if (gt.state.destroyed) continue
-          if (gt.entityId === m.shooterEntityId) continue
-          const dx = m.positionNED[0] - gt.state.positionNED[0]
-          const dy = m.positionNED[1] - gt.state.positionNED[1]
-          const dHoriz = Math.hypot(dx, dy)
-          if (dHoriz < m.spec.lethalRadiusM) {
-            const falloff = 1 - dHoriz / m.spec.lethalRadiusM
-            gt.applyDamage(m.spec.lethalRadiusM * 4 * falloff)
-          }
+        const splash = blastTargets(m.positionNED, m.spec.lethalRadiusM, groundHittables, { horizontal: true })
+        for (const { target: h, distanceM: dHoriz } of splash) {
+          if (h.entityId === m.shooterEntityId) continue
+          const gt = groundById.get(h.entityId)
+          if (!gt) continue
+          const falloff = 1 - dHoriz / m.spec.lethalRadiusM
+          const damage = m.spec.lethalRadiusM * 4 * falloff
+          gt.applyDamage(damage)
+          this.emitGroundHit(m, gt.entityId, damage)
         }
+        this.emitImpact(m)
         this.explode(i, m)
         continue
       }
@@ -656,7 +668,11 @@ export class MissileSystem {
       const terrainElev = getTerrainHeightAtNED(m.positionNED)
       const outOfEnergy = m.spec.category !== 'AGM_MISSILE' && !m.burnActive &&
         v3len(m.velocityNED) < MIN_CONTROL_SPEED_MS
-      if (outOfEnergy || m.ageSec > m.spec.batteryLifeSec || -m.positionNED[2] < terrainElev + 1) {
+      const onTerrain = -m.positionNED[2] < terrainElev + 1
+      if (outOfEnergy || m.ageSec > m.spec.batteryLifeSec || onTerrain) {
+        // Into the ground without the splash above (inside the arming delay,
+        // or just over the splash band): still a terrain impact.
+        if (onTerrain) this.emitImpact(m)
         this.explode(i, m)
         continue
       }
@@ -690,6 +706,31 @@ export class MissileSystem {
         }
       }
     }
+  }
+
+  /** A ground unit damaged by this missile: one HIT, no zone, at the missile. */
+  private emitGroundHit(m: MissileState, targetId: string, damage: number): void {
+    this.eventSink?.({
+      kind: 'HIT',
+      shooterId: m.shooterEntityId,
+      targetId,
+      targetKind: 'GROUND',
+      weaponId: m.spec.id,
+      weaponClass: this.eventWeaponClass,
+      damage,
+      impactNED: [m.positionNED[0], m.positionNED[1], m.positionNED[2]],
+    })
+  }
+
+  /** The missile went into the terrain here. */
+  private emitImpact(m: MissileState): void {
+    this.eventSink?.({
+      kind: 'IMPACT',
+      shooterId: m.shooterEntityId,
+      weaponId: m.spec.id,
+      weaponClass: this.eventWeaponClass,
+      impactNED: [m.positionNED[0], m.positionNED[1], m.positionNED[2]],
+    })
   }
 
   private explode(i: number, m: MissileState, aircraftHit = false): void {
