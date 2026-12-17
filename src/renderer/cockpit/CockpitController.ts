@@ -7,10 +7,12 @@ import type { PlayerAircraft } from '../entities/PlayerAircraft'
 import type { EntityManager } from '../entities/EntityManager'
 import type { AircraftSpec } from '../types/aircraft'
 import type { DataLinkContact } from '../types/radar'
+import type { LoadedStore } from '../types/weapons'
 import { createPlaceholderCockpit } from './PlaceholderCockpits'
 import { GlassHUD } from './GlassHUD'
 import type { HudTrackSlots } from '../ui/hudSlots'
-import { MFDRenderer } from './MFDRenderer'
+import { MFDRenderer, DEFAULT_MFD_PAGES, PAGE_LABEL, nextPage, type MFDPage, type MFDEquipment } from './MFDRenderer'
+import { maverickRounds } from './MFDPages/MaverickPage'
 import type { PodImage } from '../scene/PodCamera'
 import { nedToThree, nedQuatToThree } from '../utils/MathUtils'
 import { COCKPIT_VIEW_LAYER } from '../camera/CameraLayers'
@@ -23,6 +25,7 @@ import { MiG29ACockpit } from '../aircraftmodels/mig29a/MiG29ACockpit'
 import { Su27Cockpit } from '../aircraftmodels/su27/Su27Cockpit'
 import { Su35SCockpit } from '../aircraftmodels/su35s/Su35SCockpit'
 import { Su57Cockpit } from '../aircraftmodels/su57/Su57Cockpit'
+import { A10CCockpit } from '../aircraftmodels/a10c/A10CCockpit'
 import { prepareCockpitForSim, type AnimatedCockpit } from '../aircraftmodels/core/CockpitSimAdapter'
 
 /** Roster id → detailed animated cockpit factory. Ids not listed fall back to the placeholder. */
@@ -37,9 +40,48 @@ const DETAILED_COCKPIT_FACTORIES: Record<string, () => AnimatedCockpit> = {
   su27: () => prepareCockpitForSim('su27', new Su27Cockpit()),
   su35: () => prepareCockpitForSim('su35', new Su35SCockpit()),
   su57: () => prepareCockpitForSim('su57', new Su57Cockpit()),
-  // Interim: the F-16 interior stands in until the A-10C cockpit lands (plan
-  // 06-03). Same two-MFD layout, so the display bindings and sim wiring are real.
-  a10c: () => prepareCockpitForSim('a10c', new F16CCockpit()),
+  a10c: () => prepareCockpitForSim('a10c', new A10CCockpit()),
+}
+
+/**
+ * How an aircraft's two MFDs share pages. Aircraft not listed here keep the
+ * original behaviour: the whole fleet page list, RADAR left and EW right, each
+ * face cycling on its own (so both can show the same page).
+ */
+interface MFDPolicy {
+  pages: readonly MFDPage[]
+  left: MFDPage
+  right: MFDPage
+  /** Cycling passes over the page open on the other face, and a face cannot be set to it. */
+  exclusive: boolean
+  /** Page tabs along the top edge, lined up with the top bezel keys. */
+  tabs: boolean
+  /** Availability of the equipment behind the FLIR and Maverick pages. Absent: every page is available. */
+  equipment?: (spec: AircraftSpec, stores: readonly LoadedStore[]) => MFDEquipment
+}
+
+const DEFAULT_MFD_POLICY: MFDPolicy = { pages: DEFAULT_MFD_PAGES, left: 'RADAR', right: 'EW', exclusive: false, tabs: false }
+
+const MFD_POLICIES: Record<string, MFDPolicy> = {
+  // No onboard radar, so no RADAR page. Stores and status on the left, RWR on the
+  // right, in every scenario. The two faces never show the same page.
+  a10c: {
+    pages: ['STORES', 'EW', 'FLIR', 'MAVERICK', 'DATALINK'],
+    left: 'STORES',
+    right: 'EW',
+    exclusive: true,
+    tabs: true,
+    equipment: (spec, stores) => ({ pod: spec.sensors?.targetingPod === true, maverick: maverickRounds(stores) > 0 }),
+  },
+}
+
+export type MFDSide = 'left' | 'right'
+
+/** What a bezel click did: which face and key, and whether the page changed. */
+export interface BezelPress {
+  mfd: MFDSide
+  key: string
+  changed: boolean
 }
 
 /** Ids with a detailed animated cockpit; exists for rosterCompleteness.test.ts. */
@@ -62,6 +104,10 @@ export class CockpitController {
   /** Null when the cockpit layout exposes no bindable MFD face (guarded everywhere). */
   private mfdLeft: MFDRenderer | null = null
   private mfdRight: MFDRenderer | null = null
+  private readonly mfdPolicy: MFDPolicy
+  private readonly spec: AircraftSpec
+  /** Click pads over the bezel keys; empty for layouts without them. */
+  private bezelPads: THREE.Object3D[] = []
   private scene: THREE.Scene
   private _pilotEyeBody: [number, number, number]
   private _eyeOffset = new THREE.Vector3()
@@ -77,6 +123,8 @@ export class CockpitController {
 
   constructor(scene: THREE.Scene, spec: AircraftSpec) {
     this.scene = scene
+    this.spec = spec
+    this.mfdPolicy = MFD_POLICIES[spec.id] ?? DEFAULT_MFD_POLICY
     this._pilotEyeBody = spec.pilotEyePointM
     const factory = DETAILED_COCKPIT_FACTORIES[spec.id]
     if (factory) {
@@ -96,8 +144,11 @@ export class CockpitController {
     // MFD faces vary by cockpit layout — only bind a renderer when the mesh exists.
     const lMfd = this.cockpitGroup.getObjectByName('mfd_left') as THREE.Mesh | undefined
     const rMfd = this.cockpitGroup.getObjectByName('mfd_right') as THREE.Mesh | undefined
-    if (lMfd) this.mfdLeft = new MFDRenderer('RADAR', lMfd)
-    if (rMfd) this.mfdRight = new MFDRenderer('EW', rMfd)
+    const policy = this.mfdPolicy
+    const faceOptions = { pages: policy.pages, tabs: policy.tabs }
+    if (lMfd) this.mfdLeft = new MFDRenderer(policy.left, lMfd, faceOptions)
+    if (rMfd) this.mfdRight = new MFDRenderer(policy.right, rMfd, faceOptions)
+    this.cockpitGroup.traverse(obj => { if (obj.userData.osb) this.bezelPads.push(obj) })
 
     // Pin the whole interior to the cockpit-view layer so it always renders in
     // first person, and keep it out of frustum culling near the eye.
@@ -152,8 +203,81 @@ export class CockpitController {
     this.mfdRight?.setFlirImage(image)
   }
 
-  cycleLeftMFD(): void { this.mfdLeft?.cycleForward() }
-  cycleRightMFD(): void { this.mfdRight?.cycleForward() }
+  /** F1 / the left face's NEXT key. */
+  cycleLeftMFD(): void { this.cycleMFD('left', 1) }
+  /** F2 / the right face's NEXT key. */
+  cycleRightMFD(): void { this.cycleMFD('right', 1) }
+
+  /** The page on each face, or null where the layout has no such face. */
+  getMFDPages(): { left: MFDPage | null; right: MFDPage | null } {
+    return { left: this.mfdLeft?.page ?? null, right: this.mfdRight?.page ?? null }
+  }
+
+  /** The one-line notice on a face right now (a skipped page, for one), or null. */
+  getMFDNotice(side: MFDSide): string | null { return this.face(side)?.notice ?? null }
+
+  private face(side: MFDSide): MFDRenderer | null { return side === 'left' ? this.mfdLeft : this.mfdRight }
+
+  /** Page open on the face that is not `side`, only where the policy keeps the two apart. */
+  private oppositePage(side: MFDSide): MFDPage | null {
+    return this.mfdPolicy.exclusive ? this.face(side === 'left' ? 'right' : 'left')?.page ?? null : null
+  }
+
+  /**
+   * Step one face to the next (or previous) page. Where the faces are
+   * exclusive the page open on the other face is passed over, with a notice on
+   * the cycling face when that happened; the cycle wraps at either end.
+   */
+  private cycleMFD(side: MFDSide, step: 1 | -1): void {
+    const face = this.face(side)
+    if (!face) return
+    const opposite = this.oppositePage(side)
+    if (opposite && nextPage(face.pageList, face.page, step, null) === opposite) {
+      face.flash(`${PAGE_LABEL[opposite]} OPEN ON ${side === 'left' ? 'R' : 'L'} MFD`)
+    }
+    if (step === 1) face.cycleForward(opposite)
+    else face.cycleBackward(opposite)
+  }
+
+  /** Go straight to a page. Refused (with a notice) when the other face has it open. */
+  private selectMFDPage(side: MFDSide, page: MFDPage): boolean {
+    const face = this.face(side)
+    if (!face || !face.pageList.includes(page)) return false
+    if (page === this.oppositePage(side)) {
+      face.flash(`${PAGE_LABEL[page]} OPEN ON ${side === 'left' ? 'R' : 'L'} MFD`)
+      return false
+    }
+    return face.setPage(page)
+  }
+
+  /**
+   * A click on the cockpit: if the ray passes through a bezel key, press it.
+   * Top keys select that tab's page, the bottom-left key steps back and the
+   * bottom-right key steps forward (the same path as F1 / F2). Returns what was
+   * pressed, or null when the ray hit no key or the cockpit is not showing.
+   */
+  pickBezel(raycaster: THREE.Raycaster): BezelPress | null {
+    if (!this.cockpitGroup.visible || this.bezelPads.length === 0) return null
+    this.cockpitGroup.updateMatrixWorld(true)
+    const hit = raycaster.intersectObjects(this.bezelPads, false)[0]
+    if (!hit) return null
+    const { mfd, osb } = hit.object.userData as { mfd: MFDSide; osb: string }
+    return { mfd, key: osb, changed: this.pressBezelKey(mfd, osb) }
+  }
+
+  /** Press key `osb` (T1..T5, B1..B5, L1..L5, R1..R5) on a face. */
+  pressBezelKey(side: MFDSide, osb: string): boolean {
+    const face = this.face(side)
+    if (!face) return false
+    const before = face.page
+    const n = Number(osb.slice(1))
+    if (osb[0] === 'T') {
+      const page = face.pageList[n - 1]
+      if (page) this.selectMFDPage(side, page)
+    } else if (osb === 'B1') this.cycleMFD(side, -1)
+    else if (osb === 'B5') this.cycleMFD(side, 1)
+    return face.page !== before
+  }
 
   setVisible(v: boolean): void {
     this.visible = v
@@ -206,13 +330,17 @@ export class CockpitController {
     const selectedWeapon = player.getSelectedWeaponName()
 
     const cmdsStatus = { program: player.cmdsProgrammer.program.name, mode: player.cmdsProgrammer.mode }
+    // Equipment is read every frame so a Maverick fired off the rail empties its page at once.
+    const equipment = this.mfdPolicy.equipment?.(this.spec, state.loadedStores) ?? null
+    this.mfdLeft?.setOpposite(this.oppositePage('left'))
+    this.mfdRight?.setOpposite(this.oppositePage('right'))
     this.mfdLeft?.update(
       state, player.radar.state, player.rwr.state,
       state.loadedStores, gunRounds, selectedWeapon,
       player.cmds.flareCount, player.cmds.chaffCount,
       dataLink, player.targetingPod.state, entityManager.getGroundTargets(),
       entityManager.getHostiles(),
-      cmdsStatus,
+      cmdsStatus, equipment,
     )
     this.mfdRight?.update(
       state, player.radar.state, player.rwr.state,
@@ -220,7 +348,7 @@ export class CockpitController {
       player.cmds.flareCount, player.cmds.chaffCount,
       dataLink, player.targetingPod.state, entityManager.getGroundTargets(),
       entityManager.getHostiles(),
-      cmdsStatus,
+      cmdsStatus, equipment,
     )
   }
 

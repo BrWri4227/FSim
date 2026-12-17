@@ -155,6 +155,7 @@ export class FlightSession {
   private flareEffect: FlareEffect
   private chaffEffect: ChaffEffect
   private cockpit: CockpitController
+  private readonly bezelRay = new THREE.Raycaster()
   private podCamera = new PodCamera()
 
   private rafId = 0
@@ -241,6 +242,17 @@ export class FlightSession {
   private feedback = new FlightFeedback()
   private previousThrottle: number | null = null
   private wheelPixels = 0
+  /** Left click on a bezel key of the cockpit MFDs (right button is the freelook drag). */
+  private onCockpitClick = (event: MouseEvent): void => {
+    if (event.button !== 0 || this.paused || this.pauseMenu || this.player.state.ejected) return
+    const rect = (event.currentTarget as HTMLElement).getBoundingClientRect()
+    this.bezelRay.setFromCamera(new THREE.Vector2(
+      ((event.clientX - rect.left) / rect.width) * 2 - 1,
+      -((event.clientY - rect.top) / rect.height) * 2 + 1,
+    ), this.sceneManager.camera)
+    this.cockpit.pickBezel(this.bezelRay)
+  }
+
   private onThrottleWheel = (event: WheelEvent): void => {
     if (!preferences.wheelThrottle || this.pauseMenu || this.paused || this.player.state.ejected ||
         !this.desk.root.hidden || event.ctrlKey || !event.deltaY) return
@@ -369,6 +381,7 @@ export class FlightSession {
     })
     this.cameraManager.profile = this.desk.camera
     threeCanvas.addEventListener('wheel', this.onThrottleWheel, { passive: false })
+    threeCanvas.addEventListener('mousedown', this.onCockpitClick)
     this.inputManager = new InputManager({ invertPitch: options.invertPitch })
     this.audioManager = new AudioManager()
     this.audioManager.setMasterVolume(options.masterVolume)
@@ -2150,6 +2163,7 @@ export class FlightSession {
     setExplosionAudioHook(null)
     setNearMissListener(null)
     document.getElementById('three-canvas')?.removeEventListener('wheel', this.onThrottleWheel)
+    document.getElementById('three-canvas')?.removeEventListener('mousedown', this.onCockpitClick)
     this.inputManager.dispose()
     this.combatFeedback.dispose()
     this.player.setCombatEventBus(null, LOCAL_PLAYER_SOURCE_ID)
