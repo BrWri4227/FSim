@@ -36,7 +36,7 @@ Progress: [██░░░░░░░░] 23%
 
 **Track positions (after Phase 1 lands):**
 - Track 1 / Session A (Dogfighting): next is Phase 2, waiting on Phase 1
-- Track 2 / Session B (A-10 + CAS + JTAC): next is Phase 6 (or 7 or 8, all floaters), waiting on Phase 1
+- Track 2 / Session B (A-10 + CAS + JTAC): Phase 6 executed 2026-12-17 (5/5 plans, verification human_needed — 7 manual checks in 06-UAT.md, run /gsd-verify-work 06). Phase 7 or 8 next after UAT.
 
 ## Performance Metrics
 
