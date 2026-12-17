@@ -3,16 +3,16 @@ gsd_state_version: "1.0"
 current_phase: 01
 current_phase_name: Foundations & Track Seams
 status: executing
-stopped_at: Completed 01-04-PLAN.md
-last_updated: "2026-12-17T15:41:01.492Z"
+stopped_at: Completed 01-05-PLAN.md
+last_updated: "2026-12-17T15:50:45.940Z"
 last_activity: 2026-12-17
 last_activity_desc: Phase 01 execution started
-state_head: 14ba91e4c4b5f8e9f99a45784b66003024be6529
+state_head: 181a91a68620f604b3364afcdce80feee23200c1
 progress:
   total_phases: 13
   completed_phases: 0
   total_plans: 10
-  completed_plans: 4
+  completed_plans: 5
   percent: 0
 ---
 
@@ -28,7 +28,7 @@ See: .planning/PROJECT.md (updated 2026-12-16)
 ## Current Position
 
 Phase: 01 (Foundations & Track Seams) — EXECUTING
-Plan: 5 of 10
+Plan: 6 of 10
 Status: Ready to execute
 Last activity: 2026-12-17 — Phase 01 execution started
 
@@ -64,6 +64,7 @@ Progress: [░░░░░░░░░░] 0%
 | Phase 01 P02 | 5min | 3 tasks | 11 files |
 | Phase 01 P03 | 5 min | 2 tasks | 4 files |
 | Phase 01 P04 | 6min | 2 tasks | 12 files |
+| Phase 01 P05 | 12min | 3 tasks | 9 files |
 
 ## Accumulated Context
 
@@ -87,6 +88,9 @@ Recent decisions affecting current work:
 - [Phase 01]: 01-04: combat/ lives in src/renderer/combat and imports nothing from three; HitResolver carries its own copy of the segment math instead of importing utils/MathUtils
 - [Phase 01]: 01-04: HIT shooterId comes from the owner that wires the gun's event sink (PlayerAircraft passes LOCAL_PLAYER_SOURCE_ID), never from the round's hard-coded shooterEntityId (HIT-07 owns that)
 - [Phase 01]: 01-04: combatFeedback and the gun credit subscriber attach after HUD/Replay construction; gun HIT dispatch runs feedback then credit/replication (independent same-tick side effects, no visible change)
+- [Phase 01]: 01-05: proximityFuse inlines the old Warhead fuze math in the same op order, so parity is bit-exact
+- [Phase 01]: 01-05: MissileSystem.setRng drives chaff, flare and wing-pick rolls; defaultRng calls Math.random per call so spies keep working
+- [Phase 01]: 01-05: combat/ value imports limited to './' and '../types/', enforced by combatBoundary.test.ts
 
 ### Pending Todos
 
@@ -110,6 +114,6 @@ Items acknowledged and deferred at milestone close, most recent first:
 
 ## Session Continuity
 
-Last session: 2026-12-17T15:41:01.362Z
-Stopped at: Completed 01-04-PLAN.md
+Last session: 2026-12-17T15:50:45.804Z
+Stopped at: Completed 01-05-PLAN.md
 Resume file: None
