@@ -2,6 +2,9 @@ import type {
   HitEvent, MatchConfig, NetAIEntity, NetPlayerProfile, NetPlayerState, NetRadarState,
 } from './MultiplayerTypes'
 import { DEFAULT_TEAM, MAX_NET_AI_ENTITIES, MAX_NET_RADAR_TRACKS, MAX_NET_STORES, MAX_NET_DAMAGE_PARTS, isTeam } from './MultiplayerTypes'
+// Wire ids only: the registry is pure literals, so the standalone server stays
+// independent of renderer assets.
+import { isAircraftId } from '../registry/ids'
 
 export const MAX_MESSAGE_BYTES = 64 * 1024
 export const MAX_INBOUND_DAMAGE_SEVERITY = 1.0
@@ -50,13 +53,6 @@ export function sanitizeCallsign(raw: unknown): string {
     .replace(/\s+/g, ' ')
     .trim()
     .slice(0, MAX_CALLSIGN_LENGTH)
-}
-
-/** Wire IDs only. Keep the standalone server independent of renderer assets. */
-const aircraftIds = new Set(['f22', 'f35a', 'f16c', 'f15c', 'fa18c', 'fa18e', 'mig29', 'su57', 'su27', 'su35'])
-
-function isAircraftId(value: unknown): boolean {
-  return typeof value === 'string' && aircraftIds.has(value)
 }
 
 export function isValidProfile(p: unknown): p is NetPlayerProfile {

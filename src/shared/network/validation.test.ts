@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest'
 import type { HitEvent, NetPlayerState } from './MultiplayerTypes'
+import { AIRCRAFT_IDS } from '../registry/ids'
 import {
   GUN_HIT_MAX_RANGE_M,
   HIT_RANGE_SLACK_M,
@@ -52,6 +53,15 @@ describe('network validation', () => {
     it('rejects a non-string or absurdly long callsign', () => {
       expect(isValidProfile({ aircraftId: 'f16c', callsign: 42 })).toBe(false)
       expect(isValidProfile({ aircraftId: 'f16c', callsign: 'x'.repeat(4000) })).toBe(false)
+    })
+
+    it.each(AIRCRAFT_IDS)('accepts a profile for registered aircraft %s', id => {
+      expect(isValidProfile({ aircraftId: id })).toBe(true)
+    })
+
+    it('rejects an aircraft id that is not in the registry', () => {
+      expect(isValidProfile({ aircraftId: 'a10c' })).toBe(false)
+      expect(isValidProfile({ aircraftId: 'F16C' })).toBe(false)
     })
   })
 
