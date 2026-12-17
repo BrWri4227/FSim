@@ -15,7 +15,7 @@ import { F16C } from '../data/aircraft/f16c'
 import { PlayerAircraft } from '../entities/PlayerAircraft'
 import { EntityManager } from '../entities/EntityManager'
 import { CockpitController, detailedCockpitIds } from './CockpitController'
-import { A10C_MFD_SIZE_M, BEZEL_KEYS } from '../aircraftmodels/a10c/A10CCockpit'
+import { A10CCockpit, A10C_MFD_SIZE_M, BEZEL_KEYS } from '../aircraftmodels/a10c/A10CCockpit'
 import { NO_MAVERICK_LOADED, NO_POD_FITTED, nextPage, unavailableMessage, type MFDPage } from './MFDRenderer'
 import type { AircraftSpec } from '../types/aircraft'
 import type { LoadedStore } from '../types/weapons'
@@ -455,4 +455,49 @@ describe('A-10C cockpit model', () => {
     }
   })
 
+  it('keeps the line of sight to the HUD clear of the coaming, posts and canopy bows', () => {
+    const { scene } = rig()
+    const group = scene.getObjectByName('cockpit_controller')!
+    const root = scene.getObjectByName('cockpit_root')!
+    const q = group.getWorldQuaternion(new THREE.Quaternion())
+    const eye = group.getWorldPosition(new THREE.Vector3())
+    const shoot = (downDeg: number): THREE.Intersection[] => {
+      const a = downDeg * Math.PI / 180
+      const dir = new THREE.Vector3(0, -Math.sin(a), -Math.cos(a)).applyQuaternion(q)
+      const hits = new THREE.Raycaster(eye, dir, 0, 3).intersectObject(root, true)
+      // The sim hides the canopy and HUD glass; transparent decals do not block the view either.
+      return hits.filter(h => {
+        let o: THREE.Object3D | null = h.object
+        while (o) { if (!o.visible) return false; o = o.parent }
+        const mat = (h.object as THREE.Mesh).material
+        return !(mat instanceof THREE.MeshStandardMaterial && mat.transparent)
+      })
+    }
+    expect(shoot(0).map(h => h.object.name)).toEqual([])
+    expect(shoot(3).map(h => h.object.name)).toEqual([])
+    // Sanity: the same ray pointed well down does strike the instrument panel.
+    expect(shoot(28).length).toBeGreaterThan(0)
+  })
+
+  it('builds the same structure where there is no 2D canvas (decals and legends are the only difference)', () => {
+    const inBrowser = new THREE.Scene()
+    inBrowser.add(new A10CCockpit())
+    vi.stubGlobal('document', { createElement: () => ({ width: 0, height: 0, getContext: () => null }) })
+    try {
+      const bare = new THREE.Scene()
+      bare.add(new A10CCockpit())
+      const names = (s: THREE.Scene): Set<string> => {
+        const out = new Set<string>()
+        s.traverse(o => { if (o.name) out.add(o.name) })
+        return out
+      }
+      const withCanvas = names(inBrowser), without = names(bare)
+      expect([...without].filter(n => !withCanvas.has(n))).toEqual([])
+      const onlyWithCanvas = [...withCanvas].filter(n => !without.has(n))
+      expect(onlyWithCanvas.every(n => /Wear$|legend$/.test(n)), onlyWithCanvas.join(', ')).toBe(true)
+      for (const face of ['LeftMFD', 'RightMFD']) expect(without.has(face)).toBe(true)
+    } finally {
+      vi.stubGlobal('document', { createElement: (tag: string) => (tag === 'canvas' ? makeCanvas() : {}) })
+    }
+  })
 })
