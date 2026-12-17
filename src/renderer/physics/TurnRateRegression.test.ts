@@ -4,11 +4,16 @@
  * Uses a standardized 55° bank + moderate pull at ~400 kts / 10 000 ft.
  * Bounds are relaxed (35% of chart min, 120% of chart max) because the sim
  * maneuver is a subset of full EM-chart corner conditions.
+ *
+ * The start condition (speed, altitude, bank), the reference band and the
+ * relaxation factors come from each aircraft's `sustainedTurn` descriptor in
+ * data/aircraft/envelopes.ts. The step size and stick inputs below are harness
+ * constants, not aircraft data.
  */
 import { describe, expect, it } from 'vitest'
 import { stepRK4, computeDerivedState } from './FlightModel'
 import { AIRCRAFT_ROSTER } from '../data/aircraft/catalog'
-import { sustainedTurnRateRefDegS } from '../data/aircraft/turnPerformance'
+import { getEnvelope } from '../data/aircraft/envelopes'
 import { makeStateVec, quatFromEulerZYX } from '../utils/MathUtils'
 import type { AircraftSpec } from '../types/aircraft'
 import type { ControlInputs } from '../types/aircraft'
@@ -24,11 +29,8 @@ const NO_DAMAGE: FlightPenalties = {
 }
 
 const DT = 1 / 60
-const BANK_DEG = 55
 const ROLL_INPUT = -0.10
 const PITCH_INPUT = 0.65
-const MIN_REF_FACTOR = 0.35
-const MAX_REF_FACTOR = 1.20
 
 function makeControls(): ControlInputs {
   return neutralControls({ pitch: PITCH_INPUT, roll: ROLL_INPUT, throttle: 1 })
@@ -36,8 +38,9 @@ function makeControls(): ControlInputs {
 
 function meanSustainedTurnRateDegS(spec: AircraftSpec): number {
   const massKg = spec.mass.emptyMassKg + spec.mass.fuelCapacityKg * 0.5
-  const q = quatFromEulerZYX(0, 0, BANK_DEG * Math.PI / 180)
-  let sv = makeStateVec([0, 0, -3048], [206, 0, 0], q, [0, 0, 0])
+  const turn = getEnvelope(spec.id).sustainedTurn
+  const q = quatFromEulerZYX(0, 0, turn.bankDeg * Math.PI / 180)
+  let sv = makeStateVec([0, 0, -turn.altM], [turn.tasMS, 0, 0], q, [0, 0, 0])
   const ctrl = makeControls()
 
   let prevHdg = computeDerivedState(sv, spec, massKg).headingDeg
@@ -61,12 +64,11 @@ function meanSustainedTurnRateDegS(spec: AircraftSpec): number {
 describe('per-aircraft turn rate regression', () => {
   for (const spec of AIRCRAFT_ROSTER) {
     it(`${spec.id} sustained turn rate stays within reference band`, () => {
-      const ref = sustainedTurnRateRefDegS(spec.id)
-      expect(ref).toBeDefined()
+      const turn = getEnvelope(spec.id).sustainedTurn
 
       const rate = meanSustainedTurnRateDegS(spec)
-      expect(rate).toBeGreaterThanOrEqual(ref!.min * MIN_REF_FACTOR)
-      expect(rate).toBeLessThanOrEqual(ref!.max * MAX_REF_FACTOR)
+      expect(rate).toBeGreaterThanOrEqual(turn.minDegS * turn.minRefFactor)
+      expect(rate).toBeLessThanOrEqual(turn.maxDegS * turn.maxRefFactor)
     })
   }
 

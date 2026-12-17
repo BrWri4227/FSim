@@ -6,6 +6,11 @@
  * FCS. Bands are deliberately loose — this guards the *shape* of each jet's
  * envelope (who supercruises, roughly how fast each one tops out, that the G
  * limiter holds the placard) against regressions in the shared aero/engine code.
+ *
+ * Every per-aircraft number and test condition (published Vmax, tolerance,
+ * dash band, supercruise flag and floors, G-check speed) comes from the
+ * aircraft's descriptor in data/aircraft/envelopes.ts. This file holds only the
+ * harness and the comparison operators.
  */
 import { describe, expect, it } from 'vitest'
 import { AIRCRAFT_ROSTER } from '../data/aircraft/catalog'
@@ -28,8 +33,6 @@ const NO_DAMAGE: FlightPenalties = {
   asymmetricDragCD: 0, fuelLeakMultiplier: 1,
 }
 
-/** Jets that genuinely supercruise (sustain > M1.15 without afterburner). */
-const SUPERCRUISERS = new Set(['f22', 'su57'])
 
 const halfFuelMass = (s: AircraftSpec) => s.mass.emptyMassKg + s.mass.fuelCapacityKg * 0.5
 
@@ -106,20 +109,20 @@ describe('performance envelope vs published figures', () => {
       },
     )
 
-    it(`${s.id}: sea-level dash is transonic, not Mach 1.5`, () => {
+    it(`${s.id}: sea-level dash stays between ${env.seaLevelDash.minMach} and ${env.seaLevelDash.maxMach} M`, () => {
       const v = vmax(s, 0, 1)
-      expect(v).toBeGreaterThan(0.95)
-      expect(v).toBeLessThan(1.3)
+      expect(v).toBeGreaterThan(env.seaLevelDash.minMach)
+      expect(v).toBeLessThan(env.seaLevelDash.maxMach)
     })
 
-    it(`${s.id}: supercruise only where the real jet has it`, () => {
+    it(`${s.id}: supercruise only where the real aircraft has it`, () => {
       const mil = vmax(s, 11000, s.engine.afterburnerThrottleMin)
-      if (SUPERCRUISERS.has(s.id)) expect(mil).toBeGreaterThan(1.15)
-      else expect(mil).toBeLessThan(1.3)
+      if (env.supercruise) expect(mil).toBeGreaterThan(env.supercruiseMinMach)
+      else expect(mil).toBeLessThan(env.subsonicMilCeilingMach)
     })
 
-    it(`${s.id}: G limiter settles on the placard at 550 kt without big overshoot`, () => {
-      const { peak, settled } = maxPull(s, 550)
+    it(`${s.id}: G limiter settles on the placard at ${env.gPlacardCheckKts} kt without big overshoot`, () => {
+      const { peak, settled } = maxPull(s, env.gPlacardCheckKts)
       expect(settled).toBeGreaterThan(s.maxGPositive - 0.4)
       expect(settled).toBeLessThan(s.maxGPositive + 0.3)
       expect(peak).toBeLessThan(s.maxGPositive + 1.5)
