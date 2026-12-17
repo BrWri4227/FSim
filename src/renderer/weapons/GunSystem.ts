@@ -202,12 +202,12 @@ export class GunSystem {
       // Hit check — swept segment (prevPos -> new position) vs a sphere around each enemy.
       for (let j = 0; j < enemies.length; j++) {
         const enemy = enemies[j]!
-        const contact = sweepRound(prevPos, round.positionNED, targets[j]!)
+        const contact = sweepRound(prevPos, round.positionNED, targets[j]!, dt)
         if (contact) {
           aircraftHit = true
           round.active = false
           // Where the round passed closest to the target, in the target's body frame.
-          const centre = enemy.state.positionNED
+          const centre = contact.targetNED
           const p = contact.impactNED
           this.impacts.spawn(nedToThree(p), 'cannon', 'skin')
           const offsetNED: [number, number, number] = [p[0] - centre[0], p[1] - centre[1], p[2] - centre[2]]
