@@ -38,6 +38,11 @@ const DETAILED_COCKPIT_FACTORIES: Record<string, () => AnimatedCockpit> = {
   su57: () => prepareCockpitForSim('su57', new Su57Cockpit()),
 }
 
+/** Ids with a detailed animated cockpit; exists for rosterCompleteness.test.ts. */
+export function detailedCockpitIds(): readonly string[] {
+  return Object.keys(DETAILED_COCKPIT_FACTORIES)
+}
+
 /**
  * Wires in-cockpit 3D visuals: interior shell, glass HUD combiner, and MFD pages.
  * Cockpit is scene-rooted and synced to the player each frame so it stays visible

@@ -160,6 +160,11 @@ function normalise(key: keyof AircraftBars, spec: AircraftSpec): number {
   return 0.08 + 0.92 * ((METRICS[key](spec) - min) / span)
 }
 
+/** Ids with an editorial character entry; exists for rosterCompleteness.test.ts. */
+export function characterTableIds(): readonly string[] {
+  return Object.keys(CHARACTER)
+}
+
 export function deriveAircraftIdentity(spec: AircraftSpec): AircraftIdentity {
   const character = CHARACTER[spec.id] ?? FALLBACK
   return {

@@ -18,3 +18,8 @@ const SUSTAINED_TURN_RATE_DEG_S: Record<string, { min: number; max: number }> = 
 export function sustainedTurnRateRefDegS(specId: string): { min: number; max: number } | undefined {
   return SUSTAINED_TURN_RATE_DEG_S[specId]
 }
+
+/** Ids with a turn-table entry; exists for rosterCompleteness.test.ts. */
+export function sustainedTurnTableIds(): readonly string[] {
+  return Object.keys(SUSTAINED_TURN_RATE_DEG_S)
+}

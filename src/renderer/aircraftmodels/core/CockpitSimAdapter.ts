@@ -38,6 +38,11 @@ const MFD_BIND: Record<string, [string, string]> = {
   su57: ['LeftLargeDisplay', 'RightLargeDisplay'],
 }
 
+/** Ids with an MFD display binding; exists for rosterCompleteness.test.ts. */
+export function mfdBindingIds(): readonly string[] {
+  return Object.keys(MFD_BIND)
+}
+
 export type AnimatedCockpit = THREE.Group & {
   setControls(pitch: number, roll: number, throttle: number, yaw: number): void
 }

@@ -308,6 +308,11 @@ const EXTERIORS: Record<string, () => ProceduralAirframe> = {
   su57: () => new Su57Exterior({ landingGearDown: true }),
 }
 
+/** Ids with a detailed exterior model; exists for rosterCompleteness.test.ts. */
+export function exteriorModelIds(): readonly string[] {
+  return Object.keys(EXTERIORS)
+}
+
 // ── Fallback generic jet ────────────────────────────────────────────────────
 
 function buildGeneric(_nation: 'USA' | 'RUS'): THREE.Group {
@@ -406,6 +411,11 @@ const GEAR_CLEARANCE: Record<string, { gearUp: number; gearDown: number }> = {
   f22:   { gearUp: 0.68, gearDown: 1.82 },
   f35a:  { gearUp: 0.66, gearDown: 1.68 },
   su57:  { gearUp: 0.92, gearDown: 2.19 },
+}
+
+/** Ids with a measured gear clearance; exists for rosterCompleteness.test.ts. */
+export function gearClearanceIds(): readonly string[] {
+  return Object.keys(GEAR_CLEARANCE)
 }
 
 export function getGroundClearance(aircraftId: string, gearDown: boolean): number {
