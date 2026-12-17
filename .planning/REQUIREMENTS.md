@@ -11,7 +11,7 @@ Research: `.planning/research/` (STACK, FEATURES, ARCHITECTURE, PITFALLS; no SUM
 
 - [x] **FND-01**: `npm run ci` (typecheck + eslint + vitest) and `npm run build` pass on a verified baseline before track work starts
 - [x] **FND-02**: Each open combat bug in CONCERNS.md (missile pass-through, gun tunnelling, no one-shot missile kill, explosion speed, frozen death, gamepad disables keyboard) has a reproduction test or is confirmed already fixed
-- [ ] **FND-03**: Aircraft ids come from one shared registry, and a roster-completeness test fails when any per-aircraft table (data, hardpoints, turn table, models, network validation) lacks an id
+- [x] **FND-03**: Aircraft ids come from one shared registry, and a roster-completeness test fails when any per-aircraft table (data, hardpoints, turn table, models, network validation) lacks an id
 - [ ] **FND-04**: Performance-envelope and turn-rate tests read per-aircraft-class envelope descriptors, so a subsonic straight-wing aircraft can be added without special-casing
 - [ ] **FND-05**: All weapons (guns, missiles, bombs, rockets) resolve hits through one render-free, server-runnable hit resolver against a common hittable-target interface (aircraft and ground units)
 - [ ] **FND-06**: Every hit, damage, kill, release and launch-refusal is published as one typed combat event (attacker, victim, weapon, impact point, damage) that HUD, audio, stats, replay, JTAC and network subscribe to
@@ -182,7 +182,7 @@ Which phases cover which requirements. Updated during roadmap creation.
 |-------------|-------|--------|
 | FND-01 | Phase 1 | Complete |
 | FND-02 | Phase 1 | Complete |
-| FND-03 | Phase 1 | Pending |
+| FND-03 | Phase 1 | Complete |
 | FND-04 | Phase 1 | Pending |
 | FND-05 | Phase 1 | Pending |
 | FND-06 | Phase 1 | Pending |
