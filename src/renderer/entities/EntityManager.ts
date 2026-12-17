@@ -23,6 +23,8 @@ import { GroundTarget } from './GroundTarget'
 import type { GroundTargetSpec } from '../types/groundTarget'
 import type { DamageZone, NetPlayerState, Team } from '../network/MultiplayerTypes'
 import { DEFAULT_TEAM, opposingTeam } from '../network/MultiplayerTypes'
+import { CombatEventBus } from '../combat/CombatEventBus'
+import type { CombatEvent, CombatEventDraft, WeaponClass } from '../combat/CombatEvents'
 
 /** Horizontal distance beyond which AI physics/behaviour updates are skipped. */
 const AI_SIM_CULL_RANGE_M = 80_000
@@ -116,7 +118,25 @@ export class EntityManager {
   /** Sim clock (s), advanced in update(); pauses with the sim. */
   private simTimeSec = 0
   /** Last shooter to damage each AI, for kill credit when it finally dies. */
-  private lastHitBy = new Map<string, { sourceId: string; atSec: number }>()
+  private lastHitBy = new Map<string, { sourceId: string; atSec: number; weaponClass?: WeaponClass }>()
+  /**
+   * The bus this manager publishes on and takes hit credit from. A private
+   * fallback until the session injects its own (setCombatEventBus).
+   */
+  private bus: CombatEventBus
+  /** Unsubscribes the HIT credit listener from the current bus. */
+  private offCombatHit: () => void
+  /**
+   * Every AI and wingman whose weapons this manager wired. Kept after the
+   * aircraft is gone, so its orphaned missiles still report as its hits.
+   */
+  private readonly aiShooterIds = new Set<string>()
+  /**
+   * The one sink every AI, wingman, SAM and debug weapon system is given. It
+   * reads the current bus at emit time, so swapping the bus re-wires them all,
+   * orphaned missile systems included.
+   */
+  private readonly emitCombatEvent = (e: CombatEventDraft): void => { this.bus.emit(e) }
   /** Missile systems whose launcher is gone, stepped until their rounds expire. */
   private orphanMissiles: OrphanMissiles[] = []
   /** Airframes of AI that went down, falling and tumbling until they reach the ground. */
@@ -138,6 +158,41 @@ export class EntityManager {
     for (const sys of [this.debugMissiles, this.samMissiles]) {
       sys.setOnDecoySuccess((type, defendedId) => this.onAIMissileDecoyed?.(type, defendedId))
     }
+    this.bus = new CombatEventBus(() => this.simTimeSec)
+    this.offCombatHit = this.bus.on('HIT', this.onCombatHit)
+    this.debugMissiles.setCombatEventSink(this.emitCombatEvent)
+    this.samMissiles.setCombatEventSink(this.emitCombatEvent, { weaponClass: 'SAM' })
+  }
+
+  /** The bus this manager publishes on: the session's once injected, else its own. */
+  get combatEvents(): CombatEventBus {
+    return this.bus
+  }
+
+  /**
+   * Publish on, and take hit credit from, the session's bus. Moves the HIT
+   * subscription over; every weapon sink already reads the current bus.
+   */
+  setCombatEventBus(bus: CombatEventBus): void {
+    if (bus === this.bus) return
+    this.offCombatHit()
+    this.bus = bus
+    this.offCombatHit = bus.on('HIT', this.onCombatHit)
+  }
+
+  /**
+   * Kill credit for every shooter, from the one hit stream. A hit by one of
+   * our AI on a remote player is also passed on, since remote players are
+   * invincible locally and only their own client can apply it.
+   */
+  private readonly onCombatHit = (e: Extract<CombatEvent, { kind: 'HIT' }>): void => {
+    // A wingman's hit on a bandit is the wingman's kill, not the player's.
+    this.recordHit(e.targetId, e.shooterId, e.weaponClass)
+    if (!this.aiShooterIds.has(e.shooterId)) return
+    if (e.weaponClass !== 'GUN' && e.weaponClass !== 'MISSILE') return
+    // Only remote players need telling; local damage already happened.
+    if (e.zone === undefined || !this.remotePlayers.has(e.targetId)) return
+    this.onAIHitRemotePlayer?.(e.shooterId, e.targetId, e.zone, e.damage, e.weaponClass)
   }
 
   spawnEnemy(spec: AircraftSpec, stores: LoadedStore[], behavior: AIBehavior, spawnPos: Vec3, spawnVel: Vec3): AIAircraft {
@@ -171,33 +226,38 @@ export class EntityManager {
     | null = null
 
   /**
-   * Note who just damaged an AI, so its eventual death is credited correctly.
-   * Weapon systems only report hits through their own callbacks, so every
-   * shooter — the player, a wingman, a remote peer — has to be routed here.
+   * Note who just damaged an entity, so its eventual death is credited
+   * correctly. Local weapons arrive through the HIT subscriber; hits reported
+   * over the network (applyHitToAI) are routed here directly.
    */
-  recordHit(targetId: string, sourceId: string): void {
-    this.lastHitBy.set(targetId, { sourceId, atSec: this.simTimeSec })
+  recordHit(targetId: string, sourceId: string, weaponClass?: WeaponClass): void {
+    this.lastHitBy.set(targetId, weaponClass === undefined
+      ? { sourceId, atSec: this.simTimeSec }
+      : { sourceId, atSec: this.simTimeSec, weaponClass })
+  }
+
+  /**
+   * Who gets the kill: the last shooter to hit `entityId`, if that hit is
+   * inside the credit window, else nobody (terrain, a stall, an old hit).
+   */
+  private killCredit(entityId: string): { killerId: string | null; weaponClass: WeaponClass | null } {
+    const hit = this.lastHitBy.get(entityId)
+    if (hit === undefined || this.simTimeSec - hit.atSec > KILL_CREDIT_WINDOW_SEC) {
+      return { killerId: null, weaponClass: null }
+    }
+    return { killerId: hit.sourceId, weaponClass: hit.weaponClass ?? null }
   }
 
   /** True if the local player's weapons should be credited with this AI's death. */
   private isPlayerKill(entityId: string): boolean {
-    const hit = this.lastHitBy.get(entityId)
-    return hit !== undefined &&
-      hit.sourceId === LOCAL_PLAYER_SOURCE_ID &&
-      this.simTimeSec - hit.atSec <= KILL_CREDIT_WINDOW_SEC
+    return this.killCredit(entityId).killerId === LOCAL_PLAYER_SOURCE_ID
   }
 
+  /** Put an AI's gun and missiles on the bus under its own id. */
   private wireAIHitReporting(ai: AIAircraft): void {
-    const report = (weapon: 'GUN' | 'MISSILE') =>
-      (target: Aircraft, zone: DamageZone, severity: number): void => {
-        // A wingman's hit on a bandit is the wingman's kill, not the player's.
-        this.recordHit(target.entityId, ai.entityId)
-        // Only remote players need telling; local damage already happened.
-        if (!this.remotePlayers.has(target.entityId)) return
-        this.onAIHitRemotePlayer?.(ai.entityId, target.entityId, zone, severity, weapon)
-      }
-    ai.gun.setOnTargetHit(report('GUN'))
-    ai.missiles.setOnTargetHit(report('MISSILE'))
+    this.aiShooterIds.add(ai.entityId)
+    ai.gun.setCombatEventSink(this.emitCombatEvent, ai.entityId)
+    ai.missiles.setCombatEventSink(this.emitCombatEvent)
     ai.missiles.setOnDecoySuccess((type, defendedId) => this.onAIMissileDecoyed?.(type, defendedId))
   }
 
@@ -295,6 +355,15 @@ export class EntityManager {
     const idx = this.enemies.findIndex(e => e.entityId === entityId)
     if (idx < 0) return
     const ai = this.enemies[idx]!
+    // Published before it is removed, carrying who gets the kill.
+    this.bus.emit({
+      kind: 'DESTROYED',
+      targetId: ai.entityId,
+      targetKind: 'AIR',
+      targetDisplayName: ai.spec.displayName,
+      friendlyToLocal: false,
+      ...this.killCredit(ai.entityId),
+    })
     this.retireAI(ai)
     this.enemies.splice(idx, 1)
     this.invalidateContactCaches()
@@ -367,10 +436,19 @@ export class EntityManager {
     const idx = this.groundTargets.findIndex(g => g.entityId === entityId)
     if (idx < 0) return
     const gt = this.groundTargets[idx]!
+    this.bus.emit({
+      kind: 'DESTROYED',
+      targetId: gt.entityId,
+      targetKind: 'GROUND',
+      targetDisplayName: gt.spec.displayName,
+      friendlyToLocal: false,
+      ...this.killCredit(gt.entityId),
+    })
     gt.dispose()
     this.groundTargets.splice(idx, 1)
     this.groundKillCount++
     this.onEnemyDestroyed?.(gt.spec.displayName)
+    this.lastHitBy.delete(gt.entityId)
   }
 
   /** Launch an inbound R-73 at the player from the nearest spawned enemy (or 2 km behind). */
@@ -481,6 +559,14 @@ export class EntityManager {
     const hit = this.lastHitBy.get(wm.entityId)
     const recent = hit !== undefined && this.simTimeSec - hit.atSec <= KILL_CREDIT_WINDOW_SEC
     const killer = recent ? this.enemies.find(e => e.entityId === hit.sourceId) : undefined
+    this.bus.emit({
+      kind: 'DESTROYED',
+      targetId: wm.entityId,
+      targetKind: 'AIR',
+      targetDisplayName: wm.spec.displayName,
+      friendlyToLocal: true,
+      ...this.killCredit(wm.entityId),
+    })
     this.lastHitBy.delete(wm.entityId)
     this.onWingmanLost?.({
       entityId: wm.entityId,
@@ -980,6 +1066,7 @@ export class EntityManager {
     for (const o of this.orphanMissiles) o.system.dispose()
     this.orphanMissiles.length = 0
     this.lastHitBy.clear()
+    this.offCombatHit()
     this.debugMissiles.dispose()
     this.wreckage.dispose()
     this.samMissiles.dispose()

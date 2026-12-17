@@ -57,25 +57,33 @@ function bandit(): PlayerAircraft {
   return a
 }
 
+const LOCAL_NAME = 'Viper'
+
 function feedbackHarness() {
   const bus = new CombatEventBus(() => CLOCK_T)
+  let live = false
   const deps = {
-    hud: { notifyHitDealt: vi.fn() },
+    hud: { notifyHitDealt: vi.fn(), notifyKillScored: vi.fn(), notifyKill: vi.fn() },
     audio: { play: vi.fn() },
-    stats: { onWeaponHit: vi.fn() },
+    stats: { onWeaponHit: vi.fn(), onMissileLaunch: vi.fn() },
     replay: { mark: vi.fn() },
     localShooterId: 'player',
+    localDisplayName: () => LOCAL_NAME,
+    isMultiplayerLive: () => live,
   }
   const feedback = createCombatFeedback(bus, deps)
   const events: CombatEvent[] = []
   bus.onAny(e => { events.push(e) })
-  return { bus, deps, feedback, events }
+  return { bus, deps, feedback, events, setLive: (on: boolean) => { live = on } }
 }
 
 function expectNoFeedback(deps: ReturnType<typeof feedbackHarness>['deps']): void {
   expect(deps.hud.notifyHitDealt).not.toHaveBeenCalled()
+  expect(deps.hud.notifyKillScored).not.toHaveBeenCalled()
+  expect(deps.hud.notifyKill).not.toHaveBeenCalled()
   expect(deps.audio.play).not.toHaveBeenCalled()
   expect(deps.stats.onWeaponHit).not.toHaveBeenCalled()
+  expect(deps.stats.onMissileLaunch).not.toHaveBeenCalled()
   expect(deps.replay.mark).not.toHaveBeenCalled()
 }
 
@@ -245,10 +253,12 @@ describe('combat feedback tracer: player missile hit to HUD, audio, stats and re
     expect(deps.stats.onWeaponHit).toHaveBeenCalledWith('MISSILE')
     expect(deps.hud.notifyHitDealt).toHaveBeenCalledTimes(1)
     expect(deps.hud.notifyHitDealt).toHaveBeenCalledWith('MISSILE')
-    expect(deps.audio.play).toHaveBeenCalledTimes(1)
-    expect(deps.audio.play).toHaveBeenCalledWith('HIT_DEALT_MISSILE')
+    // The launch sound comes from the RELEASE, the hit sound from the HIT.
+    expect(deps.audio.play.mock.calls).toEqual([['MISSILE_LAUNCH_ARH'], ['HIT_DEALT_MISSILE']])
+    expect(deps.stats.onMissileLaunch).toHaveBeenCalledTimes(1)
     expect(deps.replay.mark).toHaveBeenCalledTimes(1)
     expect(deps.replay.mark).toHaveBeenCalledWith(CLOCK_T, 'hit-dealt', 'Missile hit')
+    expect(events.map(e => e.kind)).toEqual(['RELEASE', 'HIT'])
   })
 
   it('one detonation is one HIT event, even when the secondary fragments apply', () => {
@@ -264,6 +274,136 @@ describe('combat feedback tracer: player missile hit to HUD, audio, stats and re
     expect(applied).toHaveBeenCalledTimes(4)
     expect(legacy).toEqual(['bandit'])
     expect(events).toHaveLength(0)
+    expectNoFeedback(deps)
+  })
+})
+
+// ── Launches ────────────────────────────────────────────────────────────────
+
+describe('combat feedback: missile launch sound and launch count', () => {
+  function release(bus: CombatEventBus, weaponId: string, shooterId = 'player', weaponClass: 'MISSILE' | 'SAM' | 'BOMB' = 'MISSILE') {
+    bus.emit({
+      kind: 'RELEASE',
+      shooterId,
+      weaponId,
+      weaponClass,
+      shooterState: { positionNED: [0, 0, ALT_M], velocityNED: [250, 0, 0] },
+    })
+  }
+
+  it('an IR missile launch plays the IR launch sound and counts one launch', () => {
+    const { bus, deps } = feedbackHarness()
+    release(bus, 'aim9x')
+    expect(deps.audio.play.mock.calls).toEqual([['MISSILE_LAUNCH_IR']])
+    expect(deps.stats.onMissileLaunch).toHaveBeenCalledTimes(1)
+    expect(deps.audio.play).toHaveBeenCalledBefore(deps.stats.onMissileLaunch)
+  })
+
+  it('a radar missile launch plays the ARH launch sound and counts one launch', () => {
+    const { bus, deps } = feedbackHarness()
+    release(bus, 'aim120b')
+    expect(deps.audio.play.mock.calls).toEqual([['MISSILE_LAUNCH_ARH']])
+    expect(deps.stats.onMissileLaunch).toHaveBeenCalledTimes(1)
+  })
+
+  it('an air-to-ground missile leaves the rail silently and is not counted', () => {
+    const { bus, deps } = feedbackHarness()
+    release(bus, 'agm65')
+    expectNoFeedback(deps)
+  })
+
+  it('bomb drops, AI launches and SAM launches give the local pilot nothing', () => {
+    const { bus, deps } = feedbackHarness()
+    release(bus, 'mk82', 'player', 'BOMB')
+    release(bus, 'r73', 'aircraft_7')
+    release(bus, 'r77', 'sam_site_1', 'SAM')
+    expectNoFeedback(deps)
+  })
+
+  it('a real player launch through PlayerAircraft reaches the launch feedback', () => {
+    const { bus, deps } = feedbackHarness()
+    const jet = new PlayerAircraft(F16C, [], new THREE.Scene(), true, false)
+    jet.setCombatEventBus(bus, 'player')
+    jet.missiles.launch('aim9x', jet.state, 'bandit', 'player')
+    expect(deps.audio.play.mock.calls).toEqual([['MISSILE_LAUNCH_IR']])
+    expect(deps.stats.onMissileLaunch).toHaveBeenCalledTimes(1)
+  })
+})
+
+// ── Kills ───────────────────────────────────────────────────────────────────
+
+describe('combat feedback: kill announcements', () => {
+  function destroyed(
+    bus: CombatEventBus,
+    over: Partial<{ targetKind: 'AIR' | 'GROUND'; friendlyToLocal: boolean; killerId: string | null; name: string }> = {},
+  ) {
+    bus.emit({
+      kind: 'DESTROYED',
+      targetId: 'target_1',
+      targetKind: over.targetKind ?? 'AIR',
+      targetDisplayName: over.name ?? 'MiG-29',
+      friendlyToLocal: over.friendlyToLocal ?? false,
+      killerId: over.killerId === undefined ? 'player' : over.killerId,
+      weaponClass: 'MISSILE',
+    })
+  }
+
+  function expectAnnounced(deps: ReturnType<typeof feedbackHarness>['deps'], name: string): void {
+    expect(deps.hud.notifyKillScored).toHaveBeenCalledTimes(1)
+    expect(deps.hud.notifyKill).toHaveBeenCalledTimes(1)
+    expect(deps.hud.notifyKill).toHaveBeenCalledWith(LOCAL_NAME, name, true, false)
+    expect(deps.audio.play.mock.calls).toEqual([['KILL_CONFIRMED']])
+    expect(deps.replay.mark).toHaveBeenCalledTimes(1)
+    expect(deps.replay.mark).toHaveBeenCalledWith(CLOCK_T, 'kill', `Kill: ${name}`)
+    // Same order the old onEnemyDestroyed handler used.
+    expect(deps.hud.notifyKillScored).toHaveBeenCalledBefore(deps.hud.notifyKill)
+    expect(deps.hud.notifyKill).toHaveBeenCalledBefore(deps.audio.play)
+    expect(deps.audio.play).toHaveBeenCalledBefore(deps.replay.mark)
+  }
+
+  it('a bandit credited to the local pilot is announced', () => {
+    const { bus, deps } = feedbackHarness()
+    destroyed(bus, { name: 'MiG-29' })
+    expectAnnounced(deps, 'MiG-29')
+  })
+
+  it('every ground kill is announced, whoever is credited (kept until HIT-07)', () => {
+    const { bus, deps } = feedbackHarness()
+    destroyed(bus, { targetKind: 'GROUND', killerId: null, name: 'T-90 MBT' })
+    expectAnnounced(deps, 'T-90 MBT')
+  })
+
+  it('a lost wingman is not announced as a kill', () => {
+    const { bus, deps } = feedbackHarness()
+    destroyed(bus, { friendlyToLocal: true, killerId: 'aircraft_7' })
+    expectNoFeedback(deps)
+  })
+
+  it("the local pilot's own death is not announced as a kill", () => {
+    const { bus, deps } = feedbackHarness()
+    destroyed(bus, { friendlyToLocal: true, killerId: null, name: LOCAL_NAME })
+    expectNoFeedback(deps)
+  })
+
+  it('a bandit credited to someone else, or to nobody, is not announced', () => {
+    const { bus, deps } = feedbackHarness()
+    destroyed(bus, { killerId: 'aircraft_9' })
+    destroyed(bus, { killerId: null })
+    expectNoFeedback(deps)
+  })
+
+  it('nothing is announced in a live multiplayer session (the server echoes it)', () => {
+    const { bus, deps, setLive } = feedbackHarness()
+    setLive(true)
+    destroyed(bus)
+    destroyed(bus, { targetKind: 'GROUND', killerId: null })
+    expectNoFeedback(deps)
+  })
+
+  it('after dispose, nothing is announced', () => {
+    const { bus, deps, feedback } = feedbackHarness()
+    feedback.dispose()
+    destroyed(bus)
     expectNoFeedback(deps)
   })
 })

@@ -419,10 +419,12 @@ export class FlightSession {
       this.sceneManager.scene,
       this.sceneManager.camera,
     )
-    this.player.setOnMissileLaunch(category => {
-      this.audioManager.play(category === 'IR_MISSILE' ? 'MISSILE_LAUNCH_IR' : 'MISSILE_LAUNCH_ARH')
-      this.sortieStats.onMissileLaunch()
-    })
+    // Every weapon in the session (the player's, the AI's, the SAM sites')
+    // reports releases, hits, impacts and kills on this bus. The presentation
+    // consumers (combatFeedback and the local credit subscriber) are attached
+    // once the HUD and replay exist, further down.
+    this.combatEvents = new CombatEventBus(() => this.simTimeSec)
+    this.player.setCombatEventBus(this.combatEvents, LOCAL_PLAYER_SOURCE_ID)
     this.player.setOnMissileRadarStateChange((_missileId, mode) => {
       if (mode === 'ACTIVE') this.audioManager.play('PITBULL')
     })
@@ -430,17 +432,9 @@ export class FlightSession {
       this.audioManager.play(event)
     })
     this.entityManager = new EntityManager(this.sceneManager.scene, this.player)
-    // AI and ground kills were silent — only multiplayer deaths reached the feed.
-    this.entityManager.onEnemyDestroyed = victimName => {
-      // In a live session the host reports the death and the server echoes it
-      // back to everyone, sender included — announcing it here as well put two
-      // kill-feed lines and two kill sounds on the host's screen.
-      if (this.isMultiplayerLive()) return
-      this.hud.notifyKillScored()
-      this.hud.notifyKill(this.localDisplayName(), victimName, true, false)
-      this.audioManager.play('KILL_CONFIRMED')
-      this.replay.mark(this.simTimeSec, 'kill', `Kill: ${victimName}`)
-    }
+    // AI and SAM weapons, kill credit and DESTROYED events all run on the
+    // session bus; combatFeedback announces the kills.
+    this.entityManager.setCombatEventBus(this.combatEvents)
     // A lost wingman used to just disappear: no call, no feed line.
     this.entityManager.onWingmanLost = ({ entityId, callsign, displayName, ejected, killerName }) => {
       const call = ejected ? `${callsign} is hit, ejecting!` : `${callsign} is down!`
@@ -473,11 +467,6 @@ export class FlightSession {
       this.audioManager.play('HIT')
       this.replay.mark(this.simTimeSec, 'hit-taken', `Hit: ${ZONE_LABELS[zone].toLowerCase()}`, zone, severity)
     }
-    // Gun and missile hits travel resolver -> HIT event -> this bus. The
-    // consumers (combatFeedback and the credit subscriber) are attached once
-    // the HUD and replay exist, further down.
-    this.combatEvents = new CombatEventBus(() => this.simTimeSec)
-    this.player.setCombatEventBus(this.combatEvents, LOCAL_PLAYER_SOURCE_ID)
 
     // The host is the only client that knows an AI connected: remote players
     // are invincible locally, so the victim has to be told.
@@ -520,6 +509,8 @@ export class FlightSession {
       stats: this.sortieStats,
       replay: this.replay,
       localShooterId: LOCAL_PLAYER_SOURCE_ID,
+      localDisplayName: () => this.localDisplayName(),
+      isMultiplayerLive: () => this.isMultiplayerLive(),
     })
     this.combatEvents.on('HIT', e => {
       if (e.shooterId !== LOCAL_PLAYER_SOURCE_ID || e.targetKind !== 'AIR') return
@@ -1339,6 +1330,16 @@ export class FlightSession {
           canopy: player.takeCanopy(),
         })
       } else {
+        // The pilot went down with the jet: the local player's own DESTROYED.
+        this.combatEvents.emit({
+          kind: 'DESTROYED',
+          targetId: LOCAL_PLAYER_SOURCE_ID,
+          targetKind: 'AIR',
+          targetDisplayName: this.localDisplayName(),
+          friendlyToLocal: true,
+          killerId: null,
+          weaponClass: null,
+        })
         this.wreckFocus = nedToThree(player.state.positionNED)
         this.entityManager.wreckAircraft(player, true)
       }
@@ -2036,8 +2037,8 @@ export class FlightSession {
    * driven by the HIT subscriber above (gun and missile alike).
    */
   private creditAndReplicateLocalHit(targetId: string, zone: DamageZone, severity: number, weapon: 'GUN' | 'MISSILE'): void {
-    // Kill credit for local AI is decided when the bandit dies, from who hit it last.
-    this.entityManager.recordHit(targetId, LOCAL_PLAYER_SOURCE_ID)
+    // Kill credit (who hit it last) is recorded by EntityManager's own HIT
+    // subscriber; what is left here is replication.
     if (!this.multiplayer || !this.localNetworkId) return
     // Peers, and replicated AI belonging to the host. A local AI needs no
     // message: on the host the damage has already been applied directly.

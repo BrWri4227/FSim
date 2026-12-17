@@ -101,7 +101,6 @@ export class PlayerAircraft extends Aircraft {
   private jettisonedCanopy: THREE.Object3D | null = null
   /** Throttle the jet was left at when the pilot went out. */
   private pilotlessThrottle = 0
-  private onMissileLaunch: ((category: 'IR_MISSILE' | 'ARH_MISSILE') => void) | null = null
   private onMissileRadarStateChange: ((missileId: string, mode: MissileState['guidanceMode']) => void) | null = null
   private onGPWSEvent: ((event: 'PULL_UP' | 'PULL_UP_URGENT') => void) | null = null
   private missileRadarModes = new Map<string, MissileState['guidanceMode']>()
@@ -378,10 +377,6 @@ export class PlayerAircraft extends Aircraft {
     this.bombs.setCombatEventSink(sink, shooterId)
   }
 
-  setOnMissileLaunch(cb: ((category: 'IR_MISSILE' | 'ARH_MISSILE') => void) | null): void {
-    this.onMissileLaunch = cb
-  }
-
   setOnMissileRadarStateChange(cb: ((missileId: string, mode: MissileState['guidanceMode']) => void) | null): void {
     this.onMissileRadarStateChange = cb
   }
@@ -481,11 +476,10 @@ export class PlayerAircraft extends Aircraft {
     const hpDef = this.spec.hardpoints.find(h => h.id === store.hardpointId)
     const hpBody = hpDef?.posBodyM as [number,number,number] | undefined
 
+    // The launch publishes a RELEASE event; combatFeedback plays the IR or
+    // radar launch sound and counts it for the sortie stats.
     this.missiles.launch(store.weaponId, this.state, targetId, 'player', tgtPos, tgtVel, hpBody)
     store.remainingRounds = 0
-    if (store.category === 'IR_MISSILE' || store.category === 'ARH_MISSILE') {
-      this.onMissileLaunch?.(store.category)
-    }
   }
 
   /** What a heat-seeker fired now would guide on. Also drives the seeker tone. */

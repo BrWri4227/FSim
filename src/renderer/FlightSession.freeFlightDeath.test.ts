@@ -25,6 +25,8 @@ import { describe, expect, it, vi } from 'vitest'
 import * as THREE from 'three'
 import { FlightSession } from './FlightSession'
 import { RUNWAY_ELEV_M } from './scene/TerrainHeight'
+import { CombatEventBus } from './combat/CombatEventBus'
+import type { CombatEvent } from './combat/CombatEvents'
 
 const DT = 1 / 60
 
@@ -35,6 +37,8 @@ interface Harness {
   scheduleMissionEnd: ReturnType<typeof vi.fn>
   wreckAircraft: ReturnType<typeof vi.fn>
   player: { state: { ejected: boolean; positionNED: [number, number, number]; velocityNED: [number, number, number]; attitudeQuat: [number, number, number, number] }; voluntaryEject: boolean }
+  /** Everything published on the session's combat bus. */
+  events: CombatEvent[]
   /** One tick of the two FlightSession.tick steps this bug lives in, in tick order. */
   tick: () => void
 }
@@ -58,6 +62,9 @@ function freeFlight(opts: { ejected: boolean; voluntaryEject: boolean; aglM?: nu
     consumePilotlessImpact: () => false,
   }
   const wreckAircraft = vi.fn()
+  const combatEvents = new CombatEventBus(() => 0)
+  const events: CombatEvent[] = []
+  combatEvents.onAny(e => { events.push(e) })
   const session: FlightSession = Object.assign(Object.create(FlightSession.prototype), {
     completionScheduled: false,
     respawning: false,
@@ -82,6 +89,7 @@ function freeFlight(opts: { ejected: boolean; voluntaryEject: boolean; aglM?: nu
     pilotOutHandled: Boolean(opts.ejection),
     wreckFocus: null,
     player,
+    combatEvents,
   })
   // Mirrors the real scheduleMissionEnd's latch, without starting a timer.
   const scheduleMissionEnd = vi.fn(() => { session['completionScheduled'] = true })
@@ -91,6 +99,7 @@ function freeFlight(opts: { ejected: boolean; voluntaryEject: boolean; aglM?: nu
     scheduleMissionEnd,
     wreckAircraft,
     player,
+    events,
     tick: () => {
       session['updatePilotOut'](DT)
       session['updateMissionEnd'](DT)
@@ -135,6 +144,18 @@ describe('free-flight death ends the sortie (HIT-09)', () => {
     h.tick()
     expect(h.session['ejection']).toBeNull()
     expect(h.wreckAircraft).toHaveBeenCalled()
+    // The pilot's own death is one DESTROYED, published once however many ticks follow.
+    h.tick()
+    expect(h.events).toEqual([{
+      kind: 'DESTROYED',
+      t: 0,
+      targetId: 'player',
+      targetKind: 'AIR',
+      targetDisplayName: 'You',
+      friendlyToLocal: true,
+      killerId: null,
+      weaponClass: null,
+    }])
     expect(h.scheduleMissionEnd).toHaveBeenCalledTimes(1)
     expect(h.scheduleMissionEnd).toHaveBeenCalledWith('killed', expect.any(Number))
   })
@@ -156,6 +177,8 @@ describe('free-flight death ends the sortie (HIT-09)', () => {
     expect(ticks).toBeLessThan(maxTicks)
     // The end really waited on the descent: no seat reaches the ground from 300 m in a second.
     expect(ticks).toBeGreaterThan(1 / DT)
+    // A pulled handle is not a death: nothing is published.
+    expect(h.events).toEqual([])
   })
 
   // Control and empty probe on the same harness: a living pilot never ends the sortie.
@@ -164,5 +187,6 @@ describe('free-flight death ends the sortie (HIT-09)', () => {
     for (let i = 0; i < 600; i++) h.tick()
     expect(h.scheduleMissionEnd).not.toHaveBeenCalled()
     expect(h.wreckAircraft).not.toHaveBeenCalled()
+    expect(h.events).toEqual([])
   })
 })
