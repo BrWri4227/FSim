@@ -337,8 +337,8 @@ export class EntityManager {
     return this.lastWingmanCmd
   }
 
-  spawnGroundTarget(spec: GroundTargetSpec, positionNED: Vec3, headingDeg = 0): GroundTarget {
-    const gt = new GroundTarget(spec, this.scene, positionNED as [number, number, number], headingDeg)
+  spawnGroundTarget(spec: GroundTargetSpec, positionNED: Vec3, headingDeg = 0, entityId?: string): GroundTarget {
+    const gt = new GroundTarget(spec, this.scene, positionNED as [number, number, number], headingDeg, entityId)
     this.groundTargets.push(gt)
     return gt
   }

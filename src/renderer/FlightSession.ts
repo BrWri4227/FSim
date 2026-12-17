@@ -1128,7 +1128,7 @@ export class FlightSession {
     if (!tracker || !phase) return
     const counts = this.isMultiplayerLive() && !this.isSessionHost()
       ? { enemies: 0, groundTargets: 0 }
-      : spawnPhase(phase, this.entityManager, this.player)
+      : spawnPhase(phase, this.entityManager, this.player, this.scenario.id)
     tracker.startPhase(index, counts, {
       enemyKills: this.entityManager.enemiesDestroyed,
       groundKills: this.entityManager.groundKillCount,
