@@ -210,7 +210,8 @@ export class PlayerAircraft extends Aircraft {
       altBug: controls.apAltBug,
       spdBug: controls.apSpdBug,
     }, this.state, controls.throttle)
-    const maxThrottle = Math.max(0, this.spec.engine.afterburnerThrottleMin - 0.01)
+    const abMin = this.spec.engine.afterburnerThrottleMin
+    const maxThrottle = abMin >= 1 ? 1 : Math.max(0, abMin - 0.01)
     const cmd = ap.update(this.state, controls, {
       maxThrottle,
       // Well short of the stall, with margin for gusts and the pitch loop's overshoot.

@@ -54,6 +54,9 @@ export const ENGINE_SOUND_PROFILES: Readonly<Record<string, EngineSoundProfile>>
   su35:  { pitch: 0.88, twin: true,  whineHz: 1900, whineGain: 0.045, abGain: 1.20, abToneHz: 1800 },
   // Twin AL-41F1 / izd. 30.
   su57:  { pitch: 0.86, twin: true,  whineHz: 1800, whineGain: 0.04, abGain: 1.25, abToneHz: 1700 },
+  // Twin TF34 — a large high-bypass fan: the A-10's well-known high, thin whine
+  // over a low rumble. No afterburner layer.
+  a10c:  { pitch: 0.92, twin: true,  whineHz: 3300, whineGain: 0.09, abGain: 0, abToneHz: 1600 },
 }
 
 export function engineProfileFor(aircraftId: string): EngineSoundProfile {

@@ -114,6 +114,14 @@ export const AFTERBURNER_PROFILES: Record<string, AfterburnerProfile> = {
     coreBase: [1.0, 0.96, 0.9], coreTip: [0.9, 0.6, 0.75], outerBase: [1.0, 0.62, 0.28], outerTip: [0.85, 0.32, 0.3],
     diamonds: 6, diamondGain: 1.0, intensity: 1.15,
   },
+  // TF34-GE-100A, twin, no afterburner. The entry exists so the roster table is
+  // complete and sizes the nozzle glow; AfterburnerEffect never lights a flame
+  // for an engine whose afterburnerThrottleMin is 1 (the intensity is 0 as well).
+  a10c: {
+    nozzleRadiusM: 0.34, aspect: 1, lengthRadii: 1,
+    coreBase: US_CORE_BASE, coreTip: US_CORE_TIP, outerBase: US_OUTER_BASE, outerTip: US_OUTER_TIP,
+    diamonds: 0, diamondGain: 0, intensity: 0,
+  },
 }
 
 /** Fallback for any airframe without its own entry. */

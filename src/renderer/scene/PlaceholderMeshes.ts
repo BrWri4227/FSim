@@ -306,7 +306,18 @@ const EXTERIORS: Record<string, () => ProceduralAirframe> = {
   f22: () => new F22ARaptorExterior({ landingGearDown: true }),
   f35a: () => new F35AExterior({ landingGearDown: true }),
   su57: () => new Su57Exterior({ landingGearDown: true }),
+  // Interim: the F/A-18C exterior stands in until the A-10C airframe lands
+  // (plan 06-02). See INTERIM_EXTERIOR_STAND_INS.
+  a10c: () => new FA18CExterior({ landingGearDown: true }),
 }
+
+/**
+ * Aircraft drawn with another type's exterior until their own model exists.
+ * Geometry tests that measure a model against per-aircraft data (hardpoint
+ * positions) skip these ids and say so, so the gap is visible rather than
+ * silently passing against the wrong airframe. Plan 06-02 removes `a10c`.
+ */
+export const INTERIM_EXTERIOR_STAND_INS: Readonly<Record<string, string>> = { a10c: 'fa18c' }
 
 /** Ids with a detailed exterior model; exists for rosterCompleteness.test.ts. */
 export function exteriorModelIds(): readonly string[] {
@@ -411,6 +422,8 @@ const GEAR_CLEARANCE: Record<string, { gearUp: number; gearDown: number }> = {
   f22:   { gearUp: 0.68, gearDown: 1.82 },
   f35a:  { gearUp: 0.66, gearDown: 1.68 },
   su57:  { gearUp: 0.92, gearDown: 2.19 },
+  // Interim, matching the F/A-18C stand-in exterior (plan 06-02 replaces both).
+  a10c:  { gearUp: 0.70, gearDown: 1.53 },
 }
 
 /** Ids with a measured gear clearance; exists for rosterCompleteness.test.ts. */

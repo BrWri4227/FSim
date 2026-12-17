@@ -35,8 +35,12 @@ const DT = 1 / 60
 const ROLL_INPUT = -0.10
 const PITCH_INPUT = 0.65
 
-function makeControls(): ControlInputs {
-  return neutralControls({ pitch: PITCH_INPUT, roll: ROLL_INPUT, throttle: 1 })
+function makeControls(turn?: { pitchInput?: number; rollInput?: number }): ControlInputs {
+  return neutralControls({
+    pitch: turn?.pitchInput ?? PITCH_INPUT,
+    roll: turn?.rollInput ?? ROLL_INPUT,
+    throttle: 1,
+  })
 }
 
 function meanSustainedTurnRateDegS(spec: AircraftSpec): number {
@@ -44,7 +48,7 @@ function meanSustainedTurnRateDegS(spec: AircraftSpec): number {
   const turn = getEnvelope(spec.id).sustainedTurn
   const q = quatFromEulerZYX(0, 0, turn.bankDeg * Math.PI / 180)
   let sv = makeStateVec([0, 0, -turn.altM], [turn.tasMS, 0, 0], q, [0, 0, 0])
-  const ctrl = makeControls()
+  const ctrl = makeControls(turn)
 
   let prevHdg = computeDerivedState(sv, spec, massKg).headingDeg
   const rates: number[] = []

@@ -36,6 +36,8 @@ const MFD_BIND: Record<string, [string, string]> = {
   su27: ['RadarDisplay', 'AuxDisplay'],
   su35: ['LeftMFD', 'RightMFD'],
   su57: ['LeftLargeDisplay', 'RightLargeDisplay'],
+  // Interim: bound to the F-16 interior's display groups until plan 06-03 builds the A-10C cockpit.
+  a10c: ['LeftMFD', 'RightMFD'],
 }
 
 /** Ids with an MFD display binding; exists for rosterCompleteness.test.ts. */

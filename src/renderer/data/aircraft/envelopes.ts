@@ -50,6 +50,14 @@ export interface EnvelopeDescriptor {
     maxDegS: number
     minRefFactor: number
     maxRefFactor: number
+    /**
+     * Stick inputs held through the manoeuvre. Omitted means the fighters' pull
+     * (65 percent) and a slight left roll (-0.10), which keeps their bank angle.
+     * A heavy-aileron straight-wing jet rolls out of the turn at -0.10, so the
+     * attacker class holds the roll stick neutral.
+     */
+    pitchInput?: number
+    rollInput?: number
   }
 }
 
@@ -97,6 +105,59 @@ function fighter(id: AircraftId, vmaxMachAt11km: number, supercruise: boolean): 
   })
 }
 
+/**
+ * Shared attacker test conditions. The fighters' 550 kt G-check and 400 kt turn
+ * are above an A-10's top speed (about 380 kt at sea level, Vne 450 KCAS), so
+ * the attacker class carries its own: a 350 kt pull, comfortably inside the
+ * envelope and well above the corner speed at which the wing can no longer
+ * make the placard G, and an open-loop turn flown at 150 m/s (about 290 kt true)
+ * at 10 000 ft, with the roll stick neutral. The fighters' -0.10 roll trim rolls
+ * a heavy-aileron straight-wing jet out of its bank, so it is not used here.
+ */
+const ATTACKER_G_PLACARD_CHECK_KTS = 400
+const ATTACKER_TURN_TAS_MS = 150
+const ATTACKER_TURN_ALT_M = 3048
+const ATTACKER_TURN_BANK_DEG = 55
+const ATTACKER_TURN_MIN_REF_FACTOR = 0.35
+const ATTACKER_TURN_MAX_REF_FACTOR = 1.20
+const ATTACKER_TURN_PITCH_INPUT = 0.65
+const ATTACKER_TURN_ROLL_INPUT = 0
+
+interface AttackerParams {
+  seaLevelDash: { minMach: number; maxMach: number }
+  vmaxToleranceMach: number
+}
+
+/**
+ * A subsonic straight-wing attacker with no afterburner: no Vmax-at-altitude
+ * check (no published figure), no supercruise, military power is full throttle.
+ */
+function attacker(id: AircraftId, p: AttackerParams): EnvelopeDescriptor {
+  const band = turnBand(id)
+  return Object.freeze({
+    aircraftClass: 'ATTACKER',
+    vmaxMachAt11km: null,
+    vmaxToleranceMach: p.vmaxToleranceMach,
+    seaLevelDash: Object.freeze({ ...p.seaLevelDash }),
+    supercruise: false,
+    supercruiseMinMach: FIGHTER_SUPERCRUISE_MIN_MACH,
+    subsonicMilCeilingMach: FIGHTER_SUBSONIC_MIL_CEILING_MACH,
+    afterburner: false,
+    gPlacardCheckKts: ATTACKER_G_PLACARD_CHECK_KTS,
+    sustainedTurn: Object.freeze({
+      tasMS: ATTACKER_TURN_TAS_MS,
+      altM: ATTACKER_TURN_ALT_M,
+      bankDeg: ATTACKER_TURN_BANK_DEG,
+      minDegS: band.min,
+      maxDegS: band.max,
+      minRefFactor: ATTACKER_TURN_MIN_REF_FACTOR,
+      maxRefFactor: ATTACKER_TURN_MAX_REF_FACTOR,
+      pitchInput: ATTACKER_TURN_PITCH_INPUT,
+      rollInput: ATTACKER_TURN_ROLL_INPUT,
+    }),
+  })
+}
+
 /** One descriptor per registered aircraft, in roster order. */
 const TABLE = {
   f22: fighter('f22', 2.25, true),
@@ -109,6 +170,10 @@ const TABLE = {
   su57: fighter('su57', 2.0, true),
   su27: fighter('su27', 2.35, false),
   su35: fighter('su35', 2.25, false),
+  // Level speed: 381 kn (439 mph, 706 km/h) at sea level, clean, from public
+  // type data = Mach 0.575. The USAF fact sheet gives 420 mph (Mach 0.55) as a
+  // typical-load figure. The band brackets both with +/-0.075 M.
+  a10c: attacker('a10c', { seaLevelDash: { minMach: 0.50, maxMach: 0.65 }, vmaxToleranceMach: 0.075 }),
 } satisfies Record<AircraftId, EnvelopeDescriptor>
 
 export const ENVELOPES: Readonly<Record<string, EnvelopeDescriptor>> = Object.freeze(TABLE)

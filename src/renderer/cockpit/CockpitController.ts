@@ -37,6 +37,9 @@ const DETAILED_COCKPIT_FACTORIES: Record<string, () => AnimatedCockpit> = {
   su27: () => prepareCockpitForSim('su27', new Su27Cockpit()),
   su35: () => prepareCockpitForSim('su35', new Su35SCockpit()),
   su57: () => prepareCockpitForSim('su57', new Su57Cockpit()),
+  // Interim: the F-16 interior stands in until the A-10C cockpit lands (plan
+  // 06-03). Same two-MFD layout, so the display bindings and sim wiring are real.
+  a10c: () => prepareCockpitForSim('a10c', new F16CCockpit()),
 }
 
 /** Ids with a detailed animated cockpit; exists for rosterCompleteness.test.ts. */

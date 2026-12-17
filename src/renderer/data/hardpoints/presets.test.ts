@@ -72,12 +72,21 @@ describe('buildPreset', () => {
    * acceleration and sustained turn.
    */
   it('makes the BVR load substantially heavier than the dogfight load', () => {
-    for (const spec of AIRCRAFT_ROSTER) {
+    // Only airframes with a radar-missile station have a BVR option to price;
+    // the A-10C carries IR missiles alone, so its three presets are one load.
+    for (const spec of AIRCRAFT_ROSTER.filter(s => s.hardpoints.some(hp => hp.compatibleTypes.includes('ARH_MISSILE')))) {
       const dogfight = summariseStores(buildPreset(spec, 'DOGFIGHT'))
       const bvr = summariseStores(buildPreset(spec, 'BVR'))
       expect(bvr.massKg, `${spec.id} mass`).toBeGreaterThan(dogfight.massKg * 1.2)
       expect(dogfight.count, `${spec.id} count`).toBeLessThanOrEqual(bvr.count)
     }
+  })
+
+  it('gives an airframe with no radar-missile station the same load in every preset', () => {
+    const a10 = getAircraftById('a10c')!
+    expect(a10.hardpoints.some(hp => hp.compatibleTypes.includes('ARH_MISSILE'))).toBe(false)
+    expect(buildPreset(a10, 'BVR')).toEqual(buildPreset(a10, 'DOGFIGHT'))
+    expect(buildPreset(a10, 'BALANCED')).toEqual(buildPreset(a10, 'DOGFIGHT'))
   })
 
   it('caps the dogfight load at two radar missiles', () => {

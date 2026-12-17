@@ -8,7 +8,9 @@ export function drawThrottleBar(
 ): void {
   const barH = Math.round(80 * uiScale)
   const barW = 12
-  const abActive = throttle >= abThreshold
+  // A threshold of 1 or more is an engine with no afterburner: no AB zone or label.
+  const hasAB = abThreshold < 1
+  const abActive = hasAB && throttle >= abThreshold
 
   // THR label
   ctx.font = 'bold 11px monospace'
@@ -39,6 +41,8 @@ export function drawThrottleBar(
       ctx.fillRect(x, fillTop, barW, fillH)
     }
   }
+
+  if (!hasAB) return
 
   // AB threshold notch line
   const abNotchY = y + Math.round(barH * (1 - abThreshold))
