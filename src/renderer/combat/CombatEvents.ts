@@ -1,0 +1,91 @@
+/**
+ * The one typed stream every weapon reports through, and every consumer
+ * (HUD, audio, sortie stats, replay, credit, multiplayer) listens to.
+ *
+ * Weapons build a `CombatEventDraft` (an event without its time) and hand it to
+ * the sink their owner wired. The session's `CombatEventBus` stamps `t` from
+ * the sim clock and dispatches it.
+ *
+ * The full union is declared here, up front, so later work only emits new
+ * kinds of event and never has to reshape the contract.
+ *
+ * Render-free: type imports only, nothing from three, the DOM, ui or audio.
+ */
+import type { Vec3 } from '../types/common'
+import type { DamageZone } from '../types/damage'
+
+export type WeaponClass = 'GUN' | 'MISSILE' | 'BOMB' | 'ROCKET' | 'AAA' | 'SAM'
+
+export type TargetKind = 'AIR' | 'GROUND'
+
+/** Why a launch or release was refused. */
+export const LAUNCH_REFUSAL = {
+  NO_RADAR_TRACK: 'NO_RADAR_TRACK',
+  NO_SEEKER_TARGET: 'NO_SEEKER_TARGET',
+  NO_GROUND_TARGET: 'NO_GROUND_TARGET',
+} as const
+
+export type LaunchRefusal = typeof LAUNCH_REFUSAL[keyof typeof LAUNCH_REFUSAL]
+
+/** The shooter's state at the moment a store left the rail. */
+export interface ReleaseSnapshot {
+  positionNED: Vec3
+  velocityNED: Vec3
+}
+
+export type CombatEvent =
+  | {
+    kind: 'RELEASE'
+    t: number
+    shooterId: string
+    weaponId: string
+    weaponClass: WeaponClass
+    shooterState: ReleaseSnapshot
+  }
+  | {
+    kind: 'HIT'
+    t: number
+    shooterId: string
+    targetId: string
+    targetKind: TargetKind
+    weaponId: string
+    weaponClass: WeaponClass
+    zone?: DamageZone
+    /** Severity handed to the target's damage model. */
+    damage: number
+    impactNED: Vec3
+  }
+  | {
+    kind: 'IMPACT'
+    t: number
+    shooterId: string
+    weaponId: string
+    weaponClass: WeaponClass
+    impactNED: Vec3
+  }
+  | {
+    kind: 'DESTROYED'
+    t: number
+    targetId: string
+    targetKind: TargetKind
+    targetDisplayName: string
+    friendlyToLocal: boolean
+    killerId: string | null
+    weaponClass: WeaponClass | null
+  }
+  | {
+    kind: 'LAUNCH_REFUSED'
+    t: number
+    shooterId: string
+    weaponId: string
+    reason: LaunchRefusal
+  }
+
+/** Distributive Omit: drops `t` from each member, keeping the union discriminated. */
+type DistributiveOmit<T, K extends PropertyKey> = T extends unknown ? Omit<T, K> : never
+
+/** An event as a weapon builds it; the bus adds `t`. */
+export type CombatEventDraft = DistributiveOmit<CombatEvent, 't'>
+
+/** Where a weapon system sends its drafts. Wired by the system's owner. */
+export type CombatEventSink = (e: CombatEventDraft) => void

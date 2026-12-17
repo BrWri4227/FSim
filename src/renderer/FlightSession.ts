@@ -30,7 +30,9 @@ import type { NetAIEntity, NetCountermeasureState } from './network/MultiplayerT
 import type { FlareContact } from './types/ir'
 import type { ChaffCloud } from './avionics/CMDS'
 import { quantizePlayerState } from '../shared/network/serialization'
-import { encodeDamageParts } from './types/damage'
+import { encodeDamageParts, type DamageZone } from './types/damage'
+import { CombatEventBus } from './combat/CombatEventBus'
+import { createCombatFeedback } from './ui/combatFeedback'
 import type { MatchState } from './network/MultiplayerTypes'
 import type { AircraftSpec, ControlInputs } from './types/aircraft'
 import type { LoadedStore } from './types/weapons'
@@ -211,6 +213,10 @@ export class FlightSession {
   private readonly switches: Partial<ControlInputs> = {}
   private readonly custom: boolean
   private readonly replay: Replay
+  /** Per-session combat event stream: weapons emit, feedback and credit subscribe. */
+  private readonly combatEvents: CombatEventBus
+  /** HUD, audio, sortie-stats and replay consumer of combatEvents. */
+  private readonly combatFeedback: { dispose(): void }
   private readonly lowFlight: LowFlight
   private readonly airfieldLife: AirfieldLife
   private practiceClockSec = 0
@@ -467,33 +473,23 @@ export class FlightSession {
       this.audioManager.play('HIT')
       this.replay.mark(this.simTimeSec, 'hit-taken', `Hit: ${ZONE_LABELS[zone].toLowerCase()}`, zone, severity)
     }
+    // Gun hits travel resolver -> HIT event -> this bus. The consumers
+    // (combatFeedback and the credit subscriber) are attached once the HUD and
+    // replay exist, further down.
+    this.combatEvents = new CombatEventBus(() => this.simTimeSec)
+    this.player.setCombatEventBus(this.combatEvents, LOCAL_PLAYER_SOURCE_ID)
     this.player.setOnTargetHit((targetId, zone, severity, weapon) => {
-      // Kill credit for local AI is decided when the bandit dies, from who hit it last.
-      this.entityManager.recordHit(targetId, LOCAL_PLAYER_SOURCE_ID)
+      // Gun hits now arrive through the combat bus (combatFeedback and the HIT
+      // subscriber below). Missiles move onto it in a later plan, which deletes
+      // this callback.
+      if (weapon === 'GUN') return
       this.sortieStats.onWeaponHit(weapon)
       // Delivering side. This callback already fed the stats and the network;
       // the one party it never told was the pilot who pulled the trigger.
       this.hud.notifyHitDealt(weapon)
-      this.audioManager.play(weapon === 'GUN' ? 'HIT_DEALT_GUN' : 'HIT_DEALT_MISSILE')
-      this.replay.mark(this.simTimeSec, 'hit-dealt', weapon === 'GUN' ? 'Gun hit' : 'Missile hit')
-      if (!this.multiplayer || !this.localNetworkId) return
-      // Peers, and replicated AI belonging to the host. A local AI needs no
-      // message: on the host the damage has already been applied directly.
-      const isRemoteTarget = targetId.startsWith('peer_') || this.trackedAIIds.has(targetId)
-      if (!isRemoteTarget) {
-        // A local AI, which only the host has. The damage is already applied;
-        // what is missing is the credit when it dies, which is reported from
-        // the sweep in publishAI.
-        if (this.localNetworkId) this.aiLastDamageBy.set(targetId, this.localNetworkId)
-        return
-      }
-      this.multiplayer.sendHit({
-        sourceId: this.localNetworkId,
-        targetId,
-        zone,
-        severity,
-        weapon,
-      })
+      this.audioManager.play('HIT_DEALT_MISSILE')
+      this.replay.mark(this.simTimeSec, 'hit-dealt', 'Missile hit')
+      this.creditAndReplicateLocalHit(targetId, zone, severity, weapon)
     })
 
     // The host is the only client that knows an AI connected: remote players
@@ -529,6 +525,21 @@ export class FlightSession {
     }
 
     this.replay = new Replay(spec.id, options.timeOfDay)
+
+    // The local pilot's hits: feedback first, then credit and replication.
+    this.combatFeedback = createCombatFeedback(this.combatEvents, {
+      hud: this.hud,
+      audio: this.audioManager,
+      stats: this.sortieStats,
+      replay: this.replay,
+      localShooterId: LOCAL_PLAYER_SOURCE_ID,
+    })
+    this.combatEvents.on('HIT', e => {
+      if (e.shooterId !== LOCAL_PLAYER_SOURCE_ID || e.targetKind !== 'AIR') return
+      // Only guns are on the bus so far; missiles still credit from their callback.
+      if (e.weaponClass !== 'GUN' || e.zone === undefined) return
+      this.creditAndReplicateLocalHit(e.targetId, e.zone, e.damage, 'GUN')
+    })
 
     this.lowFlight = new LowFlight(this.sceneManager.scene, options.timeOfDay)
     this.airfieldLife = new AirfieldLife(this.sceneManager.scene)
@@ -2033,6 +2044,33 @@ export class FlightSession {
     )
   }
 
+  /**
+   * Kill credit and multiplayer replication for a hit the local pilot dealt.
+   * Moved verbatim from the old player.setOnTargetHit callback.
+   */
+  private creditAndReplicateLocalHit(targetId: string, zone: DamageZone, severity: number, weapon: 'GUN' | 'MISSILE'): void {
+    // Kill credit for local AI is decided when the bandit dies, from who hit it last.
+    this.entityManager.recordHit(targetId, LOCAL_PLAYER_SOURCE_ID)
+    if (!this.multiplayer || !this.localNetworkId) return
+    // Peers, and replicated AI belonging to the host. A local AI needs no
+    // message: on the host the damage has already been applied directly.
+    const isRemoteTarget = targetId.startsWith('peer_') || this.trackedAIIds.has(targetId)
+    if (!isRemoteTarget) {
+      // A local AI, which only the host has. The damage is already applied;
+      // what is missing is the credit when it dies, which is reported from
+      // the sweep in publishAI.
+      if (this.localNetworkId) this.aiLastDamageBy.set(targetId, this.localNetworkId)
+      return
+    }
+    this.multiplayer.sendHit({
+      sourceId: this.localNetworkId,
+      targetId,
+      zone,
+      severity,
+      weapon,
+    })
+  }
+
   dispose(options?: { preserveMultiplayer?: boolean }): LobbyRestoreBundle | undefined {
     this.disposed = true
     this.paused = false
@@ -2071,6 +2109,8 @@ export class FlightSession {
     setNearMissListener(null)
     document.getElementById('three-canvas')?.removeEventListener('wheel', this.onThrottleWheel)
     this.inputManager.dispose()
+    this.combatFeedback.dispose()
+    this.player.setCombatEventBus(null, LOCAL_PLAYER_SOURCE_ID)
     this.entityManager.dispose()
     this.player.dispose()
     this.cameraManager.dispose()

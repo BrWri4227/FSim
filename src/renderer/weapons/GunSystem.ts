@@ -4,11 +4,13 @@ import type { GunRoundState } from '../types/weapons'
 import type { Aircraft } from '../entities/Aircraft'
 import type { DamageZone } from '../types/damage'
 import { updateGunRound } from './GunRound'
-import { v3add, v3scale, quatRotateVec, quatConjugate, nedToThree, segmentPointDistance } from '../utils/MathUtils'
+import { v3add, v3scale, quatRotateVec, quatConjugate, nedToThree } from '../utils/MathUtils'
+import { sweepRound } from '../combat/HitResolver'
+import { hittableFromAircraft } from '../combat/Hittable'
+import type { CombatEventSink } from '../combat/CombatEvents'
 import { ExplosionManager, impactSurface } from '../scene/ExplosionEffect'
 import { getTerrainHeightAtNED } from '../scene/TerrainHeight'
 import { reportNearMiss } from './NearMiss'
-const HIT_RADIUS = 5  // meters for gun kill
 /** Float slack so an interval that should land exactly on a tick boundary does. */
 const FIRE_TIMER_EPS = 1e-9
 
@@ -27,20 +29,6 @@ export function gunHitZoneFromBodyOffset(body: readonly [number, number, number]
   if (x < -4.5) return 'TAIL'
   if (x < -1.0) return 'ENGINE'
   return 'FUSELAGE'
-}
-
-/** Closest point to `c` on segment a→b. */
-function closestPointOnSegment(
-  a: readonly [number, number, number],
-  b: readonly [number, number, number],
-  c: readonly [number, number, number],
-): [number, number, number] {
-  const ab: [number, number, number] = [b[0] - a[0], b[1] - a[1], b[2] - a[2]]
-  const len2 = ab[0] * ab[0] + ab[1] * ab[1] + ab[2] * ab[2]
-  const t = len2 > 1e-9
-    ? Math.max(0, Math.min(1, ((c[0] - a[0]) * ab[0] + (c[1] - a[1]) * ab[1] + (c[2] - a[2]) * ab[2]) / len2))
-    : 0
-  return [a[0] + ab[0] * t, a[1] + ab[1] * t, a[2] + ab[2] * t]
 }
 
 function makeMuzzleFlashTex(): THREE.Texture {
@@ -71,6 +59,9 @@ export class GunSystem {
   private readonly nearMissed = new WeakSet<GunRoundState>()
   private scene: THREE.Scene
   private onTargetHit: ((target: Aircraft, zone: DamageZone, severity: number) => void) | null = null
+  /** Where HIT events go, and whose they are. Wired by the gun's owner, not read from the round. */
+  private eventSink: CombatEventSink | null = null
+  private eventShooterId = ''
 
   private roundMat = new THREE.MeshBasicMaterial({ color: 0xffdd00 })
   private roundGeo = new THREE.SphereGeometry(0.15, 4, 4)
@@ -110,6 +101,16 @@ export class GunSystem {
 
   setOnTargetHit(cb: ((target: Aircraft, zone: DamageZone, severity: number) => void) | null): void {
     this.onTargetHit = cb
+  }
+
+  /**
+   * Report gun hits as HIT events. `shooterId` comes from the owner that wires
+   * the sink: the round's own `shooterEntityId` is hard-coded and not trusted.
+   * Null turns reporting off.
+   */
+  setCombatEventSink(sink: CombatEventSink | null, shooterId: string): void {
+    this.eventSink = sink
+    this.eventShooterId = shooterId
   }
 
   /**
@@ -186,6 +187,9 @@ export class GunSystem {
       if (this.muzzleFlashTimer <= 0) this.muzzleFlash.visible = false
     }
 
+    // One adapter per enemy per update, not per round.
+    const targets = enemies.map(hittableFromAircraft)
+
     for (let i = this.rounds.length - 1; i >= 0; i--) {
       const round = this.rounds[i]!
       // Capture the pre-integration position for a swept segment test — a round can
@@ -196,21 +200,34 @@ export class GunSystem {
 
       let aircraftHit = false
       // Hit check — swept segment (prevPos -> new position) vs a sphere around each enemy.
-      for (const enemy of enemies) {
-        if (segmentPointDistance(prevPos, round.positionNED, enemy.state.positionNED) < HIT_RADIUS) {
+      for (let j = 0; j < enemies.length; j++) {
+        const enemy = enemies[j]!
+        const contact = sweepRound(prevPos, round.positionNED, targets[j]!)
+        if (contact) {
           aircraftHit = true
           round.active = false
           // Where the round passed closest to the target, in the target's body frame.
           const centre = enemy.state.positionNED
-          const p = closestPointOnSegment(prevPos, round.positionNED, centre)
+          const p = contact.impactNED
           this.impacts.spawn(nedToThree(p), 'cannon', 'skin')
           const offsetNED: [number, number, number] = [p[0] - centre[0], p[1] - centre[1], p[2] - centre[2]]
           const zone = gunHitZoneFromBodyOffset(quatRotateVec(quatConjugate(enemy.state.attitudeQuat), offsetNED))
           const severity = 0.22
           enemy.applyIncomingHit(zone, severity)
           this.onTargetHit?.(enemy, zone, severity)
+          this.eventSink?.({
+            kind: 'HIT',
+            shooterId: this.eventShooterId,
+            targetId: enemy.entityId,
+            targetKind: 'AIR',
+            weaponId: round.spec.id,
+            weaponClass: 'GUN',
+            zone,
+            damage: severity,
+            impactNED: contact.impactNED,
+          })
           // Stop after the first hit so a round can't damage two enemies standing
-          // within HIT_RADIUS of each other.
+          // within the hit radius of each other.
           break
         }
       }
