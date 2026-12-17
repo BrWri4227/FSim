@@ -3,6 +3,7 @@ import type { AircraftState } from '../types/aircraft'
 import { proximityFuse } from '../combat/HitResolver'
 import type { Hittable } from '../combat/Hittable'
 import { DEFAULT_AIR_HIT_VOLUME } from '../combat/HitVolume'
+import { defaultRng, type Rng } from '../combat/rng'
 
 export interface ProximityFuseResult {
   detonate: boolean
@@ -50,7 +51,9 @@ export function computeLethality(missDistanceM: number, lethalRadiusM: number): 
 
 export function hitZoneFromMissileApproach(
   missileVelNED: import('../types/common').Vec3,
-  _targetQuat: import('../types/common').Quat
+  _targetQuat: import('../types/common').Quat,
+  /** Source for the beam-aspect wing pick; defaults to the platform random. */
+  rng: Rng = defaultRng,
 ): import('../types/damage').DamageZone {
   // Simplified: determine hit zone by approach vector
   // Head-on → FUSELAGE, from below → ENGINE, etc.
@@ -60,6 +63,6 @@ export function hitZoneFromMissileApproach(
 
   // If approaching mostly from below (positive NED z = downward, so z < 0 means from above)
   if (v[2] < -spd * 0.5) return 'ENGINE'
-  if (Math.abs(v[1]) > spd * 0.4) return Math.random() < 0.5 ? 'WING_LEFT' : 'WING_RIGHT'
+  if (Math.abs(v[1]) > spd * 0.4) return rng() < 0.5 ? 'WING_LEFT' : 'WING_RIGHT'
   return 'FUSELAGE'
 }

@@ -3,6 +3,7 @@ import type { AircraftState } from '../types/aircraft'
 import type { AircraftSpec } from '../types/aircraft'
 import type { Vec3 } from '../types/common'
 import { v3norm, v3dot, quatRotateVec, RAD2DEG } from '../utils/MathUtils'
+import { defaultRng, type Rng } from '../combat/rng'
 
 export function computeHeatSignatureKW(
   spec: AircraftSpec,
@@ -74,10 +75,12 @@ export function evaluateFlareSeduction(
   flareIrradiance: number,
   /** Geometry multiplier from `flareAspectEffectiveness`; 1 = tail-on. */
   aspectEffectiveness = 1,
+  /** Source for the seduction roll; defaults to the platform random. */
+  rng: Rng = defaultRng,
 ): boolean {
   if (flareIrradiance < targetIrradiance) return false
   const susceptibility = (1 - seekerSpec.flareRejectionCapability) * aspectEffectiveness
-  return Math.random() < susceptibility
+  return rng() < susceptibility
 }
 
 export interface ScoredFlare {

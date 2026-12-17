@@ -18,6 +18,7 @@ import { getTrailFields, layDetonationCloud, layMissileSmoke, PathEmitter, trail
 import { missileDragAccel, LAUNCH_IMPULSE_MS, MIN_CONTROL_SPEED_MS, INDUCED_DRAG_FRACTION } from './MissileKinematics'
 import { getTerrainHeightAtNED } from '../scene/Terrain'
 import { reportNearMiss } from './NearMiss'
+import { defaultRng, type Rng } from '../combat/rng'
 import { buildMissileModel, createMissileModelMaterials, missileModelIds } from './MissileModels'
 
 // Reusable temporaries for mesh orientation — avoids per-frame Vector3 allocations
@@ -117,6 +118,7 @@ export class MissileSystem {
   private readonly nearMissed = new WeakSet<MissileState>()
   private onTargetHit: ((target: Aircraft, zone: DamageZone, severity: number) => void) | null = null
   private onDecoySuccess: ((type: 'FLARE' | 'CHAFF', defendedEntityId: string) => void) | null = null
+  private rng: Rng = defaultRng
 
   private bodyMat: THREE.MeshStandardMaterial
   private finMat: THREE.MeshStandardMaterial
@@ -140,6 +142,15 @@ export class MissileSystem {
   /** Fires when a missile from this system commits to a decoy; `defendedEntityId` is its target. */
   setOnDecoySuccess(cb: ((type: 'FLARE' | 'CHAFF', defendedEntityId: string) => void) | null): void {
     this.onDecoySuccess = cb
+  }
+
+  /**
+   * Source for this system's decision rolls: flare and chaff seduction and the
+   * beam-aspect wing pick. Defaults to the platform random; pass a seeded Rng
+   * to make the rolls reproducible. Missile ids stay on the platform source.
+   */
+  setRng(rng: Rng): void {
+    this.rng = rng
   }
 
   /**
@@ -351,7 +362,7 @@ export class MissileSystem {
               // still fall back into a brighter position against a tail chase.
               if (flareIrr >= targetIrr) {
                 rolled.add(bestFlare)
-                if (evaluateFlareSeduction(seeker, targetIrr, flareIrr, aspectEff)) {
+                if (evaluateFlareSeduction(seeker, targetIrr, flareIrr, aspectEff, this.rng)) {
                   this.commitToDecoy(m, 'FLARE', bestFlare, FLARE_SEDUCTION_HOLD_SEC)
                 }
               }
@@ -474,7 +485,7 @@ export class MissileSystem {
                 const beamFactor = 1.0 - Math.min(1, targetRadial / 250)
                 const eccmResist = m.spec.eccmResistance ?? 0
                 const seductionP = Math.min(1, dt * 3.2) * beamFactor * (1 - eccmResist)
-                if (Math.random() < seductionP) {
+                if (this.rng() < seductionP) {
                   this.commitToDecoy(m, 'CHAFF', nearestChaff, CHAFF_SEDUCTION_HOLD_SEC)
                 }
               }
@@ -523,7 +534,7 @@ export class MissileSystem {
               reportNearMiss('missile', m.positionNED, m.positionNED, m.ageSec)
             }
             if (lethality > 0.3) {
-              const zone = hitZoneFromMissileApproach(m.velocityNED, target.state.attitudeQuat)
+              const zone = hitZoneFromMissileApproach(m.velocityNED, target.state.attitudeQuat, this.rng)
               // A dead-centre hit (lethality 1.0) is a kill; falloff is steep so a
               // near-miss stays a scratch rather than a guaranteed mission kill.
               const severity = lethality * lethality * 1.15
