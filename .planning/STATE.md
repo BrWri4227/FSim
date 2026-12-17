@@ -3,16 +3,16 @@ gsd_state_version: "1.0"
 current_phase: 01
 current_phase_name: Foundations & Track Seams
 status: executing
-stopped_at: Completed 01-05-PLAN.md
-last_updated: "2026-12-17T15:50:45.940Z"
+stopped_at: Completed 01-06-PLAN.md
+last_updated: "2026-12-17T16:08:42.363Z"
 last_activity: 2026-12-17
 last_activity_desc: Phase 01 execution started
-state_head: 181a91a68620f604b3364afcdce80feee23200c1
+state_head: b9d74e1517b6175ebb1403d7ba8ee92d6465ce94
 progress:
   total_phases: 13
   completed_phases: 0
   total_plans: 10
-  completed_plans: 5
+  completed_plans: 6
   percent: 0
 ---
 
@@ -28,7 +28,7 @@ See: .planning/PROJECT.md (updated 2026-12-16)
 ## Current Position
 
 Phase: 01 (Foundations & Track Seams) — EXECUTING
-Plan: 6 of 10
+Plan: 7 of 10
 Status: Ready to execute
 Last activity: 2026-12-17 — Phase 01 execution started
 
@@ -65,6 +65,7 @@ Progress: [░░░░░░░░░░] 0%
 | Phase 01 P03 | 5 min | 2 tasks | 4 files |
 | Phase 01 P04 | 6min | 2 tasks | 12 files |
 | Phase 01 P05 | 12min | 3 tasks | 9 files |
+| Phase 01 P06 | 15min | 3 tasks | 11 files |
 
 ## Accumulated Context
 
@@ -91,6 +92,10 @@ Recent decisions affecting current work:
 - [Phase 01]: 01-05: proximityFuse inlines the old Warhead fuze math in the same op order, so parity is bit-exact
 - [Phase 01]: 01-05: MissileSystem.setRng drives chaff, flare and wing-pick rolls; defaultRng calls Math.random per call so spies keep working
 - [Phase 01]: 01-05: combat/ value imports limited to './' and '../types/', enforced by combatBoundary.test.ts
+- [Phase 01]: 01-06: EntityManager gives every AI/wingman/SAM/debug weapon one late-binding sink that reads the current bus at emit time; setCombatEventBus only moves the HIT credit subscription
+- [Phase 01]: 01-06: onAIHitRemotePlayer is gated on a set of every AI id ever wired (kept after death) so orphaned missiles still report, as the old per-AI closure did
+- [Phase 01]: 01-06: PlayerAircraft.setOnTargetHit and setOnMissileLaunch deleted (no remaining callers); launch sound/count and kill announcements come from RELEASE/DESTROYED via combatFeedback
+- [Phase 01]: 01-06: A missile that ends in terrain through the expiry branch also publishes IMPACT, so every terrain detonation has one
 
 ### Pending Todos
 
@@ -114,6 +119,6 @@ Items acknowledged and deferred at milestone close, most recent first:
 
 ## Session Continuity
 
-Last session: 2026-12-17T15:50:45.804Z
-Stopped at: Completed 01-05-PLAN.md
+Last session: 2026-12-17T16:08:42.240Z
+Stopped at: Completed 01-06-PLAN.md
 Resume file: None
