@@ -1,3 +1,4 @@
+import type { AircraftSpec } from '../types/aircraft'
 import type { MissionPhase, ScenarioDescriptor } from '../types/mission'
 
 /**
@@ -749,3 +750,87 @@ export function getMultiplayerScenario(id: string | undefined): ScenarioDescript
 }
 
 export const DEFAULT_SCENARIO = HEAD_ON_BVR
+
+// ── Jet-aware wording ─────────────────────────────────────────────────────────
+//
+// The mission objects above are shared, read-only data, written for a jet with a
+// search radar. A jet without one (the A-10C) reads the same missions through
+// the functions below, which choose the wording when the text is shown and
+// never edit the originals: the same mission replayed in another jet still
+// shows its first-hand text.
+
+/** Small label on the jet-select menu beside a radar-less jet, for a mission whose text assumes radar. */
+export const NO_RADAR_NOTE = 'No onboard radar'
+
+/** Caption shown once per press of the radar-mode key in a jet with no radar. */
+export const NO_RADAR_KEY_MESSAGE = 'NO ONBOARD RADAR'
+
+/**
+ * Whether the airframe carries a search radar. Reads the aircraft's sensor
+ * data: a spec that says nothing about its sensors has one, which is every jet
+ * on the roster except the ones that declare `sensors.radar: false`.
+ */
+export function hasOnboardRadar(spec: Pick<AircraftSpec, 'sensors'>): boolean {
+  return spec.sensors?.radar !== false
+}
+
+const RADAR_WORD = /\bradar\b/i
+
+/**
+ * Radar-free wording for the phrases the missions use. Each rule swaps only the
+ * part of the line that tells the pilot to use a radar and leaves the rest of
+ * the line, and any hint in it, as written. Spotter (AWACS) mentions are kept
+ * where the original has them and are never added where it does not.
+ *
+ * The test suite checks that no mission text still says "radar" after these
+ * rules run, so new radar wording in a mission fails there until a rule covers it.
+ */
+const RADARLESS_PHRASES: ReadonlyArray<readonly [RegExp, string]> = [
+  [/win the radar fight before the merge/g, 'watch the RWR and win the fight before the merge'],
+  [
+    /You will see them long before they can shoot: work the radar, take the first shot,/g,
+    'They can shoot before you can see them: watch the RWR for their search sets, take the first shot you can,',
+  ],
+  [/before your own radar picks them up/g, 'before you can see them'],
+  [/AWACS will see before your radar does/g, 'AWACS will call out long before you can see them'],
+  [/, your radar will be late\./g, ', you will not see them until they are close.'],
+]
+
+function radarFree(text: string): string {
+  return RADARLESS_PHRASES.reduce((out, [pattern, replacement]) => out.replace(pattern, replacement), text)
+}
+
+/** A phase's radio call as it reads for this jet. */
+export function phaseMessageFor(phase: Pick<MissionPhase, 'message'>, spec: Pick<AircraftSpec, 'sensors'>): string {
+  return hasOnboardRadar(spec) ? phase.message : radarFree(phase.message)
+}
+
+/** Whether any of the mission's own text (menu line, intro, radio calls) refers to radar. */
+export function scenarioMentionsRadar(scenario: ScenarioDescriptor): boolean {
+  return RADAR_WORD.test(scenario.description) ||
+    RADAR_WORD.test(scenario.briefing) ||
+    (scenario.phases ?? []).some(p => RADAR_WORD.test(p.message))
+}
+
+/**
+ * The note to show beside a jet on the jet-select menu for the chosen mission:
+ * set only when the jet has no radar and the mission's text refers to one.
+ */
+export function menuRadarNote(scenario: ScenarioDescriptor, spec: Pick<AircraftSpec, 'sensors'>): string | null {
+  return !hasOnboardRadar(spec) && scenarioMentionsRadar(scenario) ? NO_RADAR_NOTE : null
+}
+
+/**
+ * The mission as this jet's pilot reads it. A jet with radar gets the very same
+ * object back; a radar-less jet gets a copy with the wording swapped (the copy
+ * shares every other field, and the original is untouched).
+ */
+export function scenarioForAircraft(scenario: ScenarioDescriptor, spec: Pick<AircraftSpec, 'sensors'>): ScenarioDescriptor {
+  if (hasOnboardRadar(spec) || !scenarioMentionsRadar(scenario)) return scenario
+  return {
+    ...scenario,
+    description: radarFree(scenario.description),
+    briefing: radarFree(scenario.briefing),
+    ...(scenario.phases ? { phases: scenario.phases.map(p => ({ ...p, message: radarFree(p.message) })) } : {}),
+  }
+}

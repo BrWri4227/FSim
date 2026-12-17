@@ -9,7 +9,7 @@ import type { MultiplayerClient } from './network/MultiplayerClient'
 import type { AircraftSpec, WeaponCategory } from './types/aircraft'
 import type { LoadedStore } from './types/weapons'
 import type { FlightResult, ScenarioDescriptor } from './types/mission'
-import { DEFAULT_SCENARIO, FREE_FLIGHT, LEARN } from './mission/scenarios'
+import { DEFAULT_SCENARIO, FREE_FLIGHT, LEARN, scenarioForAircraft } from './mission/scenarios'
 import { loadSettings, recordBest, recordSortie, type BestResult } from './persistence'
 import { LoadingScreen } from './ui/LoadingScreen'
 import { AIRCRAFT_ROSTER, getAircraftById } from './data/aircraft/catalog'
@@ -220,7 +220,8 @@ export class App {
 
     // Paint the loading screen before the expensive scene construction, which
     // blocks the page until the world exists.
-    const loading = new LoadingScreen(this.selectedScenario, args.spec.displayName)
+    // The intro text is worded for the chosen jet (the mission object itself stays as authored).
+    const loading = new LoadingScreen(scenarioForAircraft(this.selectedScenario, args.spec), args.spec.displayName)
     this.loadingScreen = loading
     void loading.painted().then(() => {
       if (this.loadingScreen !== loading) return
