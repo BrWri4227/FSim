@@ -1,5 +1,5 @@
 import type { WeaponCategory } from '../../types/aircraft'
-import { BOMB_SPECS } from '../../weapons/BombSystem'
+import { BOMB_SPECS } from './bombs'
 import { MISSILE_SPECS, getStoreDragPenalty } from './catalog'
 
 /** Drag penalty for a bomb on a pylon, matching the debug A/G loader. */

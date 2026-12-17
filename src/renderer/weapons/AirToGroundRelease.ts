@@ -17,7 +17,7 @@ import type { Vec3 } from '../types/common'
 import type { GroundTarget } from '../entities/GroundTarget'
 import type { BombSystem } from './BombSystem'
 import type { MissileSystem } from './MissileSystem'
-import { BOMB_SPECS } from './BombSystem'
+import { BOMB_SPECS } from '../data/weapons/bombs'
 import { LAUNCH_REFUSAL, type LaunchRefusal } from '../combat/CombatEvents'
 import { quatRotateVec } from '../utils/MathUtils'
 

@@ -27,7 +27,7 @@ import { mfdBindingIds } from '../../aircraftmodels/core/CockpitSimAdapter'
 import { exteriorModelIds, gearClearanceIds } from '../../scene/PlaceholderMeshes'
 import { GROUND_TARGET_SPECS } from '../groundTargets/catalog'
 import { MISSILE_SPECS } from '../weapons/catalog'
-import { BOMB_SPECS } from '../../weapons/BombSystem'
+import { BOMB_SPECS } from '../weapons/bombs'
 
 interface NamedIdTable {
   /** Shown in the test title, so a failure names the table to fix. */
