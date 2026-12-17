@@ -125,8 +125,9 @@ export const A10C: AircraftSpec = {
     IxxKgM2: 50000, IyyKgM2: 150000, IzzKgM2: 190000, IxzKgM2: 2500,
   },
   hardpoints: A10C_HARDPOINTS,
-  // No search radar. Missions and menus read this to word their text for the jet.
-  sensors: { radar: false },
+  // No search radar: the radar never runs, and missions and menus word their
+  // text for the jet. The targeting pod is carried, so the FLIR page draws it.
+  sensors: { radar: false, targetingPod: true },
   // Placard AoA just short of CL max: the A-10 stalls, mildly, near 17 degrees (ESTIMATE).
   maxAoADeg: 16,
   approachAoADeg: 11,

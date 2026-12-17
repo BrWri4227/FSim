@@ -101,6 +101,9 @@ function buildRig(spec: AircraftSpec): Rig {
   }
 }
 
+/** The A-10C with its pod taken off, for the NO POD FITTED message. */
+const PODLESS_A10C: AircraftSpec = { ...A10C, sensors: { radar: false } }
+
 const sortie = (spec: AircraftSpec = A10C, stores: LoadedStore[] = []): Rig => {
   const rig = buildRig(spec)
   rig.player.state.loadedStores = stores
@@ -212,7 +215,7 @@ describe('A-10C displays', () => {
       expect(press).toEqual({ mfd: 'left', key: 'T3', changed: true })
       expect(rig.cockpit.getMFDPages().left).toBe('FLIR')
       rig.frame()
-      expect(rig.textOf('left')).toContain(NO_POD_FITTED)
+      expect(rig.textOf('left')).toContain('FLIR OFF')
     })
 
     it('refuses the page the other face has open and says so', () => {
@@ -268,7 +271,7 @@ describe('A-10C displays', () => {
         rig.frame(true)                                                // back in the seat
         expect(rig.cockpit.getMFDPages()).toEqual(chosen)
       }
-      expect(rig.textOf('left')).toContain(NO_POD_FITTED)
+      expect(rig.textOf('left')).toContain('FLIR OFF')
       expect(rig.textOf('right')).toContain(NO_MAVERICK_LOADED)
     })
 
@@ -296,16 +299,16 @@ describe('A-10C displays', () => {
 
   describe('equipment', () => {
     it('shows NO POD FITTED on a jet with no pod, and the page stays selectable', () => {
-      const rig = sortie()
+      const rig = sortie(PODLESS_A10C)
       rig.cockpit.pickBezel(rig.rayAt('left', 'T3'))
       rig.frame()
       expect(rig.cockpit.getMFDPages().left).toBe('FLIR')
       expect(rig.textOf('left')).toContain(NO_POD_FITTED)
     })
 
-    it('draws the FLIR page itself once a pod is on the aircraft', () => {
-      const withPod: AircraftSpec = { ...A10C, sensors: { targetingPod: true } }
-      const rig = sortie(withPod)
+    it('draws the FLIR page itself for the A-10C, which carries a pod', () => {
+      expect(A10C.sensors?.targetingPod).toBe(true)
+      const rig = sortie()
       rig.cockpit.pickBezel(rig.rayAt('left', 'T3'))
       rig.frame()
       const text = rig.textOf('left')
