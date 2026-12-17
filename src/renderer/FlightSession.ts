@@ -473,24 +473,11 @@ export class FlightSession {
       this.audioManager.play('HIT')
       this.replay.mark(this.simTimeSec, 'hit-taken', `Hit: ${ZONE_LABELS[zone].toLowerCase()}`, zone, severity)
     }
-    // Gun hits travel resolver -> HIT event -> this bus. The consumers
-    // (combatFeedback and the credit subscriber) are attached once the HUD and
-    // replay exist, further down.
+    // Gun and missile hits travel resolver -> HIT event -> this bus. The
+    // consumers (combatFeedback and the credit subscriber) are attached once
+    // the HUD and replay exist, further down.
     this.combatEvents = new CombatEventBus(() => this.simTimeSec)
     this.player.setCombatEventBus(this.combatEvents, LOCAL_PLAYER_SOURCE_ID)
-    this.player.setOnTargetHit((targetId, zone, severity, weapon) => {
-      // Gun hits now arrive through the combat bus (combatFeedback and the HIT
-      // subscriber below). Missiles move onto it in a later plan, which deletes
-      // this callback.
-      if (weapon === 'GUN') return
-      this.sortieStats.onWeaponHit(weapon)
-      // Delivering side. This callback already fed the stats and the network;
-      // the one party it never told was the pilot who pulled the trigger.
-      this.hud.notifyHitDealt(weapon)
-      this.audioManager.play('HIT_DEALT_MISSILE')
-      this.replay.mark(this.simTimeSec, 'hit-dealt', 'Missile hit')
-      this.creditAndReplicateLocalHit(targetId, zone, severity, weapon)
-    })
 
     // The host is the only client that knows an AI connected: remote players
     // are invincible locally, so the victim has to be told.
@@ -536,9 +523,9 @@ export class FlightSession {
     })
     this.combatEvents.on('HIT', e => {
       if (e.shooterId !== LOCAL_PLAYER_SOURCE_ID || e.targetKind !== 'AIR') return
-      // Only guns are on the bus so far; missiles still credit from their callback.
-      if (e.weaponClass !== 'GUN' || e.zone === undefined) return
-      this.creditAndReplicateLocalHit(e.targetId, e.zone, e.damage, 'GUN')
+      // Every air hit carries a zone; sendHit needs one.
+      if ((e.weaponClass !== 'GUN' && e.weaponClass !== 'MISSILE') || e.zone === undefined) return
+      this.creditAndReplicateLocalHit(e.targetId, e.zone, e.damage, e.weaponClass)
     })
 
     this.lowFlight = new LowFlight(this.sceneManager.scene, options.timeOfDay)
@@ -2045,8 +2032,8 @@ export class FlightSession {
   }
 
   /**
-   * Kill credit and multiplayer replication for a hit the local pilot dealt.
-   * Moved verbatim from the old player.setOnTargetHit callback.
+   * Kill credit and multiplayer replication for a hit the local pilot dealt,
+   * driven by the HIT subscriber above (gun and missile alike).
    */
   private creditAndReplicateLocalHit(targetId: string, zone: DamageZone, severity: number, weapon: 'GUN' | 'MISSILE'): void {
     // Kill credit for local AI is decided when the bandit dies, from who hit it last.

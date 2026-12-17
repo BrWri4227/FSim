@@ -19,6 +19,7 @@ import { missileDragAccel, LAUNCH_IMPULSE_MS, MIN_CONTROL_SPEED_MS, INDUCED_DRAG
 import { getTerrainHeightAtNED } from '../scene/Terrain'
 import { reportNearMiss } from './NearMiss'
 import { defaultRng, type Rng } from '../combat/rng'
+import type { CombatEventSink, WeaponClass } from '../combat/CombatEvents'
 import { buildMissileModel, createMissileModelMaterials, missileModelIds } from './MissileModels'
 
 // Reusable temporaries for mesh orientation — avoids per-frame Vector3 allocations
@@ -119,6 +120,10 @@ export class MissileSystem {
   private onTargetHit: ((target: Aircraft, zone: DamageZone, severity: number) => void) | null = null
   private onDecoySuccess: ((type: 'FLARE' | 'CHAFF', defendedEntityId: string) => void) | null = null
   private rng: Rng = defaultRng
+  /** Where this system's RELEASE, HIT and IMPACT drafts go; null emits nothing. */
+  private eventSink: CombatEventSink | null = null
+  /** Weapon class stamped on every draft: MISSILE, or SAM for the air-defence system. */
+  private eventWeaponClass: WeaponClass = 'MISSILE'
 
   private bodyMat: THREE.MeshStandardMaterial
   private finMat: THREE.MeshStandardMaterial
@@ -151,6 +156,17 @@ export class MissileSystem {
    */
   setRng(rng: Rng): void {
     this.rng = rng
+  }
+
+  /**
+   * Publish this system's launches, hits and terrain impacts as combat events.
+   * Each draft's shooterId is the missile's own `shooterEntityId`, so one
+   * system can serve several launchers (the SAM sites share one). `weaponClass`
+   * defaults to MISSILE. Null disconnects.
+   */
+  setCombatEventSink(sink: CombatEventSink | null, opts?: { weaponClass?: WeaponClass }): void {
+    this.eventSink = sink
+    this.eventWeaponClass = opts?.weaponClass ?? 'MISSILE'
   }
 
   /**
@@ -540,8 +556,20 @@ export class MissileSystem {
               const severity = lethality * lethality * 1.15
               target.applyIncomingHit(zone, severity)
               this.onTargetHit?.(target, zone, severity)
+              this.eventSink?.({
+                kind: 'HIT',
+                shooterId: m.shooterEntityId,
+                targetId: target.entityId,
+                targetKind: 'AIR',
+                weaponId: m.spec.id,
+                weaponClass: this.eventWeaponClass,
+                zone,
+                damage: severity,
+                impactNED: [m.positionNED[0], m.positionNED[1], m.positionNED[2]],
+              })
               // Proximity blast: secondary fragments can hit adjacent zones.
-              // Silent — the primary zone above already reported the detonation.
+              // Silent — the primary zone above already reported the detonation,
+              // and they are part of that one HIT event, not events of their own.
               if (lethality > 0.7 && !target.state.invincible) {
                 const secondary: DamageZone[] = ['FUSELAGE', 'ENGINE', 'WING_LEFT', 'WING_RIGHT']
                 for (const sz of secondary) {

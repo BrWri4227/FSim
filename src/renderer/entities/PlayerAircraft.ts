@@ -7,6 +7,7 @@ import type { AircraftSpec, ControlInputs } from '../types/aircraft'
 import type { LoadedStore, MissileState, MissileSpec } from '../types/weapons'
 import { GunSystem } from '../weapons/GunSystem'
 import type { CombatEventBus } from '../combat/CombatEventBus'
+import type { CombatEventDraft } from '../combat/CombatEvents'
 import { GunSight } from '../weapons/GunSight'
 import { irSeekerTarget } from '../weapons/SeekerCue'
 import { MissileSystem } from '../weapons/MissileSystem'
@@ -23,7 +24,7 @@ import { Autopilot } from '../avionics/Autopilot'
 import { getTerrainHeightAtNED } from '../scene/TerrainHeight'
 import type { RWRState } from '../types/radar'
 import type { HMSState } from '../types/ir'
-import { defaultDamageState, type DamageZone } from '../types/damage'
+import { defaultDamageState } from '../types/damage'
 import { getMissileSpec, getStoreDragPenalty, LAUNCHER_DATALINK_MISSILES } from '../data/weapons/catalog'
 import { quatRotateVec, nedToThree, nedQuatToThree, MESH_BIAS_QUAT } from '../utils/MathUtils'
 import { neutralControls } from '../input/neutralControls'
@@ -365,17 +366,15 @@ export class PlayerAircraft extends Aircraft {
     })
   }
 
-  setOnTargetHit(cb: ((targetId: string, zone: DamageZone, severity: number, weapon: 'GUN' | 'MISSILE') => void) | null): void {
-    this.gun.setOnTargetHit(cb ? (target, zone, severity) => cb(target.entityId, zone, severity, 'GUN') : null)
-    this.missiles.setOnTargetHit(cb ? (target, zone, severity) => cb(target.entityId, zone, severity, 'MISSILE') : null)
-  }
-
   /**
-   * Send this jet's gun hits to the session's combat bus as HIT events, credited
-   * to `shooterId`. Null disconnects. Missiles still report through setOnTargetHit.
+   * Send this jet's weapon events to the session's combat bus. Gun hits are
+   * credited to `shooterId`; missiles carry the id they were launched under.
+   * Null disconnects.
    */
   setCombatEventBus(bus: CombatEventBus | null, shooterId: string): void {
-    this.gun.setCombatEventSink(bus ? e => bus.emit(e) : null, shooterId)
+    const sink = bus ? (e: CombatEventDraft): void => bus.emit(e) : null
+    this.gun.setCombatEventSink(sink, shooterId)
+    this.missiles.setCombatEventSink(sink)
   }
 
   setOnMissileLaunch(cb: ((category: 'IR_MISSILE' | 'ARH_MISSILE') => void) | null): void {

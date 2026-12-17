@@ -324,7 +324,7 @@ export class HUD {
   }
 
   /**
-   * Called on the *delivering* side of a hit — see `PlayerAircraft.setOnTargetHit`.
+   * Called on the *delivering* side of a hit — see `ui/combatFeedback.ts`.
    *
    * The damage we take has always flashed the screen and thumped; the damage we
    * deal did nothing at all, which made our own weapons feel weaker than they

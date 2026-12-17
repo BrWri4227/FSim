@@ -8,12 +8,13 @@
  *
  * Every test builds its own scene, gun, bus and target; nothing is shared.
  */
-import { describe, expect, it, vi } from 'vitest'
+import { afterEach, describe, expect, it, vi } from 'vitest'
 import * as THREE from 'three'
 import { GunSystem } from '../weapons/GunSystem'
 import { PlayerAircraft } from '../entities/PlayerAircraft'
 import { F16C } from '../data/aircraft/f16c'
 import { M61A1 } from '../data/weapons/m61a1'
+import { MISSILE_SPECS } from '../data/weapons/catalog'
 import { CombatEventBus } from '../combat/CombatEventBus'
 import type { CombatEvent } from '../combat/CombatEvents'
 import { createCombatFeedback } from './combatFeedback'
@@ -166,6 +167,101 @@ describe('combat feedback tracer: player gun hit to HUD, audio, stats and replay
     gun.setOnTargetHit(t => { legacy.push(t.entityId) })
     placeRound(gun, scene)
     gun.update(DT, [bandit()])
+    expect(legacy).toEqual(['bandit'])
+    expect(events).toHaveLength(0)
+    expectNoFeedback(deps)
+  })
+})
+
+afterEach(() => { vi.restoreAllMocks() })
+
+/**
+ * Missile tracer: a real MissileSystem, guided on a bandit, fused on its first
+ * update. The geometry is the 01-01 one-shot-kill control: a head-on AIM-120
+ * placed so its closest approach falls mid-tick at zero miss distance, so the
+ * hit is at lethality 1 and the silent secondary fragments also apply.
+ */
+describe('combat feedback tracer: player missile hit to HUD, audio, stats and replay', () => {
+  const TARGET_VEL: Vec3 = [300, 0, 0]
+  const MISSILE_VEL: Vec3 = [-1000, 0, 0]
+
+  /** `wired` false leaves the shooter's bus unset (the legacy callback only). */
+  function fusedShot(wired = true) {
+    const harness = feedbackHarness()
+    const scene = new THREE.Scene()
+    const shooter = new PlayerAircraft(F16C, [], scene, true, false)
+    shooter.state.positionNED = [-20000, 0, ALT_M]
+    shooter.state.velocityNED = [250, 0, 0]
+    shooter.state.attitudeQuat = [1, 0, 0, 0]
+    if (wired) shooter.setCombatEventBus(harness.bus, 'player')
+
+    const target = bandit()
+    target.state.positionNED = [0, 0, ALT_M]
+    target.state.velocityNED = [...TARGET_VEL] as Vec3
+    const applied = vi.spyOn(target, 'applyIncomingHit')
+
+    const ms = shooter.missiles
+    const legacy: string[] = []
+    ms.setOnTargetHit(t => { legacy.push(t.entityId) })
+    ms.launch('aim120b', shooter.state, 'bandit', 'player',
+      [...target.state.positionNED] as Vec3, [...target.state.velocityNED] as Vec3)
+    const m = ms.getMissiles()[0]!
+    const relV: Vec3 = [TARGET_VEL[0] - MISSILE_VEL[0], TARGET_VEL[1] - MISSILE_VEL[1], TARGET_VEL[2] - MISSILE_VEL[2]]
+    const tPos = target.state.positionNED
+    // Target - missile = -relV * dt/2, so the two meet half-way through the tick.
+    m.positionNED = [tPos[0] + relV[0] * DT / 2, tPos[1] + relV[1] * DT / 2, tPos[2] + relV[2] * DT / 2]
+    m.velocityNED = [...MISSILE_VEL] as Vec3
+    m.ageSec = 2
+    m.burnActive = false
+
+    vi.spyOn(Math, 'random').mockReturnValue(0.5)
+    try {
+      ms.update(DT, shooter.state, [target], undefined, id => id === 'bandit' ? target.state : undefined)
+    } finally {
+      vi.restoreAllMocks()
+    }
+    return { ...harness, ms, applied, legacy }
+  }
+
+  it('a fused player missile hit reaches all four consumers once, with the MISSILE arguments', () => {
+    const { deps, events, ms } = fusedShot()
+
+    expect(ms.getMissiles()).toHaveLength(0)
+    const hits = events.filter(e => e.kind === 'HIT')
+    expect(hits).toHaveLength(1)
+    expect(hits[0]).toMatchObject({
+      kind: 'HIT',
+      t: CLOCK_T,
+      shooterId: 'player',
+      targetId: 'bandit',
+      targetKind: 'AIR',
+      weaponId: MISSILE_SPECS['aim120b']!.id,
+      weaponClass: 'MISSILE',
+      zone: 'FUSELAGE',
+    })
+    expect(hits[0]!.kind === 'HIT' ? hits[0]!.damage : NaN).toBeCloseTo(1.15)
+
+    expect(deps.stats.onWeaponHit).toHaveBeenCalledTimes(1)
+    expect(deps.stats.onWeaponHit).toHaveBeenCalledWith('MISSILE')
+    expect(deps.hud.notifyHitDealt).toHaveBeenCalledTimes(1)
+    expect(deps.hud.notifyHitDealt).toHaveBeenCalledWith('MISSILE')
+    expect(deps.audio.play).toHaveBeenCalledTimes(1)
+    expect(deps.audio.play).toHaveBeenCalledWith('HIT_DEALT_MISSILE')
+    expect(deps.replay.mark).toHaveBeenCalledTimes(1)
+    expect(deps.replay.mark).toHaveBeenCalledWith(CLOCK_T, 'hit-dealt', 'Missile hit')
+  })
+
+  it('one detonation is one HIT event, even when the secondary fragments apply', () => {
+    const { events, applied, legacy } = fusedShot()
+    // Primary zone plus three silent secondary fragment zones: lethality > 0.7.
+    expect(applied).toHaveBeenCalledTimes(4)
+    expect(legacy).toEqual(['bandit'])
+    expect(events.filter(e => e.kind === 'HIT')).toHaveLength(1)
+  })
+
+  it('a missile system with no sink still hits through its old callback and emits nothing', () => {
+    const { deps, events, applied, legacy } = fusedShot(false)
+    expect(applied).toHaveBeenCalledTimes(4)
     expect(legacy).toEqual(['bandit'])
     expect(events).toHaveLength(0)
     expectNoFeedback(deps)
