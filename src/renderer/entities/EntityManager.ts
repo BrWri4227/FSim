@@ -96,6 +96,7 @@ export class EntityManager {
   /** Every bandit destroyed by anyone or anything — what mission objectives count. */
   enemiesDestroyed = 0
   groundKillCount = 0
+  playerGroundKillCount = 0
   lastWingmanCmd: 'ENGAGE' | 'COVER' | 'RTB' | 'REJOIN' | null = null
   /**
    * Fired when an AI bandit or ground target is destroyed, so the session can
@@ -440,18 +441,22 @@ export class EntityManager {
     const idx = this.groundTargets.findIndex(g => g.entityId === entityId)
     if (idx < 0) return
     const gt = this.groundTargets[idx]!
+    const credit = this.getKillCredit(gt.entityId)
     this.bus.emit({
       kind: 'DESTROYED',
       targetId: gt.entityId,
       targetKind: 'GROUND',
       targetDisplayName: gt.spec.displayName,
       friendlyToLocal: false,
-      ...this.getKillCredit(gt.entityId),
+      ...credit,
     })
     gt.dispose()
     this.groundTargets.splice(idx, 1)
     this.groundKillCount++
-    this.onEnemyDestroyed?.(gt.spec.displayName)
+    if (credit.killerId === LOCAL_PLAYER_SOURCE_ID) {
+      this.playerGroundKillCount++
+      this.onEnemyDestroyed?.(gt.spec.displayName)
+    }
     this.lastHitBy.delete(gt.entityId)
   }
 

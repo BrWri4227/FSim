@@ -1054,7 +1054,7 @@ export class FlightSession {
       { gCurrent: s.gCurrent, mach: s.mach, iasKts: s.iasKts },
       aglM,
       elapsed,
-      this.entityManager.killCount + this.entityManager.groundKillCount,
+      this.entityManager.killCount + this.entityManager.playerGroundKillCount,
     )
 
     if (!s.onGround && aglM > 30) this.hasBeenAirborne = true
@@ -1579,7 +1579,7 @@ export class FlightSession {
     this.onComplete({
       fromMatchEnd,
       kills: this.entityManager.killCount,
-      groundKills: this.entityManager.groundKillCount,
+      groundKills: this.entityManager.playerGroundKillCount,
       deaths,
       flightTimeSec: elapsed,
       aircraftName: this.player.spec.displayName,
@@ -1732,6 +1732,7 @@ export class FlightSession {
       }
       if (hit.targetId !== this.localNetworkId) continue
       this.player.applyIncomingHit(hit.zone, hit.severity)
+      this.entityManager.recordHit(this.player.entityId, hit.sourceId, hit.weapon)
       // Remember who last hurt us so a death can be attributed. Damage is
       // client-authoritative, so the victim is the only one who can say.
       this.lastDamageSourceId = hit.sourceId

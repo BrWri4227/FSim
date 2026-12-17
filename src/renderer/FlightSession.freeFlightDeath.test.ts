@@ -23,6 +23,8 @@
  */
 import { describe, expect, it, vi } from 'vitest'
 import * as THREE from 'three'
+import { App } from './App'
+import { defaultDamageState } from './types/damage'
 import { FlightSession } from './FlightSession'
 import { RUNWAY_ELEV_M } from './scene/TerrainHeight'
 import { CombatEventBus } from './combat/CombatEventBus'
@@ -190,4 +192,44 @@ describe('free-flight death ends the sortie (HIT-09)', () => {
     expect(h.wreckAircraft).not.toHaveBeenCalled()
     expect(h.events).toEqual([])
   })
+})
+
+it.each(['Free Flight', 'Single-player mission'])('completes %s death once and restarts the prior setup', name => {
+  vi.useFakeTimers()
+  try {
+    const { session, player, tick } = freeFlight({ ejected: true, voluntaryEject: false })
+    Object.assign(player, { damage: defaultDamageState(), gun: { getRoundsRemaining: () => 0 }, cmds: {} })
+    const complete = vi.fn()
+    Object.assign(session, {
+      scheduleMissionEnd: FlightSession.prototype['scheduleMissionEnd'],
+      onComplete: complete,
+      multiplayerConfig: { mode: 'single' },
+      sessionDeaths: 0,
+      scenario: { name, objectives: [] },
+      missionTracker: { evaluate: () => ({ outcome: null, completedObjectiveIds: [] }), getObjectiveLabels: () => [] },
+      sortieStats: { finalize: () => ({}) },
+      landingRecord: { goArounds: 0, last: null },
+      nav: { distance: 0 },
+      replay: { recording: () => null, snapshot: () => [], marks: () => [] },
+    })
+    tick()
+    tick()
+    vi.runAllTimers()
+    expect(complete).toHaveBeenCalledTimes(1)
+    expect(complete).toHaveBeenCalledWith(expect.objectContaining({ missionName: name, outcome: 'killed', canContinue: false }))
+    const dispose = vi.fn()
+    const enterFlight = vi.fn()
+    const previous = { options: { airStart: true } }
+    const app: App = Object.assign(Object.create(App.prototype), {
+      flightSession: { dispose }, lastFlightArgs: previous, enterFlight,
+    })
+    app['restartFlight']()
+    expect(dispose).toHaveBeenCalledTimes(1)
+    expect(enterFlight).toHaveBeenCalledExactlyOnceWith({ ...previous, client: null })
+    expect(app['flightSession']).toBeNull()
+    vi.runAllTimers()
+    expect(complete).toHaveBeenCalledTimes(1)
+  } finally {
+    vi.useRealTimers()
+  }
 })

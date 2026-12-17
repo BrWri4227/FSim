@@ -105,9 +105,7 @@ export class GunSystem {
   }
 
   /**
-   * Report gun hits as HIT events. `shooterId` comes from the owner that wires
-   * the sink: the round's own `shooterEntityId` is hard-coded and not trusted.
-   * Null turns reporting off.
+   * Set the owner for newly released rounds and the sink for hit reporting.
    */
   setCombatEventSink(sink: CombatEventSink | null, shooterId: string): void {
     this.eventSink = sink

@@ -98,3 +98,16 @@ describe('a connected gamepad does not disable keyboard flight controls (HIT-10)
     im.dispose()
   })
 })
+
+it('returns pitch and roll to a connected pad as soon as held keys are released', () => {
+  const input = harness([...DRIFTING])
+  try {
+    const pad = frame(input, [])
+    const keys = [preferences.keys.pitchDown, preferences.keys.rollLeft]
+    expect(frame(input, keys)).toEqual({ pitch: -1, roll: -1 })
+    for (const key of keys) input.handleKey(key, false)
+    expect(frame(input, [])).toEqual(pad)
+  } finally {
+    input.dispose()
+  }
+})

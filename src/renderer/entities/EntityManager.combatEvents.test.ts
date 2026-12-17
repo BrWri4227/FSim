@@ -196,6 +196,7 @@ describe('EntityManager HIT credit subscriber', () => {
       weaponClass: 'BOMB',
     })
     expect(em.groundKillCount).toBe(1)
+    expect(em.playerGroundKillCount).toBe(1)
     expect(announced).toEqual([T90.displayName])
     const lastHitBy = (em as unknown as { lastHitBy: Map<string, unknown> }).lastHitBy
     expect(lastHitBy.has(gt.entityId)).toBe(false)
@@ -338,4 +339,14 @@ it.each(['AAA', 'SAM'] as const)('attributes a resulting loss to the %s owner on
   em.update(DT, player)
   expect(destroyedOf(events)).toEqual([expect.objectContaining({ killerId: shooterId, weaponClass })])
   expect(em.killCount).toBe(0)
+})
+
+it('counts an unattributed ground loss for objectives without granting a player kill', () => {
+  const { em, player, announced } = setup()
+  const target = em.spawnGroundTarget(T90, FAR_AWAY)
+  target.applyDamage(T90.hpMax)
+  em.update(DT, player)
+  expect(em.groundKillCount).toBe(1)
+  expect(em.playerGroundKillCount).toBe(0)
+  expect(announced).toEqual([])
 })
