@@ -17,11 +17,12 @@
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest'
 import * as THREE from 'three'
 import { A10C } from '../data/aircraft/a10c'
+import { F16C } from '../data/aircraft/f16c'
 import { PlayerAircraft } from '../entities/PlayerAircraft'
 import { EntityManager } from '../entities/EntityManager'
 import { neutralControls } from '../input/neutralControls'
 import { CockpitController } from './CockpitController'
-import { RWR_SCOPE_H, RWR_SCOPE_W } from './MFDPages/EWPage'
+import { CM_EMPTY_COLOR, RWR_SCOPE_H, RWR_SCOPE_W } from './MFDPages/EWPage'
 import { RWR_COUNTS_MESH, RWR_SCOPE_MESH } from './RWRDisplay'
 import type { AircraftSpec } from '../types/aircraft'
 
@@ -302,5 +303,160 @@ describe('dedicated RWR', () => {
     rig.cockpit.update(rig.player, new EntityManager(rig.scene, rig.player), [], false, 0)
     rig.frame()
     expect(strings(rig.textsOf(RWR_SCOPE_MESH))).toContain('SA')
+  })
+})
+
+// ── Countermeasure counts ────────────────────────────────────────────────────
+
+/** Colour a text was drawn in on a face, or undefined if it was not drawn. */
+const colorOf = (rig: Rig, mesh: string, text: string): string | undefined => rig.textsOf(mesh).find(o => o.args[0] === text)?.fill
+
+const NORMAL_READOUT = '#00ff44'
+const NORMAL_STORES = '#4488ff'
+
+describe('countermeasure counts', () => {
+  it('starts with the full dispenser load in both places', () => {
+    const rig = sortie()
+    expect(A10C.cmdsFlareCount).toBe(120)
+    expect(A10C.cmdsChaffCount).toBe(240)
+    for (const mesh of [RWR_COUNTS_MESH, 'mfd_left']) {
+      const t = strings(rig.textsOf(mesh))
+      expect(t, mesh).toContain('FLARE 120')
+      expect(t, mesh).toContain('CHAFF 240')
+    }
+    expect(colorOf(rig, RWR_COUNTS_MESH, 'FLARE 120')).toBe(NORMAL_READOUT)
+    expect(colorOf(rig, 'mfd_left', 'CHAFF 240')).toBe(NORMAL_STORES)
+  })
+
+  it('spends stock through the existing flare and chaff keys and shows it on both faces', () => {
+    const rig = sortie()
+    rig.press({ flare: true })                                      // one pair
+    expect(rig.player.cmds.flareCount).toBe(118)
+    expect(rig.player.cmds.getActiveFlares()).toHaveLength(2)       // the decoys really exist
+    rig.press({ chaff: true })
+    expect(rig.player.cmds.chaffCount).toBe(239)
+    expect(rig.player.cmds.getActiveChaffClouds()).toHaveLength(1)
+    rig.frame()
+    for (const mesh of [RWR_COUNTS_MESH, 'mfd_left']) {
+      expect(strings(rig.textsOf(mesh)), mesh).toEqual(expect.arrayContaining(['FLARE 118', 'CHAFF 239']))
+    }
+  })
+
+  it('runs a whole program on the existing sequencer and counts down to the same number on both faces', () => {
+    const rig = sortie()
+    rig.player.cmdsProgrammer.programIndex = 1                      // P2 BRST: four pairs and four chaff
+    rig.press({ flare: true, chaff: true })
+    for (let i = 0; i < 90; i++) rig.press({})
+    expect(rig.player.cmds.flareCount).toBe(120 - 8)
+    expect(rig.player.cmds.chaffCount).toBe(240 - 4)
+    rig.frame()
+    for (const mesh of [RWR_COUNTS_MESH, 'mfd_left']) {
+      expect(strings(rig.textsOf(mesh)), mesh).toEqual(expect.arrayContaining(['FLARE 112', 'CHAFF 236']))
+    }
+  })
+
+  it('turns a supply amber in both places when the last of it is released, and only that supply', () => {
+    const rig = sortie()
+    rig.player.cmds.flareCount = 2
+    rig.player.cmds.chaffCount = 1
+    rig.frame()
+    expect(colorOf(rig, RWR_COUNTS_MESH, 'FLARE 2')).toBe(NORMAL_READOUT)
+    expect(colorOf(rig, 'mfd_left', 'CHAFF 1')).toBe(NORMAL_STORES)
+
+    rig.press({ flare: true })
+    rig.frame()
+    expect(rig.player.cmds.flareCount).toBe(0)
+    expect(colorOf(rig, RWR_COUNTS_MESH, 'FLARE 0')).toBe(CM_EMPTY_COLOR)
+    expect(colorOf(rig, 'mfd_left', 'FLARE 0')).toBe(CM_EMPTY_COLOR)
+    expect(colorOf(rig, RWR_COUNTS_MESH, 'CHAFF 1')).toBe(NORMAL_READOUT)
+    expect(colorOf(rig, 'mfd_left', 'CHAFF 1')).toBe(NORMAL_STORES)
+
+    rig.press({ chaff: true })
+    rig.frame()
+    expect(colorOf(rig, RWR_COUNTS_MESH, 'CHAFF 0')).toBe(CM_EMPTY_COLOR)
+    expect(colorOf(rig, 'mfd_left', 'CHAFF 0')).toBe(CM_EMPTY_COLOR)
+  })
+
+  describe.each([
+    { flares: 0, chaff: 0 },
+    { flares: 0, chaff: 80 },
+    { flares: 40, chaff: 0 },
+    { flares: 40, chaff: 80 },
+  ])('with $flares flares and $chaff chaff', ({ flares, chaff }) => {
+    const flareLine = `FLARE ${flares}`, chaffLine = `CHAFF ${chaff}`
+
+    it('writes both counts in both places, amber exactly where the supply is empty', () => {
+      const rig = sortie()
+      rig.player.cmds.flareCount = flares
+      rig.player.cmds.chaffCount = chaff
+      rig.frame()
+      for (const [mesh, normal] of [[RWR_COUNTS_MESH, NORMAL_READOUT], ['mfd_left', NORMAL_STORES]] as const) {
+        expect(colorOf(rig, mesh, flareLine), `${mesh} ${flareLine}`).toBe(flares === 0 ? CM_EMPTY_COLOR : normal)
+        expect(colorOf(rig, mesh, chaffLine), `${mesh} ${chaffLine}`).toBe(chaff === 0 ? CM_EMPTY_COLOR : normal)
+      }
+    })
+
+    it('keeps the counts and the stock through the pilot pressing the keys and the camera changing', () => {
+      const rig = sortie()
+      rig.player.cmds.flareCount = flares
+      rig.player.cmds.chaffCount = chaff
+      rig.press({ flare: true, chaff: true })
+      const f = rig.player.cmds.flareCount, c = rig.player.cmds.chaffCount
+      // Pressing a key never takes more than there is, and an empty supply stays empty.
+      expect(f).toBeGreaterThanOrEqual(0)
+      expect(c).toBeGreaterThanOrEqual(0)
+      if (flares === 0) expect(f).toBe(0)
+      if (chaff === 0) expect(c).toBe(0)
+      rig.cockpit.update(rig.player, new EntityManager(rig.scene, rig.player), [], false, 0)
+      rig.frame()
+      for (const mesh of [RWR_COUNTS_MESH, 'mfd_left']) {
+        expect(strings(rig.textsOf(mesh)), mesh).toEqual(expect.arrayContaining([`FLARE ${f}`, `CHAFF ${c}`]))
+      }
+    })
+
+    it('accepts no clicks on the readout or the scope, and clicks anywhere there change nothing', () => {
+      const rig = sortie()
+      rig.player.cmds.flareCount = flares
+      rig.player.cmds.chaffCount = chaff
+      rig.frame()
+      const pages = rig.cockpit.getMFDPages()
+      for (const face of [RWR_COUNTS_MESH, RWR_SCOPE_MESH]) {
+        expect(rig.cockpit.pickBezel(rig.rayAt(face)), `click on ${face}`).toBeNull()
+      }
+      expect(rig.cockpit.pickBezel(rig.rayAt('CMSPGroup'))).toBeNull()
+      expect(rig.player.cmds.flareCount).toBe(flares)
+      expect(rig.player.cmds.chaffCount).toBe(chaff)
+      expect(rig.player.cmds.getActiveFlares()).toHaveLength(0)
+      expect(rig.player.cmds.getActiveChaffClouds()).toHaveLength(0)
+      expect(rig.cockpit.getMFDPages()).toEqual(pages)
+    })
+  })
+
+  it('has no key, pad or click target anywhere on the countermeasure console group or the RWR bay', () => {
+    const { scene } = sortie()
+    for (const name of ['CMSPGroup', 'RWRBay']) {
+      scene.getObjectByName(name)!.traverse(o => {
+        expect(o.userData.osb, `${name}/${o.name}`).toBeUndefined()
+      })
+    }
+  })
+})
+
+// ── The rest of the fleet ────────────────────────────────────────────────────
+
+describe('existing fleet', () => {
+  it('has no dedicated RWR and no counts on the stores page', () => {
+    const rig = sortie(F16C)
+    expect(rig.scene.getObjectByName(RWR_SCOPE_MESH)).toBeUndefined()
+    rig.cockpit.cycleLeftMFD(); rig.cockpit.cycleLeftMFD()          // RADAR -> EW -> STORES
+    expect(rig.cockpit.getMFDPages().left).toBe('STORES')
+    rig.frame()
+    expect(strings(rig.textsOf('mfd_left'))).toContain('STORES')
+    expect(strings(rig.textsOf('mfd_left')).some(t => t.startsWith('FLARE'))).toBe(false)
+  })
+
+  it('still shows the old red FLR / CHF line on its EW page', () => {
+    const rig = sortie(F16C)                                        // RADAR left, EW right
+    expect(strings(rig.textsOf('mfd_right'))).toEqual(expect.arrayContaining(['EW / RWR', `FLR: ${F16C.cmdsFlareCount}`, `CHF: ${F16C.cmdsChaffCount}`]))
   })
 })
