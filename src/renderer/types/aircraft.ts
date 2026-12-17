@@ -1,3 +1,4 @@
+import type { HitVolume } from '../combat/HitVolume'
 import type { Vec3, StateVec } from './common'
 import type { LoadedStore } from './weapons'
 
@@ -99,7 +100,27 @@ export interface GunSpec {
   maxRangeM: number
 }
 
+export interface AircraftSensorSuite {
+  radar?: boolean
+  rwr?: boolean
+  targetingPod?: boolean
+  helmetSight?: boolean
+}
+
+export type FlightControlKind = 'FLY_BY_WIRE' | 'HYDRO_MECHANICAL'
+export type EngineClass = 'AFTERBURNING_TURBOFAN' | 'HIGH_BYPASS_TURBOFAN'
+
 export interface AircraftSpec {
+  /** Track 2, phase 6 equipment. */
+  sensors?: AircraftSensorSuite
+  /** Track 2, phase 6 flight control model. */
+  fbw?: { kind: FlightControlKind }
+  /** Track 2, phase 6 propulsion class. */
+  engineClass?: EngineClass
+  /** Shared collision geometry, with a default for existing aircraft. */
+  hitVolume?: HitVolume
+  /** Track 2 resilience multiplier for Track 1 damage tuning (1 = baseline). */
+  damageResilience?: number
   id: string
   displayName: string
   nation: 'USA' | 'RUS'

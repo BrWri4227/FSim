@@ -66,7 +66,12 @@ export interface ScenarioOffsetM {
   up?: number
 }
 
+export type AISkill = 'ROOKIE' | 'REGULAR' | 'VETERAN' | 'ACE'
+export type GroundSpawnRole = 'TARGET' | 'THREAT' | 'FRIENDLY' | 'NEUTRAL'
+
 export interface ScenarioEnemySpawn {
+  /** Track 1, phase 3 AI difficulty. */
+  skill?: AISkill
   aircraftId: string
   behavior: AIBehavior
   offsetM: ScenarioOffsetM
@@ -88,6 +93,8 @@ export interface ScenarioWingmanSpawn {
 }
 
 export interface ScenarioGroundSpawn {
+  /** Track 2, phases 8 and 11 scenario role. */
+  role?: GroundSpawnRole
   targetId: string
   offsetM: Omit<ScenarioOffsetM, 'up'>
   headingDeg?: number

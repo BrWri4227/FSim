@@ -35,7 +35,7 @@ export function hittableFromAircraft(a: Aircraft): Hittable {
     targetClass: 'FIGHTER',
     get positionNED() { return a.state.positionNED },
     get velocityNED() { return a.state.velocityNED },
-    volume: DEFAULT_AIR_HIT_VOLUME,
+    volume: a.spec.hitVolume ?? DEFAULT_AIR_HIT_VOLUME,
     isDestroyed: () => isAirframeLost(a.damage),
   }
 }
