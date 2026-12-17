@@ -31,9 +31,13 @@ export function pursuitMode(range: number, closure: number, targetAhead: boolean
 }
 
 export function wvrEngage(self: AIAircraft, target: Aircraft, dt: number): ControlInputs {
-  const fight = self.visualFight ??= { targetId: target.entityId, elapsed: 0, stance: 'neutral', dwell: 0 }
   const profile = self.pilotProfile
-  fight.elapsed += dt
+  const fight = self.visualFight ??= {
+    targetId: target.entityId,
+    aimBiasDeg: (self.decisionRng() * 2 - 1) * profile.aimErrorDeg,
+    stance: 'neutral',
+    dwell: 0,
+  }
   fight.dwell += dt
   const relPos = v3sub(target.state.positionNED, self.state.positionNED)
   const relVel = v3sub(target.state.velocityNED, self.state.velocityNED)
@@ -89,7 +93,7 @@ export function wvrEngage(self: AIAircraft, target: Aircraft, dt: number): Contr
   const aim = lead ? quatRotateVec(quatConjugate(self.state.attitudeQuat), v3sub(lead.aimPointNED, muzzle)) : null
   const aimError = aim ? Math.atan2(Math.hypot(aim[1], aim[2]), aim[0]) * RAD2DEG : Infinity
   const onGunSolution = !!(gun && lead?.converged && gunTier(lead, gun) !== 'FAR' &&
-    aimError + profile.aimErrorDeg < GUN_AZ_LIMIT_DEG && mode !== 'lag')
+    aimError < GUN_AZ_LIMIT_DEG && mode !== 'lag')
   if (!onGunSolution || self.gunBurstTargetId !== target.entityId) self.gunBurstLeft = 0
   if (onGunSolution && self.gunBurstLeft <= 0 && self.gunBurstCooldown <= 0) {
     self.gunBurstTargetId = target.entityId
@@ -111,8 +115,9 @@ export function wvrEngage(self: AIAircraft, target: Aircraft, dt: number): Contr
   }
 
   // Energy fighting: extend vertically when closing fast (overshoot risk).
-  let pitchTarget = elDeg
-  let rollTarget = azDeg
+  const trackGunLead = gun && lead && aim && lead.converged && gunTier(lead, gun) !== 'FAR' && aim[0] > 0
+  let pitchTarget = trackGunLead ? Math.atan2(-aim[2], aim[0]) * RAD2DEG : elDeg
+  let rollTarget = trackGunLead ? Math.atan2(aim[1], aim[0]) * RAD2DEG + fight.aimBiasDeg : azDeg
   let throttle = 1.0
 
   if (mode === 'lag') {

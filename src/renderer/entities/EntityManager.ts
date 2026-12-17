@@ -11,6 +11,7 @@ import type { MissileThreat } from '../ai/behaviors/EvadeMissile'
 import { WVR_MERGE_RANGE_M } from '../ai/behaviors/WVREngage'
 import { MIN_FIRE_INTERVAL_S } from '../ai/behaviors/BVREngage'
 import { MissileSystem } from '../weapons/MissileSystem'
+import { getMissileSpec } from '../data/weapons/catalog'
 import type { Aircraft } from './Aircraft'
 import type { PlayerAircraft } from './PlayerAircraft'
 import type { AircraftState } from '../types/aircraft'
@@ -131,6 +132,9 @@ export class EntityManager {
   private bus: CombatEventBus
   /** Unsubscribes the HIT credit listener from the current bus. */
   private offCombatHit: () => void
+  private offWingmanRadio: () => void
+  private readonly announcedWingmanBurst = new WeakSet<AIAircraft>()
+  onWingmanRadio: ((callsign: string, call: 'Fox 2' | 'Guns' | 'Splash one') => void) | null = null
   /**
    * Every AI and wingman whose weapons this manager wired. Kept after the
    * aircraft is gone, so its orphaned missiles still report as its hits.
@@ -165,6 +169,7 @@ export class EntityManager {
     }
     this.bus = new CombatEventBus(() => this.simTimeSec)
     this.offCombatHit = this.bus.on('HIT', this.onCombatHit)
+    this.offWingmanRadio = this.bus.onAny(this.handleWingmanRadio)
     this.debugMissiles.setCombatEventSink(this.emitCombatEvent)
     this.samMissiles.setCombatEventSink(this.emitCombatEvent, { weaponClass: 'SAM' })
     this.airDefence = new AirDefence(this.samMissiles)
@@ -182,8 +187,10 @@ export class EntityManager {
   setCombatEventBus(bus: CombatEventBus): void {
     if (bus === this.bus) return
     this.offCombatHit()
+    this.offWingmanRadio()
     this.bus = bus
     this.offCombatHit = bus.on('HIT', this.onCombatHit)
+    this.offWingmanRadio = bus.onAny(this.handleWingmanRadio)
   }
 
   /**
@@ -199,6 +206,18 @@ export class EntityManager {
     // Only remote players need telling; local damage already happened.
     if (e.zone === undefined || !this.remotePlayers.has(e.targetId)) return
     this.onAIHitRemotePlayer?.(e.shooterId, e.targetId, e.zone, e.damage, e.weaponClass)
+  }
+
+  private readonly handleWingmanRadio = (event: CombatEvent): void => {
+    if (event.kind === 'RELEASE' && event.weaponClass === 'MISSILE' &&
+        getMissileSpec(event.weaponId)?.category === 'IR_MISSILE') {
+      const wingman = this.wingmen.find(wm => wm.entityId === event.shooterId)
+      if (wingman?.callsign) this.onWingmanRadio?.(wingman.callsign, 'Fox 2')
+    }
+    if (event.kind === 'DESTROYED' && !event.friendlyToLocal && event.targetKind === 'AIR') {
+      const wingman = this.wingmen.find(wm => wm.entityId === event.killerId)
+      if (wingman?.callsign) this.onWingmanRadio?.(wingman.callsign, 'Splash one')
+    }
   }
 
   spawnEnemy(spec: AircraftSpec, stores: LoadedStore[], behavior: AIBehavior, spawnPos: Vec3, spawnVel: Vec3, skill = this.aiSkill): AIAircraft {
@@ -600,9 +619,16 @@ export class EntityManager {
    * wingman reversing its turn every tick.
    */
   private chooseWingmanTarget(wm: AIAircraft, taken: ReadonlySet<string>): AIAircraft | null {
+    const rangeTo = (e: AIAircraft): number => {
+      const a = wm.state.positionNED
+      const b = e.state.positionNED
+      return Math.hypot(b[0] - a[0], b[1] - a[1], b[2] - a[2])
+    }
+    const visibleRange = WVR_MERGE_RANGE_M * wm.pilotProfile.visualRangeScale
     const score = (e: AIAircraft): number => {
-      let s = this.horizontalDistM(wm.state.positionNED, e.state.positionNED)
-      if (taken.has(e.entityId)) s *= WINGMAN_TAKEN_PENALTY
+      let s = rangeTo(e)
+      if (s > visibleRange) s += visibleRange * 20
+      if (taken.has(e.entityId)) s += s <= visibleRange ? visibleRange : s * (WINGMAN_TAKEN_PENALTY - 1)
       if (e.targetId === wm.entityId) s *= WINGMAN_THREAT_BONUS
       return s
     }
@@ -615,7 +641,8 @@ export class EntityManager {
       const sc = score(e)
       if (sc < bestScore) { best = e; bestScore = sc }
     }
-    if (current && current !== best && bestScore > score(current) * TARGET_SWITCH_RATIO) best = current
+    if (current && current !== best && bestScore > score(current) * TARGET_SWITCH_RATIO &&
+        (!taken.has(current.entityId) || !best || taken.has(best.entityId))) best = current
     wm.targetId = best?.entityId ?? null
     return best
   }
@@ -647,7 +674,7 @@ export class EntityManager {
     const dy = target.state.positionNED[1] - ai.state.positionNED[1]
     const dz = target.state.positionNED[2] - ai.state.positionNED[2]
     const range = Math.hypot(dx, dy, dz)
-    if (range < WVR_MERGE_RANGE_M) {
+    if (ai.visualFight?.targetId === target.entityId || range < WVR_MERGE_RANGE_M) {
       if (ai.wvrFireCooldownSec <= 0 && ai.fireIRMissile(target)) {
         ai.wvrFireCooldownSec = 4
       }
@@ -759,7 +786,13 @@ export class EntityManager {
       const flown = wm.behavior === 'BVR_ENGAGE' && !engaging ? 'WINGMAN_COVER' : wm.behavior
       const controls = runAIBrain(wm, brainSubject, dt, wmThreats, flown)
       if (engaging) this.handleAIFireRequest(wm, bandit, controls)
+      const roundsBefore = wm.gun.getRoundsRemaining()
       wm.update(controls, dt, wingmanGunTargets)
+      if (!controls.fireGun) this.announcedWingmanBurst.delete(wm)
+      if (wm.gun.getRoundsRemaining() < roundsBefore && !this.announcedWingmanBurst.has(wm)) {
+        this.announcedWingmanBurst.add(wm)
+        if (wm.callsign) this.onWingmanRadio?.(wm.callsign, 'Guns')
+      }
       // Radar stays on the bandit in any formation, so an ENGAGE call has a
       // track to shoot from the moment it is given.
       if (bandit) wm.updateRadarVsBandit(dt, bandit, this.enemies)
@@ -1027,6 +1060,8 @@ export class EntityManager {
     this.orphanMissiles.length = 0
     this.lastHitBy.clear()
     this.offCombatHit()
+    this.offWingmanRadio()
+    this.onWingmanRadio = null
     this.debugMissiles.dispose()
     this.wreckage.dispose()
     this.airDefence.dispose()

@@ -350,3 +350,25 @@ it('counts an unattributed ground loss for objectives without granting a player 
   expect(em.playerGroundKillCount).toBe(0)
   expect(announced).toEqual([])
 })
+
+it('announces an actual wingman IR release, one gun burst and its credited kill', () => {
+  const { player, em } = setup()
+  player.state.positionNED = [0, 500, -5000]
+  const wingman = em.spawnWingman(F16C, [], [0, 0, -5000], [250, 0, 0])
+  const bandit = em.spawnEnemy(MIG29, [], 'FLY_STRAIGHT', [350, 0, -5000], [240, 0, 0])
+  vi.spyOn(wingman, 'decisionRng').mockReturnValue(0.99)
+  const radio = vi.fn()
+  em.onWingmanRadio = radio
+  bandit.missiles.launch('r73', bandit.state, player.entityId, bandit.entityId)
+  expect(radio).not.toHaveBeenCalled()
+  em.commandWingmen('ENGAGE')
+  for (let tick = 0; tick < 4; tick++) em.update(DT, player)
+  expect(radio.mock.calls).toEqual([['Two', 'Fox 2'], ['Two', 'Guns']])
+  em.recordHit(bandit.entityId, wingman.entityId, 'GUN')
+  bandit.damage.structuralFailure = true
+  em.update(DT, player)
+  em.update(DT, player)
+  expect(radio.mock.calls).toEqual([['Two', 'Fox 2'], ['Two', 'Guns'], ['Two', 'Splash one']])
+  em.dispose()
+  expect(em.onWingmanRadio).toBeNull()
+})

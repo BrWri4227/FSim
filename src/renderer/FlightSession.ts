@@ -440,6 +440,12 @@ export class FlightSession {
     // AI and SAM weapons, kill credit and DESTROYED events all run on the
     // session bus; combatFeedback announces the kills.
     this.entityManager.setCombatEventBus(this.combatEvents)
+    this.entityManager.onWingmanRadio = (callsign, call) => {
+      this.radioText = `${callsign}, ${call}`
+      this.radioUntil = this.simTimeSec + 4
+      this.audioManager.speakUtterance(this.radioText)
+      if (preferences.captions) this.hud.showCaption(this.radioText.toUpperCase(), 2)
+    }
     // A lost wingman used to just disappear: no call, no feed line.
     this.entityManager.onWingmanLost = ({ entityId, callsign, displayName, ejected, killerName }) => {
       const call = ejected ? `${callsign} is hit, ejecting!` : `${callsign} is down!`
