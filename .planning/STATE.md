@@ -3,16 +3,16 @@ gsd_state_version: "1.0"
 current_phase: 01
 current_phase_name: Foundations & Track Seams
 status: executing
-stopped_at: Phase 1 context gathered
-last_updated: "2026-12-17T14:45:10.077Z"
+stopped_at: Completed 01-01-PLAN.md
+last_updated: "2026-12-17T15:18:56.633Z"
 last_activity: 2026-12-17
 last_activity_desc: Phase 01 execution started
-state_head: 45c68bb4facf2e758f06f5d0b137f2945c2cbfd9
+state_head: 03a7c5164cb65e31ee320052c68e55a7e581c3ed
 progress:
   total_phases: 13
   completed_phases: 0
   total_plans: 10
-  completed_plans: 0
+  completed_plans: 1
   percent: 0
 ---
 
@@ -28,8 +28,8 @@ See: .planning/PROJECT.md (updated 2026-12-16)
 ## Current Position
 
 Phase: 01 (Foundations & Track Seams) — EXECUTING
-Plan: 1 of 10
-Status: Executing Phase 01
+Plan: 2 of 10
+Status: Ready to execute
 Last activity: 2026-12-17 — Phase 01 execution started
 
 Progress: [░░░░░░░░░░] 0%
@@ -56,6 +56,11 @@ Progress: [░░░░░░░░░░] 0%
 - Trend: -
 
 *Updated after each plan completion*
+**Per-Plan Metrics:**
+
+| Plan | Duration | Tasks | Files |
+|------|----------|-------|-------|
+| Phase 01 P01 | 33min | 3 tasks | 6 files |
 
 ## Accumulated Context
 
@@ -69,6 +74,9 @@ Recent decisions affecting current work:
 - [Roadmap]: A10-06 (A-10 survivability) goes to Phase 9 because it needs Phase 2's engine-loss damage. WPN-12 (full loadout and presets) goes to Phase 10, once the whole arsenal exists.
 - [Roadmap]: MP-07 (server accepts lethal missile hits) stays in Phase 13, because no earlier phase edits wire files
 - [Roadmap]: Track ownership rules for shared files are listed in ROADMAP.md (from the research/ARCHITECTURE.md conflict map)
+- [Phase 01]: 01-01: Explosion speed (FDBK-04), free-flight death (HIT-09) and gamepad-disables-keyboard (HIT-10) triaged ALREADY FIXED; pinned by passing regressions
+- [Phase 01]: 01-01: Missile pass-through (HIT-02), gun tunnelling (HIT-01) and no one-shot missile kill (HIT-03) are LIVE; pinned by it.fails beside same-harness controls; Phase 2 flips them, never deletes
+- [Phase 01]: 01-01: CONCERNS 'Release gate is red' is stale (FA-18E turn entry exists); fix in the D-03 .planning docs PR
 
 ### Pending Todos
 
@@ -92,6 +100,6 @@ Items acknowledged and deferred at milestone close, most recent first:
 
 ## Session Continuity
 
-Last session: 2026-12-16T18:01:26.120Z
-Stopped at: Phase 1 context gathered
-Resume file: .planning/phases/01-foundations-track-seams/01-CONTEXT.md
+Last session: 2026-12-17T15:18:56.501Z
+Stopped at: Completed 01-01-PLAN.md
+Resume file: None
