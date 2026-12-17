@@ -70,6 +70,13 @@ export class GunSystem {
   private modelMuzzle: [number, number, number] | null = null
   private muzzleFlash: THREE.Sprite
   private muzzleFlashTimer = 0
+
+  get firedRecently(): boolean { return this.muzzleFlashTimer > 0 }
+
+  muzzlePosition(state: AircraftState, spec: import('../types/aircraft').AircraftSpec): [number, number, number] {
+    const offset = this.modelMuzzle ?? spec.gunMuzzleBodyM ?? GunSystem.DEFAULT_MUZZLE_BODY_M
+    return v3add(state.positionNED, quatRotateVec(state.attitudeQuat, offset))
+  }
   private static readonly MUZZLE_FLASH_DURATION = 0.04  // seconds
   // Fallback muzzle position (body frame) when a spec omits gunMuzzleBodyM: 4 m
   // ahead of the CG on the centreline.
@@ -129,11 +136,7 @@ export class GunSystem {
     // in body frame (+x fwd, +y right, +z down); rotate it into NED and add to CG.
     const bodyForward: [number,number,number] = [1, 0, 0]
     const forwardNED = quatRotateVec(state.attitudeQuat, bodyForward)
-    const muzzleBodyM = this.modelMuzzle ?? spec.gunMuzzleBodyM ?? GunSystem.DEFAULT_MUZZLE_BODY_M
-    const muzzlePosNED = v3add(
-      state.positionNED,
-      quatRotateVec(state.attitudeQuat, muzzleBodyM)
-    )
+    const muzzlePosNED = this.muzzlePosition(state, spec)
     const vel = v3add(state.velocityNED, v3scale(forwardNED, gun.muzzleVelocityMS))
 
     const round: GunRoundState = {

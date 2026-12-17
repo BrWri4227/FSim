@@ -3,6 +3,10 @@ import type { AIAircraft } from '../AIAircraft'
 import type { Aircraft } from '../../entities/Aircraft'
 import { v3sub, v3len, v3add, v3scale, quatRotateVec, quatConjugate, RAD2DEG, clamp } from '../../utils/MathUtils'
 import { neutralControls } from '../../input/neutralControls'
+import { solveGunLead } from '../../physics/Ballistics'
+import { gunTier } from '../../weapons/GunSight'
+import { isAirframeLost } from '../../types/damage'
+import type { GunSystem } from '../../weapons/GunSystem'
 
 const MERGE_RANGE_M = 5000
 const IR_FIRE_RANGE_M = 3500
@@ -59,7 +63,7 @@ export function wvrEngage(self: AIAircraft, target: Aircraft, dt: number): Contr
   const iasDelta = self.state.iasKts - target.state.iasKts
   const irCooldown = self.wvrFireCooldownSec ?? 0
   const stockedIR = self.getRemainingIR?.() ?? 0
-  const gunRounds = self.gun.getRoundsRemaining()
+  const gun = self.spec.gunSpec
 
   let fireMissile = false
   if (
@@ -72,11 +76,38 @@ export function wvrEngage(self: AIAircraft, target: Aircraft, dt: number): Contr
     fireMissile = true
   }
 
-  const onGunSolution =
-    gunRounds > 0 &&
-    range < GUN_RANGE_M &&
-    Math.abs(azDeg) < GUN_AZ_LIMIT_DEG &&
-    Math.abs(elDeg) < 12
+  const muzzle = self.gun.muzzlePosition(self.state, self.spec)
+  const lead = gun && self.gun.getRoundsRemaining() > 0 && range < Math.min(gun.maxRangeM, GUN_RANGE_M) &&
+    aspectBody[0] > 0 && !isAirframeLost(target.damage) &&
+    (!('side' in target) || target.side !== self.side)
+    ? solveGunLead({
+      ownPositionNED: muzzle, ownVelocityNED: self.state.velocityNED,
+      targetPositionNED: target.state.positionNED, targetVelocityNED: target.state.velocityNED,
+      muzzleVelocityMS: gun.muzzleVelocityMS, ballistics: gun,
+    }) : null
+  const aim = lead ? quatRotateVec(quatConjugate(self.state.attitudeQuat), v3sub(lead.aimPointNED, muzzle)) : null
+  const aimError = aim ? Math.atan2(Math.hypot(aim[1], aim[2]), aim[0]) * RAD2DEG : Infinity
+  const onGunSolution = !!(gun && lead?.converged && gunTier(lead, gun) !== 'FAR' &&
+    aimError < GUN_AZ_LIMIT_DEG && mode !== 'lag')
+  if (!onGunSolution || self.gunBurstTargetId !== target.entityId) self.gunBurstLeft = 0
+  if (onGunSolution && self.gunBurstLeft <= 0 && self.gunBurstCooldown <= 0) {
+    self.gunBurstTargetId = target.entityId
+    self.gunBurstLeft = 0.45
+    self.gunBurstCooldown = 1.4
+  }
+
+  const incomingGun = (target as Aircraft & { gun?: GunSystem }).gun?.firedRecently
+  if (incomingGun && range < GUN_RANGE_M && headingCos < -0.45 && self.defenseCooldown <= 0) {
+    self.defenseLeft = 0.8
+    self.defenseCooldown = 2.3
+    self.defenseRoll = aspectBody[1] >= 0 ? -1 : 1
+    fight.stance = 'defensive'
+    fight.dwell = 0
+  }
+  if (self.defenseLeft > 0) {
+    self.gunBurstLeft = 0
+    return neutralControls({ roll: self.defenseRoll * 0.85, pitch: 0.65, throttle: 1 })
+  }
 
   // Energy fighting: extend vertically when closing fast (overshoot risk).
   let pitchTarget = elDeg
@@ -103,5 +134,5 @@ export function wvrEngage(self: AIAircraft, target: Aircraft, dt: number): Contr
   const pitch = clamp(pitchTarget / 16, -0.5, 0.95)
   const roll = clamp(rollTarget / 16, -1, 1)
 
-  return neutralControls({ pitch, roll, throttle, fireMissile, fireGun: onGunSolution })
+  return neutralControls({ pitch, roll, throttle, fireMissile, fireGun: onGunSolution && self.gunBurstLeft > 0 })
 }

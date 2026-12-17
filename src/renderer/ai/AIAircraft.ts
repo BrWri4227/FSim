@@ -46,6 +46,12 @@ export class AIAircraft extends Aircraft {
    * wingman — kept so it does not flip-flop between similar targets.
    */
   targetId: string | null = null
+  gunBurstLeft = 0
+  gunBurstCooldown = 0
+  gunBurstTargetId: string | null = null
+  defenseLeft = 0
+  defenseCooldown = 0
+  defenseRoll = 1
   visualFight: { targetId: string; elapsed: number; stance: 'neutral' | 'offensive' | 'defensive'; dwell: number } | null = null
   /** Radio callsign for a wingman ("Two"); null for bandits. */
   callsign: string | null = null

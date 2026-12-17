@@ -60,10 +60,16 @@ export function runAIBrain(
   behavior: AIBehavior = self.behavior,
 ): ControlInputs {
   self.beginBrainTick()
+  self.gunBurstLeft = Math.max(0, self.gunBurstLeft - dt)
+  self.gunBurstCooldown = Math.max(0, self.gunBurstCooldown - dt)
+  self.defenseLeft = Math.max(0, self.defenseLeft - dt)
+  self.defenseCooldown = Math.max(0, self.defenseCooldown - dt)
   if (behavior !== 'BVR_ENGAGE' || self.terrainRecovery) self.visualFight = null
   // A takeoff is meant to be near the ground; it flies its own climb-out.
   if (behavior === 'TAKEOFF') return takeoff(self, player, dt)
-  return applyTerrainAvoidance(self, chooseControls(self, player, dt, inboundThreats, behavior))
+  const controls = applyTerrainAvoidance(self, chooseControls(self, player, dt, inboundThreats, behavior))
+  if (!controls.fireGun) self.gunBurstLeft = 0
+  return controls
 }
 
 function chooseControls(
@@ -72,7 +78,13 @@ function chooseControls(
   // Defensive override — any inbound missile within the threat envelope preempts
   // the primary behaviour. Resumes once the threat opens or impacts.
   const threat = findLeadingThreat(self, inboundThreats)
-  if (threat) return evadeMissile(self, threat, dt)
+  if (threat) {
+    if (self.visualFight) {
+      self.visualFight.stance = 'defensive'
+      self.visualFight.dwell = 0
+    }
+    return evadeMissile(self, threat, dt)
+  }
 
   switch (behavior) {
     case 'FOLLOW_BEHIND':  return followBehind(self, player, dt)
