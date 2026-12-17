@@ -120,23 +120,23 @@ Plans:
   3. A damaged fighter shows damage by zone (wings, tail, engines, fuselage/cockpit), with fire or smoke, and flies worse before it dies. Engine loss gives asymmetric or zero thrust, a fuel leak leaves a trail, and lost control surfaces or hydraulics degrade handling.
   4. Hits and kills are credited to whoever actually fired: the player, an AI wingman, a bandit, AAA or a SAM. Credit never defaults to the player.
   5. After dying in free flight or a single-player mission, the player reaches a working end/restart flow. With a gamepad connected, keyboard flight control still works.
-**Plans:** 0/5 plans complete
+**Plans:** 5/5 plans implemented, human verification pending
 
 Plans:
 **Wave 1**
-- [ ] 02-01-PLAN.md — Moving-target gun contacts
+- [x] 02-01-PLAN.md — Moving-target gun contacts
 
 **Wave 2** *(blocked on Wave 1 completion)*
-- [ ] 02-02-PLAN.md — Closest-approach missile contacts
+- [x] 02-02-PLAN.md — Closest-approach missile contacts
 
 **Wave 3** *(blocked on Wave 2 completion)*
-- [ ] 02-03-PLAN.md — Aircraft damage and flight effects
+- [x] 02-03-PLAN.md — Aircraft damage and flight effects
 
 **Wave 4** *(blocked on Wave 3 completion)*
-- [ ] 02-04-PLAN.md — Shooter attribution
+- [x] 02-04-PLAN.md — Shooter attribution
 
 **Wave 5** *(blocked on Wave 4 completion)*
-- [ ] 02-05-PLAN.md — Sortie restart and mixed controls
+- [x] 02-05-PLAN.md — Sortie restart and mixed controls
 
 ### Phase 3: Dogfight AI & Difficulty Tiers
 **Goal**: AI bandits and wingmen fight a committed, readable turning fight inside visual range, on the same flight model as the player, at a difficulty the player chooses.
@@ -325,7 +325,7 @@ Phase 1 first (serial). Then Track 1 (2 → 3 → 4 → 5) and Track 2 (6 → 7 
 | Phase | Plans Complete | Status | Completed |
 |-------|----------------|--------|-----------|
 | 1. Foundations & Track Seams | 10/10 | Complete    | 2026-12-17 |
-| 2. Hits That Register | 0/5 | Planned | - |
+| 2. Hits That Register | 5/5 | Human verification pending | - |
 | 3. Dogfight AI & Difficulty Tiers | 0/TBD | Not started | - |
 | 4. Aiming Aids | 0/TBD | Not started | - |
 | 5. Combat Feedback | 0/TBD | Not started | - |

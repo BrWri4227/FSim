@@ -1,7 +1,7 @@
 ---
 phase: 02
 slug: hits-that-register
-status: draft
+status: human_needed
 nyquist_compliant: false
 wave_0_complete: false
 created: 2026-12-17
@@ -13,11 +13,11 @@ created: 2026-12-17
 
 | Plan | Requirements | Automated command | Status |
 | --- | --- | --- | --- |
-| 02-01 | HIT-01 | `npx vitest run src/renderer/combat/HitResolver.test.ts src/renderer/combat/combatBoundary.test.ts src/renderer/weapons/GunSystem.test.ts src/renderer/weapons/GunSystem.tunnelling.test.ts` | Pending execution |
-| 02-02 | HIT-02 | `npx vitest run src/renderer/weapons/MissileSystem.passThrough.test.ts src/renderer/weapons/Warhead.test.ts src/renderer/weapons/combatFixes.test.ts` | Pending execution |
-| 02-03 | HIT-03, HIT-04, HIT-05, HIT-06 | `npx vitest run src/renderer/weapons/GunSystem.test.ts src/renderer/weapons/MissileSystem.oneShotKill.test.ts src/renderer/systems/DamageModel.test.ts src/renderer/physics/FlightModel.test.ts src/renderer/scene/DamageVisuals.test.ts` | Pending execution |
-| 02-04 | HIT-07 | `npx vitest run src/renderer/FlightSession.test.ts src/renderer/entities/EntityManager.kills.test.ts src/renderer/entities/EntityManager.combatEvents.test.ts src/renderer/battlefield/AirDefence.test.ts` | Pending execution |
-| 02-05 | HIT-09, HIT-10 | `npx vitest run src/renderer/FlightSession.freeFlightDeath.test.ts src/renderer/FlightSession.test.ts src/renderer/input/InputManager.gamepadKeyboard.test.ts` | Pending execution |
+| 02-01 | HIT-01 | `npx vitest run src/renderer/combat/HitResolver.test.ts src/renderer/combat/combatBoundary.test.ts src/renderer/weapons/GunSystem.test.ts src/renderer/weapons/GunSystem.tunnelling.test.ts` | Automated checks passed |
+| 02-02 | HIT-02 | `npx vitest run src/renderer/weapons/MissileSystem.passThrough.test.ts src/renderer/weapons/Warhead.test.ts src/renderer/weapons/combatFixes.test.ts` | Automated checks passed |
+| 02-03 | HIT-03, HIT-04, HIT-05, HIT-06 | `npx vitest run src/renderer/weapons/GunSystem.test.ts src/renderer/weapons/MissileSystem.oneShotKill.test.ts src/renderer/systems/DamageModel.test.ts src/renderer/physics/FlightModel.test.ts src/renderer/scene/DamageVisuals.test.ts` | Automated checks passed |
+| 02-04 | HIT-07 | `npx vitest run src/renderer/FlightSession.test.ts src/renderer/entities/EntityManager.kills.test.ts src/renderer/entities/EntityManager.combatEvents.test.ts src/renderer/battlefield/AirDefence.test.ts` | Automated checks passed |
+| 02-05 | HIT-09, HIT-10 | `npx vitest run src/renderer/FlightSession.freeFlightDeath.test.ts src/renderer/FlightSession.test.ts src/renderer/input/InputManager.gamepadKeyboard.test.ts` | Automated checks passed |
 
 ## Manual checks
 
