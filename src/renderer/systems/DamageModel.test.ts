@@ -269,3 +269,13 @@ describe('Aircraft.applyIncomingHit', () => {
     expect(t.damage.zones.TAIL).toBeCloseTo(0.5)
   })
 })
+
+it('reduces hydraulic control authority on an otherwise flyable airframe', () => {
+  const damage = defaultDamageState()
+  expect(applyHit(damage, 'FUSELAGE', 0.6)).toBe(false)
+  const penalties = computeFlightPenalties(damage)
+  expect(penalties.rollAuthorityMultiplier).toBeLessThan(1)
+  expect(penalties.pitchAuthorityMultiplier).toBeLessThan(1)
+  expect(penalties.yawAuthorityMultiplier).toBeLessThan(1)
+  expect(penalties.thrustMultiplier).toBe(1)
+})

@@ -6,6 +6,7 @@ import { F16C } from '../data/aircraft/f16c'
 import { MIG29 } from '../data/aircraft/mig29'
 import { M61A1 } from '../data/weapons/m61a1'
 import { GSH301 } from '../data/weapons/gsh301'
+import { isAirframeLost } from '../types/damage'
 import { neutralControls } from '../input/neutralControls'
 
 const DT = 1 / 60
@@ -95,4 +96,31 @@ describe('weapons safe', () => {
     expect(player.gun.getRoundsRemaining()).toBe(rounds)
     expect(player.missiles.getMissiles()).toHaveLength(0)
   })
+})
+
+it('damages a fighter with a snapshot and defeats it during a sustained M61 burst', () => {
+  const scene = new THREE.Scene()
+  const shooter = new PlayerAircraft(F16C, [], scene, true, false)
+  const target = new PlayerAircraft(MIG29, [], scene, true, false)
+  shooter.state.positionNED = [0, 0, -5000]
+  shooter.state.velocityNED = [0, 0, 0]
+  shooter.state.attitudeQuat = [1, 0, 0, 0]
+  target.state.positionNED = [20, 0, -5000]
+  target.state.velocityNED = [0, 0, 0]
+  target.state.attitudeQuat = [1, 0, 0, 0]
+  const gun = new GunSystem(M61A1, scene)
+  const spec = { ...shooter.spec, gunMuzzleBodyM: [0, 0, 0] as [number, number, number] }
+  let tick = 0
+  while (tick < 90 && !isAirframeLost(target.damage)) {
+    gun.fire(shooter.state, spec)
+    gun.update(DT, [target])
+    tick++
+    if (tick === 12) {
+      expect(target.damage.zones.FUSELAGE).toBeGreaterThan(0)
+      expect(isAirframeLost(target.damage)).toBe(false)
+    }
+  }
+  expect(isAirframeLost(target.damage)).toBe(true)
+  expect(tick * DT).toBeGreaterThanOrEqual(1)
+  expect(tick * DT).toBeLessThanOrEqual(1.5)
 })

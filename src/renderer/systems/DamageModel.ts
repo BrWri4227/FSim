@@ -193,6 +193,9 @@ export function computeFlightPenalties(dmg: DamageState, engineArmM = 0): Flight
   const tail = dmg.zones.TAIL
   const fus  = dmg.zones.FUSELAGE
 
+  // Fuselage damage can depressurize the shared flight-control hydraulics.
+  const hydraulicAuthority = 1 - 0.55 * clamp((fus - 0.2) / 0.68, 0, 1)
+
   // Wing damage reduces roll authority and adds asymmetric drag
   const rollMult  = clamp(1 - (wl + wr) * 0.65, 0.05, 1)
   // Tail damage reduces pitch and yaw authority
@@ -228,14 +231,14 @@ export function computeFlightPenalties(dmg: DamageState, engineArmM = 0): Flight
 
   return {
     thrustMultiplier:          thrustMult,
-    rollAuthorityMultiplier:   rollMult,
-    pitchAuthorityMultiplier:  pitchMult,
+    rollAuthorityMultiplier:   rollMult * hydraulicAuthority,
+    pitchAuthorityMultiplier:  pitchMult * hydraulicAuthority,
     asymmetricDragCD:          asymDrag,
     fuelLeakMultiplier:        fuelLeakMult,
     liftMultiplier:            liftMult,
     asymmetricLiftCl:          asymLiftCl,
     rollDampingMultiplier:     rollDamping,
-    yawAuthorityMultiplier:    yawAuth,
+    yawAuthorityMultiplier:    yawAuth * hydraulicAuthority,
     directionalStabilityMultiplier: dirStab,
     thrustYawArmM,
   }

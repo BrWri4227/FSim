@@ -587,8 +587,13 @@ export class MissileSystem {
             const zone = hitZoneFromMissileApproach(m.velocityNED, target.state.attitudeQuat, this.rng)
             // A dead-centre hit (lethality 1.0) is a kill; falloff is steep so a
             // near-miss stays a scratch rather than a guaranteed mission kill.
-            const severity = lethality * lethality * 1.15
-            target.applyIncomingHit(zone, severity)
+            const directHit = fuse.missDistanceM <= m.spec.lethalRadiusM * 0.5
+            const coreFalloff = m.spec.lethalRadiusM / Math.max(m.spec.lethalRadiusM, fuse.missDistanceM * 2)
+            const severity = (lethality * coreFalloff) ** 2 * 1.15
+            const destroyed = target.applyIncomingHit(zone, severity)
+            if (directHit && !destroyed && zone !== 'FUSELAGE') {
+              target.applyIncomingHit('FUSELAGE', severity, false)
+            }
             this.onTargetHit?.(target, zone, severity)
             this.eventSink?.({
               kind: 'HIT',
@@ -604,7 +609,7 @@ export class MissileSystem {
             // Proximity blast: secondary fragments can hit adjacent zones.
             // Silent — the primary zone above already reported the detonation,
             // and they are part of that one HIT event, not events of their own.
-            if (lethality > 0.7 && !target.state.invincible) {
+            if (lethality > 0.7 && !hittable.isDestroyed() && !target.state.invincible) {
               const secondary: DamageZone[] = ['FUSELAGE', 'ENGINE', 'WING_LEFT', 'WING_RIGHT']
               for (const sz of secondary) {
                 if (sz !== zone) target.applyIncomingHit(sz, lethality * 0.15, false)

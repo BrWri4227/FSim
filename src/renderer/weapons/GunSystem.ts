@@ -1,4 +1,5 @@
 import * as THREE from 'three'
+import { M61A1 } from '../data/weapons/m61a1'
 import type { GunSpec, AircraftState } from '../types/aircraft'
 import type { GunRoundState } from '../types/weapons'
 import type { Aircraft } from '../entities/Aircraft'
@@ -212,7 +213,7 @@ export class GunSystem {
           this.impacts.spawn(nedToThree(p), 'cannon', 'skin')
           const offsetNED: [number, number, number] = [p[0] - centre[0], p[1] - centre[1], p[2] - centre[2]]
           const zone = gunHitZoneFromBodyOffset(quatRotateVec(quatConjugate(enemy.state.attitudeQuat), offsetNED))
-          const severity = 0.22
+          const severity = round.spec.id === M61A1.id ? 0.0085 : 0.22
           enemy.applyIncomingHit(zone, severity)
           this.onTargetHit?.(enemy, zone, severity)
           this.eventSink?.({
