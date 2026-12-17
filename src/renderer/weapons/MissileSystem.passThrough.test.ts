@@ -1,28 +1,4 @@
-/**
- * Reproduction suite for the CONCERNS.md entry "Missiles can pass through targets".
- *
- * Status: LIVE. Fixed by HIT-02 in Phase 2 (one swept hit path for every weapon
- * and target). Until then each repro below is an `it.fails`: it documents the
- * wrong behaviour without turning CI red. When HIT-02 lands, flip the `it.fails`
- * to `it` in the same change; never delete it.
- *
- * Phase 1 is behaviour-neutral. This file is a tripwire for the Phase 1
- * refactors (hit-resolver extraction, AGM branch split, session-systems block):
- * a refactor that accidentally changes fuse behaviour turns a control red, and a
- * refactor that accidentally fixes the bug turns a repro unexpectedly green.
- *
- * Two live defects are pinned, both read from MissileSystem.update():
- *  1. The air proximity fuze (checkProximityFuse) runs only inside the guided
- *     branch. A missile in COAST never fuses, so it flies through any aircraft
- *     it passes.
- *  2. The ground fuze is a point test on the post-integration position, so a
- *     missile whose segment crosses the fuze radius between two ticks is missed.
- *
- * Every `it.fails` has a passing control on the same harness, so a broken
- * harness fails the run instead of silently passing a repro. Each test builds
- * its own scene, system and targets; nothing is shared between tests, so the
- * result does not depend on file or test order.
- */
+/** Regression coverage for swept air and ground proximity contacts. */
 import { describe, expect, it, vi } from 'vitest'
 import * as THREE from 'three'
 import { PlayerAircraft } from '../entities/PlayerAircraft'
@@ -70,6 +46,7 @@ function shooterState(): AircraftState {
 interface AirRun {
   /** setOnTargetHit callback count. */
   hitCallbacks: number
+  impacts: number
   /** applyIncomingHit call count on the bandit. */
   damageApplied: number
   /** True once the missile has been removed from the system. */
@@ -91,6 +68,8 @@ function flyAirPass(targetId: string, bandits = true): AirRun {
 
   const ms = new MissileSystem(new THREE.Scene())
   let hitCallbacks = 0
+  let impacts = 0
+  ms.setCombatEventSink(event => { if (event.kind === 'IMPACT') impacts++ })
   ms.setOnTargetHit(() => { hitCallbacks++ })
   const startPos = [...bandit.state.positionNED] as Vec3
   ms.launch('aim120b', own, targetId, 'shooter', startPos, [...bandit.state.velocityNED] as Vec3)
@@ -110,6 +89,7 @@ function flyAirPass(targetId: string, bandits = true): AirRun {
   }
   const run: AirRun = {
     hitCallbacks,
+    impacts,
     damageApplied: damageSpy.mock.calls.length,
     missileGone: ms.getMissiles().length === 0,
   }
@@ -193,9 +173,11 @@ describe('air proximity fuze: coasting missile (HIT-02)', () => {
 
   // Repro: the identical geometry, but the missile has no valid target (COAST).
   // The bandit sits exactly on its line, so it passes inside proxFuseRadiusM.
-  it.fails('a coasting missile that passes inside its fuze radius detonates', () => {
+  it('a coasting missile that passes inside its fuze radius detonates', () => {
     const run = flyAirPass('nobody_in_the_list')
-    expect(run.hitCallbacks + run.damageApplied).toBeGreaterThan(0)
+    expect(run.hitCallbacks).toBe(1)
+    expect(run.impacts).toBe(1)
+    expect(run.missileGone).toBe(true)
   })
 
   it('empty probe: no enemies produces zero hit callbacks and throws nothing', () => {
@@ -210,13 +192,13 @@ describe('air proximity fuze: coasting missile (HIT-02)', () => {
   })
 })
 
-describe('ground fuze: point test after integration (HIT-02)', () => {
+describe('ground fuze: swept test (HIT-02)', () => {
   const fuseM = Math.max(AGM65.proxFuseRadiusM, AGM65.lethalRadiusM * 0.6)
 
   // Geometry guard, a plain `it`: the repro below is only meaningful if the
   // missile's segment crosses the fuze radius while neither endpoint is inside.
   it('geometry: the tunnelling pass crosses the fuze radius between two tick points', () => {
-    const run = flyGroundPass(14.5)
+    const run = flyGroundPass(14.5, false)
     expect(run.missileGone).toBe(false)
     expect(run.groundFuseM).toBeCloseTo(fuseM)
     expect(dist(run.prevPos, run.targetPos)).toBeGreaterThan(fuseM)
@@ -233,7 +215,7 @@ describe('ground fuze: point test after integration (HIT-02)', () => {
     expect(run.missileGone).toBe(true)
   })
 
-  it.fails('a fast missile detonates when its path passes inside the ground fuze radius of a ground target', () => {
+  it('a fast missile detonates when its path passes inside the ground fuze radius of a ground target', () => {
     const run = flyGroundPass(14.5)
     expect(run.hpAfter).toBeLessThan(run.hpMax)
   })

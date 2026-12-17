@@ -9,7 +9,7 @@ import { updateAGMGuidance } from './AGMGuidance'
 import { checkARHLock, targetRadialSpeedMS, targetRcsM2 } from './ActiveRadarSeeker'
 import { evaluateFlareSeduction, selectBestFlare, computeHeatSignatureKW, irradiance, flareAspectEffectiveness } from './IRSeeker'
 import { advanceFlare, advanceChaff } from '../avionics/CMDS'
-import { checkProximityFuse, computeLethality, hitZoneFromMissileApproach } from './Warhead'
+import { computeLethality, hitZoneFromMissileApproach } from './Warhead'
 import { v3add, v3scale, v3norm, v3sub, v3dist, nedToThree, v3len, v3dot, quatRotateVec } from '../utils/MathUtils'
 import type { MissileSpec } from '../types/weapons'
 import { MISSILE_SPECS, LAUNCHER_DATALINK_MISSILES } from '../data/weapons/catalog'
@@ -21,8 +21,8 @@ import { getTerrainHeightAtNED } from '../scene/Terrain'
 import { reportNearMiss } from './NearMiss'
 import { defaultRng, type Rng } from '../combat/rng'
 import type { CombatEventSink, WeaponClass } from '../combat/CombatEvents'
-import { blastTargets, pointProximity } from '../combat/HitResolver'
-import { hittableFromGround, type Hittable } from '../combat/Hittable'
+import { blastTargets, proximityFuse } from '../combat/HitResolver'
+import { hittableFromAircraft, hittableFromGround, type Hittable } from '../combat/Hittable'
 import { buildMissileModel, createMissileModelMaterials, missileModelIds } from './MissileModels'
 
 // Reusable temporaries for mesh orientation — avoids per-frame Vector3 allocations
@@ -320,7 +320,7 @@ export class MissileSystem {
     // How the resolver sees the ground units: built once, read live.
     const groundHittables: Hittable[] = this.missiles.length > 0 ? groundTargets.map(hittableFromGround) : []
 
-    for (let i = this.missiles.length - 1; i >= 0; i--) {
+    missileLoop: for (let i = this.missiles.length - 1; i >= 0; i--) {
       const m = this.missiles[i]!
       m.ageSec += dt
 
@@ -546,47 +546,6 @@ export class MissileSystem {
       } else if (guidanceTargetPos && guidanceTargetVel) {
         guidanceAccel = guideMissile(m, guidanceTargetPos, guidanceTargetVel, dt)
 
-        // Proximity fuse — swept closest-approach test over the tick (see Warhead.ts)
-        if (target !== undefined) {
-          const fuse = checkProximityFuse(m, target.state, dt)
-          if (fuse.detonate) {
-            const lethality = computeLethality(fuse.missDistanceM, m.spec.lethalRadiusM)
-            if (lethality <= 0.3 && !this.nearMissed.has(m)) {
-              // Fused, but too far out to hurt: the pilot still hears and feels it.
-              reportNearMiss('missile', m.positionNED, m.positionNED, m.ageSec)
-            }
-            if (lethality > 0.3) {
-              const zone = hitZoneFromMissileApproach(m.velocityNED, target.state.attitudeQuat, this.rng)
-              // A dead-centre hit (lethality 1.0) is a kill; falloff is steep so a
-              // near-miss stays a scratch rather than a guaranteed mission kill.
-              const severity = lethality * lethality * 1.15
-              target.applyIncomingHit(zone, severity)
-              this.onTargetHit?.(target, zone, severity)
-              this.eventSink?.({
-                kind: 'HIT',
-                shooterId: m.shooterEntityId,
-                targetId: target.entityId,
-                targetKind: 'AIR',
-                weaponId: m.spec.id,
-                weaponClass: this.eventWeaponClass,
-                zone,
-                damage: severity,
-                impactNED: [m.positionNED[0], m.positionNED[1], m.positionNED[2]],
-              })
-              // Proximity blast: secondary fragments can hit adjacent zones.
-              // Silent — the primary zone above already reported the detonation,
-              // and they are part of that one HIT event, not events of their own.
-              if (lethality > 0.7 && !target.state.invincible) {
-                const secondary: DamageZone[] = ['FUSELAGE', 'ENGINE', 'WING_LEFT', 'WING_RIGHT']
-                for (const sz of secondary) {
-                  if (sz !== zone) target.applyIncomingHit(sz, lethality * 0.15, false)
-                }
-              }
-            }
-            this.explode(i, m, true)
-            continue
-          }
-        }
       }
 
       // ── Physics integration (Euler) ────────────────────────────────────────
@@ -608,6 +567,56 @@ export class MissileSystem {
       m.velocityNED = v3add(m.velocityNED, v3scale(totalAccel, dt)) as [number,number,number]
       const prevPos = m.positionNED
       m.positionNED = v3add(m.positionNED, v3scale(m.velocityNED, dt)) as [number,number,number]
+      // Physical contact is independent of guidance lock.
+      const airCandidates = target ? [target] : enemies
+      for (const target of airCandidates) {
+        if (target.entityId === m.shooterEntityId) continue
+        const hittable = hittableFromAircraft(target)
+        const velocity = hittable.velocityNED
+        const position = hittable.positionNED
+        const start: [number, number, number] = [position[0] - velocity[0] * dt, position[1] - velocity[1] * dt, position[2] - velocity[2] * dt]
+        const fuse = proximityFuse(prevPos, m.velocityNED, { ...hittable, positionNED: start }, dt, m.spec.proxFuseRadiusM)
+        if (!hittable.isDestroyed() && fuse.detonate) {
+          m.positionNED = fuse.impactNED
+          const lethality = computeLethality(fuse.missDistanceM, m.spec.lethalRadiusM)
+          if (lethality <= 0.3 && !this.nearMissed.has(m)) {
+            // Fused, but too far out to hurt: the pilot still hears and feels it.
+            reportNearMiss('missile', m.positionNED, m.positionNED, m.ageSec)
+          }
+          if (lethality > 0.3) {
+            const zone = hitZoneFromMissileApproach(m.velocityNED, target.state.attitudeQuat, this.rng)
+            // A dead-centre hit (lethality 1.0) is a kill; falloff is steep so a
+            // near-miss stays a scratch rather than a guaranteed mission kill.
+            const severity = lethality * lethality * 1.15
+            target.applyIncomingHit(zone, severity)
+            this.onTargetHit?.(target, zone, severity)
+            this.eventSink?.({
+              kind: 'HIT',
+              shooterId: m.shooterEntityId,
+              targetId: target.entityId,
+              targetKind: 'AIR',
+              weaponId: m.spec.id,
+              weaponClass: this.eventWeaponClass,
+              zone,
+              damage: severity,
+              impactNED: [m.positionNED[0], m.positionNED[1], m.positionNED[2]],
+            })
+            // Proximity blast: secondary fragments can hit adjacent zones.
+            // Silent — the primary zone above already reported the detonation,
+            // and they are part of that one HIT event, not events of their own.
+            if (lethality > 0.7 && !target.state.invincible) {
+              const secondary: DamageZone[] = ['FUSELAGE', 'ENGINE', 'WING_LEFT', 'WING_RIGHT']
+              for (const sz of secondary) {
+                if (sz !== zone) target.applyIncomingHit(sz, lethality * 0.15, false)
+              }
+            }
+          }
+          this.emitImpact(m)
+          this.explode(i, m, true)
+          continue missileLoop
+        }
+      }
+
       if (!this.nearMissed.has(m) && reportNearMiss('missile', prevPos, m.positionNED, m.ageSec)) {
         this.nearMissed.add(m)
       }
@@ -621,18 +630,25 @@ export class MissileSystem {
       // the small air-to-air proximity fuse.
       if (groundTargets.length > 0 && m.ageSec > 0.6) {
         let hitGT: GroundTarget | null = null
+        let missDistanceM = 0
         const groundFuse = Math.max(m.spec.proxFuseRadiusM, m.spec.lethalRadiusM * 0.6)
         for (let g = 0; g < groundTargets.length; g++) {
           const gt = groundTargets[g]!
           if (gt.state.destroyed) continue
           if (gt.entityId === m.shooterEntityId) continue
-          if (pointProximity(m.positionNED, groundHittables[g]!, groundFuse)) { hitGT = gt; break }
+          const fuse = proximityFuse(prevPos, m.velocityNED, groundHittables[g]!, dt, groundFuse)
+          if (fuse.missDistanceM >= groundFuse) continue
+          hitGT = gt
+          missDistanceM = fuse.missDistanceM
+          m.positionNED = fuse.impactNED
+          break
         }
         if (hitGT) {
-          const lethality = computeLethality(v3dist(m.positionNED, hitGT.state.positionNED), m.spec.lethalRadiusM)
+          const lethality = computeLethality(missDistanceM, m.spec.lethalRadiusM)
           const damage = (m.spec.lethalRadiusM * 4) * Math.max(0.3, lethality)
           hitGT.applyDamage(damage)
           this.emitGroundHit(m, hitGT.entityId, damage)
+          this.emitImpact(m)
           this.explode(i, m)
           continue
         }
