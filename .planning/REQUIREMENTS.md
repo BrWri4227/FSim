@@ -19,16 +19,16 @@ Research: `.planning/research/` (STACK, FEATURES, ARCHITECTURE, PITFALLS; no SUM
 
 ### Hit Registration & Damage
 
-- [ ] **HIT-01**: Player's gun rounds that pass through a target's hit volume register a hit at any closure speed, using the target's motion within the tick (no tunnelling)
-- [ ] **HIT-02**: Missiles detonate at closest approach when the miss distance is inside the fuze radius, for air and ground targets
-- [ ] **HIT-03**: A solid missile hit on a fighter destroys it with high probability; lethality falls off with miss distance
-- [ ] **HIT-04**: A sustained, well-aimed gun burst (~1–1.5 s of M61) downs a fighter; a snapshot damages but does not kill
-- [ ] **HIT-05**: Aircraft take damage in 4–6 zones (e.g. wings, tail, engines, fuselage/cockpit) with fire/smoke and degraded control before death
-- [ ] **HIT-06**: Subsystem damage has flight-model consequences: engine loss (asymmetric/zero thrust), fuel leak trail, control-surface loss, hydraulic degradation
-- [ ] **HIT-07**: Hit and kill credit goes to the actual shooter (player, AI, AAA or SAM), never defaulting to the player
+- [x] **HIT-01**: Player's gun rounds that pass through a target's hit volume register a hit at any closure speed, using the target's motion within the tick (no tunnelling)
+- [x] **HIT-02**: Missiles detonate at closest approach when the miss distance is inside the fuze radius, for air and ground targets
+- [x] **HIT-03**: A solid missile hit on a fighter destroys it with high probability; lethality falls off with miss distance
+- [x] **HIT-04**: A sustained, well-aimed gun burst (~1–1.5 s of M61) downs a fighter; a snapshot damages but does not kill
+- [x] **HIT-05**: Aircraft take damage in 4–6 zones (e.g. wings, tail, engines, fuselage/cockpit) with fire/smoke and degraded control before death
+- [x] **HIT-06**: Subsystem damage has flight-model consequences: engine loss (asymmetric/zero thrust), fuel leak trail, control-surface loss, hydraulic degradation
+- [x] **HIT-07**: Hit and kill credit goes to the actual shooter (player, AI, AAA or SAM), never defaulting to the player
 - [ ] **HIT-08**: Gun rounds render through a pooled/instanced renderer that sustains GAU-8 rate of fire without frame stutter
-- [ ] **HIT-09**: Dying in free flight or single-player leads to a working end/restart flow, never a frozen session
-- [ ] **HIT-10**: Keyboard flight control keeps working when a gamepad is connected
+- [x] **HIT-09**: Dying in free flight or single-player leads to a working end/restart flow, never a frozen session
+- [x] **HIT-10**: Keyboard flight control keeps working when a gamepad is connected
 
 ### Dogfight AI
 
@@ -187,16 +187,16 @@ Which phases cover which requirements. Updated during roadmap creation.
 | FND-05 | Phase 1 | Complete |
 | FND-06 | Phase 1 | Complete |
 | FND-07 | Phase 1 | Complete |
-| HIT-01 | Phase 2 | Pending |
-| HIT-02 | Phase 2 | Pending |
-| HIT-03 | Phase 2 | Pending |
-| HIT-04 | Phase 2 | Pending |
-| HIT-05 | Phase 2 | Pending |
-| HIT-06 | Phase 2 | Pending |
-| HIT-07 | Phase 2 | Pending |
+| HIT-01 | Phase 2 | Complete |
+| HIT-02 | Phase 2 | Complete |
+| HIT-03 | Phase 2 | Complete |
+| HIT-04 | Phase 2 | Complete |
+| HIT-05 | Phase 2 | Complete |
+| HIT-06 | Phase 2 | Complete |
+| HIT-07 | Phase 2 | Complete |
 | HIT-08 | Phase 9 | Pending |
-| HIT-09 | Phase 2 | Pending |
-| HIT-10 | Phase 2 | Pending |
+| HIT-09 | Phase 2 | Complete |
+| HIT-10 | Phase 2 | Complete |
 | AI-01 | Phase 3 | Pending |
 | AI-02 | Phase 3 | Pending |
 | AI-03 | Phase 3 | Pending |

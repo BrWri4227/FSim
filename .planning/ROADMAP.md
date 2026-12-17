@@ -53,7 +53,7 @@ After Phase 1 lands, each file has one owning track for non-trivial edits:
 Decimal phases appear between their surrounding integers in numeric order. Phase numbers do not set execution order. Phases 2–5 and 6–12 run in parallel, as described under Parallel Tracks.
 
 - [x] **Phase 1: Foundations & Track Seams** - [Shared, serial] Green CI baseline, id registry, per-class envelope tests, one hit resolver, one combat event stream, deterministic ground ids (completed 2026-12-17)
-- [ ] **Phase 2: Hits That Register** - [Track 1] Swept gun hits, closest-approach missile fuzing, believable zone and subsystem damage, correct kill credit, death/restart and keyboard fixes
+- [x] **Phase 2: Hits That Register** - [Track 1] Swept gun hits, closest-approach missile fuzing, believable zone and subsystem damage, correct kill credit, death/restart and keyboard fixes (completed 2026-12-17)
 - [ ] **Phase 3: Dogfight AI & Difficulty Tiers** - [Track 1] Committed WVR turning fight, pursuit and gun discipline, defensive reactions, Rookie–Ace tiers, wingman WVR calls
 - [ ] **Phase 4: Aiming Aids** - [Track 1] Correct pipper everywhere, EEGS funnel, range cue, TD box and off-screen arrow, auto-acquire, padlock, launch-refusal reasons
 - [ ] **Phase 5: Combat Feedback** - [Track 1] Hit markers, damage cues, kill confirmation, real-time explosions, incoming-fire cues, impact effects, replay hit marks, generated wingman voice
@@ -120,7 +120,7 @@ Plans:
   3. A damaged fighter shows damage by zone (wings, tail, engines, fuselage/cockpit), with fire or smoke, and flies worse before it dies. Engine loss gives asymmetric or zero thrust, a fuel leak leaves a trail, and lost control surfaces or hydraulics degrade handling.
   4. Hits and kills are credited to whoever actually fired: the player, an AI wingman, a bandit, AAA or a SAM. Credit never defaults to the player.
   5. After dying in free flight or a single-player mission, the player reaches a working end/restart flow. With a gamepad connected, keyboard flight control still works.
-**Plans:** 5/5 plans implemented, human verification pending
+**Plans:** 5/5 plans complete implemented, human verification pending
 
 Plans:
 **Wave 1**
@@ -325,7 +325,7 @@ Phase 1 first (serial). Then Track 1 (2 → 3 → 4 → 5) and Track 2 (6 → 7 
 | Phase | Plans Complete | Status | Completed |
 |-------|----------------|--------|-----------|
 | 1. Foundations & Track Seams | 10/10 | Complete    | 2026-12-17 |
-| 2. Hits That Register | 5/5 | Human verification pending | - |
+| 2. Hits That Register | 5/5 | Complete - Human verification pending | 2026-12-17 |
 | 3. Dogfight AI & Difficulty Tiers | 0/TBD | Not started | - |
 | 4. Aiming Aids | 0/TBD | Not started | - |
 | 5. Combat Feedback | 0/TBD | Not started | - |

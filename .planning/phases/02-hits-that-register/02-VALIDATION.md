@@ -1,7 +1,7 @@
 ---
 phase: 02
 slug: hits-that-register
-status: human_needed
+status: complete
 nyquist_compliant: false
 wave_0_complete: false
 created: 2026-12-17
@@ -28,4 +28,4 @@ created: 2026-12-17
 
 ## Sign-off
 
-Execution records the focused and full-suite results. Manual acceptance remains pending until the scenarios above are observed.
+Execution records the focused and full-suite results. The user confirmed all three recorded acceptance checks.
