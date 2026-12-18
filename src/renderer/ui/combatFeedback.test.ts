@@ -77,6 +77,8 @@ function feedbackHarness() {
     stats: { onWeaponHit: vi.fn(), onMissileLaunch: vi.fn() },
     replay: { mark: vi.fn() },
     localShooterId: 'player',
+    announceSplash: vi.fn(),
+    killerName: (id: string) => id,
     localDisplayName: () => LOCAL_NAME,
     isMultiplayerLive: () => live,
     slots: createHudTrackSlots(),
@@ -418,28 +420,24 @@ describe('combat feedback: kill announcements', () => {
   it('ground kills only credit the identified local shooter', () => {
     const { bus, deps } = feedbackHarness()
     destroyed(bus, { targetKind: 'GROUND', killerId: null, name: 'T-90 MBT' })
-    expectNoFeedback(deps)
+    expect(deps.hud.notifyKill).toHaveBeenCalledWith(null, 'T-90 MBT', false, false)
+    expect(deps.audio.play).not.toHaveBeenCalled()
+    deps.hud.notifyKill.mockClear()
     destroyed(bus, { targetKind: 'GROUND', killerId: 'player', name: 'T-90 MBT' })
     expectAnnounced(deps, 'T-90 MBT')
+    expect(deps.announceSplash).toHaveBeenCalledTimes(1)
   })
 
-  it('a lost wingman is not announced as a kill', () => {
+  it('shows other credited and unknown kills without a player splash', () => {
     const { bus, deps } = feedbackHarness()
-    destroyed(bus, { friendlyToLocal: true, killerId: 'aircraft_7' })
-    expectNoFeedback(deps)
-  })
-
-  it("the local pilot's own death is not announced as a kill", () => {
-    const { bus, deps } = feedbackHarness()
-    destroyed(bus, { friendlyToLocal: true, killerId: null, name: LOCAL_NAME })
-    expectNoFeedback(deps)
-  })
-
-  it('a bandit credited to someone else, or to nobody, is not announced', () => {
-    const { bus, deps } = feedbackHarness()
-    destroyed(bus, { killerId: 'aircraft_9' })
-    destroyed(bus, { killerId: null })
-    expectNoFeedback(deps)
+    destroyed(bus, { friendlyToLocal: true, killerId: 'aircraft_7', name: 'Wingman' })
+    destroyed(bus, { killerId: null, name: 'Bandit' })
+    expect(deps.hud.notifyKill.mock.calls).toEqual([
+      ['aircraft_7', 'Wingman', false, false],
+      [null, 'Bandit', false, false],
+    ])
+    expect(deps.announceSplash).not.toHaveBeenCalled()
+    expect(deps.audio.play).not.toHaveBeenCalled()
   })
 
   it('nothing is announced in a live multiplayer session (the server echoes it)', () => {

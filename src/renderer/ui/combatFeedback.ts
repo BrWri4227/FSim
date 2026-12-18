@@ -37,6 +37,8 @@ export interface CombatFeedbackDeps {
   /** Shooter id of the local pilot; other shooters get no feedback. */
   localShooterId: string
   /** What the kill feed calls the local pilot. */
+  announceSplash: () => void
+  killerName: (id: string) => string
   localDisplayName: () => string
   /** True while a multiplayer session is connected. */
   isMultiplayerLive: () => boolean
@@ -72,10 +74,14 @@ export function createCombatFeedback(bus: CombatEventBus, deps: CombatFeedbackDe
     // In a live session the host reports the death and the server echoes it
     // back to everyone, sender included — announcing it here as well put two
     // kill-feed lines and two kill sounds on the host's screen.
-    if (deps.isMultiplayerLive() || e.friendlyToLocal) return
-    if (e.killerId !== deps.localShooterId) return
+    if (deps.isMultiplayerLive()) return
+    if (e.killerId !== deps.localShooterId) {
+      deps.hud.notifyKill(e.killerId ? deps.killerName(e.killerId) : null, e.targetDisplayName, false, e.targetId === deps.localShooterId)
+      return
+    }
     deps.hud.notifyKillScored()
     deps.hud.notifyKill(deps.localDisplayName(), e.targetDisplayName, true, false)
+    deps.announceSplash()
     deps.audio.play('KILL_CONFIRMED')
     deps.replay.mark(e.t, 'kill', `Kill: ${e.targetDisplayName}`)
   })
