@@ -536,7 +536,7 @@ export class Aircraft {
     // Fuel burn — use the same thrust the integrator applied (throttle-modulated +
     // altitude lapse + damage), not the spec maximum, so partial-throttle and
     // high-altitude cruise burn realistically less.
-    const isAB = controls.throttle >= this.spec.engine.afterburnerThrottleMin
+    const isAB = this.spec.engine.afterburnerThrottleMin < 1 && controls.throttle >= this.spec.engine.afterburnerThrottleMin
     const sfc  = isAB ? this.spec.engine.sfcWet : this.spec.engine.sfcDry
     const actualThrustN = computeActualThrustN(
       this.spec, controls.throttle, this.state.altitudeM, penalties.thrustMultiplier,
@@ -546,10 +546,10 @@ export class Aircraft {
       this.spec, 1, this.state.altitudeM, penalties.thrustMultiplier,
       this.state.fuelKg, this.spec.engine.maxThrustWetN, this.state.mach,
     )
-    const burn = sfc * actualThrustN * dt * penalties.fuelLeakMultiplier
+    const burn = sfc * actualThrustN * dt
     // Drop tanks feed first; internal fuel only goes down once they are dry.
     const fromTanks = drawExternalFuel(this.state.loadedStores, burn)
-    this.state.fuelKg = Math.max(0, this.state.fuelKg - (burn - fromTanks))
+    this.state.fuelKg = Math.max(0, this.state.fuelKg - (burn - fromTanks) - (penalties.fuelLeakMultiplier - 1) * dt)
     if (this.state.fuelKg <= 0 && !this.damage.engineFailed) flameOutAllEngines(this.damage)
 
     // Fires, failing engines winding down, and stores that went with a wing.
@@ -1095,7 +1095,7 @@ export class Aircraft {
     const span = this.spec.mass.wingspanM
 
     // ── Fuel dump: mist from an outlet near each wing trailing edge ─────────
-    if (st.fuelDumping) {
+    if (st.fuelDumping || (st.fuelKg > 0 && this.damage.zones.ENGINE > 0.3)) {
       for (let side = 0; side < 2; side++) {
         const s = side === 0 ? -1 : 1
         _p.copy(pos).addScaledVector(_right, s * span * 0.3).addScaledVector(_fwd, -span * 0.2)

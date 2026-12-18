@@ -455,10 +455,21 @@ export function stepRK4(
  *   lost at sea level (that, not drag alone, caps low-level dash speed).
  * - Inlet: past the inlet's design Mach, shock losses collapse pressure recovery
  *   and thrust drops off steeply. This sets each jet's real top speed.
+ * - High-bypass turbofans ({@link AircraftSpec.engineClass}) have no ram gain to
+ *   speak of: most of their thrust is fan flow, which loses thrust as the
+ *   aircraft speed approaches the fan jet velocity. Net thrust falls roughly
+ *   F/F0 = 1 - 0.70 M + 0.20 M^2 (about 0.66 at M0.55) instead of rising.
  */
 export function thrustLapse(spec: AircraftSpec, densityKgM3: number, mach: number, thrustN: number): number {
   const sigma = Math.min(densityKgM3 / 1.225, 1)
   const { maxThrustDryN: dry, maxThrustWetN: wet } = spec.engine
+  if (spec.engineClass === 'HIGH_BYPASS_TURBOFAN') {
+    const m = Math.min(Math.max(mach, 0), 0.95)
+    const bypass = 1 - 0.70 * m + 0.20 * m * m
+    const inletMaxBp = spec.engine.inletMaxMach ?? 0.9
+    const inletLossBp = Math.max(0.2, 1 - 3.5 * Math.max(0, mach - inletMaxBp))
+    return thrustLapseFromDensity(densityKgM3) * bypass * inletLossBp
+  }
   const abFrac = clamp((thrustN - dry) / Math.max(wet - dry, 1), 0, 1)
   const inletMax = spec.engine.inletMaxMach ?? 2.0
   const mRam = Math.min(Math.max(mach, 0), inletMax)

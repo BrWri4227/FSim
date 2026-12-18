@@ -21,6 +21,7 @@ import { CMDSProgrammer } from '../avionics/CMDSProgrammer'
 import { HMS } from '../avionics/HMS'
 import { GPWS } from '../avionics/GPWS'
 import { TargetingPod } from '../avionics/TargetingPod'
+import { hasOnboardRadar } from '../data/aircraft/capabilities'
 import { GLOCModel } from '../physics/GLOCModel'
 import { Autopilot } from '../avionics/Autopilot'
 import { getTerrainHeightAtNED } from '../scene/TerrainHeight'
@@ -210,7 +211,8 @@ export class PlayerAircraft extends Aircraft {
       altBug: controls.apAltBug,
       spdBug: controls.apSpdBug,
     }, this.state, controls.throttle)
-    const maxThrottle = Math.max(0, this.spec.engine.afterburnerThrottleMin - 0.01)
+    const abMin = this.spec.engine.afterburnerThrottleMin
+    const maxThrottle = abMin >= 1 ? 1 : Math.max(0, abMin - 0.01)
     const cmd = ap.update(this.state, controls, {
       maxThrottle,
       // Well short of the stall, with margin for gusts and the pitch loop's overshoot.
@@ -295,6 +297,7 @@ export class PlayerAircraft extends Aircraft {
     this.integrate(controls, dt)
     this.overGStressed = applyOverG(
       this.damage, this.state.gCurrent, this.spec, this.overG, dt, this.state.invincible, this.state.angularRateBody[0],
+      this.state.totalMassKg,
     )
 
     if (this.weaponInhibitRemainSec > 0)
@@ -357,12 +360,15 @@ export class PlayerAircraft extends Aircraft {
     // detent, so the selected position is left exactly where the pilot put it.
 
     // Avionics. The mode toggle runs before the scan so the new mode's tracks
-    // are built this tick rather than the next one.
-    if (controls.radarAirGroundToggle) this.radar.toggleAirGround()
-    this.radar.update(dt, this.state, enemies, false, groundTargets)
-    if (controls.radarSelectNext) this.radar.selectNextTrack()
-    if (controls.radarLockTarget) this.radar.lockSelectedTarget()
-    if (controls.radarUnlock)     this.radar.unlockSTT()
+    // are built this tick rather than the next one. A jet with no radar never
+    // scans, so it never builds tracks or a lock for the gunsight, HUD or MFDs.
+    if (hasOnboardRadar(this.spec)) {
+      if (controls.radarAirGroundToggle) this.radar.toggleAirGround()
+      this.radar.update(dt, this.state, enemies, false, groundTargets)
+      if (controls.radarSelectNext) this.radar.selectNextTrack()
+      if (controls.radarLockTarget) this.radar.lockSelectedTarget()
+      if (controls.radarUnlock)     this.radar.unlockSTT()
+    }
     this.gunSight.update(dt, this.state, enemies, this.spec.gunSpec, this.radar.getSttTargetId(), this.radar.state.selectedTrackId)
     this.rwr.update(enemies, this.state, ownNetId ?? 'player')
     this.hms.update(this.state, enemies)

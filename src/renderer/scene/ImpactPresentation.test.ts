@@ -27,7 +27,7 @@ describe('impact presentation', () => {
     expect(visible()).toBe(0)
   })
 
-  it.each(AIRCRAFT_ROSTER)('provides a muzzle on the $id exterior', spec => {
+  it.each(AIRCRAFT_ROSTER.filter(spec => spec.gunSpec))('provides a muzzle on the $id exterior', spec => {
     const mesh = createPlaceholderAircraftMesh(spec.id, spec.nation)
     const anchor = mesh.getObjectByName('cannon-muzzle')!
     const position = anchor.getWorldPosition(new THREE.Vector3())
@@ -36,6 +36,14 @@ describe('impact presentation', () => {
     if (spec.id.startsWith('fa18')) {
       const port = new THREE.Box3().setFromObject(mesh.getObjectByName('GunPort')!)
       expect(position.z).toBeCloseTo(port.min.z)
+    }
+  })
+
+  it('draws no muzzle on an aircraft that carries no cannon', () => {
+    const gunless = AIRCRAFT_ROSTER.filter(spec => !spec.gunSpec)
+    expect(gunless.map(spec => spec.id)).toEqual(['a10c'])
+    for (const spec of gunless) {
+      expect(createPlaceholderAircraftMesh(spec.id, spec.nation).getObjectByName('cannon-muzzle')).toBeUndefined()
     }
   })
 })

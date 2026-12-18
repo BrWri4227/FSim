@@ -75,7 +75,7 @@ export function createCombatFeedback(bus: CombatEventBus, deps: CombatFeedbackDe
     // back to everyone, sender included — announcing it here as well put two
     // kill-feed lines and two kill sounds on the host's screen.
     if (deps.isMultiplayerLive() || e.friendlyToLocal) return
-    if (e.targetKind !== 'GROUND' && e.killerId !== deps.localShooterId) return
+    if (e.killerId !== deps.localShooterId) return
     deps.hud.notifyKillScored()
     deps.hud.notifyKill(deps.localDisplayName(), e.targetDisplayName, true, false)
     deps.audio.play('KILL_CONFIRMED')

@@ -1,3 +1,4 @@
+import type { AISkill } from './types/mission'
 import { viewReplay } from './ui/ReplayViewer'
 import { FlightDesk } from './ui/FlightDesk'
 import { plan, cruiseStart, eventWind, Navigator, routes } from './mission/Excursion'
@@ -41,6 +42,7 @@ import { getAircraftById } from './data/aircraft/catalog'
 import { netStores } from './data/weapons/netStores'
 import type { FlightResult, MissionOutcome, ScenarioDescriptor } from './types/mission'
 import { MissionTracker } from './mission/MissionTracker'
+import { NO_RADAR_KEY_MESSAGE, hasOnboardRadar, phaseMessageFor } from './mission/scenarios'
 import type { MissionHudStatus } from './ui/HUD'
 import { applyPlayerSpawn, spawnEnemies, spawnPhase, spawnScenario } from './mission/ScenarioSpawner'
 import {
@@ -85,6 +87,7 @@ const FIXED_DT = 1 / 60
 
 /** Per-sortie options chosen on the Loadout screen. */
 export interface FlightOptions {
+  aiSkill?: AISkill
   glocEnabled: boolean
   autoRudder: boolean
   invertPitch: boolean
@@ -153,6 +156,7 @@ export class FlightSession {
   private flareEffect: FlareEffect
   private chaffEffect: ChaffEffect
   private cockpit: CockpitController
+  private readonly bezelRay = new THREE.Raycaster()
   private podCamera = new PodCamera()
 
   private rafId = 0
@@ -239,6 +243,17 @@ export class FlightSession {
   private feedback = new FlightFeedback()
   private previousThrottle: number | null = null
   private wheelPixels = 0
+  /** Left click on a bezel key of the cockpit MFDs (right button is the freelook drag). */
+  private onCockpitClick = (event: MouseEvent): void => {
+    if (event.button !== 0 || this.paused || this.pauseMenu || this.player.state.ejected) return
+    const rect = (event.currentTarget as HTMLElement).getBoundingClientRect()
+    this.bezelRay.setFromCamera(new THREE.Vector2(
+      ((event.clientX - rect.left) / rect.width) * 2 - 1,
+      -((event.clientY - rect.top) / rect.height) * 2 + 1,
+    ), this.sceneManager.camera)
+    this.cockpit.pickBezel(this.bezelRay)
+  }
+
   private onThrottleWheel = (event: WheelEvent): void => {
     if (!preferences.wheelThrottle || this.pauseMenu || this.paused || this.player.state.ejected ||
         !this.desk.root.hidden || event.ctrlKey || !event.deltaY) return
@@ -367,6 +382,7 @@ export class FlightSession {
     })
     this.cameraManager.profile = this.desk.camera
     threeCanvas.addEventListener('wheel', this.onThrottleWheel, { passive: false })
+    threeCanvas.addEventListener('mousedown', this.onCockpitClick)
     this.inputManager = new InputManager({ invertPitch: options.invertPitch })
     this.audioManager = new AudioManager()
     this.audioManager.setMasterVolume(options.masterVolume)
@@ -434,10 +450,16 @@ export class FlightSession {
     this.player.setOnGPWSEvent(event => {
       this.audioManager.play(event)
     })
-    this.entityManager = new EntityManager(this.sceneManager.scene, this.player)
+    this.entityManager = new EntityManager(this.sceneManager.scene, this.player, options.aiSkill)
     // AI and SAM weapons, kill credit and DESTROYED events all run on the
     // session bus; combatFeedback announces the kills.
     this.entityManager.setCombatEventBus(this.combatEvents)
+    this.entityManager.onWingmanRadio = (callsign, call) => {
+      this.radioText = `${callsign}, ${call}`
+      this.radioUntil = this.simTimeSec + 4
+      this.audioManager.speakUtterance(this.radioText)
+      if (preferences.captions) this.hud.showCaption(this.radioText.toUpperCase(), 2)
+    }
     // A lost wingman used to just disappear: no call, no feed line.
     this.entityManager.onWingmanLost = ({ entityId, callsign, displayName, ejected, killerName }) => {
       const call = ejected ? `${callsign} is hit, ejecting!` : `${callsign} is down!`
@@ -941,6 +963,12 @@ export class FlightSession {
       }
     }
     this.previousThrottle = lever
+    // The radar-mode key in a jet with no radar does nothing but say so. The key
+    // arrives as a one-frame edge, so holding it reports once and each fresh press reports again.
+    if (controls.radarAirGroundToggle && !hasOnboardRadar(this.player.spec)) {
+      controls.radarAirGroundToggle = false
+      this.hud.showCaption(NO_RADAR_KEY_MESSAGE, 1)
+    }
     delete this.switches.toggleGear
     delete this.switches.cycleFlaps
     delete this.switches.speedBrakeToggle
@@ -1054,7 +1082,7 @@ export class FlightSession {
       { gCurrent: s.gCurrent, mach: s.mach, iasKts: s.iasKts },
       aglM,
       elapsed,
-      this.entityManager.killCount + this.entityManager.groundKillCount,
+      this.entityManager.killCount + this.entityManager.playerGroundKillCount,
     )
 
     if (!s.onGround && aglM > 30) this.hasBeenAirborne = true
@@ -1141,11 +1169,13 @@ export class FlightSession {
     const tracker = this.missionTracker
     const phase = tracker?.currentPhase
     if (!tracker || !phase) return
+    // Worded for this jet at display time; the shared mission data is never edited.
+    const message = phaseMessageFor(phase, this.player.spec)
     this.hud.notifyPhase(
       `PHASE ${tracker.currentPhaseIndex + 1}/${tracker.phaseCount} — ${phase.name.toUpperCase()}`,
-      phase.message,
+      message,
     )
-    this.audioManager.speakUtterance(phase.message, { rate: 1.0, pitch: 0.95 })
+    this.audioManager.speakUtterance(message, { rate: 1.0, pitch: 0.95 })
   }
 
   private missionStatusForHud(): MissionHudStatus | null {
@@ -1383,8 +1413,7 @@ export class FlightSession {
           targetKind: 'AIR',
           targetDisplayName: this.localDisplayName(),
           friendlyToLocal: true,
-          killerId: null,
-          weaponClass: null,
+          ...this.entityManager.getKillCredit(player.entityId),
         })
         this.wreckFocus = nedToThree(player.state.positionNED)
         this.entityManager.wreckAircraft(player, true)
@@ -1580,7 +1609,7 @@ export class FlightSession {
     this.onComplete({
       fromMatchEnd,
       kills: this.entityManager.killCount,
-      groundKills: this.entityManager.groundKillCount,
+      groundKills: this.entityManager.playerGroundKillCount,
       deaths,
       flightTimeSec: elapsed,
       aircraftName: this.player.spec.displayName,
@@ -1733,6 +1762,7 @@ export class FlightSession {
       }
       if (hit.targetId !== this.localNetworkId) continue
       this.player.applyIncomingHit(hit.zone, hit.severity)
+      this.entityManager.recordHit(this.player.entityId, hit.sourceId, hit.weapon)
       // Remember who last hurt us so a death can be attributed. Damage is
       // client-authoritative, so the victim is the only one who can say.
       this.lastDamageSourceId = hit.sourceId
@@ -2142,6 +2172,7 @@ export class FlightSession {
     setExplosionAudioHook(null)
     setNearMissListener(null)
     document.getElementById('three-canvas')?.removeEventListener('wheel', this.onThrottleWheel)
+    document.getElementById('three-canvas')?.removeEventListener('mousedown', this.onCockpitClick)
     this.inputManager.dispose()
     this.combatFeedback.dispose()
     this.player.setCombatEventBus(null, LOCAL_PLAYER_SOURCE_ID)

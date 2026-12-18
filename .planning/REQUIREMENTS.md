@@ -19,27 +19,27 @@ Research: `.planning/research/` (STACK, FEATURES, ARCHITECTURE, PITFALLS; no SUM
 
 ### Hit Registration & Damage
 
-- [ ] **HIT-01**: Player's gun rounds that pass through a target's hit volume register a hit at any closure speed, using the target's motion within the tick (no tunnelling)
-- [ ] **HIT-02**: Missiles detonate at closest approach when the miss distance is inside the fuze radius, for air and ground targets
-- [ ] **HIT-03**: A solid missile hit on a fighter destroys it with high probability; lethality falls off with miss distance
-- [ ] **HIT-04**: A sustained, well-aimed gun burst (~1–1.5 s of M61) downs a fighter; a snapshot damages but does not kill
-- [ ] **HIT-05**: Aircraft take damage in 4–6 zones (e.g. wings, tail, engines, fuselage/cockpit) with fire/smoke and degraded control before death
-- [ ] **HIT-06**: Subsystem damage has flight-model consequences: engine loss (asymmetric/zero thrust), fuel leak trail, control-surface loss, hydraulic degradation
-- [ ] **HIT-07**: Hit and kill credit goes to the actual shooter (player, AI, AAA or SAM), never defaulting to the player
+- [x] **HIT-01**: Player's gun rounds that pass through a target's hit volume register a hit at any closure speed, using the target's motion within the tick (no tunnelling)
+- [x] **HIT-02**: Missiles detonate at closest approach when the miss distance is inside the fuze radius, for air and ground targets
+- [x] **HIT-03**: A solid missile hit on a fighter destroys it with high probability; lethality falls off with miss distance
+- [x] **HIT-04**: A sustained, well-aimed gun burst (~1–1.5 s of M61) downs a fighter; a snapshot damages but does not kill
+- [x] **HIT-05**: Aircraft take damage in 4–6 zones (e.g. wings, tail, engines, fuselage/cockpit) with fire/smoke and degraded control before death
+- [x] **HIT-06**: Subsystem damage has flight-model consequences: engine loss (asymmetric/zero thrust), fuel leak trail, control-surface loss, hydraulic degradation
+- [x] **HIT-07**: Hit and kill credit goes to the actual shooter (player, AI, AAA or SAM), never defaulting to the player
 - [ ] **HIT-08**: Gun rounds render through a pooled/instanced renderer that sustains GAU-8 rate of fire without frame stutter
-- [ ] **HIT-09**: Dying in free flight or single-player leads to a working end/restart flow, never a frozen session
-- [ ] **HIT-10**: Keyboard flight control keeps working when a gamepad is connected
+- [x] **HIT-09**: Dying in free flight or single-player leads to a working end/restart flow, never a frozen session
+- [x] **HIT-10**: Keyboard flight control keeps working when a gamepad is connected
 
 ### Dogfight AI
 
-- [ ] **AI-01**: Inside visual range, AI bandits commit to a turning fight (neutral/offensive/defensive state machine with hysteresis) instead of wandering or extending indefinitely
-- [ ] **AI-02**: AI chooses lead, pure or lag pursuit by geometry and avoids overshooting
-- [ ] **AI-03**: AI fires the gun only with a valid lead solution in effective range, in bursts
-- [ ] **AI-04**: AI reacts defensively (break turn, jink, extend and re-engage) to a gun or missile threat on its six
-- [ ] **AI-05**: AI flies the same flight model, control laws and G limiter as the player; a test proves AI cannot exceed the airframe's sustained turn rate
-- [ ] **AI-06**: Player can pick AI difficulty (Rookie, Regular, Veteran, Ace); tiers change reaction time, perception, G discipline, aim error, fire discipline, BFM repertoire, energy management, aggression, defensive timing and mistake rate — never airframe performance, HP or hit chance
-- [ ] **AI-07**: Chosen difficulty persists in Settings and is selectable from mission select
-- [ ] **AI-08**: Wingmen sort and engage bandits within visual range and make WVR radio calls ("Fox 2", "Guns", "Splash one")
+- [x] **AI-01**: Inside visual range, AI bandits commit to a turning fight (neutral/offensive/defensive state machine with hysteresis) instead of wandering or extending indefinitely
+- [x] **AI-02**: AI chooses lead, pure or lag pursuit by geometry and avoids overshooting
+- [x] **AI-03**: AI fires the gun only with a valid lead solution in effective range, in bursts
+- [x] **AI-04**: AI reacts defensively (break turn, jink, extend and re-engage) to a gun or missile threat on its six
+- [x] **AI-05**: AI flies the same flight model, control laws and G limiter as the player; a test proves AI cannot exceed the airframe's sustained turn rate
+- [x] **AI-06**: Player can pick AI difficulty (Rookie, Regular, Veteran, Ace); tiers change reaction time, perception, G discipline, aim error, fire discipline, BFM repertoire, energy management, aggression, defensive timing and mistake rate — never airframe performance, HP or hit chance
+- [x] **AI-07**: Chosen difficulty persists in Settings and is selectable from mission select
+- [x] **AI-08**: Wingmen sort and engage bandits within visual range and make WVR radio calls ("Fox 2", "Guns", "Splash one")
 
 ### Aiming Aids
 
@@ -187,24 +187,24 @@ Which phases cover which requirements. Updated during roadmap creation.
 | FND-05 | Phase 1 | Complete |
 | FND-06 | Phase 1 | Complete |
 | FND-07 | Phase 1 | Complete |
-| HIT-01 | Phase 2 | Pending |
-| HIT-02 | Phase 2 | Pending |
-| HIT-03 | Phase 2 | Pending |
-| HIT-04 | Phase 2 | Pending |
-| HIT-05 | Phase 2 | Pending |
-| HIT-06 | Phase 2 | Pending |
-| HIT-07 | Phase 2 | Pending |
+| HIT-01 | Phase 2 | Complete |
+| HIT-02 | Phase 2 | Complete |
+| HIT-03 | Phase 2 | Complete |
+| HIT-04 | Phase 2 | Complete |
+| HIT-05 | Phase 2 | Complete |
+| HIT-06 | Phase 2 | Complete |
+| HIT-07 | Phase 2 | Complete |
 | HIT-08 | Phase 9 | Pending |
-| HIT-09 | Phase 2 | Pending |
-| HIT-10 | Phase 2 | Pending |
-| AI-01 | Phase 3 | Pending |
-| AI-02 | Phase 3 | Pending |
-| AI-03 | Phase 3 | Pending |
-| AI-04 | Phase 3 | Pending |
-| AI-05 | Phase 3 | Pending |
-| AI-06 | Phase 3 | Pending |
-| AI-07 | Phase 3 | Pending |
-| AI-08 | Phase 3 | Pending |
+| HIT-09 | Phase 2 | Complete |
+| HIT-10 | Phase 2 | Complete |
+| AI-01 | Phase 3 | Complete |
+| AI-02 | Phase 3 | Complete |
+| AI-03 | Phase 3 | Complete |
+| AI-04 | Phase 3 | Complete |
+| AI-05 | Phase 3 | Complete |
+| AI-06 | Phase 3 | Complete |
+| AI-07 | Phase 3 | Complete |
+| AI-08 | Phase 3 | Complete |
 | AIM-01 | Phase 4 | Pending |
 | AIM-02 | Phase 4 | Pending |
 | AIM-03 | Phase 4 | Pending |

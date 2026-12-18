@@ -53,8 +53,8 @@ After Phase 1 lands, each file has one owning track for non-trivial edits:
 Decimal phases appear between their surrounding integers in numeric order. Phase numbers do not set execution order. Phases 2–5 and 6–12 run in parallel, as described under Parallel Tracks.
 
 - [x] **Phase 1: Foundations & Track Seams** - [Shared, serial] Green CI baseline, id registry, per-class envelope tests, one hit resolver, one combat event stream, deterministic ground ids (completed 2026-12-17)
-- [ ] **Phase 2: Hits That Register** - [Track 1] Swept gun hits, closest-approach missile fuzing, believable zone and subsystem damage, correct kill credit, death/restart and keyboard fixes
-- [ ] **Phase 3: Dogfight AI & Difficulty Tiers** - [Track 1] Committed WVR turning fight, pursuit and gun discipline, defensive reactions, Rookie–Ace tiers, wingman WVR calls
+- [x] **Phase 2: Hits That Register** - [Track 1] Swept gun hits, closest-approach missile fuzing, believable zone and subsystem damage, correct kill credit, death/restart and keyboard fixes (completed 2026-12-17)
+- [x] **Phase 3: Dogfight AI & Difficulty Tiers** - [Track 1] Committed WVR turning fight, pursuit and gun discipline, defensive reactions, Rookie–Ace tiers, wingman WVR calls (completed 2026-12-17)
 - [ ] **Phase 4: Aiming Aids** - [Track 1] Correct pipper everywhere, EEGS funnel, range cue, TD box and off-screen arrow, auto-acquire, padlock, launch-refusal reasons
 - [ ] **Phase 5: Combat Feedback** - [Track 1] Hit markers, damage cues, kill confirmation, real-time explosions, incoming-fire cues, impact effects, replay hit marks, generated wingman voice
 - [ ] **Phase 6: A-10 Airframe & Cockpit** - [Track 2] Flyable A-10C matched to published figures, exterior model, CAS cockpit, RWR/CMS, selectable in existing scenarios
@@ -120,7 +120,23 @@ Plans:
   3. A damaged fighter shows damage by zone (wings, tail, engines, fuselage/cockpit), with fire or smoke, and flies worse before it dies. Engine loss gives asymmetric or zero thrust, a fuel leak leaves a trail, and lost control surfaces or hydraulics degrade handling.
   4. Hits and kills are credited to whoever actually fired: the player, an AI wingman, a bandit, AAA or a SAM. Credit never defaults to the player.
   5. After dying in free flight or a single-player mission, the player reaches a working end/restart flow. With a gamepad connected, keyboard flight control still works.
-**Plans**: TBD
+**Plans:** 5/5 plans complete implemented, human verification pending
+
+Plans:
+**Wave 1**
+- [x] 02-01-PLAN.md — Moving-target gun contacts
+
+**Wave 2** *(blocked on Wave 1 completion)*
+- [x] 02-02-PLAN.md — Closest-approach missile contacts
+
+**Wave 3** *(blocked on Wave 2 completion)*
+- [x] 02-03-PLAN.md — Aircraft damage and flight effects
+
+**Wave 4** *(blocked on Wave 3 completion)*
+- [x] 02-04-PLAN.md — Shooter attribution
+
+**Wave 5** *(blocked on Wave 4 completion)*
+- [x] 02-05-PLAN.md — Sortie restart and mixed controls
 
 ### Phase 3: Dogfight AI & Difficulty Tiers
 **Goal**: AI bandits and wingmen fight a committed, readable turning fight inside visual range, on the same flight model as the player, at a difficulty the player chooses.
@@ -134,7 +150,20 @@ Plans:
   3. The AI flies the same flight model, control laws and G limiter as the player. A test shows it never exceeds the airframe's sustained turn rate.
   4. The player can choose Rookie, Regular, Veteran or Ace from the Settings and mission select screens, and the choice persists across launches. Higher tiers fight better (reaction, aim, energy management, aggression) without any change to airframe performance, HP or hit chance.
   5. Wingmen sort and engage bandits inside visual range and make WVR radio calls ("Fox 2", "Guns", "Splash one").
-**Plans**: TBD
+**Plans:** 4/4 plans complete implemented, human verification pending
+
+Plans:
+**Wave 1**
+- [x] 03-01-PLAN.md — Committed visual-range engagement
+
+**Wave 2** *(blocked on Wave 1 completion)*
+- [x] 03-02-PLAN.md — Burst discipline and threat reactions
+
+**Wave 3** *(blocked on Wave 2 completion)*
+- [x] 03-03-PLAN.md — Difficulty across settings and mission launch
+
+**Wave 4** *(blocked on Wave 3 completion)*
+- [x] 03-04-PLAN.md — Wingman sorting, engagement and radio
 **UI hint**: yes
 
 ### Phase 4: Aiming Aids
@@ -149,7 +178,21 @@ Plans:
   3. In dogfight mode, the nearest bandit in the boresight cone locks automatically, without manual lock cycling.
   4. The player can padlock the camera on a target (toggle or hold) and cycle targets. Padlock breaks automatically when the target is lost.
   5. Every refused weapon launch tells the player why: NO LOCK, OUT OF RANGE, NO STORES or WRONG MODE.
-**Plans**: TBD
+**Plans**: 0/5 plans executed
+**Wave 1**
+- [ ] 04-01-PLAN.md — Shared ballistic sight and cockpit cues
+
+**Wave 2** *(blocked on Wave 1 completion)*
+- [ ] 04-02-PLAN.md — Chase sight and off-screen cues
+
+**Wave 3** *(blocked on Wave 2 completion)*
+- [ ] 04-03-PLAN.md — Saved sight mode and rebindable controls
+
+**Wave 4** *(blocked on Wave 3 completion)*
+- [ ] 04-04-PLAN.md — Padlock toggle, hold, cycle, and loss handling
+
+**Wave 5** *(blocked on Wave 4 completion)*
+- [ ] 04-05-PLAN.md — Launch refusal feedback and release verification
 **UI hint**: yes
 
 ### Phase 5: Combat Feedback
@@ -164,7 +207,21 @@ Plans:
   3. A kill is confirmed by a splash call, a kill-feed entry and an explosion. The explosion and its audio play at correct real-time speed.
   4. Incoming fire is readable in single-player and multiplayer: RWR, missile warning, inbound-missile HUD markers and visible enemy tracers. Multiplayer uses existing wire messages. Any new wire content goes to Phase 13.
   5. Replays mark hit points and aim error over time. Wingmen and AWACS speak generated voice calls ("Splash one", "Bandit, nose") from the offline voice pipeline.
-**Plans**: TBD
+**Plans**: 5 plans
+**Wave 1**
+- [ ] 05-01-PLAN.md — Visual hit confirmation and impact effects
+
+**Wave 2** *(blocked on Wave 1 completion)*
+- [ ] 05-02-PLAN.md — Kill feed, real-time explosions and pre-voice comms
+
+**Wave 3** *(blocked on Wave 2 completion)*
+- [ ] 05-03-PLAN.md — Damage and incoming-fire alerts
+
+**Wave 4** *(blocked on Wave 3 completion)*
+- [ ] 05-04-PLAN.md — Replay aim-error trace and recorded impacts
+
+**Wave 5** *(blocked on Wave 4 completion)*
+- [ ] 05-05-PLAN.md — Generated wingman and AWACS voice after Phase 8
 **UI hint**: yes
 
 ### Phase 6: A-10 Airframe & Cockpit
@@ -179,7 +236,15 @@ Plans:
   3. The A-10 cockpit is modelled, with MFD pages for TGP, Maverick, stores/status and RWR.
   4. The A-10's RWR and countermeasures (flares and chaff) work against existing threats.
   5. The player can select the A-10 in existing single-player scenarios, including air-to-air ones. Those scenarios keep working even though the A-10 has no radar.
-**Plans**: TBD
+**Plans**: 5/8 plans executed
+- [ ] 06-06-PLAN.md
+- [ ] 06-07-PLAN.md
+- [ ] 06-08-PLAN.md
+- [x] 06-01-PLAN.md
+- [x] 06-02-PLAN.md
+- [x] 06-03-PLAN.md
+- [x] 06-04-PLAN.md
+- [x] 06-05-PLAN.md
 **UI hint**: yes
 
 ### Phase 7: Ground Battlefield & Air Defences
@@ -309,11 +374,11 @@ Phase 1 first (serial). Then Track 1 (2 → 3 → 4 → 5) and Track 2 (6 → 7 
 | Phase | Plans Complete | Status | Completed |
 |-------|----------------|--------|-----------|
 | 1. Foundations & Track Seams | 10/10 | Complete    | 2026-12-17 |
-| 2. Hits That Register | 0/TBD | Not started | - |
-| 3. Dogfight AI & Difficulty Tiers | 0/TBD | Not started | - |
-| 4. Aiming Aids | 0/TBD | Not started | - |
+| 2. Hits That Register | 5/5 | Complete - Human verification pending | 2026-12-17 |
+| 3. Dogfight AI & Difficulty Tiers | 4/4 | Complete - Human verification pending | 2026-12-17 |
+| 4. Aiming Aids | 0/5 | Ready to execute | - |
 | 5. Combat Feedback | 0/TBD | Not started | - |
-| 6. A-10 Airframe & Cockpit | 0/TBD | Not started | - |
+| 6. A-10 Airframe & Cockpit | 5/8 | In Progress | - |
 | 7. Ground Battlefield & Air Defences | 0/TBD | Not started | - |
 | 8. JTAC 9-Line Brief & Radio Voice | 0/TBD | Not started | - |
 | 9. A-10 Gun, Bombs & Rockets | 0/TBD | Not started | - |

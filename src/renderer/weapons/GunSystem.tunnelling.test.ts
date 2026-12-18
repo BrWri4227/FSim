@@ -1,27 +1,4 @@
-/**
- * Reproduction suite for the CONCERNS.md entry "Gun rounds tunnel through targets".
- *
- * Status: LIVE. Fixed by HIT-01 in Phase 2 (one swept hit path for every weapon
- * and target). Until then the repro below is an `it.fails`: it documents the
- * wrong behaviour without turning CI red. When HIT-01 lands, flip the `it.fails`
- * to `it` in the same change; never delete it.
- *
- * Cause, read from GunSystem.update(): the hit test is
- * `segmentPointDistance(prevPos, round.positionNED, enemy.state.positionNED) < HIT_RADIUS`.
- * The round is swept over the tick, but the target is sampled at one instant
- * and treated as stationary for the whole segment. A crossing target at
- * 250-300 m/s moves ~5 m per 1/60 s tick, the same size as the 5 m hit sphere,
- * so a round whose relative-frame closest approach is well inside HIT_RADIUS
- * can still be scored a miss.
- *
- * Phase 1 is behaviour-neutral. This file is a tripwire for the Phase 1
- * refactors (hit-resolver extraction, session-systems block): a refactor that
- * changes gun hit behaviour turns a control red, and one that accidentally
- * fixes the bug turns the repro unexpectedly green.
- *
- * Every test builds its own scene, gun and targets; nothing is shared between
- * tests, so results do not depend on file or test order.
- */
+/** Regression coverage for relative-motion gun contacts in the simulator. */
 import { describe, expect, it } from 'vitest'
 import * as THREE from 'three'
 import { GunSystem } from './GunSystem'
@@ -29,6 +6,7 @@ import { updateGunRound } from './GunRound'
 import { PlayerAircraft } from '../entities/PlayerAircraft'
 import { F16C } from '../data/aircraft/f16c'
 import { M61A1 } from '../data/weapons/m61a1'
+import type { CombatEventDraft } from '../combat/CombatEvents'
 import type { Vec3 } from '../types/common'
 import type { GunRoundState } from '../types/weapons'
 
@@ -119,7 +97,7 @@ function relativeMiss(p0: Vec3, p1: Vec3, tEnd: Vec3, vT: Vec3): number {
 const ROUND_POS: Vec3 = [0, 0, ALT_M]
 const ROUND_VEL: Vec3 = [1000, 0, 0]
 
-describe('gun hit test: target sampled stationary within the tick (HIT-01)', () => {
+describe('gun hit test: target motion within the tick (HIT-01)', () => {
   // Geometry guard, a plain `it`: the repro is only meaningful if the relative
   // miss is inside HIT_RADIUS while the sampled-target distance is outside it.
   it('geometry: the crossing pass is inside HIT_RADIUS relatively, outside it as sampled', () => {
@@ -132,7 +110,7 @@ describe('gun hit test: target sampled stationary within the tick (HIT-01)', () 
     expect(segmentDistance(ROUND_POS, p1, tEnd)).toBeGreaterThan(HIT_RADIUS_M)
   })
 
-  it.fails('a round whose relative closest approach is inside HIT_RADIUS registers a hit at high closure', () => {
+  it('a round whose relative closest approach is inside HIT_RADIUS registers a hit at high closure', () => {
     const { scene, gun, run } = harness()
     const p1 = roundEndOfTick(ROUND_POS, ROUND_VEL)
     const tEnd: Vec3 = [1, 5.5, ALT_M]
@@ -141,9 +119,13 @@ describe('gun hit test: target sampled stationary within the tick (HIT-01)', () 
     expect(relativeMiss(ROUND_POS, p1, tEnd, vT)).toBeLessThan(HIT_RADIUS_M)
 
     const bandit = target('bandit', tEnd, vT)
+    const events: CombatEventDraft[] = []
+    gun.setCombatEventSink(event => { events.push(event) }, 'player')
     placeRound(gun, scene, ROUND_POS, ROUND_VEL)
     gun.update(DT, [bandit])
     expect(run.hits).toHaveLength(1)
+    expect(events).toHaveLength(1)
+    expect(events[0]).toMatchObject({ kind: 'HIT', targetId: 'bandit' })
   })
 
   // Control: same harness, a stationary target directly on the round's path.

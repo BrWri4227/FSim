@@ -24,6 +24,7 @@ import type { HardpointDef } from '../types/aircraft'
 
 import type { FlightOptions } from '../FlightSession'
 import type { ScenarioDescriptor } from '../types/mission'
+import { menuRadarNote, scenarioForAircraft } from '../mission/scenarios'
 
 type LaunchCallback = (
   spec: AircraftSpec,
@@ -285,7 +286,9 @@ export class LoadoutScreen {
       'border:1px solid #226644;padding:10px 12px;width:100%;box-sizing:border-box;text-align:center'
     missionBanner.innerHTML =
       `<div style="font-size:11px;color:#aaffcc;letter-spacing:1px">MISSION</div>` +
-      `<div style="font-size:14px;color:#00ff88;margin-top:4px">${this.scenario.name}</div>`
+      `<div style="font-size:14px;color:#00ff88;margin-top:4px">${this.scenario.name}</div>` +
+      // Worded for the jet picked below: a jet with no radar reads a different line.
+      `<div style="font-size:10px;color:#88bb88;margin-top:4px">${scenarioForAircraft(this.scenario, this.selectedSpec).description}</div>`
     this.contentEl.appendChild(missionBanner)
 
     if (this.onBack) {
@@ -318,11 +321,14 @@ export class LoadoutScreen {
           `</span></div>`
         )
       }).join('')
+      // A jet with no radar flying a mission whose text refers to one says so on its card.
+      const radarNote = menuRadarNote(this.scenario, spec)
       card.innerHTML = `
         <div style="font-size:15px;font-weight:bold;color:${spec.nation === 'USA' ? '#4488ff' : '#ff4444'}">${spec.displayName}</div>
         <div style="font-size:10px;color:#aaffcc;letter-spacing:1px;margin-top:3px">${identity.role.toUpperCase()}</div>
         <div style="margin-top:7px">${bars}</div>
         <div style="font-size:10px;color:#88bb88;margin-top:8px;line-height:1.45">${identity.blurb}</div>
+        ${radarNote ? `<div style="font-size:10px;color:#ffc76a;margin-top:6px;letter-spacing:0.5px">${radarNote}</div>` : ''}
       `
       card.onclick = () => {
         this.selectedSpec = spec

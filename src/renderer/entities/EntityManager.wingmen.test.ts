@@ -220,3 +220,13 @@ describe('Wingman losses', () => {
     expect(em.getWingmen()).toEqual([wms[0]])
   })
 })
+
+it('sorts two visual-range threats even if both wingmen prefer the closer bandit', () => {
+  const { player, em, wms, bds } = scene([0, 0], [[0, -100], [0, 100]], [[600, 0], [4200, 0], [7000, 0]])
+  em.commandWingmen('ENGAGE')
+  em.update(1 / 60, player)
+  expect(new Set(wms.map(w => w.targetId))).toEqual(new Set([bds[0]!.entityId, bds[1]!.entityId]))
+  em.commandWingmen('COVER')
+  em.update(1 / 60, player)
+  expect(wms.every(w => flownBehaviors.get(w.entityId) === 'WINGMAN_COVER')).toBe(true)
+})

@@ -1,5 +1,12 @@
 import type { LoadedStore } from '../../types/weapons'
 import type { LARInfo } from '../../ui/HUDElements/TargetingComputer'
+import { countColor, countText } from './EWPage'
+
+/** Flare and chaff stock, for aircraft whose stores page carries a countermeasure readout. */
+export interface CountermeasureCounts {
+  flares: number
+  chaff: number
+}
 
 export function drawStoresPage(
   ctx: CanvasRenderingContext2D,
@@ -9,12 +16,23 @@ export function drawStoresPage(
   gunRounds: number,
   selectedWeapon: string,
   lar: LARInfo | null = null,
+  countermeasures: CountermeasureCounts | null = null,
 ): void {
   ctx.fillStyle = '#001122'
   ctx.fillRect(0, 0, w, h)
   ctx.font = '11px monospace'
   ctx.fillStyle = '#4488ff'
   ctx.fillText('STORES', 4, 14)
+
+  // Display-only counts, top right: an empty supply turns amber, a stocked one keeps the page colour.
+  if (countermeasures) {
+    ctx.textAlign = 'right'
+    ctx.fillStyle = countColor(countermeasures.flares, '#4488ff')
+    ctx.fillText(countText('FLARE', countermeasures.flares), w - 4, 14)
+    ctx.fillStyle = countColor(countermeasures.chaff, '#4488ff')
+    ctx.fillText(countText('CHAFF', countermeasures.chaff), w - 4, 28)
+    ctx.textAlign = 'left'
+  }
 
   const normalizedSelected = selectedWeapon.toLowerCase()
   const stackedByWeapon = new Map<string, number>()

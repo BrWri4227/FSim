@@ -81,7 +81,7 @@ describe('missile ground fuze', () => {
     const lethality = computeLethality(dist3(m.positionNED, tp), AGM65.lethalRadiusM)
     const legacyDamage = (AGM65.lethalRadiusM * 4) * Math.max(0.3, lethality)
     expect(ms.getMissiles()).toHaveLength(0)
-    expect(kinds(events)).toEqual(['HIT'])
+    expect(kinds(events)).toEqual(['HIT', 'IMPACT'])
     expect(events[0]).toMatchObject({
       kind: 'HIT',
       shooterId: 'shooter',

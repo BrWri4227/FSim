@@ -16,7 +16,7 @@
 
 /** Aircraft ids, in roster order. The network accepts exactly these. */
 export const AIRCRAFT_IDS = [
-  'f22', 'f35a', 'f16c', 'f15c', 'fa18c', 'fa18e', 'mig29', 'su57', 'su27', 'su35',
+  'f22', 'f35a', 'f16c', 'f15c', 'fa18c', 'fa18e', 'mig29', 'su57', 'su27', 'su35', 'a10c',
 ] as const
 
 export type AircraftId = typeof AIRCRAFT_IDS[number]

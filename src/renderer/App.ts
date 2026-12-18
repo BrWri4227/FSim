@@ -9,7 +9,7 @@ import type { MultiplayerClient } from './network/MultiplayerClient'
 import type { AircraftSpec, WeaponCategory } from './types/aircraft'
 import type { LoadedStore } from './types/weapons'
 import type { FlightResult, ScenarioDescriptor } from './types/mission'
-import { DEFAULT_SCENARIO, FREE_FLIGHT, LEARN } from './mission/scenarios'
+import { DEFAULT_SCENARIO, FREE_FLIGHT, LEARN, scenarioForAircraft } from './mission/scenarios'
 import { loadSettings, recordBest, recordSortie, type BestResult } from './persistence'
 import { LoadingScreen } from './ui/LoadingScreen'
 import { AIRCRAFT_ROSTER, getAircraftById } from './data/aircraft/catalog'
@@ -199,7 +199,10 @@ export class App {
     this.loadoutScreen = new LoadoutScreen(
       this.uiOverlay,
       (spec, stores, multiplayer, client, options) => {
-        this.enterFlight({ spec, stores, multiplayer, client, options })
+        this.enterFlight({
+          spec, stores, multiplayer, client,
+          options: multiplayer.mode === 'single' ? { ...options, aiSkill: loadSettings().aiSkill } : options,
+        })
       },
       {
         scenario: this.selectedScenario,
@@ -217,19 +220,23 @@ export class App {
 
     // Paint the loading screen before the expensive scene construction, which
     // blocks the page until the world exists.
-    const loading = new LoadingScreen(this.selectedScenario, args.spec.displayName)
+    // The briefing and live sortie share the same single-player variant.
+    const scenario = args.multiplayer.mode === 'single'
+      ? scenarioForAircraft(this.selectedScenario, args.spec)
+      : this.selectedScenario
+    const loading = new LoadingScreen(scenario, args.spec.displayName)
     this.loadingScreen = loading
     void loading.painted().then(() => {
       if (this.loadingScreen !== loading) return
-      this.buildFlight(args, loading)
+      this.buildFlight(args, loading, scenario)
     })
   }
 
-  private buildFlight(args: FlightArgs, loading: LoadingScreen): void {
+  private buildFlight(args: FlightArgs, loading: LoadingScreen, scenario: ScenarioDescriptor): void {
     this.flightSession = new FlightSession(
       args.spec,
       args.stores,
-      this.selectedScenario,
+      scenario,
       args.multiplayer,
       args.client,
       result => {

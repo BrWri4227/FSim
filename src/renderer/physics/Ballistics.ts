@@ -127,13 +127,32 @@ export function solveGunLead(input: GunLeadInput): GunLeadSolution | null {
     const timeCap = Math.min(MAX_TOF_S, tof * 2 + 0.5)
     let tSim = 0
     let reached = false
+    let previousRange = 0
     while (tSim < timeCap) {
       const next = stepProjectile(pos, vel, dragK, SIM_DT)
+      const travelled = Math.hypot(
+        next.positionNED[0] - ownPos[0], next.positionNED[1] - ownPos[1], next.positionNED[2] - ownPos[2],
+      )
+      if (travelled >= predRangeM) {
+        const fraction = (predRangeM - previousRange) / (travelled - previousRange)
+        pos = [
+          pos[0] + (next.positionNED[0] - pos[0]) * fraction,
+          pos[1] + (next.positionNED[1] - pos[1]) * fraction,
+          pos[2] + (next.positionNED[2] - pos[2]) * fraction,
+        ]
+        vel = [
+          vel[0] + (next.velocityNED[0] - vel[0]) * fraction,
+          vel[1] + (next.velocityNED[1] - vel[1]) * fraction,
+          vel[2] + (next.velocityNED[2] - vel[2]) * fraction,
+        ]
+        tSim += SIM_DT * fraction
+        reached = true
+        break
+      }
       pos = next.positionNED
       vel = next.velocityNED
       tSim += SIM_DT
-      const travelled = Math.hypot(pos[0] - ownPos[0], pos[1] - ownPos[1], pos[2] - ownPos[2])
-      if (travelled >= predRangeM) { reached = true; break }
+      previousRange = travelled
     }
     impactSpeedMS = v3len(vel)
     const newTof = reached ? tSim : timeCap

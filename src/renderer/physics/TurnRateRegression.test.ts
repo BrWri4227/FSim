@@ -1,3 +1,6 @@
+import { Scene } from 'three'
+import { AIAircraft } from '../ai/AIAircraft'
+import { PlayerAircraft } from '../entities/PlayerAircraft'
 /**
  * Per-aircraft sustained turn-rate regression against turnPerformance reference bands.
  *
@@ -7,8 +10,10 @@
  *
  * The start condition (speed, altitude, bank), the reference band and the
  * relaxation factors come from each aircraft's `sustainedTurn` descriptor in
- * data/aircraft/envelopes.ts. The step size and stick inputs below are harness
- * constants, not aircraft data.
+ * data/aircraft/envelopes.ts. The step size is a harness constant. The stick
+ * inputs default to the fighters' 65 percent pull and slight left roll; an
+ * airframe whose descriptor sets `pitchInput` / `rollInput` (the A-10C, which
+ * rolls out of its bank at -0.10) flies those instead.
  */
 import { describe, expect, it } from 'vitest'
 import { stepRK4, computeDerivedState } from './FlightModel'
@@ -32,8 +37,12 @@ const DT = 1 / 60
 const ROLL_INPUT = -0.10
 const PITCH_INPUT = 0.65
 
-function makeControls(): ControlInputs {
-  return neutralControls({ pitch: PITCH_INPUT, roll: ROLL_INPUT, throttle: 1 })
+function makeControls(turn?: { pitchInput?: number; rollInput?: number }): ControlInputs {
+  return neutralControls({
+    pitch: turn?.pitchInput ?? PITCH_INPUT,
+    roll: turn?.rollInput ?? ROLL_INPUT,
+    throttle: 1,
+  })
 }
 
 function meanSustainedTurnRateDegS(spec: AircraftSpec): number {
@@ -41,7 +50,7 @@ function meanSustainedTurnRateDegS(spec: AircraftSpec): number {
   const turn = getEnvelope(spec.id).sustainedTurn
   const q = quatFromEulerZYX(0, 0, turn.bankDeg * Math.PI / 180)
   let sv = makeStateVec([0, 0, -turn.altM], [turn.tasMS, 0, 0], q, [0, 0, 0])
-  const ctrl = makeControls()
+  const ctrl = makeControls(turn)
 
   let prevHdg = computeDerivedState(sv, spec, massKg).headingDeg
   const rates: number[] = []
@@ -77,4 +86,26 @@ describe('per-aircraft turn rate regression', () => {
     const fa18 = AIRCRAFT_ROSTER.find(s => s.id === 'fa18c')!
     expect(meanSustainedTurnRateDegS(f22)).toBeGreaterThan(meanSustainedTurnRateDegS(fa18))
   })
+})
+
+it('uses the same sustained flight response for an AI and player airframe', () => {
+  const spec = AIRCRAFT_ROSTER.find(s => s.id === 'f16c')!
+  const turn = getEnvelope(spec.id).sustainedTurn
+  const scene = new Scene()
+  const ai = new AIAircraft(spec, [], scene, 'TURN_CONSTANTLY', [0, 0, -turn.altM], [turn.tasMS, 0, 0])
+  const player = new PlayerAircraft(spec, [], scene, true, false)
+  Object.assign(player.state, structuredClone(ai.state))
+  const controls = makeControls()
+  let accumulated = 0
+  let playerAccumulated = 0
+  for (let tick = 0; tick < 600; tick++) {
+    const previous = ai.state.headingDeg
+    const playerPrevious = player.state.headingDeg
+    ai.update(controls, DT)
+    player['integrate'](controls, DT)
+    if (tick >= 300) playerAccumulated += Math.abs((player.state.headingDeg - playerPrevious + 540) % 360 - 180)
+    if (tick >= 300) accumulated += Math.abs((ai.state.headingDeg - previous + 540) % 360 - 180)
+  }
+  expect(accumulated / (300 * DT)).toBeLessThanOrEqual(turn.maxDegS * turn.maxRefFactor)
+  expect(Math.abs(accumulated - playerAccumulated) / (300 * DT)).toBeLessThan(0.6)
 })

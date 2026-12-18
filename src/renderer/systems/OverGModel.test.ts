@@ -2,7 +2,8 @@ import { describe, it, expect } from 'vitest'
 import { getAircraftById } from '../data/aircraft/catalog'
 import { defaultDamageState } from '../types/damage'
 import {
-  applyOverG, createOverGMemory, heldPullOverrideFraction, overGDamageRate, overrideGLimits, OVERRIDE_G_FACTOR,
+  applyOverG, createOverGMemory, heldPullOverrideFraction, overGDamageRate, overGExcess, overrideGLimits,
+  positiveGLimit, OVERRIDE_G_FACTOR,
 } from './OverGModel'
 
 const spec = getAircraftById('f16c')!
@@ -102,5 +103,41 @@ describe('over-G model', () => {
     expect(overrideGLimits(spec, 0).pos).toBe(spec.maxGPositive)
     expect(overrideGLimits(spec, 0.5).pos).toBeCloseTo(spec.maxGPositive * 1.5)
     expect(overrideGLimits(spec, 1).pos).toBe(Infinity)
+  })
+})
+
+describe('load-factor limit by gross mass', () => {
+  const a10 = getAircraftById('a10c')!
+
+  it('is the fixed placard for an aircraft with no table, at any weight', () => {
+    expect(positiveGLimit(spec, undefined)).toBe(spec.maxGPositive)
+    expect(positiveGLimit(spec, 4000)).toBe(spec.maxGPositive)
+    expect(positiveGLimit(spec, 40000)).toBe(spec.maxGPositive)
+    expect(overGExcess(spec.maxGPositive * 1.1, spec, 30000)).toBeCloseTo(0.1)
+  })
+
+  it('holds the design limit up to the design weight and falls steadily past it', () => {
+    expect(positiveGLimit(a10, 10000)).toBe(a10.maxGPositive)
+    expect(positiveGLimit(a10, 14100)).toBe(a10.maxGPositive)
+    const heavier = [15000, 17000, 20000, 23000].map(kg => positiveGLimit(a10, kg))
+    for (let i = 1; i < heavier.length; i++) expect(heavier[i]!).toBeLessThan(heavier[i - 1]!)
+    expect(heavier[0]!).toBeLessThan(a10.maxGPositive)
+    // Interpolates between breakpoints rather than stepping.
+    const mid = positiveGLimit(a10, 17000)
+    expect(mid).toBeLessThan(positiveGLimit(a10, 16000))
+    expect(mid).toBeGreaterThan(positiveGLimit(a10, 18000))
+    // And is held at the last breakpoint beyond maximum takeoff weight.
+    expect(positiveGLimit(a10, 30000)).toBe(positiveGLimit(a10, 23000))
+  })
+
+  it('charges over-G damage against the limit for the weight actually flown', () => {
+    const g = 6.5
+    expect(overGExcess(g, a10, 14000)).toBe(0)
+    expect(overGExcess(g, a10, 20000)).toBeGreaterThan(0.2)
+    expect(overGDamageRate(g, a10, 14000)).toBe(0)
+    expect(overGDamageRate(g, a10, 20000)).toBeGreaterThan(0)
+    // The limiter override opens from the loaded limit, not the light one.
+    expect(overrideGLimits(a10, 0, 20000).pos).toBeCloseTo(positiveGLimit(a10, 20000))
+    expect(overrideGLimits(a10, 0.5, 20000).pos).toBeCloseTo(positiveGLimit(a10, 20000) * 1.5)
   })
 })

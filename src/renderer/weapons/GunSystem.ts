@@ -1,4 +1,5 @@
 import * as THREE from 'three'
+import { M61A1 } from '../data/weapons/m61a1'
 import type { GunSpec, AircraftState } from '../types/aircraft'
 import type { GunRoundState } from '../types/weapons'
 import type { Aircraft } from '../entities/Aircraft'
@@ -59,9 +60,9 @@ export class GunSystem {
   private readonly nearMissed = new WeakSet<GunRoundState>()
   private scene: THREE.Scene
   private onTargetHit: ((target: Aircraft, zone: DamageZone, severity: number) => void) | null = null
-  /** Where HIT events go, and whose they are. Wired by the gun's owner, not read from the round. */
+  /** HIT sink and canonical owner for new rounds. */
   private eventSink: CombatEventSink | null = null
-  private eventShooterId = ''
+  private shooterId = ''
 
   private roundMat = new THREE.MeshBasicMaterial({ color: 0xffdd00 })
   private roundGeo = new THREE.SphereGeometry(0.15, 4, 4)
@@ -69,6 +70,13 @@ export class GunSystem {
   private modelMuzzle: [number, number, number] | null = null
   private muzzleFlash: THREE.Sprite
   private muzzleFlashTimer = 0
+
+  get firedRecently(): boolean { return this.muzzleFlashTimer > 0 }
+
+  muzzlePosition(state: AircraftState, spec: import('../types/aircraft').AircraftSpec): [number, number, number] {
+    const offset = this.modelMuzzle ?? spec.gunMuzzleBodyM ?? GunSystem.DEFAULT_MUZZLE_BODY_M
+    return v3add(state.positionNED, quatRotateVec(state.attitudeQuat, offset))
+  }
   private static readonly MUZZLE_FLASH_DURATION = 0.04  // seconds
   // Fallback muzzle position (body frame) when a spec omits gunMuzzleBodyM: 4 m
   // ahead of the CG on the centreline.
@@ -104,13 +112,11 @@ export class GunSystem {
   }
 
   /**
-   * Report gun hits as HIT events. `shooterId` comes from the owner that wires
-   * the sink: the round's own `shooterEntityId` is hard-coded and not trusted.
-   * Null turns reporting off.
+   * Set the owner for newly released rounds and the sink for hit reporting.
    */
   setCombatEventSink(sink: CombatEventSink | null, shooterId: string): void {
     this.eventSink = sink
-    this.eventShooterId = shooterId
+    this.shooterId = shooterId
   }
 
   /**
@@ -130,11 +136,7 @@ export class GunSystem {
     // in body frame (+x fwd, +y right, +z down); rotate it into NED and add to CG.
     const bodyForward: [number,number,number] = [1, 0, 0]
     const forwardNED = quatRotateVec(state.attitudeQuat, bodyForward)
-    const muzzleBodyM = this.modelMuzzle ?? spec.gunMuzzleBodyM ?? GunSystem.DEFAULT_MUZZLE_BODY_M
-    const muzzlePosNED = v3add(
-      state.positionNED,
-      quatRotateVec(state.attitudeQuat, muzzleBodyM)
-    )
+    const muzzlePosNED = this.muzzlePosition(state, spec)
     const vel = v3add(state.velocityNED, v3scale(forwardNED, gun.muzzleVelocityMS))
 
     const round: GunRoundState = {
@@ -142,7 +144,7 @@ export class GunSystem {
       velocityNED: vel,
       ageSec: lagSec,
       active: true,
-      shooterEntityId: 'player',
+      shooterEntityId: this.shooterId,
       spec: gun,
     }
     this.rounds.push(round)
@@ -202,22 +204,22 @@ export class GunSystem {
       // Hit check — swept segment (prevPos -> new position) vs a sphere around each enemy.
       for (let j = 0; j < enemies.length; j++) {
         const enemy = enemies[j]!
-        const contact = sweepRound(prevPos, round.positionNED, targets[j]!)
+        const contact = sweepRound(prevPos, round.positionNED, targets[j]!, dt)
         if (contact) {
           aircraftHit = true
           round.active = false
           // Where the round passed closest to the target, in the target's body frame.
-          const centre = enemy.state.positionNED
+          const centre = contact.targetNED
           const p = contact.impactNED
           this.impacts.spawn(nedToThree(p), 'cannon', 'skin')
           const offsetNED: [number, number, number] = [p[0] - centre[0], p[1] - centre[1], p[2] - centre[2]]
           const zone = gunHitZoneFromBodyOffset(quatRotateVec(quatConjugate(enemy.state.attitudeQuat), offsetNED))
-          const severity = 0.22
+          const severity = round.spec.id === M61A1.id ? 0.0085 : 0.22
           enemy.applyIncomingHit(zone, severity)
           this.onTargetHit?.(enemy, zone, severity)
           this.eventSink?.({
             kind: 'HIT',
-            shooterId: this.eventShooterId,
+            shooterId: round.shooterEntityId,
             targetId: enemy.entityId,
             targetKind: 'AIR',
             weaponId: round.spec.id,

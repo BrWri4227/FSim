@@ -74,6 +74,9 @@ export function targetDeflection(tag: ControlSurfaceTag, c: ControlSurfaceComman
     case 'stabilator':
       // Pull = TE up; tailerons add differential for roll.
       return out(-c.pitch * 22 + rollTE * 8, 0, -25, 25)
+    case 'elevator':
+      // Pull = TE up. Hinged panel on a fixed tailplane: pitch only, no roll mixing.
+      return out(-c.pitch * 25, 0, -25, 25)
     case 'aileron':
       return out(rollTE * 20, 0, -20, 20)
     case 'flaperon':

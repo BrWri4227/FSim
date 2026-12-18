@@ -21,13 +21,12 @@ export interface HitContact {
 }
 
 /** Closest point to `p` on segment a→b (clamped). Mirrors MathUtils.segmentPointDistance. */
-function closestPointOnSegment(a: Vec3, b: Vec3, p: Vec3): Vec3 {
+function closestSegmentFraction(a: Vec3, b: Vec3, p: Vec3): number {
   const seg: Vec3 = [b[0] - a[0], b[1] - a[1], b[2] - a[2]]
   const segLenSq = seg[0] * seg[0] + seg[1] * seg[1] + seg[2] * seg[2]
   const ap: Vec3 = [p[0] - a[0], p[1] - a[1], p[2] - a[2]]
   const raw = segLenSq > 1e-9 ? (ap[0] * seg[0] + ap[1] * seg[1] + ap[2] * seg[2]) / segLenSq : 0
-  const t = Math.max(0, Math.min(1, raw))
-  return [a[0] + seg[0] * t, a[1] + seg[1] * t, a[2] + seg[2] * t]
+  return Math.max(0, Math.min(1, raw))
 }
 
 function distance(a: Vec3, b: Vec3): number {
@@ -37,21 +36,30 @@ function distance(a: Vec3, b: Vec3): number {
   return Math.sqrt(d0 * d0 + d1 * d1 + d2 * d2)
 }
 
-/**
- * Swept test for one gun round over one tick: the round flies p0 → p1, and the
- * target counts as hit when its centre is strictly closer than its volume's
- * radius to that segment.
- *
- * The target is sampled at one instant (its current position) on purpose:
- * Phase 1 keeps exact parity with the old GunSystem test, gun tunnelling
- * included. HIT-01 in Phase 2 switches this to the relative frame.
- */
-export function sweepRound(p0: Vec3, p1: Vec3, target: Hittable): HitContact | null {
-  const centre = target.positionNED
-  const closest = closestPointOnSegment(p0, p1, centre)
-  const missDistanceM = distance(closest, centre)
+function interpolate(a: Vec3, b: Vec3, t: number): Vec3 {
+  return [a[0] + (b[0] - a[0]) * t, a[1] + (b[1] - a[1]) * t, a[2] + (b[2] - a[2]) * t]
+}
+
+function subtract(a: Vec3, b: Vec3): Vec3 {
+  return [a[0] - b[0], a[1] - b[1], a[2] - b[2]]
+}
+
+/** Test one round against the target's motion during the same update interval. */
+export function sweepRound(
+  p0: Vec3, p1: Vec3, target: Hittable, dtSec = 0,
+): (HitContact & { targetNED: Vec3 }) | null {
+  if (target.isDestroyed()) return null
+  const end = target.positionNED
+  const velocity = target.velocityNED
+  const start: Vec3 = [end[0] - velocity[0] * dtSec, end[1] - velocity[1] * dtSec, end[2] - velocity[2] * dtSec]
+  const relativeStart = subtract(p0, start)
+  const relativeEnd = subtract(p1, end)
+  const t = closestSegmentFraction(relativeStart, relativeEnd, [0, 0, 0])
+  const impactNED = interpolate(p0, p1, t)
+  const targetNED = interpolate(start, end, t)
+  const missDistanceM = distance(impactNED, targetNED)
   if (!(missDistanceM < target.volume.radiusM)) return null
-  return { targetId: target.entityId, missDistanceM, impactNED: closest }
+  return { targetId: target.entityId, missDistanceM, impactNED, targetNED }
 }
 
 export interface FuseResult {

@@ -13,6 +13,9 @@ const SUSTAINED_TURN_RATE_DEG_S: Record<string, { min: number; max: number }> = 
   su57:  { min: 17, max: 28 },
   su27:  { min: 16, max: 26 },
   su35:  { min: 16, max: 27 },
+  // Straight-wing attacker: ballpark band, set when the A-10C was tuned. See the
+  // sustainedTurn condition and its provenance in envelopes.ts.
+  a10c:  { min: 10, max: 18 },
 }
 
 export function sustainedTurnRateRefDegS(specId: string): { min: number; max: number } | undefined {

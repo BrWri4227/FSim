@@ -1,26 +1,4 @@
-/**
- * Reproduction suite for the CONCERNS.md entry "Single missile hit never destroys an aircraft".
- *
- * Status: LIVE. Fixed by HIT-03 in Phase 2. Until then the repro below is an
- * `it.fails`: it documents the wrong behaviour without turning CI red. When
- * HIT-03 lands, flip the `it.fails` to `it` in the same change; never delete it.
- *
- * Cause, read from MissileSystem.update() and Warhead.ts:
- *  - A fused hit applies `lethality * lethality * 1.15` to ONE zone, picked by
- *    hitZoneFromMissileApproach from the missile's world (NED) velocity only.
- *  - Any approach with a large east/west component (beam, 45-degree) picks
- *    WING_LEFT or WING_RIGHT via Math.random. A destroyed wing alone is not
- *    `isAirframeLost` (types/damage.ts: structuralFailure, FUSELAGE >= 1 or
- *    COCKPIT >= 1), and the secondary fragments add only 0.15 per zone.
- *  - So a dead-centre hit from most aspects leaves the target flying.
- *
- * Phase 1 is behaviour-neutral. This file is a tripwire for the Phase 1
- * refactors: a refactor that changes warhead damage turns a control red, and
- * one that accidentally fixes the bug turns the repro unexpectedly green.
- *
- * Every case builds its own scene, missile system and target; nothing is shared
- * between tests, so results do not depend on file or test order.
- */
+/** Regression coverage for direct missile hits across approach aspects. */
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import * as THREE from 'three'
 import { PlayerAircraft } from '../entities/PlayerAircraft'
@@ -86,7 +64,7 @@ interface Shot {
  * mid-tick at zero miss distance. The first update fuses it on the guided
  * branch at full lethality. `enemies` false runs the same shot with an empty list.
  */
-function fireAt(aspect: Aspect, enemies = true): Shot {
+function fireAt(aspect: Aspect, enemies = true, lateralOffsetM = 0): Shot {
   const own = jet('shooter').state
   own.positionNED = [-20000, 0, ALT_M]
   own.velocityNED = [250, 0, 0]
@@ -108,7 +86,7 @@ function fireAt(aspect: Aspect, enemies = true): Shot {
   const relV: Vec3 = [TARGET_VEL[0] - vM[0], TARGET_VEL[1] - vM[1], TARGET_VEL[2] - vM[2]]
   // Target - missile = -relV * dt/2, so the two meet half-way through the tick.
   const tPos = bandit.state.positionNED
-  m.positionNED = [tPos[0] + relV[0] * DT / 2, tPos[1] + relV[1] * DT / 2, tPos[2] + relV[2] * DT / 2]
+  m.positionNED = [tPos[0] + relV[0] * DT / 2, tPos[1] + relV[1] * DT / 2 + lateralOffsetM, tPos[2] + relV[2] * DT / 2]
   m.velocityNED = vM
   m.ageSec = 2
   m.burnActive = false
@@ -147,7 +125,7 @@ describe('one-shot missile kill (HIT-03)', () => {
     }
   })
 
-  it.fails('a direct missile hit destroys a fighter with high probability across approach aspects', () => {
+  it('a direct missile hit destroys a fighter with high probability across approach aspects', () => {
     let kills = 0
     for (const aspect of ASPECTS) {
       if (fireAt(aspect).lost) kills++
@@ -155,6 +133,14 @@ describe('one-shot missile kill (HIT-03)', () => {
     expect(kills / ASPECTS.length).toBeGreaterThanOrEqual(0.8)
   })
 
+  it('damages a glancing target without destroying it', () => {
+    const shot = fireAt(ASPECTS[0]!, true, 9)
+    expect(shot.missileGone).toBe(true)
+    expect(shot.hits).toHaveLength(1)
+    expect(shot.hits[0]!.severity).toBeGreaterThan(0)
+    expect(shot.hits[0]!.severity).toBeLessThan(fireAt(ASPECTS[0]!).hits[0]!.severity)
+    expect(shot.lost).toBe(false)
+  })
   it('empty probe: the same shots with no enemies produce zero hit callbacks and throw nothing', () => {
     expect(() => {
       for (const aspect of ASPECTS) {

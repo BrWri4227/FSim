@@ -110,3 +110,12 @@ describe('Settings — helmet display', () => {
     expect(loadSettings().hmdEnabled).toBe(true)
   })
 })
+
+it('round-trips valid solo difficulty and recovers legacy or malformed values', () => {
+  setStorageBackend(createMemoryBackend())
+  expect(loadSettings().aiSkill).toBe('REGULAR')
+  expect(saveSettings({ aiSkill: 'ACE' }).aiSkill).toBe('ACE')
+  expect(loadSettings().aiSkill).toBe('ACE')
+  writeJSON('settings', { aiSkill: 'IMPOSSIBLE' })
+  expect(loadSettings().aiSkill).toBe('REGULAR')
+})
