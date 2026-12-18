@@ -98,7 +98,7 @@ function expectNoFeedback(deps: ReturnType<typeof feedbackHarness>['deps']): voi
 }
 
 describe('combat feedback tracer: player gun hit to HUD, audio, stats and replay', () => {
-  it('a player gun hit reaches all four consumers once, with the GUN arguments', () => {
+  it('records a gun hit without a HUD marker or hit sound', () => {
     const { bus, deps, events } = feedbackHarness()
     const scene = new THREE.Scene()
     const shooter = new PlayerAircraft(F16C, [], scene, true, false)
@@ -124,16 +124,10 @@ describe('combat feedback tracer: player gun hit to HUD, audio, stats and replay
 
     expect(deps.stats.onWeaponHit).toHaveBeenCalledTimes(1)
     expect(deps.stats.onWeaponHit).toHaveBeenCalledWith('GUN')
-    expect(deps.hud.notifyHitDealt).toHaveBeenCalledTimes(1)
-    expect(deps.hud.notifyHitDealt).toHaveBeenCalledWith('GUN')
-    expect(deps.audio.play).toHaveBeenCalledTimes(1)
-    expect(deps.audio.play).toHaveBeenCalledWith('HIT_DEALT_GUN')
+    expect(deps.hud.notifyHitDealt).not.toHaveBeenCalled()
+    expect(deps.audio.play).not.toHaveBeenCalled()
     expect(deps.replay.mark).toHaveBeenCalledTimes(1)
     expect(deps.replay.mark).toHaveBeenCalledWith(CLOCK_T, 'hit-dealt', 'Gun hit')
-    // Same order the old FlightSession callback used.
-    expect(deps.stats.onWeaponHit).toHaveBeenCalledBefore(deps.hud.notifyHitDealt)
-    expect(deps.hud.notifyHitDealt).toHaveBeenCalledBefore(deps.audio.play)
-    expect(deps.audio.play).toHaveBeenCalledBefore(deps.replay.mark)
   })
 
   it('a player gun hit writes the shared combat slot that both HUDs read back', () => {
@@ -307,10 +301,8 @@ describe('combat feedback tracer: player missile hit to HUD, audio, stats and re
 
     expect(deps.stats.onWeaponHit).toHaveBeenCalledTimes(1)
     expect(deps.stats.onWeaponHit).toHaveBeenCalledWith('MISSILE')
-    expect(deps.hud.notifyHitDealt).toHaveBeenCalledTimes(1)
-    expect(deps.hud.notifyHitDealt).toHaveBeenCalledWith('MISSILE')
-    // The launch sound comes from the RELEASE, the hit sound from the HIT.
-    expect(deps.audio.play.mock.calls).toEqual([['MISSILE_LAUNCH_ARH'], ['HIT_DEALT_MISSILE']])
+    expect(deps.hud.notifyHitDealt).not.toHaveBeenCalled()
+    expect(deps.audio.play.mock.calls).toEqual([['MISSILE_LAUNCH_ARH']])
     expect(deps.stats.onMissileLaunch).toHaveBeenCalledTimes(1)
     expect(deps.replay.mark).toHaveBeenCalledTimes(1)
     expect(deps.replay.mark).toHaveBeenCalledWith(CLOCK_T, 'hit-dealt', 'Missile hit')

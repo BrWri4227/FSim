@@ -1,7 +1,7 @@
 /**
  * Turns the local pilot's combat events into what the pilot sees and hears.
  *
- * - HIT: the HUD hit cue, the hit-dealt sound, the sortie stat, the replay
+ * - HIT: the sortie stat, the replay
  *   mark and the shared combat HUD slot (`slots.combat.lastHitDealt`), for
  *   the local shooter's gun or missile hits on aircraft only. AI hits and
  *   ground hits produce no feedback here and leave the slot untouched.
@@ -30,7 +30,7 @@ import { MISSILE_SPECS } from '../data/weapons/catalog'
 import type { HudTrackSlots } from './hudSlots'
 
 export interface CombatFeedbackDeps {
-  hud: Pick<HUD, 'notifyHitDealt' | 'notifyKillScored' | 'notifyKill'>
+  hud: Pick<HUD, 'notifyKillScored' | 'notifyKill'>
   audio: Pick<AudioManager, 'play'>
   stats: Pick<SortieStats, 'onWeaponHit' | 'onMissileLaunch'>
   replay: Pick<Replay, 'mark'>
@@ -50,8 +50,6 @@ export function createCombatFeedback(bus: CombatEventBus, deps: CombatFeedbackDe
     const w = e.weaponClass
     if (w !== 'GUN' && w !== 'MISSILE') return
     deps.stats.onWeaponHit(w)
-    deps.hud.notifyHitDealt(w)
-    deps.audio.play(w === 'GUN' ? 'HIT_DEALT_GUN' : 'HIT_DEALT_MISSILE')
     deps.replay.mark(e.t, 'hit-dealt', w === 'GUN' ? 'Gun hit' : 'Missile hit')
     deps.slots.combat = { ...deps.slots.combat, lastHitDealt: { weaponClass: w, targetId: e.targetId, t: e.t } }
   })
