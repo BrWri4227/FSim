@@ -32,12 +32,12 @@ Every behavior-producing task starts with a failing focused test and carries an 
 
 | Requirement | Automated evidence | Simulator evidence |
 | --- | --- | --- |
-| AIM-01 | One `GunSight` solution is passed through AimingPicture and both renderer adapters; a crossing target pins non-boresight lead against Ballistics. | UAT 1 compares pipper with actual tracer stream in cockpit and chase. |
+| AIM-01 | One `GunSight` solution is passed through AimingPicture and both renderer adapters; a crossing target pins non-boresight lead against Projectile motion. | UAT 1 compares pipper with actual tracer stream in cockpit and chase. |
 | AIM-02 | GunSight boundary cases and adapter style records distinguish FAR, IN, and PK by shape and color. | UAT 1 observes all three states during closure. |
-| AIM-03 | Pure geometry tests distinguish on-screen target box, target-direction chevron, and lead-edge indicator. | UAT 2 drives the bandit and lead point independently off screen. |
+| AIM-03 | Pure geometry tests distinguish on-screen target box, target-direction chevron, and lead-edge indicator. | UAT 2 drives the opponent and lead point independently off screen. |
 | AIM-04 | Stable nearest-in-cone acquisition, tie-breaking, retention, loss, and radar non-mutation are exercised. | UAT 2 verifies acquisition without manual radar cycling. |
 | AIM-05 | Input/session/camera tests cover toggle, hold, cycle, wrap, and same-frame break in both view transforms. | UAT 4 exercises KeyM/F4/F5 and destroys/loses the target. |
-| AIM-06 | The PlayerAircraft/CombatEventBus/combatFeedback production harness asserts one exact normalized reason for each refusal and no release/store spend. | UAT 5 produces NO LOCK, OUT OF RANGE, NO STORES, and WRONG MODE in both views. |
+| AIM-06 | The PlayerAircraft/CombatEventBus/combatFeedback production harness asserts one exact normalized reason for each refusal and no release/loadout item spend. | UAT 5 produces NO LOCK, OUT OF RANGE, NO STORES, and WRONG MODE in both views. |
 | AIM-07 | Mode, persistence, sanitizer, wingspan rails, and pipper-only suppression are covered. | UAT 1 and UAT 3 check funnel fit and restart persistence. |
 
 ## Sampling and release gates
@@ -53,25 +53,25 @@ Every behavior-producing task starts with a failing focused test and carries an 
 
 These are Phase 4 checks. Record their results in a new Phase 4 UAT artifact after automated release gates pass; do not append them to Phase 3 UAT.
 
-### 1. Ballistic pipper, funnel, and range states in both views
+### 1. Projectile pipper, funnel, and range states in both views
 
-Fly a crossing 1v1 with tracers visible. In cockpit and chase, put the fixed cross on the pipper and fire a short burst. The tracers converge on the tracked bandit rather than the current line of sight. During closure, FAR, IN, and PK are distinguishable by shape as well as color. Combined mode shows rails that fit the actual target wingspan; pipper-only hides only the rails. Switching view does not change target, range state, or solution.
+Fly a crossing 1v1 with tracers visible. In cockpit and chase, put the fixed centre reticle on the pipper and hold the trigger briefly. The tracers converge on the tracked opponent rather than the current line of sight. During closure, FAR, IN, and PK are distinguishable by shape as well as color. Combined mode shows rails that fit the actual target wingspan; pipper-only hides only the rails. Switching view does not change target, range state, or solution.
 
 ### 2. Auto-acquire, target/lead edge cues, and track loss
 
-Approach two bandits inside visual range without cycling radar lock. The nearest bandit inside the boresight cone acquires and remains stable. Move the target off screen while the predicted lead is on screen, then reverse the geometry: the TGT direction chevron and LEAD edge indicator remain unmistakably different. Destroy or lose the active bandit. All target-dependent cues disappear immediately, the fixed gun cross remains, and both views show `NO TRACK` briefly and then clear it.
+Approach two opponents inside visual range without cycling radar lock. The nearest opponent inside the boresight cone acquires and remains stable. Move the target off screen while the predicted lead is on screen, then reverse the geometry: the TGT direction chevron and LEAD edge indicator remain unmistakably different. Defeat or lose the active opponent. All target-dependent cues disappear immediately, the fixed centre reticle remains, and both views show `NO TRACK` briefly and then clear it.
 
 ### 3. Sight-mode rebind and persistence
 
-Press F3 once and hold it; the picture changes once, not repeatedly. Rebind the action to another valid free key and repeat. Restart the application and launch another sortie. The last selected mode returns. Restore F3 if desired.
+Press F3 once and hold it; the picture changes once, not repeatedly. Rebind the action to another valid free key and repeat. Restart the application and start another mission. The last selected mode returns. Restore F3 if desired.
 
 ### 4. Padlock toggle, hold, cycle, and automatic break
 
-With two eligible bandits, use KeyM toggle, F4 hold/release, and F5 cycle in cockpit and chase. Cycling wraps predictably and never changes radar STT or missile launch track. Losing/destroying the selected target releases the camera immediately. Auto-acquire resumes when another bandit enters the boresight cone.
+With two eligible opponents, use KeyM toggle, F4 hold/release, and F5 cycle in cockpit and chase. Cycling wraps predictably and never changes radar STT or homing-projectile release track. Losing/defeating the selected target releases the camera immediately. Auto-acquire resumes when another opponent enters the boresight cone.
 
-### 5. Exact launch-refusal reasons
+### 5. Exact release-refusal reasons
 
-In either view, produce each condition deliberately: fire without a usable lock, fire with a known target outside the selected missile range, fire after exhausting compatible stores, and fire with master arm safe/wrong release mode. Observe exact messages `NO LOCK`, `OUT OF RANGE`, `NO STORES`, and `WRONG MODE`, one sound/message per trigger edge, no store expenditure, and the same text in cockpit and chase.
+In either view, produce each condition deliberately: fire without a usable lock, fire with a known target outside the selected homing projectile range, fire after exhausting compatible loadout items, and fire with master arm safe/wrong release mode. Observe exact messages `NO LOCK`, `OUT OF RANGE`, `NO STORES`, and `WRONG MODE`, one sound/message per trigger edge, no loadout item expenditure, and the same text in cockpit and chase.
 
 ## Nonblocking UI safety gate
 
@@ -81,7 +81,7 @@ No `UI-SPEC.md` was produced for this phase. The UI gate is therefore nonblockin
 
 | SOURCE | ID | Feature / constraint | Plan | Status | Notes |
 | --- | --- | --- | --- | --- | --- |
-| GOAL | — | Find, track, and shoot a close-range bandit with cues that agree with real ballistics | 04-01..04-05 | COVERED | Canonical solver, two renderers, acquisition/camera controls, refusal feedback, release/UAT. |
+| GOAL | — | Find, track, and tag a close-range opponent with cues that agree with real projectile motion | 04-01..04-05 | COVERED | Canonical solver, two renderers, acquisition/camera controls, refusal feedback, release/UAT. |
 | REQ | AIM-01 | Correct pipper in every cockpit and chase | 04-01, 04-02 | COVERED | One GunSight solution, two projection adapters. |
 | REQ | AIM-02 | FAR / IN / high-Pk range cue | 04-01, 04-02 | COVERED | Boundary tests plus shape/color parity. |
 | REQ | AIM-03 | Target box and off-screen direction arrow | 04-01, 04-02 | COVERED | Shared target cue and distinct edge geometry. |
@@ -93,13 +93,13 @@ No `UI-SPEC.md` was produced for this phase. The UI gate is therefore nonblockin
 | CONTEXT | D-02 | Rebindable in-flight switch, persisted | 04-03 | COVERED | F3 default through preferences/input/settings/session. |
 | CONTEXT | D-03 | Shape and color range states | 04-01 | COVERED | Pure adapter contract and thresholds. |
 | CONTEXT | D-04 | Automatic modeled wingspan | 04-01 | COVERED | `target.spec.mass.wingspanM` only. |
-| CONTEXT | D-05 | Clear target cues, keep fixed cross, show NO TRACK | 04-02, 04-04 | COVERED | Atomic loss plus camera break. |
-| CONTEXT | D-06 | Brief NO TRACK then fixed cross only | 04-02 | COVERED | 1.2 seconds of simulation time. |
+| CONTEXT | D-05 | Clear target cues, keep fixed centre reticle, show NO TRACK | 04-02, 04-04 | COVERED | Atomic loss plus camera break. |
+| CONTEXT | D-06 | Brief NO TRACK then fixed centre reticle only | 04-02 | COVERED | 1.2 seconds of simulation time. |
 | CONTEXT | D-07 | Distinct off-screen lead indicator | 04-02 | COVERED | Separate labelled silhouette from target arrow. |
 | CONTEXT | D-08 | Chase matches cockpit information | 04-02 | COVERED | Same picture, view-specific projection only. |
-| RESEARCH | — | One ballistic source, two projection adapters | 04-01, 04-02 | COVERED | GunSight alone calls solveGunLead. |
+| RESEARCH | — | One projectile source, two projection adapters | 04-01, 04-02 | COVERED | GunSight alone calls solveGunLead. |
 | RESEARCH | — | Explicit stable visual-acquisition lifecycle | 04-01, 04-04 | COVERED | Priority, retention, cycle, loss. |
-| RESEARCH | — | Visual acquisition must not create radar/missile authority | 04-01, 04-04 | COVERED | Prohibition plus radar-state regression. |
+| RESEARCH | — | Visual acquisition must not create radar/homing projectile authority | 04-01, 04-04 | COVERED | Prohibition plus radar-state regression. |
 | RESEARCH | — | Sanitized persisted/rebound state | 04-03, 04-04 | COVERED | oneOf, validKey, uniqueness, edge/hold tests. |
 | RESEARCH | — | Typed refusal event to shared HUD slot | 04-05 | COVERED | Existing bus/slot seam retained. |
 | RESEARCH | — | No package installation | 04-01..04-05 | COVERED | Every plan forbids installs absent legitimacy gate. |

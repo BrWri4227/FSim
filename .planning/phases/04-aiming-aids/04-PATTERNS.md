@@ -21,7 +21,7 @@
 | `src/renderer/persistence/Settings.ts` | config/store | CRUD/persistence | existing file | exact |
 | `src/renderer/camera/CameraManager.ts` | service | request-response | existing file | exact |
 | `src/renderer/FlightSession.ts` | controller | event-driven tick | existing file | exact |
-| `src/renderer/entities/PlayerAircraft.ts` | service/controller | request-response/event-driven | existing launch boundary | exact |
+| `src/renderer/entities/PlayerAircraft.ts` | service/controller | request-response/event-driven | existing release boundary | exact |
 | `src/renderer/ui/combatFeedback.ts` | component/adapter | event-driven | existing file | exact |
 
 ## Pattern Assignments
@@ -44,7 +44,7 @@ const lead = solveGunLead({ /* explicit simulation state */ })
 this.solution = lead ? { ...lead, target, tier: gunTier(lead, gun) } : null
 ```
 
-**Do not copy:** renderer-side target selection or a second ballistic calculation. `GunSight.solution` is the single source read by both HUDs.
+**Do not copy:** renderer-side target selection or a second projectile calculation. `GunSight.solution` is the single source read by both HUDs.
 
 ### `src/renderer/weapons/GunSight.ts` (service, request-response/transform)
 
@@ -77,9 +77,9 @@ Use modeled wingspan; pipper-only mode suppresses rails, not the canonical lead.
 
 **Analogs:** themselves. These are append-only hot spots per roadmap ownership rules; add one draw call/delegation rather than duplicate state logic.
 
-Cockpit draws the fixed gun cross independently (`GlassHUD.ts:166-172`), then target cues and gunsight (`174-183`), so target loss can clear all target-dependent cues while preserving the cross. Existing gunsight rendering reads `player.gunSight.solution`, checks rounds, projects `lead.aimPointNED`, colors FAR amber vs IN/PK green, and uses PK line width (`265-314`). Existing chase rendering follows the same source and uses camera projection plus target wingspan (`HUD.ts:1136-1157`). Both should consume the same `AimingPicture`; only projection/placement differs.
+Cockpit draws the fixed centre reticle independently (`GlassHUD.ts:166-172`), then target cues and gunsight (`174-183`), so target loss can clear all target-dependent cues while preserving the cross. Existing gunsight rendering reads `player.gunSight.solution`, checks rounds, projects `lead.aimPointNED`, colors FAR amber vs IN/PK green, and uses PK line width (`265-314`). Existing chase rendering follows the same source and uses camera projection plus target wingspan (`HUD.ts:1136-1157`). Both should consume the same `AimingPicture`; only projection/placement differs.
 
-The current HUD’s static inhibit text is `NO LOCK` (`HUD.ts:1433-1436`); replace/augment it with the shared `slots.combat.lastRefusal.reason` mapping, without inferring launch truth in the renderer.
+The current HUD’s static inhibit text is `NO LOCK` (`HUD.ts:1433-1436`); replace/augment it with the shared `slots.combat.lastRefusal.reason` mapping, without inferring release truth in the renderer.
 
 ### `src/renderer/input/InputManager.ts` and `src/renderer/input/neutralControls.ts` (controller/utility, event-driven/defaulting)
 
@@ -103,9 +103,9 @@ Add sight mode to `PilotSettings` and sanitize with `oneOf(value, allowedModes, 
 
 ### `src/renderer/entities/PlayerAircraft.ts` (service/controller, request-response/event-driven)
 
-**Analog:** launch boundary, lines 396-490.
+**Analog:** release boundary, lines 396-490.
 
-Keep refusal truth at the trigger boundary. `fireMissile()` delegates category-specific work, sets the inhibit timer, and calls `emitLaunchRefused` when a refusal returns (`402-421`). `launchAirToAir()` distinguishes radar launch-track absence from seeker target absence (`449-465`), then emits release only after a valid target (`467-473`). Add normalized player-facing `NO LOCK`, `OUT OF RANGE`, `NO STORES`, and `WRONG MODE` classification before early returns/gates; do not make HUD infer it.
+Keep refusal truth at the trigger boundary. `fireMissile()` delegates category-specific work, sets the inhibit timer, and calls `emitLaunchRefused` when a refusal returns (`402-421`). `launchAirToAir()` distinguishes radar release-track absence from seeker target absence (`449-465`), then emits release only after a valid target (`467-473`). Add normalized player-facing `NO LOCK`, `OUT OF RANGE`, `NO STORES`, and `WRONG MODE` classification before early returns/gates; do not make HUD infer it.
 
 ### `src/renderer/ui/combatFeedback.ts` (adapter, event-driven)
 
@@ -113,9 +113,9 @@ Keep refusal truth at the trigger boundary. `fireMissile()` delegates category-s
 
 Subscribe to `LAUNCH_REFUSED`, filter `localShooterId`, play `LAUNCH_REFUSED`, and write `{ reason, weaponId, t }` to the shared combat slot (`67-71`). Keep this as the single event-to-HUD handoff; both HUDs already share the slot object via `hudSlots.ts:1-16`.
 
-### Tests (`AimingPicture.test.ts`, `AimingAids.test.ts`, input/settings/launch tests)
+### Tests (`AimingPicture.test.ts`, `AimingAids.test.ts`, input/settings/release tests)
 
-**Analogs:** `TargetGeometry.test.ts`, `angleProject.test.ts`, `InputManager.test.ts`, `Settings.test.ts`, and `combatFeedback.test.ts` (all tracked). Follow the pure-function fixture style for geometry/acquisition and assert exact state transitions. Extend existing input/settings tests for edge detection, unique valid rebinds, and allow-listed mode persistence. Extend combat/player tests to assert one normalized refusal per trigger edge, including empty store and wrong-mode cases.
+**Analogs:** `TargetGeometry.test.ts`, `angleProject.test.ts`, `InputManager.test.ts`, `Settings.test.ts`, and `combatFeedback.test.ts` (all tracked). Follow the pure-function fixture style for geometry/acquisition and assert exact state transitions. Extend existing input/settings tests for edge detection, unique valid rebinds, and allow-listed mode persistence. Extend combat/player tests to assert one normalized refusal per trigger edge, including empty loadout slot and wrong-mode cases.
 
 ## Shared Patterns
 
@@ -124,10 +124,10 @@ Subscribe to `LAUNCH_REFUSED`, filter `localShooterId`, play `LAUNCH_REFUSED`, a
 **Apply to:** `AimingPicture.ts`, both HUDs, `AimingAids.ts`.
 The solver/state is simulation-owned; cockpit uses body-axis `boresightAngles` while chase uses camera projection. Neither renderer recomputes lead, range tier, target acquisition, or wingspan.
 
-### Fixed cross and target-loss lifecycle
+### Fixed centre reticle and target-loss lifecycle
 **Source:** `GlassHUD.ts:166-183`
 **Apply to:** aiming picture and both renderers.
-Draw the fixed cross independently, clear target-dependent cues on loss, then show timed `NO TRACK`; release padlock through the shared camera seam.
+Draw the fixed centre reticle independently, clear target-dependent cues on loss, then show timed `NO TRACK`; release padlock through the shared camera seam.
 
 ### Sanitized persisted/rebound user state
 **Sources:** `Settings.ts:121-155`, `PilotPreferences.ts:16-41`
@@ -136,8 +136,8 @@ Allow-list modes, validate key syntax and uniqueness, and fall back safely on co
 
 ### Typed refusal event to shared HUD slot
 **Sources:** `PlayerAircraft.ts:402-490`, `combatFeedback.ts:67-71`, `hudSlots.ts:20-26`
-**Apply to:** all launch refusal paths and both HUDs.
-Classify at launch authority, publish once, and render the slot; never infer authorization from visual cues.
+**Apply to:** all release refusal paths and both HUDs.
+Classify at release authority, publish once, and render the slot; never infer authorization from visual cues.
 
 ## No Analog Found
 
