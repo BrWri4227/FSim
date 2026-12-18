@@ -1,18 +1,18 @@
 ---
 gsd_state_version: "1.0"
-current_phase: 4
+current_phase: 04
 current_phase_name: Aiming Aids
-status: ready_to_execute
+status: executing
 stopped_at: Phase 4 plans verified
-last_updated: "2026-12-17T19:38:18.782Z"
-last_activity: 2026-12-17
-last_activity_desc: Phase 4 plans verified
-state_head: 687f42d8e1f388d78782f9f00ede94ba8d737b81
+last_updated: "2026-12-18T18:33:11.373Z"
+last_activity: 2026-12-18
+last_activity_desc: Phase 04 execution started
+state_head: 435bbd6d6b295d1599594e24e2d5091431e1ec6b
 progress:
   total_phases: 13
   completed_phases: 3
-  total_plans: 34
-  completed_plans: 19
+  total_plans: 37
+  completed_plans: 27
   percent: 23
 ---
 
@@ -23,14 +23,14 @@ progress:
 See: .planning/PROJECT.md (updated 2026-12-16)
 
 **Core value:** A 1v1 guns dogfight against the AI is fair and readable: hits that should land do land and register, the AI commits to a turning fight, and the player can tell what is happening. It is winnable and losable on skill.
-**Current focus:** Phase 1 verified on the phase branch. Track work awaits merge to main.
+**Current focus:** Phase 04 — Aiming Aids
 
 ## Current Position
 
-Phase: 4 (Aiming Aids) — READY TO EXECUTE
-Plan: 0 of 5 executed
-Status: Ready to execute
-Last activity: 2026-12-17 — Phase 4 plans verified
+Phase: 04 (Aiming Aids) — EXECUTING
+Plan: 1 of 5
+Status: Executing Phase 04
+Last activity: 2026-12-18 — Phase 04 execution started
 
 Progress: [██░░░░░░░░] 23%
 
