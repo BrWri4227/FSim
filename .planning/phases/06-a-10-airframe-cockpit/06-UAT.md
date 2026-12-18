@@ -91,3 +91,13 @@ blocked: 0
   test: 6
   artifacts: []
   missing: []
+
+## Retest after gap fixes
+
+Original run above. Three fixes implemented on 2026-12-17. Simulator retest pending.
+
+- G-06-1: Cycle the gear in Free Flight and inspect the whole sweep from the side and above with stores fitted. Check wheels, braces and doors for clipping.
+- G-06-2: Check dedicated scope symbols at default seat zoom. Confirm both MFDs, their bezel keys and the flare/chaff readout remain clear.
+- G-06-6: Replay Head-On BVR or CAP with Wingman, then Base Defense through landing. Confirm the F-15C escort appears, responds to wingman commands and makes the objectives reasonably achievable.
+
+Automated evidence: full suite 1,538 passed and one skipped with three workers. Final focused rerun 111 passed. Typecheck and production build passed.

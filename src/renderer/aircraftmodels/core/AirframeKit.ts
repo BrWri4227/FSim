@@ -552,6 +552,10 @@ export interface GearSpec {
     z: number; x: number; topY: number; attachX: number; r: number; w: number; twin?: boolean; trail?: number
     /** Which way the legs swing to stow. Default forward. */
     fold?: 'forward' | 'aft' | 'inward'
+    /** Vertical travel of a longitudinal fold pivot, in model metres. */
+    stowLift?: number
+    /** Turn a single wheel flat to fit a shallow pod. */
+    flatStow?: boolean
   }
 }
 
@@ -570,6 +574,7 @@ export type GearRig =
     /** Splay taken out about z before the fold (Euler XYZ applies z first). */
     twistZ?: number
   }
+  | { kind: 'axle'; angle: number }
   | { kind: 'door'; axis: 'x' | 'z'; angle: number }
 
 export class AirframeBuilder {
@@ -953,17 +958,23 @@ export class AirframeBuilder {
       const leg = this.legPivot(`${label}MainGearLeg`, hinge, grp, mainFold === 'inward'
         ? { axis: 'z', angle: -side * GEAR_FOLD_RAD, lift: g.w + 0.1 }
         : {
-          axis: 'x', angle: (mainFold === 'forward' ? 1 : -1) * GEAR_FOLD_RAD, lift: g.r * 1.1,
+          axis: 'x', angle: (mainFold === 'forward' ? 1 : -1) * GEAR_FOLD_RAD, lift: g.stowLift ?? g.r * 1.1,
           // Splayed legs swing in under their hinge as they fold, so the
           // wheel stows inside the body rather than out beside it.
           twistZ: -side * Math.atan2(Math.abs(g.x - g.attachX), Math.abs(g.topY - mWheelY)),
         })
       const strutBot: Vec3 = [wx - side * (g.w / 2 + 0.06), mWheelY + g.r * 0.2, wz]
       this.rod(`${label}MainGearStrut`, rel([side * g.attachX, g.topY, g.z - 0.1]), rel(strutBot), 0.085, m.gear, leg)
-      this.rod(`${label}MainGearBrace`, rel([side * (g.attachX * 0.92), g.topY, g.z + 0.7]), rel([strutBot[0], (strutBot[1] + g.topY) / 2, strutBot[2]]), 0.035, m.gear, leg)
+      this.rod(`${label}MainGearBrace`, rel([side * (g.attachX * 0.92), g.topY, g.z + (g.flatStow ? 0.17 : 0.7)]), rel([strutBot[0], (strutBot[1] + g.topY) / 2, strutBot[2]]), 0.035, m.gear, leg)
       if (g.twin) {
         wheel(`${label}MainWheelA`, rel([wx, mWheelY, wz - g.r * 1.05]), g.r, g.w, leg)
         wheel(`${label}MainWheelB`, rel([wx, mWheelY, wz + g.r * 1.05]), g.r, g.w, leg)
+      } else if (g.flatStow) {
+        const axle = new THREE.Group()
+        axle.position.set(...rel([wx, mWheelY, wz]))
+        axle.userData.gearRig = { kind: 'axle', angle: side * Math.PI / 2 } satisfies GearRig
+        leg.add(axle)
+        wheel(`${label}MainWheel`, [0, 0, 0], g.r, g.w, axle)
       } else {
         wheel(`${label}MainWheel`, rel([wx, mWheelY, wz]), g.r, g.w, leg)
       }
@@ -978,14 +989,15 @@ export class AirframeBuilder {
         long = 'x'
       } else {
         const zf = mainFold === 'forward' ? g.z - legLen : g.z + legLen
+        const aft = g.flatStow ? g.r + 0.08 : 0.3
         void xb
         r = {
           x0: xa - g.w - 0.15, x1: xa + g.w + 0.15,
-          z0: Math.min(g.z + (mainFold === 'forward' ? 0.3 : -0.3), zf), z1: Math.max(g.z + (mainFold === 'forward' ? 0.3 : -0.3), zf),
+          z0: Math.min(g.z + (mainFold === 'forward' ? aft : -aft), zf), z1: Math.max(g.z + (mainFold === 'forward' ? aft : -aft), zf),
         }
         long = 'z'
       }
-      this.bay(`${label}MainGear`, grp, skinY((r.x0 + r.x1) / 2, (r.z0 + r.z1) / 2, g.topY), spec.groundY, r, long)
+      this.bay(`${label}MainGear`, grp, skinY((r.x0 + r.x1) / 2, (r.z0 + r.z1) / 2, g.topY), spec.groundY, r, long, g.flatStow ? 0.08 : 0.3)
     }
     return grp
   }
@@ -1007,7 +1019,7 @@ export class AirframeBuilder {
    */
   private bay(
     name: string, parent: THREE.Object3D, skinBottomY: number, groundY: number,
-    r: { x0: number; x1: number; z0: number; z1: number }, long: 'x' | 'z',
+    r: { x0: number; x1: number; z0: number; z1: number }, long: 'x' | 'z', groundMargin = 0.3,
   ): void {
     const cx = (r.x0 + r.x1) / 2, cz = (r.z0 + r.z1) / 2
     const sx = r.x1 - r.x0, sz = r.z1 - r.z0
@@ -1017,7 +1029,7 @@ export class AirframeBuilder {
     const doorY = skinBottomY - 0.035
     const T = 0.025
     const make = (hingeSide: 1 | -1, span: number, label: string) => {
-      const room = Math.max(0.05, doorY - groundY - 0.3)
+      const room = Math.max(0.05, doorY - groundY - groundMargin)
       const open = Math.min(GEAR_DOOR_OPEN_RAD, Math.asin(Math.min(1, room / span)))
       const hinge = new THREE.Group()
       hinge.name = `${name}Door${label}`

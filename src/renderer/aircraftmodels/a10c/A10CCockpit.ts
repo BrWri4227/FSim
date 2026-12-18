@@ -28,13 +28,14 @@ import { RWR_SCOPE_H, RWR_SCOPE_W } from '../../cockpit/MFDPages/EWPage'
 /** Visible screen size of one MFD, metres. */
 export const A10C_MFD_SIZE_M: [number, number] = [0.28, 0.28]
 /** MFD centre, panel coordinates: x offset from centreline, y height. */
-const MFD_X = 0.27
+const MFD_X = 0.31
 const MFD_Y = 0.95
 
 /** Bezel key positions along an edge, as a fraction of the edge length (see MFDRenderer.tabCenterFraction). */
 const KEY_FRACTION = [0.1, 0.3, 0.5, 0.7, 0.9]
-/** Dedicated RWR: bay width (clear of the MFD frames at 0.08 m) and the width of the scope and counts faces. */
-const RWR_BAY_W_M = 0.14
+/** Dedicated RWR: bay width (clear of the MFD frames at 0.12 m) and the width of the scope and counts faces. */
+const RWR_BAY_W_M = 0.22
+const RWR_SCOPE_WIDTH_M = 0.20
 const RWR_FACE_W_M = 0.12
 const BUTTON_M = 0.024
 /** Side of the invisible click pad over each key, metres. */
@@ -53,8 +54,8 @@ export class A10CCockpit extends DetailedCockpit {
       // MFD faces are built below (named keys and click pads).
       displays: [],
       gauges: [
-        { position: [-0.53, 1.12, -1.11], radius: 0.055 }, { position: [-0.53, 0.90, -1.11], radius: 0.055 }, { position: [-0.53, 0.68, -1.11], radius: 0.055 },
-        { position: [0.53, 1.12, -1.11], radius: 0.055 }, { position: [0.53, 0.90, -1.11], radius: 0.055 }, { position: [0.53, 0.68, -1.11], radius: 0.055 },
+        { position: [-0.56, 1.12, -1.11], radius: 0.055 }, { position: [-0.56, 0.90, -1.11], radius: 0.055 }, { position: [-0.56, 0.68, -1.11], radius: 0.055 },
+        { position: [0.56, 1.12, -1.11], radius: 0.055 }, { position: [0.56, 0.90, -1.11], radius: 0.055 }, { position: [0.56, 0.68, -1.11], radius: 0.055 },
         { position: [-0.36, 0.64, -1.11], radius: 0.04 }, { position: [0.36, 0.64, -1.11], radius: 0.04 },
       ],
       panelWidth: 1.2,
@@ -131,21 +132,21 @@ export class A10CCockpit extends DetailedCockpit {
     group.name = 'RWRBay'
     group.position.copy(this.panelMount(0, MFD_Y, 0.02))
     group.rotation.x = this.config.panelRotationX
-    group.add(new THREE.Mesh(new THREE.BoxGeometry(RWR_BAY_W_M, 0.26, 0.02), this.materials.screenFrame))
+    group.add(new THREE.Mesh(new THREE.BoxGeometry(RWR_BAY_W_M, 0.32, 0.02), this.materials.screenFrame))
 
-    const face = (name: string, heightM: number, y: number): void => {
+    const face = (name: string, widthM: number, heightM: number, y: number): void => {
       const mesh = new THREE.Mesh(
-        new THREE.PlaneGeometry(RWR_FACE_W_M, heightM),
+        new THREE.PlaneGeometry(widthM, heightM),
         new THREE.MeshBasicMaterial({ color: 0x001a0d, side: THREE.DoubleSide }),
       )
       mesh.name = name
       mesh.position.set(0, y, 0.012)
       group.add(mesh)
     }
-    face(RWR_SCOPE_MESH, RWR_FACE_W_M * RWR_SCOPE_H / RWR_SCOPE_W, 0.045)
-    face(RWR_COUNTS_MESH, RWR_FACE_W_M * RWR_COUNTS_H / RWR_COUNTS_W, -0.075)
+    face(RWR_SCOPE_MESH, RWR_SCOPE_WIDTH_M, RWR_SCOPE_WIDTH_M * RWR_SCOPE_H / RWR_SCOPE_W, 0.056)
+    face(RWR_COUNTS_MESH, RWR_FACE_W_M, RWR_FACE_W_M * RWR_COUNTS_H / RWR_COUNTS_W, -0.09)
     this.add(group)
-    this.addLegend(this, 'RWR legend', 'RWR', this.panelMount(0, MFD_Y + 0.114, 0.004), 0.06, 0.02)
+    this.addLegend(this, 'RWR legend', 'RWR', this.panelMount(0, MFD_Y - 0.18, 0.004), 0.06, 0.02)
   }
 
   /** Orientation of a side console's top face (the console box is tilted, see DetailedCockpit.createConsole). */

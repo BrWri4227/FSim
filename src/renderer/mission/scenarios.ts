@@ -817,15 +817,28 @@ export function menuRadarNote(scenario: ScenarioDescriptor, spec: Pick<AircraftS
 
 /**
  * The mission as this jet's pilot reads it. A jet with radar gets the very same
- * object back; a radar-less jet gets a copy with the wording swapped (the copy
- * shares every other field, and the original is untouched).
+ * object back. A radar-less jet gets revised text, and selected A-10C sorties
+ * include a fighter escort. The authored mission can be used again by other jets.
  */
-export function scenarioForAircraft(scenario: ScenarioDescriptor, spec: Pick<AircraftSpec, 'sensors'>): ScenarioDescriptor {
+export function scenarioForAircraft(scenario: ScenarioDescriptor, spec: Pick<AircraftSpec, 'sensors'> & Partial<Pick<AircraftSpec, 'id'>>): ScenarioDescriptor {
   if (hasOnboardRadar(spec) || !scenarioMentionsRadar(scenario)) return scenario
+  const escort = spec.id === 'a10c' && [HEAD_ON_BVR.id, CAP_WITH_WINGMAN.id, BASE_DEFENSE.id].includes(scenario.id)
+  const briefing = radarFree(scenario.briefing)
+  const escortNote = ' An F-15C escort joins your flight. Use the wingman commands to give it orders.'
   return {
     ...scenario,
+    ...(escort ? {
+      wingmen: [...scenario.wingmen, {
+        aircraftId: 'f15c',
+        offsetM: scenario.playerSpawn.onRunway ? { forward: -240, right: -15 } : { forward: -120, right: 200 },
+        onRunway: scenario.playerSpawn.onRunway,
+      }],
+    } : {}),
     description: radarFree(scenario.description),
-    briefing: radarFree(scenario.briefing),
-    ...(scenario.phases ? { phases: scenario.phases.map(p => ({ ...p, message: radarFree(p.message) })) } : {}),
+    briefing: escort ? briefing.replace(' Wingmen: none.', '') + escortNote : briefing,
+    ...(scenario.phases ? { phases: scenario.phases.map(p => {
+      const message = radarFree(p.message)
+      return { ...p, message: escort ? message.replace('Flight of two,', 'Flight of three,') : message }
+    }) } : {}),
   }
 }

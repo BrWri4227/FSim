@@ -81,7 +81,13 @@ describe('menu note and intro wording for a mission that refers to radar', () =>
     // The goal and the rest of the line are still there.
     expect(read.briefing).toContain('Hostile MiG-29 pair inbound head-on at 40 km.')
     expect(read.briefing).toContain('take the first shot you can, and pick your merge.')
-    expect(read.briefing).toContain('Destroy both bandits. Wingmen: none. RTB via ESC when complete.')
+    expect(read.briefing).toContain('Destroy both bandits.')
+    expect(read.briefing).toContain('F-15C escort')
+    for (const mission of [HEAD_ON_BVR, CAP_WITH_WINGMAN, BASE_DEFENSE]) {
+      const adapted = scenarioForAircraft(mission, A10C)
+      expect(adapted.wingmen).toHaveLength(mission.wingmen.length + 1)
+      expect(adapted.wingmen.at(-1)?.aircraftId).toBe('f15c')
+    }
     expect(read.objectives).toBe(HEAD_ON_BVR.objectives)
     expect(read.enemies).toBe(HEAD_ON_BVR.enemies)
     expect(read.winConditions).toBe(HEAD_ON_BVR.winConditions)
@@ -269,6 +275,9 @@ describe('every existing single-player mission in the A-10C', () => {
     expect(counts.enemies).toBe((opening?.enemies ?? read.enemies).length)
     expect(counts.groundTargets).toBe((opening?.groundTargets ?? read.groundTargets).length)
     expect(em.getHostiles().length).toBe(counts.enemies)
+    if ([HEAD_ON_BVR.id, CAP_WITH_WINGMAN.id, BASE_DEFENSE.id].includes(scenario.id)) {
+      expect(em.getWingmen().map(wingman => wingman.spec.id)).toContain('f15c')
+    }
 
     const tracker = new MissionTracker(read, counts)
     const phases = read.phases ?? []

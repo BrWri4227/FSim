@@ -511,6 +511,8 @@ export function poseGear(gear: THREE.Object3D, t: number): boolean {
       obj.rotation.set(0, 0, (rig.twistZ ?? 0) * stow)
       obj.rotation[rig.axis] = rig.angle * stow
       obj.position.y = rig.baseY + rig.lift * stow
+    } else if (rig.kind === 'axle') {
+      obj.rotation.y = rig.angle * (1 - legEase)
     } else {
       obj.rotation.set(0, 0, 0)
       obj.rotation[rig.axis] = rig.angle * doorT

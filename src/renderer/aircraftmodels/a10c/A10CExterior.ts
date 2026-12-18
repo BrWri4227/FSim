@@ -137,7 +137,7 @@ export class A10CExterior extends ProceduralAirframe {
     this.setGear({
       groundY: -1.8,
       nose: { z: -5.0, topY: -0.62, r: 0.28, w: 0.16, fold: 'aft' },
-      main: { z: 0.0, x: 2.2, topY: -0.55, attachX: 2.2, r: 0.45, w: 0.28 },
+      main: { z: 0.0, x: 2.2, topY: -0.55, attachX: 2.2, stowLift: -0.45, flatStow: true, r: 0.45, w: 0.28 },
     }, options.landingGearDown ?? true)
 
     this.complete(options)

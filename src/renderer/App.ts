@@ -220,20 +220,23 @@ export class App {
 
     // Paint the loading screen before the expensive scene construction, which
     // blocks the page until the world exists.
-    // The intro text is worded for the chosen jet (the mission object itself stays as authored).
-    const loading = new LoadingScreen(scenarioForAircraft(this.selectedScenario, args.spec), args.spec.displayName)
+    // The briefing and live sortie share the same single-player variant.
+    const scenario = args.multiplayer.mode === 'single'
+      ? scenarioForAircraft(this.selectedScenario, args.spec)
+      : this.selectedScenario
+    const loading = new LoadingScreen(scenario, args.spec.displayName)
     this.loadingScreen = loading
     void loading.painted().then(() => {
       if (this.loadingScreen !== loading) return
-      this.buildFlight(args, loading)
+      this.buildFlight(args, loading, scenario)
     })
   }
 
-  private buildFlight(args: FlightArgs, loading: LoadingScreen): void {
+  private buildFlight(args: FlightArgs, loading: LoadingScreen, scenario: ScenarioDescriptor): void {
     this.flightSession = new FlightSession(
       args.spec,
       args.stores,
-      this.selectedScenario,
+      scenario,
       args.multiplayer,
       args.client,
       result => {

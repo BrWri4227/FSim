@@ -232,12 +232,26 @@ describe('A-10C gear animation', () => {
     const up = { main: wheelAt(mesh, 'RightMainWheel'), nose: wheelAt(mesh, 'NoseWheel') }
     // World frame of the factory's group: nose along -Z, starboard +X, up +Y.
     expect(up.main.z).toBeLessThan(down.main.z - 0.6)
-    expect(up.main.y).toBeGreaterThan(down.main.y + 0.5)
+    expect(up.main.y).toBeGreaterThan(down.main.y + 0.3)
     expect(up.nose.z).toBeGreaterThan(down.nose.z + 0.8)
     expect(up.nose.y).toBeGreaterThan(down.nose.y + 0.5)
     // Monotone on the way: the half-folded leg is between the two ends.
     expect(mid.main.z).toBeLessThanOrEqual(down.main.z + 1e-6)
     expect(mid.main.z).toBeGreaterThanOrEqual(up.main.z - 1e-6)
+  })
+
+  it('keeps the wheels below the pod roof throughout visible retraction', () => {
+    const mesh = a10c()
+    for (let step = 1; step <= 100; step++) {
+      setGearAnimT(mesh, step / 100)
+      mesh.updateMatrixWorld(true)
+      for (const side of ['Left', 'Right']) {
+        const tyre = mesh.getObjectByName(side + 'MainWheel')!
+        const wheel = new THREE.Box3().setFromObject(tyre, true)
+        expect(wheel.max.y).toBeLessThan(-0.49)
+        if (step <= 25) expect(wheel.min.y).toBeGreaterThan(-1.22)
+      }
+    }
   })
 
   it('left and right main gear move as mirror images at every position', () => {

@@ -205,7 +205,7 @@ describe('dedicated RWR', () => {
     const group = scene.getObjectByName('cockpit_controller')!
     const eye = group.getWorldPosition(new THREE.Vector3())
     const toLocal = group.getWorldQuaternion(new THREE.Quaternion()).invert()
-    for (const [name, minWidthDeg] of [[RWR_SCOPE_MESH, 4.5], [RWR_COUNTS_MESH, 4.5]] as const) {
+    for (const [name, minWidthDeg] of [[RWR_SCOPE_MESH, 8], [RWR_COUNTS_MESH, 4.5]] as const) {
       const mesh = scene.getObjectByName(name) as THREE.Mesh
       const w = (mesh.geometry as THREE.PlaneGeometry).parameters.width
       const toFace = mesh.getWorldPosition(new THREE.Vector3()).sub(eye).applyQuaternion(toLocal)
