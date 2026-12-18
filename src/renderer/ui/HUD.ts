@@ -1,3 +1,6 @@
+import { threatPicture } from './ThreatPicture'
+import type { InboundMissile } from '../entities/EntityManager'
+import { ZONE_LABELS } from '../mission/DamageReport'
 import { plan } from '../mission/Excursion'
 import { preferences } from '../input/PilotPreferences'
 import * as THREE from 'three'
@@ -361,7 +364,23 @@ export class HUD {
   }
 
   /** Called on the receiving side of a hit — see `Aircraft.onHitTaken`. */
-  notifyHitTaken(_zone: DamageZone, severity: number): void {
+  private damageCautions = new Set<DamageZone>()
+  private urgentMissile?: InboundMissile
+  private inboundCount = 0
+
+  setInboundPicture(missiles: InboundMissile[]): void {
+    const picture = threatPicture(missiles, this.player.state.positionNED, this.player.state.velocityNED)
+    this.urgentMissile = picture.first
+    this.inboundCount = picture.count
+  }
+
+  acknowledgeDamage(): void {
+    this.damageCautions.clear()
+    this.forceRedraw = true
+  }
+
+  notifyHitTaken(zone: DamageZone, severity: number): void {
+    this.damageCautions.add(zone)
     this.hitFlashRemainSec = 0.45
     // Keep the worst severity if hits land inside one flash window, so a
     // burst of cannon fire does not dim the flash from the missile that
@@ -491,6 +510,7 @@ export class HUD {
     // Autopilot status reads the same in both views.
     this.drawAutopilotStatus(ctx, edgePadX, edgePadY, uiScale)
 
+    this.drawCombatAlerts(ctx, camera, W, H)
     if (!this.isExternal) {
       this.drawCockpitSafetyNet(ctx, cx, edgePadY, headingBandH, fuelFrac, selectedWeapon, gunRounds)
       // Guidance a pilot needs without leaving the cockpit: where to fly next,
@@ -2036,15 +2056,30 @@ export class HUD {
       }
     }
 
-    const inboundIds = this.localNetworkId ? ['player', this.localNetworkId] : ['player']
-    const inbound = this.entityManager.getInboundMissiles(inboundIds)
-    for (const m of inbound) {
-      const screen = this.projectNEDToScreen(camera, m.positionNED, W, H)
-      if (!screen) continue
-      ctx.strokeStyle = '#ff6aa8'
-      this.drawDiamond(ctx, screen.x, screen.y, 8)
-    }
+    ctx.restore()
+  }
 
+  private drawCombatAlerts(ctx: CanvasRenderingContext2D, camera: THREE.PerspectiveCamera | undefined, W: number, H: number): void {
+    ctx.save()
+    ctx.textAlign = 'center'
+    ctx.font = 'bold 13px monospace'
+    if (this.damageCautions.size) {
+      ctx.fillStyle = HUD_AMBER
+      const zones = [...this.damageCautions].map(zone => ZONE_LABELS[zone]).join(', ')
+      ctx.fillText('MASTER CAUTION  ' + zones + '  [NUM ENTER: ACK]', W / 2, H * 0.27)
+    }
+    if (camera && this.urgentMissile) {
+      const pos = this.urgentMissile.positionNED
+      const screen = this.projectNEDToScreen(camera, pos, W, H)
+      const local = camera.worldToLocal(new THREE.Vector3(pos[1], -pos[2], -pos[0]))
+      const angle = Math.atan2(local.x, local.y || 0.00001)
+      const inside = screen && screen.x >= 18 && screen.x <= W - 18 && screen.y >= 18 && screen.y <= H - 18
+      const x = inside ? screen.x : W / 2 + (W / 2 - 35) * Math.sin(angle)
+      const y = inside ? screen.y : H / 2 - (H / 2 - 45) * Math.cos(angle)
+      ctx.strokeStyle = ctx.fillStyle = '#ff6aa8'
+      this.drawDiamond(ctx, x, y, 8)
+      ctx.fillText('MSL ' + this.inboundCount, x, y + 23)
+    }
     ctx.restore()
   }
 

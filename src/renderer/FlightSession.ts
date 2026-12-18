@@ -230,6 +230,7 @@ export class FlightSession {
   private checklistPanel: PreflightChecklist | null = null
   /** Tower calls already made, so each is heard once per approach. */
   private requestIndex = -1
+  private pendingDamageSound = false
   private readonly combatRadio = new CombatRadio(text => {
     this.radioText = text
     this.radioUntil = this.simTimeSec + 3
@@ -474,7 +475,7 @@ export class FlightSession {
     // the player just had no way to know they had been hit.
     this.player.onHitTaken = (zone, severity) => {
       this.hud.notifyHitTaken(zone, severity)
-      this.audioManager.play('HIT')
+      this.pendingDamageSound = true
       this.replay.mark(this.simTimeSec, 'hit-taken', `Hit: ${ZONE_LABELS[zone].toLowerCase()}`, zone, severity)
     }
 
@@ -565,6 +566,11 @@ export class FlightSession {
   }
 
   private onKeyDown = (e: KeyboardEvent): void => {
+    if (!this.pauseMenu && !e.repeat && e.code === 'NumpadEnter') {
+      this.hud.acknowledgeDamage()
+      this.pendingDamageSound = false
+      return
+    }
     if (!this.pauseMenu && !this.player.state.ejected && !e.repeat && e.code === 'Insert') {
       e.preventDefault()
       this.desk.toggle()
@@ -996,6 +1002,11 @@ export class FlightSession {
     )
     const targetIds = this.localNetworkId ? ['player', this.localNetworkId] : ['player']
     const inboundMissiles = this.entityManager.getInboundMissiles(targetIds)
+    this.hud.setInboundPicture(inboundMissiles)
+    if (this.pendingDamageSound && !inboundMissiles.length) {
+      this.audioManager.play('HIT')
+      this.pendingDamageSound = false
+    }
     this.player.rwr.addMissileThreats(inboundMissiles, this.player.state)
     // MWS picture for SEMI-mode countermeasures; acted on next tick.
     this.player.cmdsProgrammer.notifyThreats(
@@ -1441,6 +1452,8 @@ export class FlightSession {
 
     this.clearPilotOut()
     this.player.respawn()
+    this.hud.acknowledgeDamage()
+    this.pendingDamageSound = false
     this.feedback = new FlightFeedback()
     applyPlayerSpawn(this.player, this.scenario)
     const mpSpawn = this.multiplayerSpawnInput()
