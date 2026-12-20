@@ -45,7 +45,7 @@ function tickHarness() {
     getWingmen: () => [],
     getLocalTeam: () => 'BLUE',
     teamOf: () => 'BLUE',
-    getInboundMissiles: () => [],
+    getInboundMissiles: vi.fn<() => import('./entities/EntityManager').InboundMissile[]>(() => []),
   }
   const awacs = { update: vi.fn().mockName('awacs.update') }
   const audioManager = { update: vi.fn().mockName('audioManager.update'), play: vi.fn(), playThrottleClick: vi.fn() }
@@ -58,7 +58,8 @@ function tickHarness() {
     switches: {},
     previousThrottle: null,
     player,
-    hud: { showCaption: vi.fn(), isRadarShootCueActive: () => false },
+    combatRadio: { tick: vi.fn(), submit: vi.fn() },
+    hud: { setInboundPicture: vi.fn(), showCaption: vi.fn(), isRadarShootCueActive: () => false },
     audioManager,
     entityManager,
     cameraManager: { setLookBack: vi.fn(), togglePadlock: vi.fn() },
@@ -99,6 +100,19 @@ describe('FlightSession tick order', () => {
       h.audioManager.update, h.updateMissionEnd]) {
       expect(step).toHaveBeenCalledTimes(1)
     }
+  })
+
+  it('defers damage audio until the inbound threat clears and plays it once', () => {
+    const h = tickHarness()
+    h.session['pendingDamageSound'] = true
+    h.entityManager.getInboundMissiles.mockReturnValueOnce([
+      { id: 'test-missile', positionNED: [0, 0, 0], velocityNED: [0, 0, 0] },
+    ])
+    h.session['tick'](DT)
+    expect(h.audioManager.play).not.toHaveBeenCalledWith('HIT')
+    h.session['tick'](DT)
+    h.session['tick'](DT)
+    expect(h.audioManager.play.mock.calls.filter(call => call[0] === 'HIT')).toHaveLength(1)
   })
 
   it('steps the shared explosion pool exactly once per tick, on the session scene', () => {

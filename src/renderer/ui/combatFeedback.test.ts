@@ -129,7 +129,7 @@ describe('combat feedback tracer: player gun hit to HUD, audio, stats and replay
     expect(deps.hud.notifyHitDealt).not.toHaveBeenCalled()
     expect(deps.audio.play).not.toHaveBeenCalled()
     expect(deps.replay.mark).toHaveBeenCalledTimes(1)
-    expect(deps.replay.mark).toHaveBeenCalledWith(CLOCK_T, 'hit-dealt', 'Gun hit')
+    expect(deps.replay.mark).toHaveBeenCalledWith(CLOCK_T, 'hit-dealt', 'Gun hit', undefined, undefined, expect.any(Array))
   })
 
   it('a player gun hit writes the shared combat slot that both HUDs read back', () => {
@@ -307,7 +307,7 @@ describe('combat feedback tracer: player missile hit to HUD, audio, stats and re
     expect(deps.audio.play.mock.calls).toEqual([['MISSILE_LAUNCH_ARH']])
     expect(deps.stats.onMissileLaunch).toHaveBeenCalledTimes(1)
     expect(deps.replay.mark).toHaveBeenCalledTimes(1)
-    expect(deps.replay.mark).toHaveBeenCalledWith(CLOCK_T, 'hit-dealt', 'Missile hit')
+    expect(deps.replay.mark).toHaveBeenCalledWith(CLOCK_T, 'hit-dealt', 'Missile hit', undefined, undefined, expect.any(Array))
     expect(deps.slots.combat?.lastHitDealt).toEqual({ weaponClass: 'MISSILE', targetId: 'bandit', t: CLOCK_T })
     expect(events.map(e => e.kind)).toEqual(['RELEASE', 'HIT', 'IMPACT'])
   })

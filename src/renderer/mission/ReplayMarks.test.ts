@@ -57,6 +57,10 @@ describe('replay bookmarks', () => {
     const c = { pitch: 0, roll: 0, yaw: 0 } as ControlInputs
     r.record(0, s, c, encodeDamageParts(dmg))
     expect(r.recording()[0]!.damage).toBe(encodeDamageParts(dmg))
+    const solution = { target: { entityId: 'bandit' }, aimPointNED: [100, 100, -1000] } as import('../weapons/GunSight').GunSightSolution
+    for (let tick = 1; tick <= 6; tick++) r.record(tick / 60, s, c, 0, tick <= 3 ? solution : null)
+    expect(r.recording()[1]?.aim).toMatchObject({ target: 'bandit', horizontal: 45 })
+    expect(r.recording()[2]?.aim).toBeUndefined()
   })
 })
 
@@ -90,4 +94,13 @@ describe('post-flight damage inspection', () => {
     expect(damageBar(0.45)).toBe('█'.repeat(5) + '░'.repeat(5))
     expect(damageBar(2)).toBe('█'.repeat(10))
   })
+})
+
+it('keeps timed world positions when multiple hits merge into a burst bookmark', () => {
+  const replay = new Replay('f16c', 'Day' as never)
+  replay.mark(1, 'hit-dealt', 'Gun hit', undefined, undefined, [3, 4, 5])
+  replay.mark(1.1, 'hit-dealt', 'Gun hit', undefined, undefined, [6, 7, 8])
+  expect(replay.marks()[0]?.impacts).toEqual([
+    { time: 1, position: [3, 4, 5] }, { time: 1.1, position: [6, 7, 8] },
+  ])
 })

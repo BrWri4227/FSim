@@ -27,7 +27,7 @@ const referenceOnly: Array<{ label: string; bindings: [string, string][] }> = [
   ] },
   { label: 'Radio & session', bindings: [
     ['Home', 'Cycle tower request'], ['End', 'Send request'], ['N (hold)', 'Scoreboard'],
-    ['Esc', 'Pause menu'], ['F11', 'Fullscreen'], ['F12', 'Debug overlay'],
+    ['Num Enter', 'Acknowledge damage / toggle damage page'], ['Esc', 'Pause menu'], ['F11', 'Fullscreen'], ['F12', 'Debug overlay'],
   ] },
   {
     label: 'Controller · Xbox / PlayStation',

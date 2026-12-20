@@ -97,11 +97,6 @@ export class HUD {
   private hitFlashRemainSec = 0
   /** Severity of the hit driving the current flash, for vignette intensity. */
   private hitFlashSeverity = 0
-  /** Remaining display time (sec) for the marker confirming a hit we landed. */
-  private hitDealtRemainSec = 0
-  /** The full duration the current marker started with, so it can fade proportionally. */
-  private hitDealtHoldSec = 0.25
-  private hitDealtWeapon: 'GUN' | 'MISSILE' = 'GUN'
   /** Remaining display time (sec) for the kill confirmation. */
   private killFlashRemainSec = 0
   private static readonly KILL_FLASH_SEC = 1.4
@@ -341,22 +336,6 @@ export class HUD {
     this.forceRedraw = true
   }
 
-  /**
-   * Called on the *delivering* side of a hit — see `ui/combatFeedback.ts`.
-   *
-   * The damage we take has always flashed the screen and thumped; the damage we
-   * deal did nothing at all, which made our own weapons feel weaker than they
-   * are modelled to be. A gun round is a quick tick so a burst reads as a
-   * stream; a missile impact holds longer.
-   */
-  notifyHitDealt(weapon: 'GUN' | 'MISSILE'): void {
-    const holdSec = weapon === 'GUN' ? 0.25 : 0.6
-    this.hitDealtRemainSec = Math.max(this.hitDealtRemainSec, holdSec)
-    this.hitDealtHoldSec = holdSec
-    this.hitDealtWeapon = weapon
-    this.forceRedraw = true
-  }
-
   /** Called when something we shot at came apart. */
   notifyKillScored(): void {
     this.killFlashRemainSec = HUD.KILL_FLASH_SEC
@@ -364,6 +343,7 @@ export class HUD {
   }
 
   /** Called on the receiving side of a hit — see `Aircraft.onHitTaken`. */
+  private damagePageOpen = false
   private damageCautions = new Set<DamageZone>()
   private urgentMissile?: InboundMissile
   private inboundCount = 0
@@ -374,7 +354,8 @@ export class HUD {
     this.inboundCount = picture.count
   }
 
-  acknowledgeDamage(): void {
+  acknowledgeDamage(reset = false): void {
+    this.damagePageOpen = !reset && (this.damageCautions.size > 0 || !this.damagePageOpen)
     this.damageCautions.clear()
     this.forceRedraw = true
   }
@@ -400,7 +381,6 @@ export class HUD {
       this.decoyFlashRemainSec > 0 ||
       this.wmCmdFlashRemainSec > 0 ||
       this.hitFlashRemainSec > 0 ||
-      this.hitDealtRemainSec > 0 ||
       this.killFlashRemainSec > 0 ||
       this.killFeed.length > 0 ||
       this.phaseBanner !== null ||
@@ -433,7 +413,6 @@ export class HUD {
       this.hitFlashRemainSec = Math.max(0, this.hitFlashRemainSec - dtSec)
       if (this.hitFlashRemainSec === 0) this.hitFlashSeverity = 0
     }
-    if (this.hitDealtRemainSec > 0) this.hitDealtRemainSec = Math.max(0, this.hitDealtRemainSec - dtSec)
     if (this.killFlashRemainSec > 0) this.killFlashRemainSec = Math.max(0, this.killFlashRemainSec - dtSec)
     if (this.phaseBanner) {
       this.phaseBanner.remainSec -= dtSec
@@ -846,39 +825,8 @@ export class HUD {
     }
 
     // Drawn last so nothing paints over them.
-    if (this.hitDealtRemainSec > 0) this.drawHitDealtMarker(ctx, cx, cy, uiScale)
     if (this.killFlashRemainSec > 0) this.drawKillConfirmation(ctx, cx, cy, uiScale)
     if (this.hitFlashRemainSec > 0) this.drawHitFlash(ctx, W, H)
-  }
-
-  /**
-   * Confirmation that our rounds connected: four ticks converging on the aim
-   * point. Deliberately the inverse of [drawHitFlash] — that one is red and at
-   * the edges, this one is white and at the centre — so "I hit him" and "he hit
-   * me" can never be confused at a glance.
-   */
-  private drawHitDealtMarker(ctx: CanvasRenderingContext2D, cx: number, cy: number, uiScale: number): void {
-    const t = this.hitDealtRemainSec / this.hitDealtHoldSec
-    const missile = this.hitDealtWeapon === 'MISSILE'
-    // The marker springs outward as it fades, so overlapping gun hits still read
-    // as separate impacts rather than one static cross.
-    const inner = Math.round((missile ? 13 : 8) * uiScale) + (1 - t) * 5 * uiScale
-    const len = Math.round((missile ? 11 : 6) * uiScale)
-
-    ctx.save()
-    ctx.globalAlpha = Math.min(1, t * 1.4)
-    ctx.strokeStyle = missile ? '#ffdd55' : '#ffffff'
-    ctx.lineWidth = Math.max(1, Math.round((missile ? 2.5 : 1.6) * uiScale))
-    ctx.lineCap = 'round'
-    ctx.beginPath()
-    for (const [sx, sy] of [[-1, -1], [1, -1], [-1, 1], [1, 1]] as const) {
-      const x = cx + sx * inner
-      const y = cy + sy * inner
-      ctx.moveTo(x, y)
-      ctx.lineTo(x + sx * len, y + sy * len)
-    }
-    ctx.stroke()
-    ctx.restore()
   }
 
   /**
@@ -2067,6 +2015,16 @@ export class HUD {
       ctx.fillStyle = HUD_AMBER
       const zones = [...this.damageCautions].map(zone => ZONE_LABELS[zone]).join(', ')
       ctx.fillText('MASTER CAUTION  ' + zones + '  [NUM ENTER: ACK]', W / 2, H * 0.27)
+    }
+    if (this.damagePageOpen) {
+      const x = 20, y = H * 0.65
+      ctx.fillStyle = 'rgba(2, 14, 10, 0.9)'
+      ctx.fillRect(x - 8, y - 26, 260, 98)
+      ctx.textAlign = 'left'
+      ctx.fillStyle = HUD_AMBER
+      ctx.fillText('DAMAGE   [NUM ENTER: CLOSE]', x, y - 10)
+      drawDamagePanel(ctx, x, y + 14, this.player.damage, 1)
+      ctx.textAlign = 'center'
     }
     if (camera && this.urgentMissile) {
       const pos = this.urgentMissile.positionNED

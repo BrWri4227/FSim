@@ -68,6 +68,38 @@ export function viewReplay(frames: ReplayFrame[], onClose?: () => void, options:
   }
   const cue = element('div', '⌖', 'position:absolute;left:50%;top:50%;transform:translate(-50%,-50%);color:#68ff94;font:38px monospace;text-shadow:0 2px 4px black')
   root.append(canvas, cue, bar)
+  const review = element('canvas', '', 'position:absolute;inset:0;width:100%;height:100%;pointer-events:none')
+  root.insertBefore(review, bar)
+  const trace = element('canvas', '', 'width:100%;height:26px;display:block')
+  trace.width = 1200
+  trace.height = 52
+  trace.title = 'Aim error magnitude over time'
+  const pen = trace.getContext('2d')
+  if (pen) {
+    const peak = frames.reduce((max, f) => f.aim ? Math.max(max, Math.hypot(f.aim.horizontal, f.aim.vertical)) : max, 1)
+    pen.strokeStyle = '#ffc763'
+    pen.lineWidth = 2
+    pen.beginPath()
+    let previous: string | undefined
+    frames.forEach((f, i) => {
+      if (f.aim) {
+        const x = i / span * (trace.width - 1)
+        const y = 50 - 48 * Math.hypot(f.aim.horizontal, f.aim.vertical) / peak
+        if (previous === f.aim.target) pen.lineTo(x, y)
+        else pen.moveTo(x, y)
+      }
+      previous = f.aim?.target
+    })
+    pen.stroke()
+  }
+  const impacts = marks.flatMap(m => m.impacts ?? []).sort((a, b) => a.time - b.time)
+  let showAim = true
+  const toggle = button('AIM OVERLAY ON', () => {
+    showAim = !showAim
+    toggle.textContent = showAim ? 'AIM OVERLAY ON' : 'AIM OVERLAY OFF'
+    toggle.setAttribute('aria-pressed', String(showAim))
+  })
+  toggle.setAttribute('aria-pressed', 'true')
   const world = new SceneManager(canvas, first.light, 'LOW')
   const scenery = new FieldScenery(world.scene, first.light)
   const camera = world.camera
@@ -115,7 +147,7 @@ export function viewReplay(frames: ReplayFrame[], onClose?: () => void, options:
     ? [button('◀ MARK', () => { const m = nearestMark(-1); if (m) jumpTo(m.time) }),
        button('MARK ▶', () => { const m = nearestMark(1); if (m) jumpTo(m.time) })]
     : []
-  bar.append(data, ...(marks.length > 0 ? [strip] : []), rail, play, ...markButtons,
+  bar.append(data, ...(frames.some(f => f.aim) ? [trace, toggle] : []), ...(marks.length > 0 ? [strip] : []), rail, play, ...markButtons,
     ...['COCKPIT', 'CHASE', 'RUNWAY'].map(name => button(name, () => { view = name })), button('CLOSE', close))
   function draw(now: number): void {
     const wasPlaying = playing
@@ -173,6 +205,34 @@ export function viewReplay(frames: ReplayFrame[], onClose?: () => void, options:
     scenery.update(a.time)
     world.updateSky(camera)
     world.render(camera)
+    if (review.width !== review.clientWidth) review.width = review.clientWidth
+    if (review.height !== review.clientHeight) review.height = review.clientHeight
+    const ink = review.getContext('2d')
+    if (ink) {
+      const { width, height } = review
+      ink.clearRect(0, 0, width, height)
+      ink.strokeStyle = '#ffd34a'
+      ink.lineWidth = 2
+      const time = a.time + t * dtFrame
+      let lo = 0, hi = impacts.length
+      while (lo < hi) {
+        const mid = (lo + hi) >>> 1
+        if (impacts[mid]!.time < time - 0.4) lo = mid + 1
+        else hi = mid
+      }
+      for (let k = lo; k < impacts.length && impacts[k]!.time <= time; k++) {
+        const point = nedToThree(impacts[k]!.position).project(camera)
+        if (point.z < -1 || point.z > 1) continue
+        ink.beginPath()
+        ink.arc((point.x + 1) * width / 2, (1 - point.y) * height / 2, 5, 0, 2 * Math.PI)
+        ink.stroke()
+      }
+      if (showAim && a.aim) {
+        ink.fillStyle = '#ffc763'
+        ink.font = 'bold 15px monospace'
+        ink.fillText('AIM OFFSET   R ' + a.aim.horizontal.toFixed(1) + '°   UP ' + a.aim.vertical.toFixed(1) + '°', 18, 32)
+      }
+    }
     data.textContent = view + '    ' + (a.time - first!.time).toFixed(1) + ' s    ' +
       (plan.units === 'Metric'
         ? Math.round(a.knots * 1.852) + ' KM/H    ' + Math.round(-a.position[2]) + ' M    '

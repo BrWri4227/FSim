@@ -1,3 +1,6 @@
+import type { Vec3 } from '../types/common'
+import type { GunSightSolution } from '../weapons/GunSight'
+import { quatConjugate, quatRotateVec, v3sub } from '../utils/MathUtils'
 import type { AircraftState, ControlInputs } from '../types/aircraft'
 import type { TimeOfDayPreset } from '../scene/TimeOfDay'
 import type { DamageZone } from '../types/damage'
@@ -17,6 +20,7 @@ export interface ReplayFrame {
   light: TimeOfDayPreset
   /** Visible damage as `encodeDamageParts` packs it: lost parts, fire, engine smoke. */
   damage?: number
+  aim?: { target: string; horizontal: number; vertical: number }
 }
 
 export type ReplayMarkKind = 'hit-taken' | 'hit-dealt' | 'near-miss' | 'kill' | 'impact'
@@ -31,6 +35,7 @@ export interface ReplayMark {
   severity?: number
   /** Events folded into this mark (a gun burst is one mark, not forty). */
   count: number
+  impacts?: { time: number; position: Vec3 }[]
 }
 
 /** Same-kind events closer together than this are one mark. */
@@ -75,30 +80,41 @@ export class Replay {
    * `MARK_MERGE_SEC` of the last one extends it instead: its count grows and
    * its severity accumulates.
    */
-  mark(time: number, kind: ReplayMarkKind, label: string, zone?: DamageZone, severity?: number): void {
+  mark(time: number, kind: ReplayMarkKind, label: string, zone?: DamageZone, severity?: number, impact?: Vec3): void {
+    const point = impact?.every(Number.isFinite) ? { time, position: [...impact] as Vec3 } : undefined
     for (let i = this.markList.length - 1; i >= 0; i--) {
       const m = this.markList[i]!
       if (time - m.time > MARK_MERGE_SEC) break
       if (m.kind !== kind || m.zone !== zone) continue
       m.count++
+      if (point && (m.impacts?.length ?? 0) < 128) (m.impacts ??= []).push(point)
       if (severity !== undefined) m.severity = (m.severity ?? 0) + severity
       return
     }
     if (this.markList.length >= MAX_MARKS) return
     this.markList.push({
       time, kind, label, count: 1,
+      ...(point ? { impacts: [point] } : {}),
       ...(zone !== undefined ? { zone } : {}),
       ...(severity !== undefined ? { severity } : {}),
     })
   }
   marks(): ReplayMark[] {
-    return this.markList.map(m => ({ ...m }))
+    return this.markList.map(m => ({ ...m, ...(m.impacts ? { impacts: m.impacts.map(p => ({ time: p.time, position: [...p.position] as Vec3 })) } : {}) }))
   }
-  record(time: number, s: AircraftState, c: ControlInputs, damage = 0): void {
+  record(time: number, s: AircraftState, c: ControlInputs, damage = 0, solution?: GunSightSolution | null): void {
     if (s.onGround && !this.grounded && time - this.landedAt > 6) this.landedAt = time
     this.grounded = s.onGround
     if (this.tick++ % 3 !== 0) return
+    let aim: ReplayFrame['aim']
+    if (solution) {
+      const [forward, right, down] = quatRotateVec(quatConjugate(s.attitudeQuat), v3sub(solution.aimPointNED, s.positionNED))
+      const horizontal = Math.atan2(right, forward) * 180 / Math.PI
+      const vertical = Math.atan2(-down, Math.hypot(right, forward)) * 180 / Math.PI
+      if (Number.isFinite(horizontal) && Number.isFinite(vertical)) aim = { target: solution.target.entityId, horizontal, vertical }
+    }
     this.frames[this.index] = {
+      ...(aim ? { aim } : {}),
       time, position: [...s.positionNED], orientation: [...s.attitudeQuat],
       pitch: c.pitch, roll: c.roll, yaw: c.yaw, throttle: s.throttle,
       knots: s.iasKts, g: s.gCurrent, gear: s.gearPosition, aircraft: this.aircraft, light: this.light,

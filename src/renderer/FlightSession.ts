@@ -1019,6 +1019,9 @@ export class FlightSession {
       })),
       this.player.state.positionNED,
     )
+    if (inboundMissiles.some(m => !this.seenInboundMissileIds.has(m.id))) {
+      this.combatRadio.submit(this.simTimeSec, 'AWACS: Incoming missile', true)
+    }
     for (const m of inboundMissiles) {
       if (!this.seenInboundMissileIds.has(m.id)) {
         this.seenInboundMissileIds.add(m.id)
@@ -1237,7 +1240,7 @@ export class FlightSession {
     this.nav.step(s, this.player.totalFuelKg, dt, partner?.state)
     this.feedback.step(s, this.player.spec.maxAoADeg, this.player.gust, dt, preferences)
     this.landingRecord.sample(s, dt)
-    this.replay.record(this.simTimeSec, s, controls, encodeDamageParts(this.player.damage))
+    this.replay.record(this.simTimeSec, s, controls, encodeDamageParts(this.player.damage), this.player.gunSight.solution)
     this.hud.setStickIndicator(controls.pitch, controls.roll, this.inputManager.precisionHeld)
     this.airfieldLife.update(dt)
     this.lowFlight.update(s, this.simTimeSec)
@@ -1452,7 +1455,7 @@ export class FlightSession {
 
     this.clearPilotOut()
     this.player.respawn()
-    this.hud.acknowledgeDamage()
+    this.hud.acknowledgeDamage(true)
     this.pendingDamageSound = false
     this.feedback = new FlightFeedback()
     applyPlayerSpawn(this.player, this.scenario)

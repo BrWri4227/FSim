@@ -8,11 +8,9 @@
  * - RELEASE: the IR or radar missile launch sound and the sortie launch count,
  *   for the local shooter's air-to-air missiles. Air-to-ground missiles and
  *   bombs leave the rail silently, as they always have.
- * - DESTROYED: the kill feed line, kill cue, kill sound and replay mark. Solo
- *   only (in a live session the server's death echo announces it), never for
- *   a friendly loss, and only for a bandit the local pilot gets credit for or
- *   any ground unit. Every ground kill counting as the pilot's is today's
- *   behaviour, kept on purpose; HIT-07 corrects it in Phase 2.
+ * - DESTROYED: solo feed entry for every reported death, with a splash call,
+ *   sound and replay mark when credited to the player. Multiplayer uses the
+ *   server's echo for feed and confirmation.
  * - LAUNCH_REFUSED: the refused-launch sound and the shared combat HUD slot
  *   (`slots.combat.lastRefusal`), for the local shooter only. The HUD's
  *   NO LOCK cue still runs off the aircraft's own inhibit timer.
@@ -52,7 +50,7 @@ export function createCombatFeedback(bus: CombatEventBus, deps: CombatFeedbackDe
     const w = e.weaponClass
     if (w !== 'GUN' && w !== 'MISSILE') return
     deps.stats.onWeaponHit(w)
-    deps.replay.mark(e.t, 'hit-dealt', w === 'GUN' ? 'Gun hit' : 'Missile hit')
+    deps.replay.mark(e.t, 'hit-dealt', w === 'GUN' ? 'Gun hit' : 'Missile hit', undefined, undefined, e.impactNED)
     deps.slots.combat = { ...deps.slots.combat, lastHitDealt: { weaponClass: w, targetId: e.targetId, t: e.t } }
   })
 
