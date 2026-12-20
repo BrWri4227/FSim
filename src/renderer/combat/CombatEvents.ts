@@ -20,6 +20,10 @@ export type TargetKind = 'AIR' | 'GROUND'
 
 /** Why a launch or release was refused. */
 export const LAUNCH_REFUSAL = {
+  NO_LOCK: 'NO_LOCK',
+  OUT_OF_RANGE: 'OUT_OF_RANGE',
+  NO_STORES: 'NO_STORES',
+  WRONG_MODE: 'WRONG_MODE',
   NO_RADAR_TRACK: 'NO_RADAR_TRACK',
   NO_SEEKER_TARGET: 'NO_SEEKER_TARGET',
   NO_GROUND_TARGET: 'NO_GROUND_TARGET',

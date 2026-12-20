@@ -11,8 +11,8 @@ state_head: 6e8faf449e02b85049d0337130f7c4c8564d965f
 progress:
   total_phases: 13
   completed_phases: 3
-  total_plans: 34
-  completed_plans: 23
+  total_plans: 37
+  completed_plans: 36
   percent: 23
 ---
 
@@ -31,6 +31,8 @@ Phase: 5 (Combat Feedback) — 05-05 awaits Phase 8
 Plan: 4 of 5 executed
 Status: In progress
 Last activity: 2026-12-18 — Plans 05-01 through 05-04 implemented and CI verified
+
+Phase 4 implemented 5 of 5 plans and awaits simulator acceptance in 04-UAT.md.
 
 Progress: [██░░░░░░░░] 23%
 
@@ -135,3 +137,5 @@ Items acknowledged and deferred at milestone close, most recent first:
 Last session: 2026-12-20T19:40:50.020Z
 Stopped at: 05-01 through 05-04 implemented. Live acceptance pending. 05-05 awaits Phase 8 offline assets.
 Resume file: .planning/phases/05-combat-feedback/05-05-PLAN.md
+
+Phase 4 acceptance: .planning/phases/04-aiming-aids/04-UAT.md

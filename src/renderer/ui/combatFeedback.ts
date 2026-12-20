@@ -12,8 +12,7 @@
  *   sound and replay mark when credited to the player. Multiplayer uses the
  *   server's echo for feed and confirmation.
  * - LAUNCH_REFUSED: the refused-launch sound and the shared combat HUD slot
- *   (`slots.combat.lastRefusal`), for the local shooter only. The HUD's
- *   NO LOCK cue still runs off the aircraft's own inhibit timer.
+ *   (`slots.combat.lastRefusal`), for the local shooter only. Both HUDs check the aircraft's inhibit timer when rendering this reason.
  *
  * Each condition is exactly when the old FlightSession callback it replaces
  * fired. Kill credit and multiplayer replication live elsewhere (EntityManager

@@ -119,3 +119,19 @@ it('round-trips valid solo difficulty and recovers legacy or malformed values', 
   writeJSON('settings', { aiSkill: 'IMPOSSIBLE' })
   expect(loadSettings().aiSkill).toBe('REGULAR')
 })
+
+describe('sight mode settings', () => {
+  beforeEach(() => setStorageBackend(createMemoryBackend()))
+
+  it.each([undefined, null, '<img>', 'UNKNOWN'])('defaults invalid or missing mode %s', sightMode => {
+    writeJSON('settings', { sightMode, callsign: 'Pilot' })
+    expect(loadSettings()).toMatchObject({ sightMode: 'COMBINED', callsign: 'Pilot' })
+  })
+
+  it('round-trips both modes without discarding another preference', () => {
+    saveSettings({ sightMode: 'PIPPER_ONLY', glocEnabled: true })
+    expect(loadSettings()).toMatchObject({ sightMode: 'PIPPER_ONLY', glocEnabled: true })
+    saveSettings({ sightMode: 'COMBINED' })
+    expect(loadSettings()).toMatchObject({ sightMode: 'COMBINED', glocEnabled: true })
+  })
+})

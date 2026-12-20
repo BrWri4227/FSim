@@ -15,9 +15,9 @@ export const keyboardGroups: ControlGroup[] = [
   { label: 'Autopilot targets', actions: ['apHdgLeft', 'apHdgRight', 'apAltDown', 'apAltUp', 'apSpdDown', 'apSpdUp'] },
   { label: 'Wingmen', actions: ['wingmanEngage', 'wingmanCover', 'wingmanRTB', 'wingmanRejoin'] },
   { label: 'Radar & avionics', actions: ['radarAirGround', 'radarSelectNext', 'radarLockTarget', 'radarUnlock', 'tgpToggle', 'tgpLock', 'tgpUnlock'] },
-  { label: 'Weapons', actions: ['fireGun', 'fireMissile', 'cycleMissile', 'cyclePrevWeapon'] },
+  { label: 'Weapons', actions: ['fireGun', 'fireMissile', 'cycleMissile', 'cyclePrevWeapon', 'sightMode'] },
   { label: 'Countermeasures', actions: ['flare', 'chaff', 'countermeasuresBoth', 'cmdsProgram', 'cmdsMode'] },
-  { label: 'Camera', actions: ['lookBack', 'padlock'] },
+  { label: 'Camera', actions: ['lookBack', 'padlock', 'padlockHold', 'visualTargetCycle'] },
 ]
 
 const referenceOnly: Array<{ label: string; bindings: [string, string][] }> = [

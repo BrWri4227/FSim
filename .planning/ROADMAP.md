@@ -180,19 +180,19 @@ Plans:
   5. Every refused weapon launch tells the player why: NO LOCK, OUT OF RANGE, NO STORES or WRONG MODE.
 **Plans**: 0/5 plans executed
 **Wave 1**
-- [ ] 04-01-PLAN.md — Shared ballistic sight and cockpit cues
+- [x] 04-01-PLAN.md — Shared ballistic sight and cockpit cues
 
 **Wave 2** *(blocked on Wave 1 completion)*
-- [ ] 04-02-PLAN.md — Chase sight and off-screen cues
+- [x] 04-02-PLAN.md — Chase sight and off-screen cues
 
 **Wave 3** *(blocked on Wave 2 completion)*
-- [ ] 04-03-PLAN.md — Saved sight mode and rebindable controls
+- [x] 04-03-PLAN.md — Saved sight mode and rebindable controls
 
 **Wave 4** *(blocked on Wave 3 completion)*
-- [ ] 04-04-PLAN.md — Padlock toggle, hold, cycle, and loss handling
+- [x] 04-04-PLAN.md — Padlock toggle, hold, cycle, and loss handling
 
 **Wave 5** *(blocked on Wave 4 completion)*
-- [ ] 04-05-PLAN.md — Launch refusal feedback and release verification
+- [x] 04-05-PLAN.md — Launch refusal feedback and release verification
 **UI hint**: yes
 
 ### Phase 5: Combat Feedback
@@ -376,7 +376,7 @@ Phase 1 first (serial). Then Track 1 (2 → 3 → 4 → 5) and Track 2 (6 → 7 
 | 1. Foundations & Track Seams | 10/10 | Complete    | 2026-12-17 |
 | 2. Hits That Register | 5/5 | Complete - Human verification pending | 2026-12-17 |
 | 3. Dogfight AI & Difficulty Tiers | 4/4 | Complete - Human verification pending | 2026-12-17 |
-| 4. Aiming Aids | 0/5 | Ready to execute | - |
+| 4. Aiming Aids | 5/5 | Human verification pending | - |
 | 5. Combat Feedback | 4/5 | Awaiting Phase 8 voice assets | - |
 | 6. A-10 Airframe & Cockpit | 5/8 | In Progress | - |
 | 7. Ground Battlefield & Air Defences | 0/TBD | Not started | - |

@@ -22,7 +22,8 @@ export class CameraManager {
   private mode: CameraMode = 'COCKPIT'
   private cockpit: CockpitCamera
   private external: ExternalCamera
-  private padlockEnabled = false
+  private padlockToggled = false
+  private padlockHeld = false
   private readonly ejection = new EjectionCamera()
   /** Set while the pilot is out of the jet: the view follows this instead. */
   private override: { focus: THREE.Vector3; style: EjectionCameraStyle } | null = null
@@ -156,11 +157,17 @@ export class CameraManager {
 
   /** Flip padlock on/off. The session supplies the target each frame. */
   togglePadlock(): void {
-    this.padlockEnabled = !this.padlockEnabled
-    if (!this.padlockEnabled) this.setPadlockTarget(null)
+    this.padlockToggled = !this.padlockToggled
+    if (!this.isPadlockEnabled()) this.setPadlockTarget(null)
   }
 
-  isPadlockEnabled(): boolean { return this.padlockEnabled }
+  setPadlockHeld(held: boolean): void {
+    if (this.padlockHeld === held) return
+    this.padlockHeld = held
+    if (!this.isPadlockEnabled()) this.setPadlockTarget(null)
+  }
+
+  isPadlockEnabled(): boolean { return this.padlockToggled || this.padlockHeld }
 
   /**
    * Point the padlock at a bandit. Ignored while padlock is switched off, and
@@ -168,7 +175,7 @@ export class CameraManager {
    * leaving the head stuck where the bandit used to be.
    */
   setPadlockTarget(targetNED: readonly [number, number, number] | null, ownState?: PlayerAircraft['state']): void {
-    if (!this.padlockEnabled || !targetNED || !ownState) {
+    if (!this.isPadlockEnabled() || !targetNED || !ownState) {
       this.cockpit.setPadlockDirBody(null)
       this.external.setPadlockTarget(null)
       return

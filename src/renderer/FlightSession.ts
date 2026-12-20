@@ -68,7 +68,7 @@ import { RespawnOverlay } from './ui/RespawnOverlay'
 import { MatchEndScreen } from './ui/MatchEndScreen'
 import type { ScoreboardRow } from './ui/HUDElements/Scoreboard'
 import { SortieStats } from './mission/SortieStats'
-import { saveSettings } from './persistence'
+import { loadSettings, saveSettings } from './persistence'
 import { getAGLM } from './scene/Terrain'
 import { applyWeatherPreset, type WeatherPreset } from './physics/WeatherPresets'
 import type { TimeOfDayPreset } from './scene/TimeOfDay'
@@ -432,6 +432,7 @@ export class FlightSession {
     this.player = new PlayerAircraft(
       spec, stores, this.sceneManager.scene, this.autoRudder, this.glocEnabled, options.preflight,
     )
+    this.player.aimingPicture.mode = loadSettings().sightMode
     const [bodyMat, finMat] = this.player.missiles.getWarmupMaterials()
     warmupMissileVisuals(
       this.sceneManager.renderer,
@@ -985,8 +986,7 @@ export class FlightSession {
     if (controls.wingmanRTB)    this.entityManager.commandWingmen('RTB')
     if (controls.wingmanRejoin) this.entityManager.commandWingmen('REJOIN')
     // View aids. The target itself is resolved in render(), where the camera runs.
-    this.cameraManager.setLookBack(controls.lookBack)
-    if (controls.padlockToggle) this.cameraManager.togglePadlock()
+    this.updateAimingControls(controls)
     // [2] Explosion pools.
     // Explosion particle pool is shared per-scene across every MissileSystem/BombSystem
     // (player, AI, SAMs, debug) — step it exactly once per tick here, not inside each
@@ -1493,23 +1493,20 @@ export class FlightSession {
     this.respawning = false
   }
 
-  /**
-   * Where the padlock should point: the locked bandit, else the radar cursor's
-   * contact. Returns null when the radar has nothing, which releases the view
-   * rather than leaving it staring at empty sky.
-   *
-   * Deliberately sourced from the radar rather than from raw entity positions —
-   * padlock can only follow something the aircraft has actually detected, so it
-   * cannot be used to see through terrain or find an undetected bandit.
-   */
+  private updateAimingControls(controls: Pick<ControlInputs, 'lookBack' | 'padlockToggle'>): void {
+    const aiming = this.inputManager.pollAimingActions()
+    if (aiming.visualTargetCycle) this.player.aimingPicture.requestTargetCycle()
+    this.cameraManager.setPadlockHeld(aiming.padlockHold)
+    if (aiming.sightMode) saveSettings({ sightMode: this.player.aimingPicture.cycleMode() })
+    this.cameraManager.setLookBack(controls.lookBack)
+    if (controls.padlockToggle) this.cameraManager.togglePadlock()
+  }
+
   private resolvePadlockTargetNED(): [number, number, number] | null {
-    if (!this.cameraManager.isPadlockEnabled()) return null
-    const radar = this.player.radar
-    const id = radar.getSttTargetId() ?? radar.state.selectedTrackId
-    if (!id) return null
-    const track = radar.getTrack(id)
-    if (!track) return null
-    return [track.positionNED[0], track.positionNED[1], track.positionNED[2]]
+    const target = this.player.aimingPicture.target
+    if (!target || target.state.ejected || target.damage.structuralFailure ||
+        !this.entityManager.getHostiles().includes(target)) return null
+    return target.state.positionNED
   }
 
   /** What to call the local pilot in the kill feed. Falls back to "You" solo. */
@@ -2157,6 +2154,8 @@ export class FlightSession {
 
   dispose(options?: { preserveMultiplayer?: boolean }): LobbyRestoreBundle | undefined {
     this.disposed = true
+    this.player.aimingPicture.clear()
+    this.cameraManager.setPadlockTarget(null)
     this.paused = false
     this.pauseMenu?.dispose()
     this.pauseMenu = null

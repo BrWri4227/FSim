@@ -28,3 +28,12 @@ describe('pilot preferences', () => {
     expect(p.keys.precision).toBe(free[0])
   })
 })
+
+it('preserves older custom keys when the new default is already in use', () => {
+  const settings = restore({ keys: { fireGun: 'F3', lookBack: 'F4' } })
+  expect(settings.keys.fireGun).toBe('F3')
+  expect(settings.keys.lookBack).toBe('F4')
+  expect(settings.keys.sightMode).not.toBe('F3')
+  expect(settings.keys.padlockHold).not.toBe('F4')
+  expect(new Set(Object.values(settings.keys)).size).toBe(Object.keys(defaults).length)
+})

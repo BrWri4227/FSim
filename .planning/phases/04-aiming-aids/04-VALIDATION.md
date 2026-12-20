@@ -1,9 +1,9 @@
 ---
 phase: 04
 slug: aiming-aids
-status: planned
+status: complete
 nyquist_compliant: true
-wave_0_complete: false
+wave_0_complete: true
 ui_gate: nonblocking
 ui_spec: none
 ---
@@ -12,7 +12,7 @@ ui_spec: none
 
 ## Nyquist task coverage
 
-Every behavior-producing task starts with a failing focused test and carries an automated command. Missing suites are created by the leading tracer that first needs them; no production task is left with a manual-only gate.
+The planned automated suites now exist and cover the phase interfaces. The five desktop simulator checks remain pending for human acceptance.
 
 | Plan / task | Requirements / decisions | Test created or extended | Targeted verification |
 | --- | --- | --- | --- |

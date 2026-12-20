@@ -54,7 +54,7 @@ function tickHarness() {
   const session: FlightSession = Object.assign(Object.create(FlightSession.prototype), {
     simTimeSec: 0,
     isMultiplayerLive: () => false,
-    inputManager: { getControls: () => ({ throttle: 0.5 }), setThrottle: vi.fn() },
+    inputManager: { getControls: () => ({ throttle: 0.5 }), setThrottle: vi.fn(), pollAimingActions: () => ({ sightMode: false, visualTargetCycle: false, padlockHold: false }) },
     switches: {},
     previousThrottle: null,
     player,
@@ -62,7 +62,7 @@ function tickHarness() {
     hud: { setInboundPicture: vi.fn(), showCaption: vi.fn(), isRadarShootCueActive: () => false },
     audioManager,
     entityManager,
-    cameraManager: { setLookBack: vi.fn(), togglePadlock: vi.fn() },
+    cameraManager: { setLookBack: vi.fn(), setPadlockHeld: vi.fn(), togglePadlock: vi.fn() },
     sceneManager: { scene },
     nav: { route: [] },
     localNetworkId: null,
