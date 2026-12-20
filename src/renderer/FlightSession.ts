@@ -979,12 +979,7 @@ export class FlightSession {
     if (controls.wingmanRTB)    this.entityManager.commandWingmen('RTB')
     if (controls.wingmanRejoin) this.entityManager.commandWingmen('REJOIN')
     // View aids. The target itself is resolved in render(), where the camera runs.
-    const aiming = this.inputManager.pollAimingActions()
-    if (aiming.visualTargetCycle) this.player.aimingPicture.requestTargetCycle()
-    this.cameraManager.setPadlockHeld(aiming.padlockHold)
-    if (aiming.sightMode) saveSettings({ sightMode: this.player.aimingPicture.cycleMode() })
-    this.cameraManager.setLookBack(controls.lookBack)
-    if (controls.padlockToggle) this.cameraManager.togglePadlock()
+    this.updateAimingControls(controls)
     // [2] Explosion pools.
     // Explosion particle pool is shared per-scene across every MissileSystem/BombSystem
     // (player, AI, SAMs, debug) — step it exactly once per tick here, not inside each
@@ -1478,6 +1473,15 @@ export class FlightSession {
     this.lastDamageSourceId = null
     this.lastDamageAtMs = 0
     this.respawning = false
+  }
+
+  private updateAimingControls(controls: Pick<ControlInputs, 'lookBack' | 'padlockToggle'>): void {
+    const aiming = this.inputManager.pollAimingActions()
+    if (aiming.visualTargetCycle) this.player.aimingPicture.requestTargetCycle()
+    this.cameraManager.setPadlockHeld(aiming.padlockHold)
+    if (aiming.sightMode) saveSettings({ sightMode: this.player.aimingPicture.cycleMode() })
+    this.cameraManager.setLookBack(controls.lookBack)
+    if (controls.padlockToggle) this.cameraManager.togglePadlock()
   }
 
   private resolvePadlockTargetNED(): [number, number, number] | null {

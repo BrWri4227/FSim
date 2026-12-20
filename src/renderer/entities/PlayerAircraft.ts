@@ -1,5 +1,5 @@
 import { preferences } from '../input/PilotPreferences'
-import { clamp } from '../utils/MathUtils'
+import { clamp, v3len, v3sub } from '../utils/MathUtils'
 import * as THREE from 'three'
 import { Aircraft } from './Aircraft'
 import { PLAYER_EXTERNAL_LAYER } from '../camera/CameraLayers'
@@ -308,7 +308,7 @@ export class PlayerAircraft extends Aircraft {
     if (controls.fireGun && !this.weaponsSafe) this.gun.fire(this.state, this.spec)
     this.gun.update(dt, enemies)
 
-    if (controls.fireMissile && !this.weaponsSafe) this.fireMissile(enemies, groundTargets)
+    if (controls.fireMissile) this.fireMissile(enemies, groundTargets)
 
     // Midcourse support for every missile whose target the radar still holds:
     // the STT lock, or each firm TWS track.
@@ -371,7 +371,7 @@ export class PlayerAircraft extends Aircraft {
       if (controls.radarLockTarget) this.radar.lockSelectedTarget()
       if (controls.radarUnlock)     this.radar.unlockSTT()
     }
-    this.aimingPicture.update(dt, this.state, enemies, this.spec.gunSpec, this.radar.getSttTargetId(), this.radar.state.selectedTrackId)
+    this.aimingPicture.update(dt, this.state, enemies, this.spec.gunSpec)
     this.rwr.update(enemies, this.state, ownNetId ?? 'player')
     this.hms.update(this.state, enemies)
     this.gpws.update(this.state, dt, event => {
@@ -401,31 +401,22 @@ export class PlayerAircraft extends Aircraft {
     this.onGPWSEvent = cb
   }
 
-  /**
-   * One trigger pull. Ground stores (bombs, LGBs, air-to-ground missiles) go to
-   * releaseAirToGround, everything else to launchAirToAir. A refusal sets the
-   * 1.6 s timer behind the HUD's NO LOCK cue and publishes LAUNCH_REFUSED
-   * (combatFeedback plays the refused-launch sound).
-   */
-  private fireMissile(enemies: Aircraft[], groundTargets: import('./GroundTarget').GroundTarget[] = []): void {
+  /** Resolve one release edge and publish one advisory if it is refused. */
+  private fireMissile(enemies: Aircraft[], groundTargets: GroundTarget[] = []): void {
     const store = this.getSelectedMissileStore()
-    if (!store || store.remainingRounds <= 0) return
-
-    if (store.category === 'BOMB' || store.category === 'LGB' || store.category === 'AGM_MISSILE') {
-      const refusal = this.releaseAirToGround(store, groundTargets)
-      if (refusal) {
-        this.weaponInhibitRemainSec = 1.6
-        this.emitLaunchRefused(store, refusal)
-      }
-      return
+    const available = this.getSelectableWeaponIds().some(id => id !== 'gun')
+    let refusal: LaunchRefusal | null
+    if (this.weaponsSafe) refusal = LAUNCH_REFUSAL.WRONG_MODE
+    else if (!store) refusal = available ? LAUNCH_REFUSAL.WRONG_MODE : LAUNCH_REFUSAL.NO_STORES
+    else if (store.category === 'BOMB' || store.category === 'LGB' || store.category === 'AGM_MISSILE') {
+      refusal = this.releaseAirToGround(store, groundTargets)
+    } else {
+      refusal = this.launchAirToAir(store, enemies)
     }
 
-    // Silently swallowing the trigger reads as a broken game, so flag it
-    // for the HUD and publish why nothing came off the rail.
-    const refusal = this.launchAirToAir(store, enemies)
     if (refusal) {
       this.weaponInhibitRemainSec = 1.6
-      this.emitLaunchRefused(store, refusal)
+      this.emitLaunchRefused(store?.weaponId ?? this.selectedWeaponId ?? 'none', refusal)
     }
   }
 
@@ -444,8 +435,9 @@ export class PlayerAircraft extends Aircraft {
       missiles: this.missiles,
       shooterId: 'player',
     })
-    if (result.kind === 'REFUSED') return result.reason
-    if (result.kind === 'RELEASED') store.remainingRounds = 0
+    if (result.kind === 'REFUSED') return LAUNCH_REFUSAL.NO_LOCK
+    if (result.kind !== 'RELEASED') return LAUNCH_REFUSAL.WRONG_MODE
+    store.remainingRounds = 0
     return null
   }
 
@@ -455,22 +447,21 @@ export class PlayerAircraft extends Aircraft {
    * Returns the refusal reason, or null after a launch.
    */
   private launchAirToAir(store: LoadedStore, enemies: Aircraft[]): LaunchRefusal | null {
-    let target: Aircraft | null = null
+    const spec = getMissileSpec(store.weaponId)
+    if (!spec) return LAUNCH_REFUSAL.WRONG_MODE
     const datalink = LAUNCHER_DATALINK_MISSILES.has(store.weaponId)
-    if (datalink) {
-      // Radar missiles need a track that can support them: the STT lock, or the
-      // TWS system target (step it with select-next to engage several bandits).
-      const launchId = this.radar.getLaunchTrackId()
-      target = launchId ? enemies.find(e => e.entityId === launchId) ?? null : null
-    } else {
-      const spec = getMissileSpec(store.weaponId)
-      if (spec) target = this.seekerTarget(spec, enemies)
+    const eligible = enemies.filter(enemy => !enemy.state.ejected && !enemy.damage.structuralFailure)
+    const launchId = datalink ? this.radar.getLaunchTrackId() : null
+    const target = datalink
+      ? eligible.find(enemy => enemy.entityId === launchId) ?? null
+      : this.seekerTarget(spec, eligible)
+    const known = target ?? (!datalink
+      ? eligible.find(enemy => enemy.entityId === (this.radar.getSttTargetId() ?? this.radar.state.selectedTrackId))
+      : undefined)
+    if (known && v3len(v3sub(known.state.positionNED, this.state.positionNED)) > spec.maxRangeM) {
+      return LAUNCH_REFUSAL.OUT_OF_RANGE
     }
-    if (!target) {
-      return datalink
-        ? LAUNCH_REFUSAL.NO_RADAR_TRACK
-        : LAUNCH_REFUSAL.NO_SEEKER_TARGET
-    }
+    if (!target) return LAUNCH_REFUSAL.NO_LOCK
 
     // The launch publishes a RELEASE event; combatFeedback plays the IR or
     // radar launch sound and counts it for the sortie stats.
@@ -488,11 +479,11 @@ export class PlayerAircraft extends Aircraft {
   }
 
   /** Publish one refused launch on the session bus, under this jet's shooter id. */
-  private emitLaunchRefused(store: LoadedStore, reason: LaunchRefusal): void {
+  private emitLaunchRefused(weaponId: string, reason: LaunchRefusal): void {
     this.combatEventSink?.({
       kind: 'LAUNCH_REFUSED',
       shooterId: this.combatShooterId,
-      weaponId: store.weaponId,
+      weaponId,
       reason,
     })
   }
@@ -739,6 +730,7 @@ export class PlayerAircraft extends Aircraft {
     this.reloadWeapons()
     this.voluntaryEject = false
     this.weaponInhibitRemainSec = 0
+    this.aimingPicture.clear()
     this.weaponsSafe = false
     this.resetFlightControlShaping()
     this.radar.unlockSTT()

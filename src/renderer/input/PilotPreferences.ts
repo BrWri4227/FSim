@@ -31,6 +31,17 @@ export function restore(raw: unknown): Preferences {
     if (typeof n === 'number' && n >= lo && n <= hi) prefs[key] = n
   }
   const keys = { ...defaults, ...x.keys }
+  // Older preferences may already use F3–F5 for other actions.
+  const occupied = new Set(actions.filter(action => x.keys?.[action] !== undefined).map(action => keys[action]))
+  for (const action of ['sightMode', 'padlockHold', 'visualTargetCycle'] as const) {
+    if (x.keys?.[action] !== undefined || !occupied.has(keys[action])) continue
+    const free = ['F6', 'F7', 'F8', 'F9', 'F10', ...Object.values(defaults)].find(code =>
+      !occupied.has(code) && !actions.some(other => other !== action && keys[other] === code))
+    if (free) {
+      keys[action] = free
+      occupied.add(free)
+    }
+  }
   if (actions.every(a => typeof keys[a] === 'string' && validKey(keys[a])) &&
       new Set(actions.map(a => keys[a])).size === actions.length) {
     for (const action of actions) prefs.keys[action] = keys[action]
@@ -61,6 +72,7 @@ const actionLabels: Partial<Record<Action, string>> = {
   apMaster: 'Autopilot master', apHdg: 'Heading hold', apAlt: 'Altitude hold', apVs: 'Vertical speed hold',
   apSpd: 'Speed hold', apNav: 'Steer to waypoint', apFlc: 'Climb / descend at speed', apHdgLeft: 'Heading left', apHdgRight: 'Heading right',
   apAltDown: 'Altitude / VS down', apAltUp: 'Altitude / VS up', apSpdDown: 'Speed down', apSpdUp: 'Speed up',
+  sightMode: 'Switch sight mode', padlockHold: 'Padlock (hold)', visualTargetCycle: 'Cycle visual target',
   lookBack: 'Look back (hold)', tgpToggle: 'TGP power', tgpLock: 'TGP lock', tgpUnlock: 'TGP unlock',
   radarAirGround: 'Air / ground', radarSelectNext: 'Next track', radarLockTarget: 'Lock target',
   countermeasuresBoth: 'Both', cycleMissile: 'Next weapon', cyclePrevWeapon: 'Previous weapon',

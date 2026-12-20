@@ -515,27 +515,55 @@ describe('combat feedback tracer: refused launch to sound and HUD slot', () => {
     expect(jet.state.loadedStores[0]!.remainingRounds).toBe(1)
   }
 
-  it('a heat-seeker with no seeker target is refused with NO_SEEKER_TARGET', () => {
+  it('a heat-seeker with no seeker target is refused with NO_LOCK', () => {
     const h = feedbackHarness()
     const jet = shooterWith(h.bus, 'aim9x')
     pullTrigger(jet)
-    expectOneRefusal(h, jet, 'aim9x', LAUNCH_REFUSAL.NO_SEEKER_TARGET)
+    expectOneRefusal(h, jet, 'aim9x', LAUNCH_REFUSAL.NO_LOCK)
   })
 
-  it('a datalink radar missile with no launch track is refused with NO_RADAR_TRACK', () => {
+  it('a datalink radar missile with no launch track is refused with NO_LOCK', () => {
     const h = feedbackHarness()
     const jet = shooterWith(h.bus, 'aim120b')
     pullTrigger(jet)
-    expectOneRefusal(h, jet, 'aim120b', LAUNCH_REFUSAL.NO_RADAR_TRACK)
+    expectOneRefusal(h, jet, 'aim120b', LAUNCH_REFUSAL.NO_LOCK)
   })
 
-  it('an air-to-ground missile with no ground target in its cone is refused with NO_GROUND_TARGET', () => {
+  it('an air-to-ground missile with no ground target in its cone is refused with NO_LOCK', () => {
     const h = feedbackHarness()
     const jet = shooterWith(h.bus, 'agm65')
     jet.cycleWeapon()   // gun first; step to the AGM
     expect(jet.getSelectedWeaponName()).toBe('AGM65')
     pullTrigger(jet)
-    expectOneRefusal(h, jet, 'agm65', LAUNCH_REFUSAL.NO_GROUND_TARGET)
+    expectOneRefusal(h, jet, 'agm65', LAUNCH_REFUSAL.NO_LOCK)
+  })
+
+  it('reports safe release as WRONG_MODE', () => {
+    const h = feedbackHarness()
+    const jet = shooterWith(h.bus, 'aim9x')
+    jet.weaponsSafe = true
+    pullTrigger(jet)
+    expectOneRefusal(h, jet, 'aim9x', LAUNCH_REFUSAL.WRONG_MODE)
+  })
+
+  it('reports empty compatible stores as NO_STORES', () => {
+    const h = feedbackHarness()
+    const jet = shooterWith(h.bus, 'aim9x')
+    jet.state.loadedStores[0]!.remainingRounds = 0
+    pullTrigger(jet)
+    expect(h.events).toEqual([expect.objectContaining({ kind: 'LAUNCH_REFUSED', reason: 'NO_STORES' })])
+    expect(h.deps.audio.play).toHaveBeenCalledTimes(1)
+    expect(jet.state.loadedStores[0]!.remainingRounds).toBe(0)
+  })
+
+  it('reports a known radar target past range as OUT_OF_RANGE', () => {
+    const h = feedbackHarness()
+    const jet = shooterWith(h.bus, 'aim120b')
+    const target = bandit()
+    target.state.positionNED[0] = MISSILE_SPECS.aim120b!.maxRangeM + 100
+    vi.spyOn(jet.radar, 'getLaunchTrackId').mockReturnValue(target.entityId)
+    jet.update(DT, neutralControls({ fireMissile: true }), [target])
+    expectOneRefusal(h, jet, 'aim120b', LAUNCH_REFUSAL.OUT_OF_RANGE)
   })
 
   it('a later refusal replaces lastRefusal and keeps the rest of the combat slot', () => {
@@ -545,7 +573,7 @@ describe('combat feedback tracer: refused launch to sound and HUD slot', () => {
     pullTrigger(shooterWith(h.bus, 'aim120b'))
     expect(h.deps.slots.combat).toEqual({
       lastHitDealt: { weaponClass: 'GUN', targetId: 'bandit', t: 1 },
-      lastRefusal: { reason: LAUNCH_REFUSAL.NO_RADAR_TRACK, weaponId: 'aim120b', t: CLOCK_T },
+      lastRefusal: { reason: LAUNCH_REFUSAL.NO_LOCK, weaponId: 'aim120b', t: CLOCK_T },
     })
   })
 

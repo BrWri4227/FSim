@@ -9,7 +9,7 @@ import { getAGLM, getTerrainHeightAtNED } from '../scene/Terrain'
 import type { GroundTarget } from '../entities/GroundTarget'
 import { drawHeadingTape } from '../ui/HUDElements/HeadingTape'
 import { drawAttitudeIndicator } from '../ui/HUDElements/AttitudeIndicator'
-import { aimingGeometry, drawAimingGeometry } from '../ui/HUDElements/AimingAids'
+import { aimingGeometry, drawAimingGeometry, refusalText } from '../ui/HUDElements/AimingAids'
 import { boresightAngles, HudProjection } from '../ui/HUDElements/angleProject'
 import type { HudTrackSlots } from '../ui/hudSlots'
 import {
@@ -182,6 +182,15 @@ export class GlassHUD {
     }
     if (target) this.drawTargetDesignator(c, player, target)
     this.drawGunSight(c, player, target?.entityId)
+    const refusal = refusalText(this.trackSlots, player.weaponInhibitRemainSec)
+    if (refusal) {
+      c.save()
+      c.fillStyle = AMBER
+      c.font = 'bold 12px monospace'
+      c.textAlign = 'center'
+      c.fillText(refusal, P.cx, P.cy - 32)
+      c.restore()
+    }
 
     // ── DLZ column (right inner edge) ──────────────────────────────────────
     this.drawDLZ(c, player, entityManager)

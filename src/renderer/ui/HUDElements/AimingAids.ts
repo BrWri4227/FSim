@@ -1,3 +1,4 @@
+import type { HudTrackSlots } from '../hudSlots'
 import type { Vec3 } from '../../types/common'
 import type { AimingPicture } from '../../weapons/AimingPicture'
 import type { GunTier } from '../../weapons/GunSight'
@@ -92,4 +93,18 @@ export function drawAimingGeometry(c: CanvasRenderingContext2D, geometry: Return
     c.fillText('NO TRACK', centerX, centerY + 28)
   }
   c.restore()
+}
+
+export function refusalText(slots: HudTrackSlots, remainingSec: number): string | null {
+  if (!(remainingSec > 0)) return null
+  switch (slots.combat?.lastRefusal?.reason) {
+    case 'OUT_OF_RANGE': return 'OUT OF RANGE'
+    case 'NO_STORES': return 'NO STORES'
+    case 'WRONG_MODE': return 'WRONG MODE'
+    case 'NO_LOCK':
+    case 'NO_RADAR_TRACK':
+    case 'NO_SEEKER_TARGET':
+    case 'NO_GROUND_TARGET': return 'NO LOCK'
+    default: return null
+  }
 }

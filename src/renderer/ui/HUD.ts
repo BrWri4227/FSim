@@ -1,4 +1,4 @@
-import { aimingGeometry, drawAimingGeometry } from './HUDElements/AimingAids'
+import { aimingGeometry, drawAimingGeometry, refusalText } from './HUDElements/AimingAids'
 import { plan } from '../mission/Excursion'
 import { preferences } from '../input/PilotPreferences'
 import * as THREE from 'three'
@@ -1143,7 +1143,7 @@ export class HUD {
     W: number,
     H: number,
   ): void {
-    const p = this.projectNose(camera, this.player.gunSight.solution?.slantRangeM ?? 1000, W, H)
+    const p = this.projectNose(camera, 1000, W, H)
     if (!p) return
     ctx.save()
     ctx.strokeStyle = HUD_GREEN
@@ -1205,8 +1205,9 @@ export class HUD {
       cues.push({ text: 'BINGO FUEL', warn: false, flash: true, priority: 40 })
     // Above the airframe advisories because it explains a trigger pull that did
     // nothing, but below anything that will kill the player in seconds.
-    if (this.player.weaponInhibitRemainSec > 0)
-      cues.push({ text: 'NO LOCK', warn: false, flash: false, priority: 50 })
+    const refusal = refusalText(this.trackSlots, this.player.weaponInhibitRemainSec)
+    if (refusal)
+      cues.push({ text: refusal, warn: false, flash: false, priority: 50 })
     // The airframe is taking fatigue right now: ease off. Below anything that
     // kills in seconds, above the advisories.
     if (this.player.overGStressed) cues.push({ text: 'OVER G', warn: true, flash: true, priority: 60 })
