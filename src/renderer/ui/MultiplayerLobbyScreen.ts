@@ -12,7 +12,7 @@ import {
 import { resolveSessionUrl, sessionAddressLabel } from '../network/sessionAddress'
 import { JoinRejectedError, MultiplayerClient } from '../network/MultiplayerClient'
 import { describeProbe, probeServer, type ProbeResult } from '../network/probeServer'
-import { AIRCRAFT_ROSTER, getAircraftById } from '../data/aircraft/catalog'
+import { MULTIPLAYER_ROSTER, getAircraftById } from '../data/aircraft/catalog'
 import { deriveAircraftIdentity } from '../data/aircraft/identity'
 import { LOADOUT_PRESETS, buildPreset, summariseStores, type LoadoutPreset } from '../data/hardpoints/presets'
 import { loadSettings, saveSettings, MAX_SAVED_SERVERS, type SavedServer } from '../persistence'
@@ -119,7 +119,7 @@ export class MultiplayerLobbyScreen {
     initialError: string | null = null,
   ) {
     const saved = loadSettings()
-    this.spec = (saved.lastAircraftId ? getAircraftById(saved.lastAircraftId) : null) ?? AIRCRAFT_ROSTER[0]!
+    this.spec = MULTIPLAYER_ROSTER.find(spec => spec.id === saved.lastAircraftId) ?? MULTIPLAYER_ROSTER[0]!
     this.preset = saved.lastLoadoutPreset
     this.team = saved.lastTeam
     this.callsign = saved.callsign
@@ -824,7 +824,7 @@ export class MultiplayerLobbyScreen {
     const grid = document.createElement('div')
     grid.style.cssText =
       'display:grid;grid-template-columns:repeat(auto-fill,minmax(min(150px,100%),1fr));gap:8px;margin-bottom:8px'
-    for (const spec of AIRCRAFT_ROSTER) {
+    for (const spec of MULTIPLAYER_ROSTER) {
       const selected = spec === this.spec
       const card = document.createElement('div')
       card.style.cssText =

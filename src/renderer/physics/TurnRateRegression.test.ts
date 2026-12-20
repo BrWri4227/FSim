@@ -10,8 +10,10 @@ import { PlayerAircraft } from '../entities/PlayerAircraft'
  *
  * The start condition (speed, altitude, bank), the reference band and the
  * relaxation factors come from each aircraft's `sustainedTurn` descriptor in
- * data/aircraft/envelopes.ts. The step size and stick inputs below are harness
- * constants, not aircraft data.
+ * data/aircraft/envelopes.ts. The step size is a harness constant. The stick
+ * inputs default to the fighters' 65 percent pull and slight left roll; an
+ * airframe whose descriptor sets `pitchInput` / `rollInput` (the A-10C, which
+ * rolls out of its bank at -0.10) flies those instead.
  */
 import { describe, expect, it } from 'vitest'
 import { stepRK4, computeDerivedState } from './FlightModel'
@@ -35,8 +37,12 @@ const DT = 1 / 60
 const ROLL_INPUT = -0.10
 const PITCH_INPUT = 0.65
 
-function makeControls(): ControlInputs {
-  return neutralControls({ pitch: PITCH_INPUT, roll: ROLL_INPUT, throttle: 1 })
+function makeControls(turn?: { pitchInput?: number; rollInput?: number }): ControlInputs {
+  return neutralControls({
+    pitch: turn?.pitchInput ?? PITCH_INPUT,
+    roll: turn?.rollInput ?? ROLL_INPUT,
+    throttle: 1,
+  })
 }
 
 function meanSustainedTurnRateDegS(spec: AircraftSpec): number {
@@ -44,7 +50,7 @@ function meanSustainedTurnRateDegS(spec: AircraftSpec): number {
   const turn = getEnvelope(spec.id).sustainedTurn
   const q = quatFromEulerZYX(0, 0, turn.bankDeg * Math.PI / 180)
   let sv = makeStateVec([0, 0, -turn.altM], [turn.tasMS, 0, 0], q, [0, 0, 0])
-  const ctrl = makeControls()
+  const ctrl = makeControls(turn)
 
   let prevHdg = computeDerivedState(sv, spec, massKg).headingDeg
   const rates: number[] = []

@@ -536,7 +536,7 @@ export class Aircraft {
     // Fuel burn — use the same thrust the integrator applied (throttle-modulated +
     // altitude lapse + damage), not the spec maximum, so partial-throttle and
     // high-altitude cruise burn realistically less.
-    const isAB = controls.throttle >= this.spec.engine.afterburnerThrottleMin
+    const isAB = this.spec.engine.afterburnerThrottleMin < 1 && controls.throttle >= this.spec.engine.afterburnerThrottleMin
     const sfc  = isAB ? this.spec.engine.sfcWet : this.spec.engine.sfcDry
     const actualThrustN = computeActualThrustN(
       this.spec, controls.throttle, this.state.altitudeM, penalties.thrustMultiplier,

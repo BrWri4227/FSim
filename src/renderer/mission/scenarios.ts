@@ -1,4 +1,6 @@
+import type { AircraftSpec } from '../types/aircraft'
 import type { MissionPhase, ScenarioDescriptor } from '../types/mission'
+import { hasOnboardRadar } from '../data/aircraft/capabilities'
 
 /**
  * How far ahead a hostile fighter spawns in a PvE scenario.
@@ -749,3 +751,94 @@ export function getMultiplayerScenario(id: string | undefined): ScenarioDescript
 }
 
 export const DEFAULT_SCENARIO = HEAD_ON_BVR
+
+// ── Jet-aware wording ─────────────────────────────────────────────────────────
+//
+// The mission objects above are shared, read-only data, written for a jet with a
+// search radar. A jet without one (the A-10C) reads the same missions through
+// the functions below, which choose the wording when the text is shown and
+// never edit the originals: the same mission replayed in another jet still
+// shows its first-hand text.
+
+/** Small label on the jet-select menu beside a radar-less jet, for a mission whose text assumes radar. */
+export const NO_RADAR_NOTE = 'No onboard radar'
+
+/** Caption shown once per press of the radar-mode key in a jet with no radar. */
+export const NO_RADAR_KEY_MESSAGE = 'NO ONBOARD RADAR'
+
+// The capability check lives with the aircraft data; re-exported for the mission-text callers.
+export { hasOnboardRadar }
+
+const RADAR_WORD = /\bradar\b/i
+
+/**
+ * Radar-free wording for the phrases the missions use. Each rule swaps only the
+ * part of the line that tells the pilot to use a radar and leaves the rest of
+ * the line, and any hint in it, as written. Spotter (AWACS) mentions are kept
+ * where the original has them and are never added where it does not.
+ *
+ * The test suite checks that no mission text still says "radar" after these
+ * rules run, so new radar wording in a mission fails there until a rule covers it.
+ */
+const RADARLESS_PHRASES: ReadonlyArray<readonly [RegExp, string]> = [
+  [/win the radar fight before the merge/g, 'watch the RWR and win the fight before the merge'],
+  [
+    /You will see them long before they can shoot: work the radar, take the first shot,/g,
+    'They can shoot before you can see them: watch the RWR for their search sets, take the first shot you can,',
+  ],
+  [/before your own radar picks them up/g, 'before you can see them'],
+  [/AWACS will see before your radar does/g, 'AWACS will call out long before you can see them'],
+  [/, your radar will be late\./g, ', you will not see them until they are close.'],
+]
+
+function radarFree(text: string): string {
+  return RADARLESS_PHRASES.reduce((out, [pattern, replacement]) => out.replace(pattern, replacement), text)
+}
+
+/** A phase's radio call as it reads for this jet. */
+export function phaseMessageFor(phase: Pick<MissionPhase, 'message'>, spec: Pick<AircraftSpec, 'sensors'>): string {
+  return hasOnboardRadar(spec) ? phase.message : radarFree(phase.message)
+}
+
+/** Whether any of the mission's own text (menu line, intro, radio calls) refers to radar. */
+export function scenarioMentionsRadar(scenario: ScenarioDescriptor): boolean {
+  return RADAR_WORD.test(scenario.description) ||
+    RADAR_WORD.test(scenario.briefing) ||
+    (scenario.phases ?? []).some(p => RADAR_WORD.test(p.message))
+}
+
+/**
+ * The note to show beside a jet on the jet-select menu for the chosen mission:
+ * set only when the jet has no radar and the mission's text refers to one.
+ */
+export function menuRadarNote(scenario: ScenarioDescriptor, spec: Pick<AircraftSpec, 'sensors'>): string | null {
+  return !hasOnboardRadar(spec) && scenarioMentionsRadar(scenario) ? NO_RADAR_NOTE : null
+}
+
+/**
+ * The mission as this jet's pilot reads it. A jet with radar gets the very same
+ * object back. A radar-less jet gets revised text, and selected A-10C sorties
+ * include a fighter escort. The authored mission can be used again by other jets.
+ */
+export function scenarioForAircraft(scenario: ScenarioDescriptor, spec: Pick<AircraftSpec, 'sensors'> & Partial<Pick<AircraftSpec, 'id'>>): ScenarioDescriptor {
+  if (hasOnboardRadar(spec) || !scenarioMentionsRadar(scenario)) return scenario
+  const escort = spec.id === 'a10c' && [HEAD_ON_BVR.id, CAP_WITH_WINGMAN.id, BASE_DEFENSE.id].includes(scenario.id)
+  const briefing = radarFree(scenario.briefing)
+  const escortNote = ' An F-15C escort joins your flight. Use the wingman commands to give it orders.'
+  return {
+    ...scenario,
+    ...(escort ? {
+      wingmen: [...scenario.wingmen, {
+        aircraftId: 'f15c',
+        offsetM: scenario.playerSpawn.onRunway ? { forward: -240, right: -15 } : { forward: -120, right: 200 },
+        onRunway: scenario.playerSpawn.onRunway,
+      }],
+    } : {}),
+    description: radarFree(scenario.description),
+    briefing: escort ? briefing.replace(' Wingmen: none.', '') + escortNote : briefing,
+    ...(scenario.phases ? { phases: scenario.phases.map(p => {
+      const message = radarFree(p.message)
+      return { ...p, message: escort ? message.replace('Flight of two,', 'Flight of three,') : message }
+    }) } : {}),
+  }
+}

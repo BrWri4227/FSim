@@ -3,6 +3,7 @@ import type { ControlInputs } from '../types/aircraft'
 import { getMissileSpec } from '../data/weapons/catalog'
 import { AircraftAudio } from './AircraftAudio'
 import { impactSoundParams, type ImpactFamily, type ImpactSurfaceKind } from './ImpactSound'
+import { positiveGLimit } from '../systems/OverGModel'
 
 export type AudioEvent =
   | 'RADAR_SEARCH'
@@ -819,7 +820,7 @@ export class AudioManager {
 
     const alphaLimit = Math.max(1, player.spec.maxAoADeg)
     const alphaStress = Math.abs(state.alphaDeg) > alphaLimit * 0.92
-    const gStress = Math.abs(state.gCurrent) > player.spec.maxGPositive * 0.88
+    const gStress = Math.abs(state.gCurrent) > positiveGLimit(player.spec, state.totalMassKg) * 0.88
     if ((alphaStress || gStress) && nowSec - this.lastFlightControlsCalloutSec > CALLOUT_COOLDOWN_SEC) {
       if (!this.playOnce('flight_controls', 0.65)) this.speak('Flight controls', true)
       this.lastFlightControlsCalloutSec = nowSec

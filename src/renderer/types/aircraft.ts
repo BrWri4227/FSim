@@ -40,7 +40,12 @@ export interface EngineSpec {
   spoolTimeSec: number    // time to spool up
   sfcDry: number          // specific fuel consumption kg/(N·s)
   sfcWet: number
-  afterburnerThrottleMin: number  // throttle position where AB kicks in (0-1)
+  /**
+   * Throttle position where the afterburner lights (0-1). A value of 1 or more
+   * means the engine has no afterburner: full throttle is military power, and
+   * the burner flame, AB indicator and wet fuel flow never engage.
+   */
+  afterburnerThrottleMin: number
   /**
    * Mach the inlet is designed for. Past it pressure recovery collapses and net
    * thrust falls away quickly, which is what sets each jet's published top speed
@@ -151,6 +156,14 @@ export interface AircraftSpec {
   landingLaws?: LandingLaws
   maxGPositive: number
   maxGNegative: number
+  /**
+   * Positive load-factor limit by gross mass, for airframes whose placard falls
+   * as stores and fuel are added (the A-10C). Breakpoints ascend by mass; the
+   * limit is interpolated between them and held at the end values outside them.
+   * `maxGPositive` is the lightest-weight limit and must equal the first entry.
+   * Absent means the limit is `maxGPositive` at any weight (the whole fighter fleet).
+   */
+  loadFactorLimits?: ReadonlyArray<{ massKg: number; positiveG: number }>
   gunSpec: GunSpec | null
   /**
    * Gun muzzle location relative to CG in body frame (+x fwd, +y right, +z down),
@@ -167,6 +180,13 @@ export interface AircraftSpec {
   cmdsFlareCount?: number
   /** Maximum chaff bundles carried. Defaults to 120 when omitted. */
   cmdsChaffCount?: number
+  /**
+   * Fastest airborne start speed (m/s true) a scenario may give this aircraft.
+   * Scenarios spawn the player at fighter speeds (250 m/s at 5 000 m is Mach
+   * 0.78), which is past a subsonic attacker's placard; a start faster than this
+   * is scaled down to it, keeping the heading. Absent means no limit.
+   */
+  airStartSpeedMS?: number
   /** Static pitch attitude (deg) sitting on the gear. Defaults to 0 when omitted. */
   groundRestPitchDeg?: number
   /**

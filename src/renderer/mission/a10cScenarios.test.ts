@@ -1,0 +1,366 @@
+/**
+ * Existing single-player missions in the A-10C, which has no radar.
+ *
+ * The missions were written for jets with a search radar. These check that a
+ * pilot in the A-10C reads wording that fits (menu note, intro text, radio
+ * calls, key feedback), that a radar jet still reads the original text, that the
+ * shared mission data is never edited, and that every mission still starts and
+ * can be completed.
+ */
+import { describe, expect, it, vi } from 'vitest'
+import * as THREE from 'three'
+
+vi.mock('../scene/ExplosionEffect', async importOriginal => ({
+  ...await importOriginal<typeof import('../scene/ExplosionEffect')>(),
+  stepExplosionPool: vi.fn().mockName('stepExplosionPool'),
+}))
+vi.mock('../scene/AircraftExplosion', async importOriginal => ({
+  ...await importOriginal<typeof import('../scene/AircraftExplosion')>(),
+  stepAircraftExplosions: vi.fn().mockName('stepAircraftExplosions'),
+}))
+
+import { FlightSession } from '../FlightSession'
+import { EntityManager } from '../entities/EntityManager'
+import { PlayerAircraft } from '../entities/PlayerAircraft'
+import { AIRCRAFT_ROSTER, MULTIPLAYER_ROSTER, getAircraftById } from '../data/aircraft/catalog'
+import { A10C } from '../data/aircraft/a10c'
+import { F16C } from '../data/aircraft/f16c'
+import { F22 } from '../data/aircraft/f22'
+import { InputManager } from '../input/InputManager'
+import { GamepadManager } from '../input/GamepadManager'
+import { preferences } from '../input/PilotPreferences'
+import { MissionTracker } from './MissionTracker'
+import { applyPlayerSpawn, spawnPhase, spawnScenario } from './ScenarioSpawner'
+import {
+  BASE_DEFENSE, CAP_WITH_WINGMAN, HEAD_ON_BVR, SCENARIO_CATALOG, SOLO_SCENARIOS, STRIKE_PACKAGE,
+  NO_RADAR_KEY_MESSAGE, NO_RADAR_NOTE,
+  hasOnboardRadar, menuRadarNote, phaseMessageFor, scenarioForAircraft, scenarioMentionsRadar,
+} from './scenarios'
+import type { AircraftSpec } from '../types/aircraft'
+import type { MissionTickState } from './MissionTracker'
+import type { ScenarioDescriptor } from '../types/mission'
+
+const DT = 1 / 60
+const RADAR_WORD = /\bradar\b/i
+
+/** Every string a pilot can read from a mission, in one list. */
+function allText(s: ScenarioDescriptor): string[] {
+  return [s.description, s.briefing, ...(s.phases ?? []).map(p => p.message)]
+}
+
+const spotterMentions = (s: ScenarioDescriptor): number =>
+  allText(s).filter(t => /AWACS/.test(t)).length
+
+describe('radar capability comes from the aircraft data', () => {
+  it('marks only the A-10C as radar-less, without naming the id in the check', () => {
+    expect(A10C.sensors?.radar).toBe(false)
+    expect(hasOnboardRadar(A10C)).toBe(false)
+    for (const spec of AIRCRAFT_ROSTER.filter(s => s.id !== 'a10c')) expect(hasOnboardRadar(spec)).toBe(true)
+    // The check follows the sensor data: the same airframe with a radar declared has one.
+    expect(hasOnboardRadar({ ...A10C, sensors: { radar: true } })).toBe(true)
+  })
+})
+
+describe('menu note and intro wording for a mission that refers to radar', () => {
+  it('shows the note beside the A-10C only, and not for a mission that never mentions radar', () => {
+    expect(scenarioMentionsRadar(HEAD_ON_BVR)).toBe(true)
+    // The jet-select menu draws one card per roster entry; the note is asked of each.
+    const notes = AIRCRAFT_ROSTER.filter(spec => menuRadarNote(HEAD_ON_BVR, spec) !== null).map(spec => spec.id)
+    expect(notes).toEqual(['a10c'])
+    expect(menuRadarNote(HEAD_ON_BVR, A10C)).toBe(NO_RADAR_NOTE)
+    expect(NO_RADAR_NOTE).toBe('No onboard radar')
+
+    const quiet = SCENARIO_CATALOG.find(s => !scenarioMentionsRadar(s))!
+    expect(menuRadarNote(quiet, A10C)).toBeNull()
+  })
+
+  it('rewords the intro for the A-10C and keeps the goal and the rest of the line', () => {
+    const read = scenarioForAircraft(HEAD_ON_BVR, A10C)
+    expect(read).not.toBe(HEAD_ON_BVR)
+    for (const text of allText(read)) expect(text).not.toMatch(RADAR_WORD)
+    // The goal and the rest of the line are still there.
+    expect(read.briefing).toContain('Hostile MiG-29 pair inbound head-on at 40 km.')
+    expect(read.briefing).toContain('take the first shot you can, and pick your merge.')
+    expect(read.briefing).toContain('Destroy both bandits.')
+    expect(read.briefing).toContain('F-15C escort')
+    for (const mission of [HEAD_ON_BVR, CAP_WITH_WINGMAN, BASE_DEFENSE]) {
+      const adapted = scenarioForAircraft(mission, A10C)
+      expect(adapted.wingmen).toHaveLength(mission.wingmen.length + 1)
+      expect(adapted.wingmen.at(-1)?.aircraftId).toBe('f15c')
+    }
+    expect(read.objectives).toBe(HEAD_ON_BVR.objectives)
+    expect(read.enemies).toBe(HEAD_ON_BVR.enemies)
+    expect(read.winConditions).toBe(HEAD_ON_BVR.winConditions)
+  })
+
+  it('leaves the text unchanged for a jet that has radar, and never edits the shared mission', () => {
+    const before = JSON.stringify(SCENARIO_CATALOG)
+    for (const radarJet of [F16C, F22]) {
+      for (const scenario of SCENARIO_CATALOG) {
+        expect(scenarioForAircraft(scenario, radarJet)).toBe(scenario)
+        expect(menuRadarNote(scenario, radarJet)).toBeNull()
+      }
+    }
+    // Reading every mission through the A-10C and back leaves the originals as authored.
+    for (const scenario of SCENARIO_CATALOG) scenarioForAircraft(scenario, A10C)
+    expect(JSON.stringify(SCENARIO_CATALOG)).toBe(before)
+    expect(HEAD_ON_BVR.briefing).toMatch(RADAR_WORD)
+    expect(scenarioForAircraft(HEAD_ON_BVR, F22).briefing).toBe(HEAD_ON_BVR.briefing)
+  })
+})
+
+describe('later wave messages and spotter calls', () => {
+  const wave3 = BASE_DEFENSE.phases!.find(p => p.id === 'wave3')!
+
+  it('keeps the call to listen for the spotter and drops the radar', () => {
+    const text = phaseMessageFor(wave3, A10C)
+    expect(text).not.toMatch(RADAR_WORD)
+    expect(text).toContain('Final wave. Su-57 pair, low observable. Watch the AWACS calls')
+    expect(phaseMessageFor(wave3, F22)).toBe(wave3.message)
+    expect(wave3.message).toMatch(RADAR_WORD)
+  })
+
+  it('rewrites the scenario copy the same way as the live radio call', () => {
+    const read = scenarioForAircraft(BASE_DEFENSE, A10C)
+    const readWave3 = read.phases!.find(p => p.id === 'wave3')!
+    expect(readWave3.message).toBe(phaseMessageFor(wave3, A10C))
+    // Only the text differs: the wave itself is the same object.
+    expect(readWave3.enemies).toBe(wave3.enemies)
+    expect(readWave3.objectives).toBe(wave3.objectives)
+    expect(readWave3.delaySec).toBe(wave3.delaySec)
+  })
+
+  it('says nothing about radar anywhere in any mission after rewording', () => {
+    for (const scenario of SCENARIO_CATALOG) {
+      for (const text of allText(scenarioForAircraft(scenario, A10C))) expect(text).not.toMatch(RADAR_WORD)
+    }
+  })
+
+  it('keeps the spotter in missions that had one and never adds one to the others', () => {
+    for (const scenario of SCENARIO_CATALOG) {
+      expect(spotterMentions(scenarioForAircraft(scenario, A10C))).toBe(spotterMentions(scenario))
+    }
+    expect(spotterMentions(CAP_WITH_WINGMAN)).toBeGreaterThan(0)
+    expect(spotterMentions(BASE_DEFENSE)).toBeGreaterThan(0)
+    expect(scenarioForAircraft(CAP_WITH_WINGMAN, A10C).briefing).toContain('AWACS will call them well before you can see them')
+    expect(scenarioForAircraft(BASE_DEFENSE, A10C).briefing).toContain('AWACS will call out long before you can see them')
+    expect(spotterMentions(HEAD_ON_BVR)).toBe(0)
+    expect(spotterMentions(scenarioForAircraft(HEAD_ON_BVR, A10C))).toBe(0)
+  })
+})
+
+/** A session built the way FlightSession.tickOrder.test builds one: no WebGL, stubs for what tick touches. */
+function sessionIn(spec: Pick<AircraftSpec, 'sensors'> & Partial<AircraftSpec>, input: InputManager) {
+  const player = {
+    enginesStarted: true,
+    spec: { engine: { afterburnerThrottleMin: 0.8 }, nation: 'USA', ...spec },
+    state: { ejected: false, throttle: 0.5, positionNED: [0, 0, -1000] },
+    autopilot: { navTarget: null, spdActive: false },
+    update: vi.fn(),
+    stepJettisoned: vi.fn(),
+    rwr: { addMissileThreats: vi.fn() },
+    cmdsProgrammer: { notifyThreats: vi.fn() },
+  }
+  const entityManager = {
+    commandWingmen: vi.fn(),
+    getHostiles: () => [],
+    getGroundTargets: () => [],
+    update: vi.fn(),
+    getAllAircraft: () => [],
+    getWingmen: () => [],
+    getLocalTeam: () => 'BLUE',
+    teamOf: () => 'BLUE',
+    getInboundMissiles: () => [],
+  }
+  const hud = { showCaption: vi.fn(), isRadarShootCueActive: () => false }
+  const session: FlightSession = Object.assign(Object.create(FlightSession.prototype), {
+    simTimeSec: 0,
+    isMultiplayerLive: () => false,
+    inputManager: input,
+    switches: {},
+    previousThrottle: null,
+    player,
+    hud,
+    audioManager: { update: vi.fn(), play: vi.fn(), playThrottleClick: vi.fn() },
+    entityManager,
+    cameraManager: { setLookBack: vi.fn(), togglePadlock: vi.fn() },
+    sceneManager: { scene: { name: 'scene' } },
+    nav: { route: [] },
+    localNetworkId: null,
+    updatePilotOut: vi.fn(),
+    updatePractice: vi.fn(),
+    syncMultiplayer: vi.fn(),
+    awacs: { update: vi.fn() },
+    seenInboundMissileIds: new Set<string>(),
+    sortieStats: { onIncomingMissile: vi.fn() },
+    wasRadarShootCueActive: false,
+    sampleFlightState: vi.fn(),
+    updateCoopWaves: vi.fn(),
+    updateMissionEnd: vi.fn(),
+  })
+  const radarMessages = () => hud.showCaption.mock.calls.filter(c => c[0] === NO_RADAR_KEY_MESSAGE).length
+  const radarToggleSeenByPlayer = () => player.update.mock.calls.map(c => c[1].radarAirGroundToggle as boolean)
+  return { session, hud, player, radarMessages, radarToggleSeenByPlayer }
+}
+
+function newInput(): InputManager {
+  return new InputManager({ gamepad: new GamepadManager({ getGamepads: () => [null], target: null }) })
+}
+
+describe('radar-mode key in a jet with no radar', () => {
+  it('shows NO ONBOARD RADAR once per press: not while held, again after release and a new press', () => {
+    const input = newInput()
+    const h = sessionIn(A10C, input)
+    const key = preferences.keys.radarAirGround
+    const tick = (n = 1) => { for (let i = 0; i < n; i++) h.session['tick'](DT) }
+
+    tick(3)
+    expect(h.radarMessages()).toBe(0)
+
+    input.handleKey(key, true)       // press
+    tick()
+    expect(h.radarMessages()).toBe(1)
+    tick(120)                         // held for two seconds
+    expect(h.radarMessages()).toBe(1)
+
+    input.handleKey(key, false)      // release
+    tick(5)
+    expect(h.radarMessages()).toBe(1)
+
+    input.handleKey(key, true)       // press again
+    tick()
+    expect(h.radarMessages()).toBe(2)
+    tick(30)
+    expect(h.radarMessages()).toBe(2)
+
+    // The key does nothing else: the aircraft never sees a mode toggle.
+    expect(h.radarToggleSeenByPlayer().some(Boolean)).toBe(false)
+    input.dispose()
+  })
+
+  it('stays silent and passes the key to a jet that has radar', () => {
+    const input = newInput()
+    const h = sessionIn(F16C, input)
+    const key = preferences.keys.radarAirGround
+    h.session['tick'](DT)
+    input.handleKey(key, true)
+    h.session['tick'](DT)
+    h.session['tick'](DT)
+    expect(h.radarMessages()).toBe(0)
+    expect(h.radarToggleSeenByPlayer()).toEqual([false, true, false])
+    input.dispose()
+  })
+})
+
+describe('every existing single-player mission in the A-10C', () => {
+  it('lists the A-10C on the jet-select menu for each one and leaves multiplayer unchanged', () => {
+    expect(SOLO_SCENARIOS.length).toBeGreaterThan(0)
+    for (const scenario of SOLO_SCENARIOS) {
+      // The menu draws the whole roster whatever the mission, and the jet resolves by id.
+      expect(AIRCRAFT_ROSTER.some(spec => spec.id === 'a10c'), scenario.id).toBe(true)
+      expect(getAircraftById('a10c'), scenario.id).toBe(A10C)
+    }
+    expect(MULTIPLAYER_ROSTER.some(spec => spec.id === 'a10c')).toBe(false)
+  })
+
+  it.each(SOLO_SCENARIOS.map(s => [s.id, s] as const))('%s: starts, spawns its opening and can be completed', (_id, scenario) => {
+    const read = scenarioForAircraft(scenario, A10C)
+    const scene = new THREE.Scene()
+    const player = new PlayerAircraft(A10C, [], scene, true, false)
+    const em = new EntityManager(scene, player)
+    applyPlayerSpawn(player, read)
+    const counts = spawnScenario(read, em, player)
+
+    const opening = read.phases?.[0]
+    expect(counts.enemies).toBe((opening?.enemies ?? read.enemies).length)
+    expect(counts.groundTargets).toBe((opening?.groundTargets ?? read.groundTargets).length)
+    expect(em.getHostiles().length).toBe(counts.enemies)
+    if ([HEAD_ON_BVR.id, CAP_WITH_WINGMAN.id, BASE_DEFENSE.id].includes(scenario.id)) {
+      expect(em.getWingmen().map(wingman => wingman.spec.id)).toContain('f15c')
+    }
+
+    const tracker = new MissionTracker(read, counts)
+    const phases = read.phases ?? []
+    let kills = 0
+    let ground = 0
+    let phaseStartKills = 0
+    let phaseStartGround = 0
+    let spawned = counts
+    let outcome: string | null = null
+    const visited = [tracker.currentPhaseIndex]
+    let t = 0
+
+    for (let guard = 0; guard < 40 && outcome === null && read.objectives.length > 0; guard++) {
+      const active = tracker.activeObjectives
+      let needKills = 0
+      let needGround = 0
+      let waypoint: [number, number, number] | undefined
+      for (const o of active) {
+        if (o.type === 'destroy_enemies') needKills = Math.max(needKills, o.targetCount ?? spawned.enemies)
+        if (o.type === 'all_enemies_destroyed') needKills = Math.max(needKills, spawned.enemies)
+        if (o.type === 'destroy_ground') needGround = Math.max(needGround, o.targetCount ?? spawned.groundTargets)
+        if (o.type === 'reach_waypoint' && o.waypoint && !waypoint) {
+          waypoint = [o.waypoint.north, o.waypoint.east, -(o.waypoint.altitudeM ?? 1000)]
+        }
+      }
+      kills = phaseStartKills + needKills
+      ground = phaseStartGround + needGround
+      const state: MissionTickState = {
+        elapsedSec: t, enemyKills: kills, groundKills: ground,
+        enemiesRemaining: 0, groundRemaining: 0,
+        playerEjected: false, playerKilled: false,
+        startedOnRunway: Boolean(read.playerSpawn.onRunway || read.playerSpawn.inShelter), hasBeenAirborne: true, landedSafely: true,
+        playerPositionNED: waypoint,
+      }
+      const result = tracker.evaluate(state)
+      outcome = result.outcome
+      if (result.phaseToStart !== null) {
+        const next = phases[result.phaseToStart]!
+        spawned = spawnPhase(next, em, player, read.id)
+        tracker.startPhase(result.phaseToStart, spawned, { enemyKills: kills, groundKills: ground })
+        phaseStartKills = kills
+        phaseStartGround = ground
+        visited.push(result.phaseToStart)
+      }
+      t += 30
+    }
+
+    // Free-flight style missions have no goals and end only by the pilot's choice.
+    if (read.objectives.length > 0) expect(outcome).toBe('success')
+    if (phases.length > 0) expect(visited).toEqual(phases.map((_, i) => i))
+  })
+})
+
+describe('timing in the slower jet', () => {
+  /** Time for the player and a head-on bandit to close the opening gap, in seconds. */
+  function contactSec(spec: AircraftSpec, scenario: ScenarioDescriptor): number {
+    const scene = new THREE.Scene()
+    const player = new PlayerAircraft(spec, [], scene, true, false)
+    const em = new EntityManager(scene, player)
+    applyPlayerSpawn(player, scenario)
+    spawnScenario(scenario, em, player)
+    const p = player.state.positionNED
+    const own = Math.hypot(...player.state.velocityNED)
+    const bandit = em.getHostiles()[0]!
+    const q = bandit.state.positionNED
+    const closing = own + Math.hypot(...bandit.state.velocityNED)
+    return Math.hypot(q[0] - p[0], q[1] - p[1], q[2] - p[2]) / closing
+  }
+
+  it('starts at the jet\'s own cruise and still meets the first bandits within a couple of minutes', () => {
+    for (const scenario of [HEAD_ON_BVR, CAP_WITH_WINGMAN, STRIKE_PACKAGE]) {
+      const slow = contactSec(A10C, scenario)
+      const fast = contactSec(F22, scenario)
+      expect(slow, scenario.id).toBeGreaterThan(fast)
+      expect(slow, scenario.id).toBeLessThan(150)
+      expect(slow / fast, scenario.id).toBeLessThan(1.5)
+    }
+  })
+
+  it('reaches the strike targets well inside the strike mission\'s time limit', () => {
+    const limit = STRIKE_PACKAGE.timeLimitSec!
+    const farthestKm = Math.max(...STRIKE_PACKAGE.groundTargets.map(g => g.offsetM.forward)) / 1000
+    const seconds = farthestKm * 1000 / A10C.airStartSpeedMS!
+    expect(seconds).toBeLessThan(limit / 10)
+  })
+})

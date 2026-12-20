@@ -36,6 +36,7 @@ const MFD_BIND: Record<string, [string, string]> = {
   su27: ['RadarDisplay', 'AuxDisplay'],
   su35: ['LeftMFD', 'RightMFD'],
   su57: ['LeftLargeDisplay', 'RightLargeDisplay'],
+  a10c: ['LeftMFD', 'RightMFD'],
 }
 
 /** Ids with an MFD display binding; exists for rosterCompleteness.test.ts. */

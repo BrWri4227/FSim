@@ -1,7 +1,7 @@
 /**
  * Player-facing aircraft identity — the roster's differences, made legible.
  *
- * The sim already tells these ten airframes apart at coefficient-table
+ * The sim already tells these eleven airframes apart at coefficient-table
  * resolution: the F-22 has 312 kN of wet thrust and a 0.05 m² head-on RCS, the
  * MiG-29 has 163 kN and 5.0 m². The selection card showed *Nation, Max G, Max
  * AoA* — and `maxGPositive` is 9.0 on almost the whole roster — so from the UI
@@ -22,6 +22,7 @@ export type AircraftRole =
   | 'Knife-fighter'
   | 'Heavy Interceptor'
   | 'Strike'
+  | 'Close Air Support'
 
 export interface AircraftBars {
   /** Thrust-to-weight at combat load. */
@@ -84,6 +85,10 @@ const CHARACTER: Record<string, { role: AircraftRole; blurb: string }> = {
   su35: {
     role: 'Air Superiority',
     blurb: 'Vectored thrust on a big airframe — turns like something much smaller.',
+  },
+  a10c: {
+    role: 'Close Air Support',
+    blurb: 'Slow, tough and built to carry. No afterburner, no radar and no speed to spare: fight low.',
   },
 }
 

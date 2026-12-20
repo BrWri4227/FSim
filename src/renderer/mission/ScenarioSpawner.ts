@@ -62,7 +62,13 @@ export function applyPlayerSpawn(player: PlayerAircraft, scenario: ScenarioDescr
   if (!spawn.positionNED && !spawn.velocityNED) return
 
   const pos = spawn.positionNED ?? player.state.positionNED
-  const vel = spawn.velocityNED ?? player.state.velocityNED
+  const wantedVel = spawn.velocityNED ?? player.state.velocityNED
+  // A slow airframe starts at its own cruise, not at the scenario's fighter speed.
+  const wantedSpeed = Math.hypot(wantedVel[0], wantedVel[1], wantedVel[2])
+  const cap = player.spec.airStartSpeedMS
+  const vel: Vec3 = cap !== undefined && wantedSpeed > cap
+    ? [wantedVel[0] * cap / wantedSpeed, wantedVel[1] * cap / wantedSpeed, wantedVel[2] * cap / wantedSpeed]
+    : wantedVel
   const final = approach || scenario.id === 'crosswind'
   const pitch = approach ? ((player.spec.approachAoADeg ?? DEFAULT_APPROACH_AOA_DEG) - 5) * Math.PI / 180 : 0.075
   const q = final ? quatFromEulerZYX(0, pitch, 0) : player.state.attitudeQuat

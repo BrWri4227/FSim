@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest'
 import * as THREE from 'three'
 import { AIRCRAFT_ROSTER } from '../data/aircraft/catalog'
-import { createPlaceholderAircraftMesh, getGroundClearance } from './PlaceholderMeshes'
+import { INTERIM_EXTERIOR_STAND_INS, createPlaceholderAircraftMesh, getGroundClearance } from './PlaceholderMeshes'
 import type { HardpointDef } from '../types/aircraft'
 
 /**
@@ -47,6 +47,14 @@ function mirrorId(id: string): string | null {
 
 describe('hardpoints sit on the exterior models', () => {
   for (const spec of AIRCRAFT_ROSTER) {
+    const standIn = INTERIM_EXTERIOR_STAND_INS[spec.id]
+    if (standIn) {
+      // The exterior is another type's until the aircraft's own model lands, so
+      // there is no model to measure the stations against. Skipped by name, not
+      // silently: removing the id from INTERIM_EXTERIOR_STAND_INS turns it on.
+      it.skip(`${spec.id}: stations not measured yet - drawn with the ${standIn} exterior`, () => {})
+      continue
+    }
     describe(spec.id, () => {
       const { meshes, rails } = airframe(spec.id)
 

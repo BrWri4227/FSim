@@ -43,6 +43,7 @@ import { getAircraftById } from './data/aircraft/catalog'
 import { netStores } from './data/weapons/netStores'
 import type { FlightResult, MissionOutcome, ScenarioDescriptor } from './types/mission'
 import { MissionTracker } from './mission/MissionTracker'
+import { NO_RADAR_KEY_MESSAGE, hasOnboardRadar, phaseMessageFor } from './mission/scenarios'
 import type { MissionHudStatus } from './ui/HUD'
 import { applyPlayerSpawn, spawnEnemies, spawnPhase, spawnScenario } from './mission/ScenarioSpawner'
 import {
@@ -156,6 +157,7 @@ export class FlightSession {
   private flareEffect: FlareEffect
   private chaffEffect: ChaffEffect
   private cockpit: CockpitController
+  private readonly bezelRay = new THREE.Raycaster()
   private podCamera = new PodCamera()
 
   private rafId = 0
@@ -248,6 +250,17 @@ export class FlightSession {
   private feedback = new FlightFeedback()
   private previousThrottle: number | null = null
   private wheelPixels = 0
+  /** Left click on a bezel key of the cockpit MFDs (right button is the freelook drag). */
+  private onCockpitClick = (event: MouseEvent): void => {
+    if (event.button !== 0 || this.paused || this.pauseMenu || this.player.state.ejected) return
+    const rect = (event.currentTarget as HTMLElement).getBoundingClientRect()
+    this.bezelRay.setFromCamera(new THREE.Vector2(
+      ((event.clientX - rect.left) / rect.width) * 2 - 1,
+      -((event.clientY - rect.top) / rect.height) * 2 + 1,
+    ), this.sceneManager.camera)
+    this.cockpit.pickBezel(this.bezelRay)
+  }
+
   private onThrottleWheel = (event: WheelEvent): void => {
     if (!preferences.wheelThrottle || this.pauseMenu || this.paused || this.player.state.ejected ||
         !this.desk.root.hidden || event.ctrlKey || !event.deltaY) return
@@ -376,6 +389,7 @@ export class FlightSession {
     })
     this.cameraManager.profile = this.desk.camera
     threeCanvas.addEventListener('wheel', this.onThrottleWheel, { passive: false })
+    threeCanvas.addEventListener('mousedown', this.onCockpitClick)
     this.inputManager = new InputManager({ invertPitch: options.invertPitch })
     this.audioManager = new AudioManager()
     this.audioManager.setMasterVolume(options.masterVolume)
@@ -956,6 +970,12 @@ export class FlightSession {
       }
     }
     this.previousThrottle = lever
+    // The radar-mode key in a jet with no radar does nothing but say so. The key
+    // arrives as a one-frame edge, so holding it reports once and each fresh press reports again.
+    if (controls.radarAirGroundToggle && !hasOnboardRadar(this.player.spec)) {
+      controls.radarAirGroundToggle = false
+      this.hud.showCaption(NO_RADAR_KEY_MESSAGE, 1)
+    }
     delete this.switches.toggleGear
     delete this.switches.cycleFlaps
     delete this.switches.speedBrakeToggle
@@ -1165,11 +1185,13 @@ export class FlightSession {
     const tracker = this.missionTracker
     const phase = tracker?.currentPhase
     if (!tracker || !phase) return
+    // Worded for this jet at display time; the shared mission data is never edited.
+    const message = phaseMessageFor(phase, this.player.spec)
     this.hud.notifyPhase(
       `PHASE ${tracker.currentPhaseIndex + 1}/${tracker.phaseCount} — ${phase.name.toUpperCase()}`,
-      phase.message,
+      message,
     )
-    this.audioManager.speakUtterance(phase.message, { rate: 1.0, pitch: 0.95 })
+    this.audioManager.speakUtterance(message, { rate: 1.0, pitch: 0.95 })
   }
 
   private missionStatusForHud(): MissionHudStatus | null {
@@ -2170,6 +2192,7 @@ export class FlightSession {
     setExplosionAudioHook(null)
     setNearMissListener(null)
     document.getElementById('three-canvas')?.removeEventListener('wheel', this.onThrottleWheel)
+    document.getElementById('three-canvas')?.removeEventListener('mousedown', this.onCockpitClick)
     this.inputManager.dispose()
     this.combatFeedback.dispose()
     this.player.setCombatEventBus(null, LOCAL_PLAYER_SOURCE_ID)

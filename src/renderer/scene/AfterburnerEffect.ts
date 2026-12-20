@@ -158,7 +158,7 @@ export class AfterburnerEffect {
   update(throttle: number, abThreshold: number, dt: number): void {
     this.time += dt
     const thr = THREE.MathUtils.clamp(throttle, 0, 1)
-    const abTarget = thr >= abThreshold ? THREE.MathUtils.clamp((thr - abThreshold) / Math.max(1 - abThreshold, 1e-3), 0, 1) * 0.6 + 0.4 : 0
+    const abTarget = abThreshold < 1 && thr >= abThreshold ? THREE.MathUtils.clamp((thr - abThreshold) / Math.max(1 - abThreshold, 1e-3), 0, 1) * 0.6 + 0.4 : 0
     const rate = abTarget > this.abLevel ? AB_LIGHT_RATE : AB_CUT_RATE
     this.abLevel += THREE.MathUtils.clamp(abTarget - this.abLevel, -rate * dt, rate * dt)
     const ab = this.abLevel

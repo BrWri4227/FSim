@@ -3,6 +3,7 @@ import * as THREE from 'three'
 import type { GearRig } from '../aircraftmodels/core/AirframeKit'
 import { F15CExterior } from '../aircraftmodels/f15c/F15CExterior'
 import { F16CExterior } from '../aircraftmodels/f16c/F16CExterior'
+import { A10CExterior } from '../aircraftmodels/a10c/A10CExterior'
 import { F22ARaptorExterior } from '../aircraftmodels/f22a-raptor/F22ARaptorExterior'
 import { F35AExterior } from '../aircraftmodels/f35a/F35AExterior'
 import { MiG29AExterior } from '../aircraftmodels/mig29a/MiG29AExterior'
@@ -306,7 +307,17 @@ const EXTERIORS: Record<string, () => ProceduralAirframe> = {
   f22: () => new F22ARaptorExterior({ landingGearDown: true }),
   f35a: () => new F35AExterior({ landingGearDown: true }),
   su57: () => new Su57Exterior({ landingGearDown: true }),
+  a10c: () => new A10CExterior({ landingGearDown: true }),
 }
+
+/**
+ * Aircraft drawn with another type's exterior until their own model exists.
+ * Geometry tests that measure a model against per-aircraft data (hardpoint
+ * positions) skip these ids and say so, so the gap is visible rather than
+ * silently passing against the wrong airframe. Empty: every roster aircraft
+ * now has its own exterior (the A-10C's arrived with plan 06-02).
+ */
+export const INTERIM_EXTERIOR_STAND_INS: Readonly<Record<string, string>> = {}
 
 /** Ids with a detailed exterior model; exists for rosterCompleteness.test.ts. */
 export function exteriorModelIds(): readonly string[] {
@@ -411,6 +422,7 @@ const GEAR_CLEARANCE: Record<string, { gearUp: number; gearDown: number }> = {
   f22:   { gearUp: 0.68, gearDown: 1.82 },
   f35a:  { gearUp: 0.66, gearDown: 1.68 },
   su57:  { gearUp: 0.92, gearDown: 2.19 },
+  a10c:  { gearUp: 1.22, gearDown: 1.80 },
 }
 
 /** Ids with a measured gear clearance; exists for rosterCompleteness.test.ts. */
@@ -499,6 +511,8 @@ export function poseGear(gear: THREE.Object3D, t: number): boolean {
       obj.rotation.set(0, 0, (rig.twistZ ?? 0) * stow)
       obj.rotation[rig.axis] = rig.angle * stow
       obj.position.y = rig.baseY + rig.lift * stow
+    } else if (rig.kind === 'axle') {
+      obj.rotation.y = rig.angle * (1 - legEase)
     } else {
       obj.rotation.set(0, 0, 0)
       obj.rotation[rig.axis] = rig.angle * doorT

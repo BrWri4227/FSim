@@ -60,7 +60,7 @@ describe('network validation', () => {
     })
 
     it('rejects an aircraft id that is not in the registry', () => {
-      expect(isValidProfile({ aircraftId: 'a10c' })).toBe(false)
+      expect(isValidProfile({ aircraftId: 'a10d' })).toBe(false)
       expect(isValidProfile({ aircraftId: 'F16C' })).toBe(false)
     })
   })
