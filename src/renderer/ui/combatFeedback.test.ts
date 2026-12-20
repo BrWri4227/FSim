@@ -77,6 +77,8 @@ function feedbackHarness() {
     stats: { onWeaponHit: vi.fn(), onMissileLaunch: vi.fn() },
     replay: { mark: vi.fn() },
     localShooterId: 'player',
+    announceSplash: vi.fn(),
+    killerName: (id: string) => id,
     localDisplayName: () => LOCAL_NAME,
     isMultiplayerLive: () => live,
     slots: createHudTrackSlots(),
@@ -98,7 +100,7 @@ function expectNoFeedback(deps: ReturnType<typeof feedbackHarness>['deps']): voi
 }
 
 describe('combat feedback tracer: player gun hit to HUD, audio, stats and replay', () => {
-  it('a player gun hit reaches all four consumers once, with the GUN arguments', () => {
+  it('records a gun hit without a HUD marker or hit sound', () => {
     const { bus, deps, events } = feedbackHarness()
     const scene = new THREE.Scene()
     const shooter = new PlayerAircraft(F16C, [], scene, true, false)
@@ -124,16 +126,10 @@ describe('combat feedback tracer: player gun hit to HUD, audio, stats and replay
 
     expect(deps.stats.onWeaponHit).toHaveBeenCalledTimes(1)
     expect(deps.stats.onWeaponHit).toHaveBeenCalledWith('GUN')
-    expect(deps.hud.notifyHitDealt).toHaveBeenCalledTimes(1)
-    expect(deps.hud.notifyHitDealt).toHaveBeenCalledWith('GUN')
-    expect(deps.audio.play).toHaveBeenCalledTimes(1)
-    expect(deps.audio.play).toHaveBeenCalledWith('HIT_DEALT_GUN')
+    expect(deps.hud.notifyHitDealt).not.toHaveBeenCalled()
+    expect(deps.audio.play).not.toHaveBeenCalled()
     expect(deps.replay.mark).toHaveBeenCalledTimes(1)
-    expect(deps.replay.mark).toHaveBeenCalledWith(CLOCK_T, 'hit-dealt', 'Gun hit')
-    // Same order the old FlightSession callback used.
-    expect(deps.stats.onWeaponHit).toHaveBeenCalledBefore(deps.hud.notifyHitDealt)
-    expect(deps.hud.notifyHitDealt).toHaveBeenCalledBefore(deps.audio.play)
-    expect(deps.audio.play).toHaveBeenCalledBefore(deps.replay.mark)
+    expect(deps.replay.mark).toHaveBeenCalledWith(CLOCK_T, 'hit-dealt', 'Gun hit', undefined, undefined, expect.any(Array))
   })
 
   it('a player gun hit writes the shared combat slot that both HUDs read back', () => {
@@ -307,13 +303,11 @@ describe('combat feedback tracer: player missile hit to HUD, audio, stats and re
 
     expect(deps.stats.onWeaponHit).toHaveBeenCalledTimes(1)
     expect(deps.stats.onWeaponHit).toHaveBeenCalledWith('MISSILE')
-    expect(deps.hud.notifyHitDealt).toHaveBeenCalledTimes(1)
-    expect(deps.hud.notifyHitDealt).toHaveBeenCalledWith('MISSILE')
-    // The launch sound comes from the RELEASE, the hit sound from the HIT.
-    expect(deps.audio.play.mock.calls).toEqual([['MISSILE_LAUNCH_ARH'], ['HIT_DEALT_MISSILE']])
+    expect(deps.hud.notifyHitDealt).not.toHaveBeenCalled()
+    expect(deps.audio.play.mock.calls).toEqual([['MISSILE_LAUNCH_ARH']])
     expect(deps.stats.onMissileLaunch).toHaveBeenCalledTimes(1)
     expect(deps.replay.mark).toHaveBeenCalledTimes(1)
-    expect(deps.replay.mark).toHaveBeenCalledWith(CLOCK_T, 'hit-dealt', 'Missile hit')
+    expect(deps.replay.mark).toHaveBeenCalledWith(CLOCK_T, 'hit-dealt', 'Missile hit', undefined, undefined, expect.any(Array))
     expect(deps.slots.combat?.lastHitDealt).toEqual({ weaponClass: 'MISSILE', targetId: 'bandit', t: CLOCK_T })
     expect(events.map(e => e.kind)).toEqual(['RELEASE', 'HIT', 'IMPACT'])
   })
@@ -426,28 +420,24 @@ describe('combat feedback: kill announcements', () => {
   it('ground kills only credit the identified local shooter', () => {
     const { bus, deps } = feedbackHarness()
     destroyed(bus, { targetKind: 'GROUND', killerId: null, name: 'T-90 MBT' })
-    expectNoFeedback(deps)
+    expect(deps.hud.notifyKill).toHaveBeenCalledWith(null, 'T-90 MBT', false, false)
+    expect(deps.audio.play).not.toHaveBeenCalled()
+    deps.hud.notifyKill.mockClear()
     destroyed(bus, { targetKind: 'GROUND', killerId: 'player', name: 'T-90 MBT' })
     expectAnnounced(deps, 'T-90 MBT')
+    expect(deps.announceSplash).toHaveBeenCalledTimes(1)
   })
 
-  it('a lost wingman is not announced as a kill', () => {
+  it('shows other credited and unknown kills without a player splash', () => {
     const { bus, deps } = feedbackHarness()
-    destroyed(bus, { friendlyToLocal: true, killerId: 'aircraft_7' })
-    expectNoFeedback(deps)
-  })
-
-  it("the local pilot's own death is not announced as a kill", () => {
-    const { bus, deps } = feedbackHarness()
-    destroyed(bus, { friendlyToLocal: true, killerId: null, name: LOCAL_NAME })
-    expectNoFeedback(deps)
-  })
-
-  it('a bandit credited to someone else, or to nobody, is not announced', () => {
-    const { bus, deps } = feedbackHarness()
-    destroyed(bus, { killerId: 'aircraft_9' })
-    destroyed(bus, { killerId: null })
-    expectNoFeedback(deps)
+    destroyed(bus, { friendlyToLocal: true, killerId: 'aircraft_7', name: 'Wingman' })
+    destroyed(bus, { killerId: null, name: 'Bandit' })
+    expect(deps.hud.notifyKill.mock.calls).toEqual([
+      ['aircraft_7', 'Wingman', false, false],
+      [null, 'Bandit', false, false],
+    ])
+    expect(deps.announceSplash).not.toHaveBeenCalled()
+    expect(deps.audio.play).not.toHaveBeenCalled()
   })
 
   it('nothing is announced in a live multiplayer session (the server echoes it)', () => {

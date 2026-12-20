@@ -1,18 +1,18 @@
 ---
 gsd_state_version: "1.0"
-current_phase: 4
-current_phase_name: Aiming Aids
-status: ready_to_execute
-stopped_at: Phase 4 plans verified
-last_updated: "2026-12-17T19:38:18.782Z"
-last_activity: 2026-12-17
-last_activity_desc: Phase 4 plans verified
-state_head: 687f42d8e1f388d78782f9f00ede94ba8d737b81
+current_phase: 5
+current_phase_name: Combat Feedback
+status: executing
+stopped_at: 05-01 through 05-04 implemented. Live acceptance pending. 05-05 awaits Phase 8 offline assets.
+last_updated: "2026-12-20T19:40:51.385Z"
+last_activity: 2026-12-18
+last_activity_desc: Plans 05-01 through 05-04 implemented and CI verified
+state_head: 6e8faf449e02b85049d0337130f7c4c8564d965f
 progress:
   total_phases: 13
   completed_phases: 3
   total_plans: 34
-  completed_plans: 19
+  completed_plans: 23
   percent: 23
 ---
 
@@ -27,10 +27,10 @@ See: .planning/PROJECT.md (updated 2026-12-16)
 
 ## Current Position
 
-Phase: 4 (Aiming Aids) — READY TO EXECUTE
-Plan: 0 of 5 executed
-Status: Ready to execute
-Last activity: 2026-12-17 — Phase 4 plans verified
+Phase: 5 (Combat Feedback) — 05-05 awaits Phase 8
+Plan: 4 of 5 executed
+Status: In progress
+Last activity: 2026-12-18 — Plans 05-01 through 05-04 implemented and CI verified
 
 Progress: [██░░░░░░░░] 23%
 
@@ -132,6 +132,6 @@ Items acknowledged and deferred at milestone close, most recent first:
 
 ## Session Continuity
 
-Last session: 2026-12-17T19:38:18.048Z
-Stopped at: Phase 4 plans verified
-Resume file: .planning/phases/04-aiming-aids/04-01-PLAN.md
+Last session: 2026-12-20T19:40:50.020Z
+Stopped at: 05-01 through 05-04 implemented. Live acceptance pending. 05-05 awaits Phase 8 offline assets.
+Resume file: .planning/phases/05-combat-feedback/05-05-PLAN.md

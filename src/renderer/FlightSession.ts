@@ -1,3 +1,4 @@
+import { CombatRadio } from './ui/CombatRadio'
 import type { AISkill } from './types/mission'
 import { viewReplay } from './ui/ReplayViewer'
 import { FlightDesk } from './ui/FlightDesk'
@@ -231,6 +232,12 @@ export class FlightSession {
   private checklistPanel: PreflightChecklist | null = null
   /** Tower calls already made, so each is heard once per approach. */
   private requestIndex = -1
+  private pendingDamageSound = false
+  private readonly combatRadio = new CombatRadio(text => {
+    this.radioText = text
+    this.radioUntil = this.simTimeSec + 3
+    this.hud.showCaption(text, 2)
+  })
   private radioText = ''
   private radioUntil = 0
   private towerCalls = new Set<string>()
@@ -455,19 +462,12 @@ export class FlightSession {
     // session bus; combatFeedback announces the kills.
     this.entityManager.setCombatEventBus(this.combatEvents)
     this.entityManager.onWingmanRadio = (callsign, call) => {
-      this.radioText = `${callsign}, ${call}`
-      this.radioUntil = this.simTimeSec + 4
-      this.audioManager.speakUtterance(this.radioText)
-      if (preferences.captions) this.hud.showCaption(this.radioText.toUpperCase(), 2)
+      this.combatRadio.submit(this.simTimeSec, callsign + ': ' + call)
     }
     // A lost wingman used to just disappear: no call, no feed line.
-    this.entityManager.onWingmanLost = ({ entityId, callsign, displayName, ejected, killerName }) => {
-      const call = ejected ? `${callsign} is hit, ejecting!` : `${callsign} is down!`
-      this.audioManager.speakUtterance(call, { rate: 1.1, pitch: 1.0 })
-      if (preferences.captions) this.hud.showCaption(call.toUpperCase(), 2)
-      if (!this.isMultiplayerLive()) {
-        this.hud.notifyKill(killerName, `${callsign} (${displayName})`, false, false)
-      } else if (this.isSessionHost() && this.multiplayer && !this.reportedAIDeaths.has(entityId)) {
+    this.entityManager.onWingmanLost = ({ entityId, callsign, ejected }) => {
+      this.combatRadio.submit(this.simTimeSec, callsign + (ejected ? ': Hit, ejecting!' : ': Going down!'), true)
+      if (this.isMultiplayerLive() && this.isSessionHost() && this.multiplayer && !this.reportedAIDeaths.has(entityId)) {
         // A bandit's kill is applied and the wingman retired inside the same AI
         // update, so publishAI never saw it down and the session never heard of
         // it. Report it here; the server's echo is everyone's feed line.
@@ -489,7 +489,7 @@ export class FlightSession {
     // the player just had no way to know they had been hit.
     this.player.onHitTaken = (zone, severity) => {
       this.hud.notifyHitTaken(zone, severity)
-      this.audioManager.play('HIT')
+      this.pendingDamageSound = true
       this.replay.mark(this.simTimeSec, 'hit-taken', `Hit: ${ZONE_LABELS[zone].toLowerCase()}`, zone, severity)
     }
 
@@ -539,6 +539,8 @@ export class FlightSession {
       replay: this.replay,
       localShooterId: LOCAL_PLAYER_SOURCE_ID,
       localDisplayName: () => this.localDisplayName(),
+      announceSplash: () => this.combatRadio.submit(this.simTimeSec, this.localDisplayName() + ': Splash one'),
+      killerName: id => this.entityManager.getSimulatedAI().find(a => a.entityId === id)?.spec.displayName ?? id,
       isMultiplayerLive: () => this.isMultiplayerLive(),
       slots: this.hudTrackSlots,
     })
@@ -557,7 +559,7 @@ export class FlightSession {
     // AWACS BRA callouts — synthesize "Bandit, BRA <bearing> for <range>, angels <alt>"
     this.awacs.onBRACallout = (c) => {
       const bearing = c.bearingDeg.toString().padStart(3, '0')
-      this.audioManager.speakUtterance(`Bandit, BRA ${bearing} for ${c.rangeNm}, angels ${c.angelsKft}`)
+      this.combatRadio.submit(this.simTimeSec, `AWACS: Bandit, BRA ${bearing} for ${c.rangeNm}, angels ${c.angelsKft}`, c.rangeNm <= 2, 'awacs-contact')
     }
 
     // Size the HUD canvas to fill the window (it defaults to 300×150)
@@ -578,6 +580,11 @@ export class FlightSession {
   }
 
   private onKeyDown = (e: KeyboardEvent): void => {
+    if (!this.pauseMenu && !e.repeat && e.code === 'NumpadEnter') {
+      this.hud.acknowledgeDamage()
+      this.pendingDamageSound = false
+      return
+    }
     if (!this.pauseMenu && !this.player.state.ejected && !e.repeat && e.code === 'Insert') {
       e.preventDefault()
       this.desk.toggle()
@@ -1000,6 +1007,7 @@ export class FlightSession {
     this.entityManager.update(dt, this.player)
     // [5b] Insertion point: AirDefence.tick (Track 2, Phase 7).
     // [6] Insertion point: Marks.tick (Track 2, Phase 8).
+    this.combatRadio.tick(this.simTimeSec)
     // [7] Awareness: AWACS picture, RWR and CMDS threat notifications.
     // AWACS builds the whole picture and colours it itself, so it needs both
     // sides — handing it only hostiles would erase teammates from the datalink.
@@ -1014,6 +1022,11 @@ export class FlightSession {
     )
     const targetIds = this.localNetworkId ? ['player', this.localNetworkId] : ['player']
     const inboundMissiles = this.entityManager.getInboundMissiles(targetIds)
+    this.hud.setInboundPicture(inboundMissiles)
+    if (this.pendingDamageSound && !inboundMissiles.length) {
+      this.audioManager.play('HIT')
+      this.pendingDamageSound = false
+    }
     this.player.rwr.addMissileThreats(inboundMissiles, this.player.state)
     // MWS picture for SEMI-mode countermeasures; acted on next tick.
     this.player.cmdsProgrammer.notifyThreats(
@@ -1026,6 +1039,9 @@ export class FlightSession {
       })),
       this.player.state.positionNED,
     )
+    if (inboundMissiles.some(m => !this.seenInboundMissileIds.has(m.id))) {
+      this.combatRadio.submit(this.simTimeSec, 'AWACS: Incoming missile', true)
+    }
     for (const m of inboundMissiles) {
       if (!this.seenInboundMissileIds.has(m.id)) {
         this.seenInboundMissileIds.add(m.id)
@@ -1246,7 +1262,7 @@ export class FlightSession {
     this.nav.step(s, this.player.totalFuelKg, dt, partner?.state)
     this.feedback.step(s, this.player.spec.maxAoADeg, this.player.gust, dt, preferences)
     this.landingRecord.sample(s, dt)
-    this.replay.record(this.simTimeSec, s, controls, encodeDamageParts(this.player.damage))
+    this.replay.record(this.simTimeSec, s, controls, encodeDamageParts(this.player.damage), this.player.gunSight.solution)
     this.hud.setStickIndicator(controls.pitch, controls.roll, this.inputManager.precisionHeld)
     this.airfieldLife.update(dt)
     this.lowFlight.update(s, this.simTimeSec)
@@ -1461,6 +1477,8 @@ export class FlightSession {
 
     this.clearPilotOut()
     this.player.respawn()
+    this.hud.acknowledgeDamage(true)
+    this.pendingDamageSound = false
     this.feedback = new FlightFeedback()
     applyPlayerSpawn(this.player, this.scenario)
     const mpSpawn = this.multiplayerSpawnInput()
@@ -1780,6 +1798,7 @@ export class FlightSession {
       // Same confirmation a bandit kill gets — the server is just the one
       // telling us this time.
       if (ownKill) {
+        this.combatRadio.submit(this.simTimeSec, this.localDisplayName() + ': Splash one')
         this.hud.notifyKillScored()
         this.audioManager.play('KILL_CONFIRMED')
         this.replay.mark(this.simTimeSec, 'kill', 'Kill confirmed')
@@ -1795,6 +1814,7 @@ export class FlightSession {
         false,
       )
       if (ownKill) {
+        this.combatRadio.submit(this.simTimeSec, this.localDisplayName() + ': Splash one')
         this.hud.notifyKillScored()
         this.audioManager.play('KILL_CONFIRMED')
         this.replay.mark(this.simTimeSec, 'kill', 'Kill confirmed')

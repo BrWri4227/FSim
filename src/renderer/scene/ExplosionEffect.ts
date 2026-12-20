@@ -197,7 +197,7 @@ export class ExplosionManager {
     slot.particles.position.set(0, 0, 0)
     slot.particles.visible = true
 
-    // Cannon strikes on an aircraft are the shooter's HIT_DEALT tick; on the
+    // Cannon strikes on an aircraft give visual confirmation only. On the
     // ground they get their own small, distance-delayed crack.
     if (family !== 'cannon' || surface !== 'skin') explosionAudioHook?.(worldPos, family, surface)
 
