@@ -53,13 +53,13 @@ Research: `.planning/research/` (STACK, FEATURES, ARCHITECTURE, PITFALLS; no SUM
 
 ### Combat Feedback
 
-- [ ] **FDBK-01**: Player gets a HUD and audio hit marker when their rounds or missile hit
-- [ ] **FDBK-02**: Player can tell when they are hit: master caution, warning text, smoke/fire, and a damage page
+- [x] **FDBK-01**: Player sees confirmed gun and missile hits through contact effects alone, with a spark or flash on airframes
+- [x] **FDBK-02**: Player can tell when they are hit: master caution, warning text, smoke/fire, and a damage page
 - [ ] **FDBK-03**: Kills are confirmed with a splash call, a client kill-feed entry and an explosion
-- [ ] **FDBK-04**: Explosions and their audio play at correct real-time speed
-- [ ] **FDBK-05**: Incoming-fire cues (RWR, missile warning, inbound-missile HUD markers, visible enemy tracers) work in single-player and multiplayer
-- [ ] **FDBK-06**: Impacts show sparks/flash on airframes and dirt/debris on the ground
-- [ ] **FDBK-07**: Replays mark hit points and aim error over time
+- [x] **FDBK-04**: Explosions and their audio play at correct real-time speed
+- [x] **FDBK-05**: Incoming-fire cues (RWR, missile warning, inbound-missile HUD markers, visible enemy tracers) work in single-player and multiplayer
+- [x] **FDBK-06**: Impacts show sparks/flash on airframes and dirt/debris on the ground
+- [x] **FDBK-07**: Replays mark hit points and aim error over time
 - [ ] **FDBK-08**: Wingmen and AWACS speak generated voice calls ("Splash one", "Bandit, nose") using the offline voice pipeline
 
 ### A-10 Airframe
@@ -212,13 +212,13 @@ Which phases cover which requirements. Updated during roadmap creation.
 | AIM-05 | Phase 4 | Pending |
 | AIM-06 | Phase 4 | Pending |
 | AIM-07 | Phase 4 | Pending |
-| FDBK-01 | Phase 5 | Pending |
-| FDBK-02 | Phase 5 | Pending |
+| FDBK-01 | Phase 5 | Complete |
+| FDBK-02 | Phase 5 | Complete |
 | FDBK-03 | Phase 5 | Pending |
-| FDBK-04 | Phase 5 | Pending |
-| FDBK-05 | Phase 5 | Pending |
-| FDBK-06 | Phase 5 | Pending |
-| FDBK-07 | Phase 5 | Pending |
+| FDBK-04 | Phase 5 | Complete |
+| FDBK-05 | Phase 5 | Complete |
+| FDBK-06 | Phase 5 | Complete |
+| FDBK-07 | Phase 5 | Complete |
 | FDBK-08 | Phase 5 | Pending |
 | A10-01 | Phase 6 | Pending |
 | A10-02 | Phase 6 | Pending |

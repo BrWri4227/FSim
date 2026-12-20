@@ -11,3 +11,7 @@ Hit bookmarks preserve individual timed impact positions within the retained bur
 Integrated verification covered the hit-feedback, radio and damage changes from the preceding waves. With two Vitest workers, typecheck and lint passed and all 1,374 tests across 129 files passed. The production build passed. Default parallelism previously caused a timeout in the countermeasures suite. Test timeouts were preserved.
 
 Live solo, host/guest and replay visual acceptance remain pending. Plan 05-05 remains pending for Phase 8 offline assets.
+
+## Task Commits
+
+1. **Task 1: 05-04 implementation** - `6e8faf4` (feat)

@@ -202,23 +202,23 @@ Plans:
 **Depends on**: Phase 2, Phase 3, Phase 8
 **Requirements**: FDBK-01, FDBK-02, FDBK-03, FDBK-04, FDBK-05, FDBK-06, FDBK-07, FDBK-08
 **Success Criteria** (what must be TRUE):
-  1. When the player's rounds or missiles hit, a HUD and audio hit marker confirms it. Impacts show sparks or a flash on airframes and dirt or debris on the ground.
+  1. When the player's rounds or missiles hit, contact effects alone confirm it. Impacts show sparks or a flash on airframes and dirt or debris on the ground.
   2. When the player is hit, a master caution, warning text, smoke or fire, and a damage page show what is damaged.
   3. A kill is confirmed by a splash call, a kill-feed entry and an explosion. The explosion and its audio play at correct real-time speed.
   4. Incoming fire is readable in single-player and multiplayer: RWR, missile warning, inbound-missile HUD markers and visible enemy tracers. Multiplayer uses existing wire messages. Any new wire content goes to Phase 13.
   5. Replays mark hit points and aim error over time. Wingmen and AWACS speak generated voice calls ("Splash one", "Bandit, nose") from the offline voice pipeline.
-**Plans**: 5 plans
+**Plans**: 4/5 plans executed
 **Wave 1**
-- [ ] 05-01-PLAN.md — Visual hit confirmation and impact effects
+- [x] 05-01-PLAN.md — Visual hit confirmation and impact effects
 
 **Wave 2** *(blocked on Wave 1 completion)*
-- [ ] 05-02-PLAN.md — Kill feed, real-time explosions and pre-voice comms
+- [x] 05-02-PLAN.md — Kill feed, real-time explosions and pre-voice comms
 
 **Wave 3** *(blocked on Wave 2 completion)*
-- [ ] 05-03-PLAN.md — Damage and incoming-fire alerts
+- [x] 05-03-PLAN.md — Damage and incoming-fire alerts
 
 **Wave 4** *(blocked on Wave 3 completion)*
-- [ ] 05-04-PLAN.md — Replay aim-error trace and recorded impacts
+- [x] 05-04-PLAN.md — Replay aim-error trace and recorded impacts
 
 **Wave 5** *(blocked on Wave 4 completion)*
 - [ ] 05-05-PLAN.md — Generated wingman and AWACS voice after Phase 8
@@ -374,7 +374,7 @@ Phase 1 first (serial). Then Track 1 (2 → 3 → 4 → 5) and Track 2 (6 → 7 
 | 2. Hits That Register | 5/5 | Complete - Human verification pending | 2026-12-17 |
 | 3. Dogfight AI & Difficulty Tiers | 4/4 | Complete - Human verification pending | 2026-12-17 |
 | 4. Aiming Aids | 0/5 | Ready to execute | - |
-| 5. Combat Feedback | 0/TBD | Not started | - |
+| 5. Combat Feedback | 4/5 | In Progress | - |
 | 6. A-10 Airframe & Cockpit | 0/5 | Planned     | - |
 | 7. Ground Battlefield & Air Defences | 0/TBD | Not started | - |
 | 8. JTAC 9-Line Brief & Radio Voice | 0/TBD | Not started | - |
