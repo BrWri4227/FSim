@@ -11,6 +11,9 @@ const ACQUIRE_CONE_DEG = 30
 export class AimingPicture {
   mode: SightMode = 'COMBINED'
   target: Aircraft | null = null
+  private lossRemainingSec = 0
+
+  get noTrack(): boolean { return this.lossRemainingSec > 1e-9 }
 
   constructor(private readonly sight = new GunSight()) {}
 
@@ -39,7 +42,13 @@ export class AimingPicture {
       contact.target.entityId === id && contact.range <= (gun?.maxRangeM ?? 0) && contact.angle <= 90,
     )).find(contact => contact !== undefined)
     visual.sort((a, b) => a.range - b.range || a.target.entityId.localeCompare(b.target.entityId, 'en'))
-    this.target = (retained ?? directed ?? visual[0])?.target ?? null
+    if (this.target && !retained && directed?.target.entityId !== this.target.entityId) {
+      this.target = null
+      this.lossRemainingSec = 1.2
+    } else {
+      this.target = (retained ?? directed ?? visual[0])?.target ?? null
+      this.lossRemainingSec = this.target ? 0 : Math.max(0, this.lossRemainingSec - Math.max(0, dt))
+    }
     this.sight.updateTarget(dt, own, gun, this.target)
   }
 }

@@ -1,3 +1,4 @@
+import { aimingGeometry, drawAimingGeometry } from './HUDElements/AimingAids'
 import { plan } from '../mission/Excursion'
 import { preferences } from '../input/PilotPreferences'
 import * as THREE from 'three'
@@ -76,8 +77,6 @@ const HUD_PITBULL = '#ffe66d'
 const HUD_FRIENDLY = '#4d9dff'
 
 const MAX_HUD_TTI_LINES = 4
-/** Duration of the gun-funnel "just entered a firing zone" attention flash. */
-const GUN_FUNNEL_ENTER_FLASH_SEC = 0.45
 
 export class HUD {
   private canvas: HTMLCanvasElement
@@ -143,33 +142,6 @@ export class HUD {
   /** Tracks the current STT lock so the acquisition animation plays once. */
   private sttAcquire: { id: string | null; startMs: number } = { id: null, startMs: 0 }
   private rwrDisplayState: RWRDisplayState = createRWRDisplayState()
-  private gunFunnelState: {
-    x: number
-    y: number
-    fitY: number
-    rangeM: number
-    tofSec: number
-    lastTsMs: number
-    initialized: boolean
-    /** Last frame's range tier, to detect the entry into a firing zone. */
-    prevTier: 'FAR' | 'IN' | 'PK' | null
-    /** Countdown (sec) for the "just entered range" attention flash. */
-    enterFlashSec: number
-    /** Expanding-ring phase [0,1) for the in-range pulse animation. */
-    pulsePhase: number
-  } = {
-    x: 0,
-    y: 0,
-    fitY: 0,
-    rangeM: 0,
-    tofSec: 0,
-    lastTsMs: 0,
-    initialized: false,
-    prevTier: null,
-    enterFlashSec: 0,
-    pulsePhase: 0,
-  }
-
   /** Latest targeting-pod camera frame, or null while the pod is off. */
   setFlirImage(image: PodImage | null): void {
     this.flirImage = image
@@ -1127,224 +1099,25 @@ export class HUD {
     ctx.restore()
   }
 
-  private drawGunFunnel(
-    ctx: CanvasRenderingContext2D,
-    camera: THREE.PerspectiveCamera,
-    W: number,
-    H: number
-  ): void {
-    const gunSpec = this.player.spec.gunSpec
-    const lead = this.player.gunSight.solution
-    if (!gunSpec || !lead || this.player.gun.getRoundsRemaining() <= 0) {
-      // Snap to the next target rather than sweeping across from the last one.
-      this.gunFunnelState.initialized = false
-      this.gunFunnelState.prevTier = null
-      return
-    }
-    const target = lead.target
-
-    const leadScreen = this.projectNEDToScreen(camera, lead.aimPointNED, W, H)
-    if (!leadScreen) return
-
-    const rangeM = lead.slantRangeM
-    const tofSec = lead.timeOfFlightSec
-    // Range tier drives colour + animation: amber, green pulse, then SHOOT.
-    const tier = lead.tier
-    const wingspanM = Math.max(4, target.spec.mass.wingspanM)
-    const horizontalFovRad = 2 * Math.atan(Math.tan(THREE.MathUtils.degToRad(camera.fov) * 0.5) * camera.aspect)
-    const pxPerRad = W / horizontalFovRad
-    const nearRangeM = 180
-    const farRangeM = THREE.MathUtils.clamp(gunSpec.maxRangeM * 0.8, 800, 1600)
-    const nowMs = performance.now()
-    const dtSec = this.gunFunnelState.lastTsMs > 0
-      ? Math.min(0.1, Math.max(0.001, (nowMs - this.gunFunnelState.lastTsMs) / 1000))
-      : 1 / 60
-    this.gunFunnelState.lastTsMs = nowMs
-
-    // Lighter smoothing up close where the geometry changes fastest, heavier at
-    // long range where the solution is noisier and less urgent.
-    const pipperTimeConstant = THREE.MathUtils.clamp(0.05 + tofSec * 0.05, 0.05, 0.12)
-    const pipperTrackAlpha = this.computeSmoothingAlpha(dtSec, pipperTimeConstant)
-    const rangeTrackAlpha = this.computeSmoothingAlpha(dtSec, 0.18)
-
-    if (!this.gunFunnelState.initialized) {
-      this.gunFunnelState.x = leadScreen.x
-      this.gunFunnelState.y = leadScreen.y
-      this.gunFunnelState.fitY = leadScreen.y
-      this.gunFunnelState.rangeM = rangeM
-      this.gunFunnelState.tofSec = tofSec
-      this.gunFunnelState.initialized = true
-    } else {
-      this.gunFunnelState.x = THREE.MathUtils.lerp(this.gunFunnelState.x, leadScreen.x, pipperTrackAlpha)
-      this.gunFunnelState.y = THREE.MathUtils.lerp(this.gunFunnelState.y, leadScreen.y, pipperTrackAlpha)
-      this.gunFunnelState.rangeM = THREE.MathUtils.lerp(this.gunFunnelState.rangeM, rangeM, rangeTrackAlpha)
-      this.gunFunnelState.tofSec = THREE.MathUtils.lerp(this.gunFunnelState.tofSec, tofSec, rangeTrackAlpha)
-    }
-
-    // ── Animation timers ────────────────────────────────────────────────────
-    const tierRank = { FAR: 0, IN: 1, PK: 2 }
-    if (
-      this.gunFunnelState.prevTier !== null &&
-      tierRank[tier] > tierRank[this.gunFunnelState.prevTier]
-    ) {
-      this.gunFunnelState.enterFlashSec = GUN_FUNNEL_ENTER_FLASH_SEC
-    }
-    this.gunFunnelState.prevTier = tier
-    this.gunFunnelState.enterFlashSec = Math.max(0, this.gunFunnelState.enterFlashSec - dtSec)
-    const pulseHz = tier === 'PK' ? 2.8 : 1.3
-    this.gunFunnelState.pulsePhase = (this.gunFunnelState.pulsePhase + dtSec * pulseHz) % 1
-    const pulse = 0.5 - 0.5 * Math.cos(this.gunFunnelState.pulsePhase * Math.PI * 2) // 0→1→0
-    const enterFlash = this.gunFunnelState.enterFlashSec / GUN_FUNNEL_ENTER_FLASH_SEC // 1→0
-
-    const baseColor = tier === 'FAR' ? HUD_AMBER : HUD_GREEN
-    const fx = this.gunFunnelState.x
-    const fy = this.gunFunnelState.y
-
-    const funnelTopY = fy - 12
-    const funnelHeightPx = THREE.MathUtils.clamp(H * 0.2, 95, 165)
-    const railSteps = 18
-    const leftRail: Array<{ x: number; y: number }> = []
-    const rightRail: Array<{ x: number; y: number }> = []
-    for (let i = 0; i < railSteps; i++) {
-      const t = i / (railSteps - 1)
-      const sampleRangeM = THREE.MathUtils.lerp(farRangeM, nearRangeM, t)
-      const halfWidthPx = THREE.MathUtils.clamp(Math.atan2(wingspanM * 0.5, sampleRangeM) * pxPerRad, 9, W * 0.34)
-      const y = funnelTopY + t * funnelHeightPx
-      leftRail.push({ x: fx - halfWidthPx, y })
-      rightRail.push({ x: fx + halfWidthPx, y })
-    }
-
-    ctx.save()
-    ctx.lineJoin = 'round'
-    ctx.lineCap = 'round'
-    ctx.textAlign = 'left'
-
-    const tracePath = (pts: Array<{ x: number; y: number }>) => {
-      ctx.beginPath()
-      pts.forEach((p, i) => (i === 0 ? ctx.moveTo(p.x, p.y) : ctx.lineTo(p.x, p.y)))
-      ctx.stroke()
-    }
-
-    // Faint fill so the funnel shape reads at a glance against the world.
-    ctx.beginPath()
-    leftRail.forEach((p, i) => (i === 0 ? ctx.moveTo(p.x, p.y) : ctx.lineTo(p.x, p.y)))
-    for (let i = rightRail.length - 1; i >= 0; i--) ctx.lineTo(rightRail[i]!.x, rightRail[i]!.y)
-    ctx.closePath()
-    ctx.fillStyle = baseColor
-    ctx.globalAlpha = tier === 'FAR' ? 0.04 : 0.07 + 0.03 * pulse
-    ctx.fill()
-
-    // Reference rails — quiet backdrop.
-    ctx.globalAlpha = tier === 'FAR' ? 0.5 : 0.4
-    ctx.strokeStyle = baseColor
-    ctx.lineWidth = 1.5
-    tracePath(leftRail)
-    tracePath(rightRail)
-
-    // Range reference gates.
-    for (const gateRangeM of [1200, 900, 600, 400]) {
-      const gateT = THREE.MathUtils.clamp((farRangeM - gateRangeM) / Math.max(1, farRangeM - nearRangeM), 0, 1)
-      const gateY = funnelTopY + gateT * funnelHeightPx
-      const gateHalfWidthPx = THREE.MathUtils.clamp(Math.atan2(wingspanM * 0.5, Math.max(nearRangeM, gateRangeM)) * pxPerRad, 9, W * 0.34)
-      ctx.beginPath()
-      ctx.moveTo(fx - gateHalfWidthPx, gateY)
-      ctx.lineTo(fx - 9, gateY)
-      ctx.moveTo(fx + 9, gateY)
-      ctx.lineTo(fx + gateHalfWidthPx, gateY)
-      ctx.stroke()
-    }
-    ctx.globalAlpha = 1
-
-    // ── Sliding range caret: the stadiametric "fit" line + where-am-I marker ──
-    const rangeT = THREE.MathUtils.clamp((farRangeM - this.gunFunnelState.rangeM) / Math.max(1, farRangeM - nearRangeM), 0, 1)
-    const desiredFitY = funnelTopY + rangeT * funnelHeightPx
-    this.gunFunnelState.fitY = THREE.MathUtils.lerp(this.gunFunnelState.fitY, desiredFitY, rangeTrackAlpha)
-    const fitY = this.gunFunnelState.fitY
-    const fitHalfPx = THREE.MathUtils.clamp(Math.atan2(wingspanM * 0.5, Math.max(nearRangeM, this.gunFunnelState.rangeM)) * pxPerRad, 9, W * 0.34)
-    ctx.strokeStyle = baseColor
-    ctx.fillStyle = baseColor
-    ctx.lineWidth = tier === 'PK' ? 3 : 2
-    ctx.globalAlpha = tier === 'FAR' ? 0.8 : 0.75 + 0.25 * pulse
-    ctx.beginPath()
-    ctx.moveTo(fx - fitHalfPx, fitY)
-    ctx.lineTo(fx + fitHalfPx, fitY)
-    ctx.stroke()
-    // Inward chevrons at each end of the caret.
-    const chev = tier === 'FAR' ? 5 : 6 + 2 * pulse
-    for (const dir of [-1, 1]) {
-      const ex = fx + dir * fitHalfPx
-      ctx.beginPath()
-      ctx.moveTo(ex + dir * chev, fitY - chev)
-      ctx.lineTo(ex, fitY)
-      ctx.lineTo(ex + dir * chev, fitY + chev)
-      ctx.stroke()
-    }
-    ctx.globalAlpha = 1
-
-    // ── Pipper: the aim point. Ring + cross ticks + state-coded centre. ──────
-    const r = 9
-    ctx.strokeStyle = baseColor
-    ctx.fillStyle = baseColor
-    ctx.lineWidth = tier === 'PK' ? 3 : 2.2
-
-    // In-range pulse ring expanding out of the pipper.
-    if (tier !== 'FAR') {
-      ctx.save()
-      ctx.globalAlpha = 0.55 * (1 - this.gunFunnelState.pulsePhase)
-      ctx.lineWidth = 2
-      ctx.beginPath()
-      ctx.arc(fx, fy, r + 3 + this.gunFunnelState.pulsePhase * 12, 0, Math.PI * 2)
-      ctx.stroke()
-      ctx.restore()
-    }
-    // "Just entered a firing zone" attention burst.
-    if (enterFlash > 0) {
-      ctx.save()
-      ctx.globalAlpha = enterFlash
-      ctx.lineWidth = 3
-      ctx.beginPath()
-      ctx.arc(fx, fy, r + (1 - enterFlash) * 46, 0, Math.PI * 2)
-      ctx.stroke()
-      ctx.restore()
-    }
-
-    ctx.beginPath()
-    ctx.arc(fx, fy, r, 0, Math.PI * 2)
-    ctx.moveTo(fx - 15, fy); ctx.lineTo(fx - 5, fy)
-    ctx.moveTo(fx + 5, fy); ctx.lineTo(fx + 15, fy)
-    ctx.moveTo(fx, fy - 15); ctx.lineTo(fx, fy - 5)
-    ctx.moveTo(fx, fy + 5); ctx.lineTo(fx, fy + 15)
-    ctx.stroke()
-
-    ctx.beginPath()
-    ctx.arc(fx, fy, 2.4, 0, Math.PI * 2)
-    if (tier === 'FAR') ctx.stroke()
-    else ctx.fill()
-
-    // ── Labels: range, time-of-flight, and a firing cue. ────────────────────
-    ctx.font = 'bold 12px monospace'
-    ctx.fillStyle = baseColor
-    ctx.fillText(`${Math.round(this.gunFunnelState.rangeM)}`, fx + 15, fy - 13)
-    ctx.font = 'bold 11px monospace'
-    ctx.fillText(`T${this.gunFunnelState.tofSec.toFixed(1)}`, fx + 15, fy - 1)
-
-    const flashOn = (Math.floor(performance.now() / 125) & 1) === 0
-    if (tier === 'PK' && flashOn) {
-      ctx.font = 'bold 13px monospace'
-      ctx.fillStyle = HUD_GREEN
-      ctx.textAlign = 'center'
-      ctx.fillText('SHOOT', fx, fy + 26)
-    } else if (tier === 'IN') {
-      ctx.font = 'bold 11px monospace'
-      ctx.fillStyle = HUD_GREEN
-      ctx.textAlign = 'center'
-      ctx.fillText('IN RNG', fx, fy + 25)
-    }
-    ctx.restore()
-  }
-
-  private computeSmoothingAlpha(dtSec: number, timeConstantSec: number): number {
-    return 1 - Math.exp(-dtSec / Math.max(0.001, timeConstantSec))
+  private drawGunFunnel(ctx: CanvasRenderingContext2D, camera: THREE.PerspectiveCamera, w: number, h: number): void {
+    const picture = this.player.aimingPicture
+    const horizontalFov = 2 * Math.atan(Math.tan(THREE.MathUtils.degToRad(camera.fov) / 2) * camera.aspect)
+    const geometry = aimingGeometry(picture, point => {
+      const screen = this.projectNEDToScreen(camera, point, w, h)
+      if (screen && screen.x >= 20 && screen.x <= w - 20 && screen.y >= 24 && screen.y <= h - 24) {
+        return { ...screen, visible: true }
+      }
+      const relative = new THREE.Vector3(point[1], -point[2], -point[0]).applyMatrix4(camera.matrixWorldInverse)
+      const dx = screen ? screen.x - w / 2 : relative.x
+      const dy = screen ? screen.y - h / 2 : -relative.y
+      const scale = Math.max(Math.abs(dx) / Math.max(1, w / 2 - 20), Math.abs(dy) / Math.max(1, h / 2 - 24))
+      return scale > 0
+        ? { x: w / 2 + dx / scale, y: h / 2 + dy / scale, visible: false }
+        : { x: w / 2, y: h - 24, visible: false }
+    }, w / horizontalFov, this.player.gun.getRoundsRemaining() > 0)
+    const radar = this.player.radar.state
+    const duplicate = radar.mode === 'STT' && radar.sttTargetId === picture.target?.entityId
+    drawAimingGeometry(ctx, geometry, !duplicate, w / 2, h / 2)
   }
 
   /** Standard "winged circle" flight-path-marker glyph at a screen point. */

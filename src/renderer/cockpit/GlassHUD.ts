@@ -271,9 +271,13 @@ export class GlassHUD {
       const position = visible
         ? projection.toPx(angles.azDeg, angles.elDeg)
         : projection.clampToEdge(angles.azDeg, angles.elDeg)
-      return { ...position, visible }
-    }, projection.pxPerDegH * 180 / Math.PI)
-    drawAimingGeometry(c, geometry, player.aimingPicture.target?.entityId !== sttId)
+      return visible ? { ...position, visible } : {
+        x: projection.cx + (position.x - projection.cx) * 0.9,
+        y: projection.cy + (position.y - projection.cy) * 0.9,
+        visible,
+      }
+    }, projection.pxPerDegH * 180 / Math.PI, player.gun.getRoundsRemaining() > 0)
+    drawAimingGeometry(c, geometry, player.aimingPicture.target?.entityId !== sttId, projection.cx, projection.cy)
   }
 
   /** Diamond where the targeting pod is looking; filled when it holds a lock. */

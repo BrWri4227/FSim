@@ -6,6 +6,8 @@ it('includes the exact PK and IN limits and drops a tier just beyond them', () =
   const tier = (range: number, tof: number, speedFraction: number) => gunTier({
     aimPointNED: [range, 0, 0],
     slantRangeM: range,
+    leadAngleDeg: 0,
+    converged: true,
     timeOfFlightSec: tof,
     impactSpeedMS: M61A1.muzzleVelocityMS * speedFraction,
   }, M61A1)

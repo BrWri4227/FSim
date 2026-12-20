@@ -18,23 +18,53 @@ export function aimingGeometry(
   picture: AimingPicture,
   project: (point: Vec3) => AimingPoint | null,
   pixelsPerRadian: number,
+  showLead = true,
 ) {
-  const solution = picture.solution
+  const solution = showLead ? picture.solution : null
   const lead = solution ? project(solution.aimPointNED) : null
   const target = picture.target ? project(picture.target.state.positionNED) : null
   const railOffsets = lead?.visible && picture.mode === 'COMBINED'
     ? [1200, 900, 600, 400, 250].map(range => Math.atan2(picture.wingspanM / 2, range) * pixelsPerRadian)
     : []
-  return { target, lead, railOffsets, style: solution ? tiers[solution.tier] : null, rangeM: solution?.slantRangeM }
+  return { target, lead, railOffsets, style: solution ? tiers[solution.tier] : null, rangeM: solution?.slantRangeM, noTrack: picture.noTrack }
 }
 
-export function drawAimingGeometry(c: CanvasRenderingContext2D, geometry: ReturnType<typeof aimingGeometry>, drawTarget: boolean): void {
+export function drawAimingGeometry(c: CanvasRenderingContext2D, geometry: ReturnType<typeof aimingGeometry>, drawTarget: boolean, centerX: number, centerY: number): void {
   const { target, lead, style, railOffsets, rangeM } = geometry
   c.save()
   c.strokeStyle = c.fillStyle = '#39ff78'
   c.lineWidth = 1.5
   if (drawTarget && target?.visible) c.strokeRect(target.x - 11, target.y - 11, 22, 22)
-  if (lead && style) {
+  if (drawTarget && target && !target.visible) {
+    c.save()
+    c.translate(target.x, target.y)
+    c.rotate(Math.atan2(target.y - centerY, target.x - centerX))
+    c.beginPath()
+    c.moveTo(-11, -6)
+    c.lineTo(0, 0)
+    c.lineTo(-11, 6)
+    c.stroke()
+    c.restore()
+    c.font = 'bold 11px monospace'
+    c.textAlign = 'center'
+    c.fillText('TGT', target.x, target.y + 14)
+  }
+  if (lead && style && !lead.visible) {
+    const { x, y } = lead
+    c.strokeStyle = c.fillStyle = style.color
+    c.setLineDash([3, 2])
+    c.beginPath()
+    c.moveTo(x, y - 7)
+    c.lineTo(x + 7, y)
+    c.lineTo(x, y + 7)
+    c.lineTo(x - 7, y)
+    c.closePath()
+    c.stroke()
+    c.font = 'bold 11px monospace'
+    c.textAlign = 'center'
+    c.fillText('LEAD', x, y + 16)
+  }
+  if (lead?.visible && style) {
     const { x, y } = lead
     c.strokeStyle = c.fillStyle = style.color
     c.setLineDash(style.dash)
@@ -55,6 +85,11 @@ export function drawAimingGeometry(c: CanvasRenderingContext2D, geometry: Return
     c.textAlign = 'left'
     c.fillText(style.label, x + 14, y - 7)
     if (rangeM !== undefined) c.fillText(String(Math.round(rangeM)), x + 14, y + 7)
+  }
+  if (geometry.noTrack) {
+    c.font = 'bold 12px monospace'
+    c.textAlign = 'center'
+    c.fillText('NO TRACK', centerX, centerY + 28)
   }
   c.restore()
 }
