@@ -1,0 +1,45 @@
+import type { Aircraft } from '../entities/Aircraft'
+import type { AircraftState, GunSpec } from '../types/aircraft'
+import { offAxisDeg, quatRotateVec, v3len, v3sub } from '../utils/MathUtils'
+import { GunSight } from './GunSight'
+
+export type SightMode = 'COMBINED' | 'PIPPER_ONLY'
+
+const ACQUIRE_RANGE_M = 2000
+const ACQUIRE_CONE_DEG = 30
+
+export class AimingPicture {
+  mode: SightMode = 'COMBINED'
+  target: Aircraft | null = null
+
+  constructor(private readonly sight = new GunSight()) {}
+
+  get solution() { return this.sight.solution }
+  get wingspanM(): number { return this.target?.spec.mass.wingspanM ?? 0 }
+
+  update(
+    dt: number,
+    own: AircraftState,
+    opponents: readonly Aircraft[],
+    gun: GunSpec | null,
+    lockedId: string | null,
+    selectedId: string | null,
+  ): void {
+    const nose = quatRotateVec(own.attitudeQuat, [1, 0, 0])
+    const contacts = opponents.flatMap(target => {
+      if (target.state === own || target.state.ejected || target.damage.structuralFailure) return []
+      const offset = v3sub(target.state.positionNED, own.positionNED)
+      const range = v3len(offset)
+      if (!Number.isFinite(range) || range === 0 || !target.state.velocityNED.every(Number.isFinite)) return []
+      return [{ target, range, angle: offAxisDeg(nose, offset) }]
+    })
+    const visual = contacts.filter(contact => contact.range <= ACQUIRE_RANGE_M && contact.angle <= ACQUIRE_CONE_DEG)
+    const retained = visual.find(contact => contact.target.entityId === this.target?.entityId)
+    const directed = [lockedId, selectedId].map(id => contacts.find(contact =>
+      contact.target.entityId === id && contact.range <= (gun?.maxRangeM ?? 0) && contact.angle <= 90,
+    )).find(contact => contact !== undefined)
+    visual.sort((a, b) => a.range - b.range || a.target.entityId.localeCompare(b.target.entityId, 'en'))
+    this.target = (retained ?? directed ?? visual[0])?.target ?? null
+    this.sight.updateTarget(dt, own, gun, this.target)
+  }
+}

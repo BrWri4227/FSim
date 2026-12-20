@@ -9,6 +9,7 @@ import { getAGLM, getTerrainHeightAtNED } from '../scene/Terrain'
 import type { GroundTarget } from '../entities/GroundTarget'
 import { drawHeadingTape } from '../ui/HUDElements/HeadingTape'
 import { drawAttitudeIndicator } from '../ui/HUDElements/AttitudeIndicator'
+import { aimingGeometry, drawAimingGeometry } from '../ui/HUDElements/AimingAids'
 import { boresightAngles, HudProjection } from '../ui/HUDElements/angleProject'
 import type { HudTrackSlots } from '../ui/hudSlots'
 import {
@@ -180,7 +181,7 @@ export class GlassHUD {
       this.sttLockStartMs = performance.now()
     }
     if (target) this.drawTargetDesignator(c, player, target)
-    this.drawGunSight(c, player)
+    this.drawGunSight(c, player, target?.entityId)
 
     // ── DLZ column (right inner edge) ──────────────────────────────────────
     this.drawDLZ(c, player, entityManager)
@@ -262,56 +263,17 @@ export class GlassHUD {
     c.restore()
   }
 
-  /** Lead pipper with wingspan funnel: fly the gun cross onto the pipper. */
-  private drawGunSight(c: CanvasRenderingContext2D, player: PlayerAircraft): void {
-    const lead = player.gunSight.solution
-    const gun = player.spec.gunSpec
-    if (!lead || !gun || player.gun.getRoundsRemaining() <= 0) return
-
-    const s = player.state
-    const P = this.proj
-    const a = boresightAngles(s.positionNED, s.attitudeQuat, lead.aimPointNED)
-    if (!a.ahead) return
-    const inView = P.inFov(a.azDeg, a.elDeg, 0.5)
-    const { x, y } = inView ? P.toPx(a.azDeg, a.elDeg) : P.clampToEdge(a.azDeg, a.elDeg)
-
-    c.save()
-    c.strokeStyle = c.fillStyle = lead.tier === 'FAR' ? AMBER : GREEN
-    c.lineWidth = lead.tier === 'PK' ? 2.5 : 1.5
-    c.beginPath()
-    c.arc(x, y, 9, 0, Math.PI * 2)
-    c.stroke()
-    c.beginPath()
-    c.arc(x, y, 1.8, 0, Math.PI * 2)
-    c.fill()
-
-    if (inView) {
-      // Rails are one target wingspan apart at each range: fill them to range by eye.
-      const span = Math.max(4, lead.target.spec.mass.wingspanM)
-      const halfPx = (rangeM: number) => Math.atan2(span / 2, rangeM) * (180 / Math.PI) * P.pxPerDegH
-      c.globalAlpha = 0.6
-      for (const side of [-1, 1]) {
-        c.beginPath()
-        for (const [i, rangeM] of [1200, 900, 600, 400, 250].entries()) {
-          const px = x + side * halfPx(rangeM)
-          const py = y + 10 + i * 11
-          if (i === 0) c.moveTo(px, py)
-          else c.lineTo(px, py)
-        }
-        c.stroke()
-      }
-      c.globalAlpha = 1
-    }
-
-    c.font = 'bold 12px monospace'
-    c.textAlign = 'left'
-    c.fillText(`${Math.round(lead.slantRangeM)}`, x + 13, y - 6)
-    if (lead.tier === 'PK' && (Math.floor(performance.now() / 125) & 1) === 0) {
-      c.font = 'bold 13px monospace'
-      c.textAlign = 'center'
-      c.fillText('SHOOT', x, y - 16)
-    }
-    c.restore()
+  private drawGunSight(c: CanvasRenderingContext2D, player: PlayerAircraft, sttId?: string): void {
+    const projection = this.proj
+    const geometry = aimingGeometry(player.aimingPicture, point => {
+      const angles = boresightAngles(player.state.positionNED, player.state.attitudeQuat, point)
+      const visible = angles.ahead && projection.inFov(angles.azDeg, angles.elDeg, 0.5)
+      const position = visible
+        ? projection.toPx(angles.azDeg, angles.elDeg)
+        : projection.clampToEdge(angles.azDeg, angles.elDeg)
+      return { ...position, visible }
+    }, projection.pxPerDegH * 180 / Math.PI)
+    drawAimingGeometry(c, geometry, player.aimingPicture.target?.entityId !== sttId)
   }
 
   /** Diamond where the targeting pod is looking; filled when it holds a lock. */

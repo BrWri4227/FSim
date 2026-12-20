@@ -44,7 +44,10 @@ export class GunSight {
     lockedId: string | null,
     selectedId: string | null,
   ): void {
-    const target = gun ? this.pickTarget(own, enemies, gun, lockedId, selectedId) : null
+    this.updateTarget(dt, own, gun, gun ? this.pickTarget(own, enemies, gun, lockedId, selectedId) : null)
+  }
+
+  updateTarget(dt: number, own: AircraftState, gun: GunSpec | null, target: Aircraft | null): void {
     if (!gun || !target) {
       this.solution = null
       this.targetId = null

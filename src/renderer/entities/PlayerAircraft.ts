@@ -8,6 +8,7 @@ import type { LoadedStore, MissileState, MissileSpec } from '../types/weapons'
 import { GunSystem } from '../weapons/GunSystem'
 import type { CombatEventBus } from '../combat/CombatEventBus'
 import { LAUNCH_REFUSAL, type CombatEventDraft, type CombatEventSink, type LaunchRefusal } from '../combat/CombatEvents'
+import { AimingPicture } from '../weapons/AimingPicture'
 import { GunSight } from '../weapons/GunSight'
 import { irSeekerTarget } from '../weapons/SeekerCue'
 import { MissileSystem } from '../weapons/MissileSystem'
@@ -44,6 +45,7 @@ export class PlayerAircraft extends Aircraft {
 
   readonly gun: GunSystem
   readonly gunSight = new GunSight()
+  readonly aimingPicture = new AimingPicture(this.gunSight)
   readonly missiles: MissileSystem
   readonly bombs: BombSystem
   readonly radar: Radar
@@ -369,7 +371,7 @@ export class PlayerAircraft extends Aircraft {
       if (controls.radarLockTarget) this.radar.lockSelectedTarget()
       if (controls.radarUnlock)     this.radar.unlockSTT()
     }
-    this.gunSight.update(dt, this.state, enemies, this.spec.gunSpec, this.radar.getSttTargetId(), this.radar.state.selectedTrackId)
+    this.aimingPicture.update(dt, this.state, enemies, this.spec.gunSpec, this.radar.getSttTargetId(), this.radar.state.selectedTrackId)
     this.rwr.update(enemies, this.state, ownNetId ?? 'player')
     this.hms.update(this.state, enemies)
     this.gpws.update(this.state, dt, event => {
