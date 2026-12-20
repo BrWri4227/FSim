@@ -172,7 +172,7 @@ function sessionIn(spec: Pick<AircraftSpec, 'sensors'> & Partial<AircraftSpec>, 
     teamOf: () => 'BLUE',
     getInboundMissiles: () => [],
   }
-  const hud = { showCaption: vi.fn(), isRadarShootCueActive: () => false }
+  const hud = { setInboundPicture: vi.fn(), showCaption: vi.fn(), isRadarShootCueActive: () => false }
   const session: FlightSession = Object.assign(Object.create(FlightSession.prototype), {
     simTimeSec: 0,
     isMultiplayerLive: () => false,
@@ -180,6 +180,7 @@ function sessionIn(spec: Pick<AircraftSpec, 'sensors'> & Partial<AircraftSpec>, 
     switches: {},
     previousThrottle: null,
     player,
+    combatRadio: { tick: vi.fn(), submit: vi.fn() },
     hud,
     audioManager: { update: vi.fn(), play: vi.fn(), playThrottleClick: vi.fn() },
     entityManager,

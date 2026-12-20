@@ -1,18 +1,18 @@
 ---
 gsd_state_version: "1.0"
-current_phase: 04
-current_phase_name: Aiming Aids
-status: verifying
-stopped_at: Phase 4 implementation complete, awaiting human verification
-last_updated: "2026-12-20T19:54:22+00:00"
-last_activity: 2026-12-20
-last_activity_desc: Phase 4 implementation and automated verification complete
-state_head: f8f2abc44e6360b597825e4b6c94311b362dc3fa
+current_phase: 5
+current_phase_name: Combat Feedback
+status: executing
+stopped_at: 05-01 through 05-04 implemented. Live acceptance pending. 05-05 awaits Phase 8 offline assets.
+last_updated: "2026-12-20T19:40:51.385Z"
+last_activity: 2026-12-18
+last_activity_desc: Plans 05-01 through 05-04 implemented and CI verified
+state_head: 6e8faf449e02b85049d0337130f7c4c8564d965f
 progress:
   total_phases: 13
   completed_phases: 3
   total_plans: 37
-  completed_plans: 32
+  completed_plans: 36
   percent: 23
 ---
 
@@ -23,14 +23,16 @@ progress:
 See: .planning/PROJECT.md (updated 2026-12-16)
 
 **Core value:** A 1v1 guns dogfight against the AI is fair and readable: hits that should land do land and register, the AI commits to a turning fight, and the player can tell what is happening. It is winnable and losable on skill.
-**Current focus:** Phase 04 — Aiming Aids
+**Current focus:** Phase 1 verified on the phase branch. Track work awaits merge to main.
 
 ## Current Position
 
-Phase: 04 (Aiming Aids) — HUMAN VERIFICATION PENDING
-Plan: 5 of 5 implemented
-Status: Awaiting Phase 4 UAT
-Last activity: 2026-12-20 — Phase 4 implementation and automated verification complete
+Phase: 5 (Combat Feedback) — 05-05 awaits Phase 8
+Plan: 4 of 5 executed
+Status: In progress
+Last activity: 2026-12-18 — Plans 05-01 through 05-04 implemented and CI verified
+
+Phase 4 implemented 5 of 5 plans and awaits simulator acceptance in 04-UAT.md.
 
 Progress: [██░░░░░░░░] 23%
 
@@ -132,6 +134,8 @@ Items acknowledged and deferred at milestone close, most recent first:
 
 ## Session Continuity
 
-Last session: 2026-12-20T19:54:22+00:00
-Stopped at: Phase 4 implementation complete, awaiting human verification
-Resume file: .planning/phases/04-aiming-aids/04-UAT.md
+Last session: 2026-12-20T19:40:50.020Z
+Stopped at: 05-01 through 05-04 implemented. Live acceptance pending. 05-05 awaits Phase 8 offline assets.
+Resume file: .planning/phases/05-combat-feedback/05-05-PLAN.md
+
+Phase 4 acceptance: .planning/phases/04-aiming-aids/04-UAT.md

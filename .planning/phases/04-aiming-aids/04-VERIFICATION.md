@@ -3,7 +3,7 @@ phase: 04-aiming-aids
 verified: "2026-12-20T19:54:22+00:00"
 status: human_needed
 score: 7/7 automated requirement paths verified
-covered_digest: v4:sha256:9260a854ad54d46e3f3f1bf4ebc3b99436b1f59935ef9dc67776f05109991d9e
+covered_digest: v4:sha256:c4282edb13e60628f90fa151c229d023a22b9d06b13f9c42a5c8bdf91b58e512
 covered_files:
   - .planning/phases/04-aiming-aids/04-01-PLAN.md
   - .planning/phases/04-aiming-aids/04-01-SUMMARY.md
@@ -79,6 +79,10 @@ human_verification:
 - Full CI with `VITEST_MAX_WORKERS=2`: 1,560 passed and one skipped in 139 suites.
 - Electron build and server build passed.
 - The final diff contains no Phase 13 network or protocol changes. Phase 3 UAT remains complete.
+
+## Integration with Phase 5
+
+After merging main into the PR branch, TypeScript passed, the Phase 4 focus passed 94 tests, and 36 targeted HUD, session, threat and controls tests passed. The full CI and build results above were recorded before integrating main.
 
 ## Human acceptance
 

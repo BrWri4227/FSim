@@ -1,7 +1,7 @@
 ---
 phase: 05
 slug: combat-feedback
-status: draft
+status: partial
 nyquist_compliant: false
 wave_0_complete: false
 ---
@@ -15,6 +15,10 @@ wave_0_complete: false
 | 05-03 | FDBK-02, FDBK-05 | `npx vitest run src/renderer/FlightSession.test.ts src/renderer/audio/AudioManager.test.ts src/renderer/scene/DamageVisuals.test.ts` |
 | 05-04 | FDBK-07 | `npx vitest run src/renderer/mission/ReplayMarks.test.ts src/renderer/FlightSession.test.ts` |
 | 05-05 | FDBK-08, FDBK-03 | `npx vitest run src/renderer/FlightSession.test.ts src/renderer/audio/AudioManager.test.ts` |
+
+## Execution results
+
+Plans 05-01 through 05-04 passed typecheck, lint, 1,374 tests and the production build on the phase branch. FDBK-01 uses visual-only contact effects. Live solo, host/guest and replay checks remain pending. Plan 05-05 resumes when Phase 8 provides its offline voice assets.
 
 ## Live acceptance after implementation
 

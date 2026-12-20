@@ -1,18 +1,16 @@
 /**
  * Turns the local pilot's combat events into what the pilot sees and hears.
  *
- * - HIT: the HUD hit cue, the hit-dealt sound, the sortie stat, the replay
+ * - HIT: the sortie stat, the replay
  *   mark and the shared combat HUD slot (`slots.combat.lastHitDealt`), for
  *   the local shooter's gun or missile hits on aircraft only. AI hits and
  *   ground hits produce no feedback here and leave the slot untouched.
  * - RELEASE: the IR or radar missile launch sound and the sortie launch count,
  *   for the local shooter's air-to-air missiles. Air-to-ground missiles and
  *   bombs leave the rail silently, as they always have.
- * - DESTROYED: the kill feed line, kill cue, kill sound and replay mark. Solo
- *   only (in a live session the server's death echo announces it), never for
- *   a friendly loss, and only for a bandit the local pilot gets credit for or
- *   any ground unit. Every ground kill counting as the pilot's is today's
- *   behaviour, kept on purpose; HIT-07 corrects it in Phase 2.
+ * - DESTROYED: solo feed entry for every reported death, with a splash call,
+ *   sound and replay mark when credited to the player. Multiplayer uses the
+ *   server's echo for feed and confirmation.
  * - LAUNCH_REFUSED: the refused-launch sound and the shared combat HUD slot
  *   (`slots.combat.lastRefusal`), for the local shooter only. Both HUDs check the aircraft's inhibit timer when rendering this reason.
  *
@@ -29,13 +27,15 @@ import { MISSILE_SPECS } from '../data/weapons/catalog'
 import type { HudTrackSlots } from './hudSlots'
 
 export interface CombatFeedbackDeps {
-  hud: Pick<HUD, 'notifyHitDealt' | 'notifyKillScored' | 'notifyKill'>
+  hud: Pick<HUD, 'notifyKillScored' | 'notifyKill'>
   audio: Pick<AudioManager, 'play'>
   stats: Pick<SortieStats, 'onWeaponHit' | 'onMissileLaunch'>
   replay: Pick<Replay, 'mark'>
   /** Shooter id of the local pilot; other shooters get no feedback. */
   localShooterId: string
   /** What the kill feed calls the local pilot. */
+  announceSplash: () => void
+  killerName: (id: string) => string
   localDisplayName: () => string
   /** True while a multiplayer session is connected. */
   isMultiplayerLive: () => boolean
@@ -49,9 +49,7 @@ export function createCombatFeedback(bus: CombatEventBus, deps: CombatFeedbackDe
     const w = e.weaponClass
     if (w !== 'GUN' && w !== 'MISSILE') return
     deps.stats.onWeaponHit(w)
-    deps.hud.notifyHitDealt(w)
-    deps.audio.play(w === 'GUN' ? 'HIT_DEALT_GUN' : 'HIT_DEALT_MISSILE')
-    deps.replay.mark(e.t, 'hit-dealt', w === 'GUN' ? 'Gun hit' : 'Missile hit')
+    deps.replay.mark(e.t, 'hit-dealt', w === 'GUN' ? 'Gun hit' : 'Missile hit', undefined, undefined, e.impactNED)
     deps.slots.combat = { ...deps.slots.combat, lastHitDealt: { weaponClass: w, targetId: e.targetId, t: e.t } }
   })
 
@@ -73,10 +71,14 @@ export function createCombatFeedback(bus: CombatEventBus, deps: CombatFeedbackDe
     // In a live session the host reports the death and the server echoes it
     // back to everyone, sender included — announcing it here as well put two
     // kill-feed lines and two kill sounds on the host's screen.
-    if (deps.isMultiplayerLive() || e.friendlyToLocal) return
-    if (e.killerId !== deps.localShooterId) return
+    if (deps.isMultiplayerLive()) return
+    if (e.killerId !== deps.localShooterId) {
+      deps.hud.notifyKill(e.killerId ? deps.killerName(e.killerId) : null, e.targetDisplayName, false, e.targetId === deps.localShooterId)
+      return
+    }
     deps.hud.notifyKillScored()
     deps.hud.notifyKill(deps.localDisplayName(), e.targetDisplayName, true, false)
+    deps.announceSplash()
     deps.audio.play('KILL_CONFIRMED')
     deps.replay.mark(e.t, 'kill', `Kill: ${e.targetDisplayName}`)
   })
