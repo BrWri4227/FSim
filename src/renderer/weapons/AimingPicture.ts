@@ -12,10 +12,22 @@ export class AimingPicture {
   mode: SightMode = 'COMBINED'
   target: Aircraft | null = null
   private lossRemainingSec = 0
+  private explicitId: string | null = null
+  private cycleRequested = false
 
   get noTrack(): boolean { return this.lossRemainingSec > 1e-9 }
 
   constructor(private readonly sight = new GunSight()) {}
+
+  requestTargetCycle(): void { this.cycleRequested = true }
+
+  clear(): void {
+    this.target = null
+    this.explicitId = null
+    this.cycleRequested = false
+    this.lossRemainingSec = 0
+    this.sight.clear()
+  }
 
   cycleMode(): SightMode {
     this.mode = this.mode === 'COMBINED' ? 'PIPPER_ONLY' : 'COMBINED'
@@ -46,12 +58,19 @@ export class AimingPicture {
     const directed = [lockedId, selectedId].map(id => contacts.find(contact =>
       contact.target.entityId === id && contact.range <= (gun?.maxRangeM ?? 0) && contact.angle <= 90,
     )).find(contact => contact !== undefined)
-    visual.sort((a, b) => a.range - b.range || a.target.entityId.localeCompare(b.target.entityId, 'en'))
-    if (this.target && !retained && directed?.target.entityId !== this.target.entityId) {
+    visual.sort((a, b) => a.range - b.range || (a.target.entityId < b.target.entityId ? -1 : Number(a.target.entityId > b.target.entityId)))
+    if (this.cycleRequested) {
+      const current = visual.findIndex(contact => contact.target.entityId === this.target?.entityId)
+      this.explicitId = visual.length ? visual[(current + 1) % visual.length]!.target.entityId : null
+      this.cycleRequested = false
+    }
+    const explicit = visual.find(contact => contact.target.entityId === this.explicitId)
+    if (this.target && !explicit && !retained && (this.explicitId !== null || directed?.target.entityId !== this.target.entityId)) {
       this.target = null
+      this.explicitId = null
       this.lossRemainingSec = 1.2
     } else {
-      this.target = (retained ?? directed ?? visual[0])?.target ?? null
+      this.target = (explicit ?? retained ?? directed ?? visual[0])?.target ?? null
       this.lossRemainingSec = this.target ? 0 : Math.max(0, this.lossRemainingSec - Math.max(0, dt))
     }
     this.sight.updateTarget(dt, own, gun, this.target)

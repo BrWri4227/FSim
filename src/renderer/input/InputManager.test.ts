@@ -183,3 +183,14 @@ it('polls a sight mode press once and releases it at focus loss', () => {
   expect(input.pollAimingActions().sightMode).toBe(true)
   input.dispose()
 })
+
+it('reports padlock hold and a single cycle edge', () => {
+  const input = harness(() => null)
+  input.handleKey('F4', true)
+  input.handleKey('F5', true)
+  expect(input.pollAimingActions()).toMatchObject({ padlockHold: true, visualTargetCycle: true })
+  expect(input.pollAimingActions()).toMatchObject({ padlockHold: true, visualTargetCycle: false })
+  input.releaseAllKeys()
+  expect(input.pollAimingActions()).toMatchObject({ padlockHold: false, visualTargetCycle: false })
+  input.dispose()
+})

@@ -23,6 +23,12 @@ it('breaks ties by id, retains an eligible target and clears unavailable contact
   b.state.positionNED[0] = 500
   update([b, a])
   expect(picture.target).toBe(a)
+  picture.requestTargetCycle()
+  update([b, a])
+  expect(picture.target).toBe(b)
+  picture.requestTargetCycle()
+  update([b, a])
+  expect(picture.target).toBe(a)
   a.state.ejected = true
   update([b, a])
   expect(picture.target).toBeNull()
