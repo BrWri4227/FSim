@@ -113,7 +113,9 @@ const BVR_M = 20000
 const WVR_M = 6000
 const WVR_TAIL_M = 3000
 
-describe('countermeasure effectiveness', () => {
+// Each test flies dozens of full intercepts: about 2 s alone, but past the default
+// 5 s limit when the whole suite is competing for the CPU.
+describe('countermeasure effectiveness', { timeout: 30_000 }, () => {
   it('kills an undefended target with every weapon', () => {
     // The control: if this ever drops, the harness is broken rather than the
     // countermeasures being good.
