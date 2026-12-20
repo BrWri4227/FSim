@@ -143,8 +143,8 @@ export class BombSystem {
         const gt = groundTargets[g]!
         const falloff = 1 - contact.missDistanceM / b.spec.lethalRadiusM
         const damage = b.spec.damageAtCenter * falloff
-        gt.applyDamage(damage)
-        this.emitHit(b, gt.entityId, damage)
+        const dealt = gt.applyDamage(damage, 'BOMB')
+        this.emitHit(b, gt.entityId, dealt)
         detonated = true
         break
       }
@@ -157,8 +157,8 @@ export class BombSystem {
           if (!gt) continue
           const falloff = 1 - d / b.spec.lethalRadiusM
           const damage = b.spec.damageAtCenter * falloff * 0.85
-          gt.applyDamage(damage)
-          this.emitHit(b, gt.entityId, damage)
+          const dealt = gt.applyDamage(damage, 'BOMB')
+          this.emitHit(b, gt.entityId, dealt)
         }
         this.eventSink?.({
           kind: 'IMPACT',

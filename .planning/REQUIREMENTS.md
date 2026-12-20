@@ -89,13 +89,13 @@ Research: `.planning/research/` (STACK, FEATURES, ARCHITECTURE, PITFALLS; no SUM
 
 ### Ground Battlefield & Air Defences
 
-- [ ] **GRND-01**: Missions can place static ground units (tanks, armoured vehicles, trucks, AAA, SAM) from scenario data with team, heading and group
-- [ ] **GRND-02**: Ground units have hit volumes, HP and armour classes; a weapon-vs-armour damage table governs kills (e.g. HEI barely scratches heavy armour, Maverick kills it, bombs do area damage with falloff)
-- [ ] **GRND-03**: Destroyed ground units leave persistent burning wrecks and smoke
-- [ ] **GRND-04**: AAA engages opposing aircraft with dispersed ballistic fire, visible tracers, reaction delay, and realistic per-type burst patterns and miss distance
-- [ ] **GRND-05**: SAMs (radar and IR) detect, launch and guide on opposing aircraft within their altitude/range envelopes, triggering RWR spike/launch cues and responding to flares/chaff
-- [ ] **GRND-06**: AAA and SAMs need terrain line of sight; aircraft can terrain-mask
-- [ ] **GRND-07**: Missions can use layered air-defence placements (MANPADS + AAA + SAM covering each other)
+- [x] **GRND-01**: Missions can place static ground units (tanks, armoured vehicles, trucks, AAA, SAM) from scenario data with team, heading and group
+- [x] **GRND-02**: Ground units have hit volumes, HP and armour classes; a weapon-vs-armour damage table governs kills (e.g. HEI barely scratches heavy armour, Maverick kills it, bombs do area damage with falloff)
+- [x] **GRND-03**: Destroyed ground units leave persistent burning wrecks and smoke
+- [x] **GRND-04**: AAA engages opposing aircraft with dispersed ballistic fire, visible tracers, reaction delay, and realistic per-type burst patterns and miss distance
+- [x] **GRND-05**: SAMs (radar and IR) detect, launch and guide on opposing aircraft within their altitude/range envelopes, triggering RWR spike/launch cues and responding to flares/chaff
+- [x] **GRND-06**: AAA and SAMs need terrain line of sight; aircraft can terrain-mask
+- [x] **GRND-07**: Missions can use layered air-defence placements (MANPADS + AAA + SAM covering each other)
 
 ### CAS Missions
 
@@ -239,13 +239,13 @@ Which phases cover which requirements. Updated during roadmap creation.
 | WPN-10 | Phase 10 | Pending |
 | WPN-11 | Phase 10 | Pending |
 | WPN-12 | Phase 10 | Pending |
-| GRND-01 | Phase 7 | Pending |
-| GRND-02 | Phase 7 | Pending |
-| GRND-03 | Phase 7 | Pending |
-| GRND-04 | Phase 7 | Pending |
-| GRND-05 | Phase 7 | Pending |
-| GRND-06 | Phase 7 | Pending |
-| GRND-07 | Phase 7 | Pending |
+| GRND-01 | Phase 7 | Implemented (UAT pending) |
+| GRND-02 | Phase 7 | Implemented (UAT pending) |
+| GRND-03 | Phase 7 | Implemented (UAT pending) |
+| GRND-04 | Phase 7 | Implemented (UAT pending) |
+| GRND-05 | Phase 7 | Implemented (UAT pending) |
+| GRND-06 | Phase 7 | Implemented (UAT pending) |
+| GRND-07 | Phase 7 | Implemented (UAT pending) |
 | CAS-01 | Phase 11 | Pending |
 | CAS-02 | Phase 11 | Pending |
 | CAS-03 | Phase 11 | Pending |

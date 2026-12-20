@@ -203,6 +203,202 @@ function buildTank(spec: GroundTargetSpec): GroundTargetModel {
   return { group, radarPivot: null, turretPivot: turret }
 }
 
+
+// ── Tracked chassis shared by the IFV, SPAAG and short-range SAMs ────────────
+
+/** Low tracked hull. Returns the deck height. */
+function trackedHull(parent: THREE.Object3D, L: number, W: number, body: Mat, track: Mat, dark: Mat, hullH = 0.9): number {
+  const hullW = W * 0.7
+  const trackW = (W - hullW) / 2 + 0.15
+  box(parent, hullW, hullH, L * 0.94, body, 0, 0.5 + hullH / 2, 0)
+  const glacis = box(parent, hullW, 0.25, 1.4, body, 0, 0.55 + hullH * 0.8, -L / 2 + 0.5)
+  glacis.rotation.x = -0.55
+  box(parent, W, 0.1, L * 0.96, body, 0, 0.5 + hullH, 0)
+  for (const side of [-1, 1]) {
+    const x = side * (W / 2 - trackW / 2)
+    box(parent, trackW, 0.85, L * 0.95, track, x, 0.48, 0)
+    for (let i = 0; i < 6; i++) wheel(parent, 0.32, 0.1, dark, side * (W / 2 + 0.02), 0.38, -L * 0.37 + i * (L * 0.74 / 5))
+  }
+  return 0.5 + hullH
+}
+
+/** Wheeled cargo truck with a canvas-covered bed (Ural class). */
+function buildTruck(spec: GroundTargetSpec): GroundTargetModel {
+  const group = new THREE.Group()
+  const body = std(spec.meshColor)
+  const tyre = std(0x1b1b1b, 0.95, 0)
+  const dark = std(0x2c2f28, 0.7, 0.4)
+  const canvas = std(0x6b6a4c, 1, 0)
+  const { lengthM: L, widthM: W } = spec.meshSize
+  const r = 0.55
+  box(group, W * 0.7, 0.35, L * 0.95, dark, 0, r + 0.3, 0)
+  for (const z of [-L * 0.34, L * 0.12, L * 0.32]) {
+    for (const side of [-1, 1]) wheel(group, r, 0.45, tyre, side * (W / 2 - 0.25), r, z)
+  }
+  // Bonneted cab at the front.
+  box(group, W * 0.8, 0.9, 1.6, body, 0, r + 1.0, -L / 2 + 0.8)
+  box(group, W * 0.95, 1.2, 1.6, body, 0, r + 1.35, -L / 2 + 2.3)
+  box(group, W * 0.85, 0.45, 0.05, std(0x1a2228, 0.2, 0.6), 0, r + 1.65, -L / 2 + 1.48)
+  // Bed and canvas tilt.
+  box(group, W, 0.25, L * 0.55, body, 0, r + 0.75, L * 0.18)
+  box(group, W * 0.98, 1.6, L * 0.53, canvas, 0, r + 1.65, L * 0.18)
+  return { group, radarPivot: null, turretPivot: null }
+}
+
+/** Shoulder-launch team: a sandbag ring, two crew and a tube. */
+function buildManpads(spec: GroundTargetSpec): GroundTargetModel {
+  const group = new THREE.Group()
+  const bag = std(0x7a6e52, 1, 0)
+  const crew = std(spec.meshColor, 0.95, 0)
+  const dark = std(0x2c2f28, 0.7, 0.4)
+  for (let i = 0; i < 10; i++) {
+    const a = (i / 10) * Math.PI * 2
+    const b = box(group, 0.9, 0.5, 0.45, bag, Math.cos(a) * 1.4, 0.25, Math.sin(a) * 1.4)
+    b.rotation.y = -a
+  }
+  for (const x of [-0.4, 0.45]) {
+    add(group, new THREE.CylinderGeometry(0.2, 0.22, 1.1, 8), crew, x, 0.55, 0)
+    add(group, new THREE.SphereGeometry(0.16, 8, 6), crew, x, 1.25, 0)
+  }
+  const turret = new THREE.Group()
+  turret.position.set(0.45, 1.2, 0)
+  group.add(turret)
+  const tube = barrel(turret, 0.06, 1.6, dark, 0.2, 0.1, 0.6)
+  tube.rotation.x += 0.0
+  return { group, radarPivot: null, turretPivot: turret }
+}
+
+/** BMP-class IFV: low tracked hull, small one-man turret with a thin cannon. */
+function buildIfv(spec: GroundTargetSpec): GroundTargetModel {
+  const group = new THREE.Group()
+  const body = std(spec.meshColor)
+  const track = std(0x222222, 0.95, 0.2)
+  const dark = std(0x1a1a1a, 0.4, 0.8)
+  const { lengthM: L, widthM: W } = spec.meshSize
+  const deck = trackedHull(group, L, W, body, track, dark, 0.95)
+  const turret = new THREE.Group()
+  turret.position.set(0, deck, -0.2)
+  group.add(turret)
+  add(turret, new THREE.CylinderGeometry(0.75, 0.95, 0.55, 8), body, 0, 0.28, 0)
+  barrel(turret, 0.05, 2.6, dark, 0, 0.35, -0.7)
+  box(turret, 0.3, 0.3, 0.6, dark, 0.45, 0.4, -0.2)   // ATGM rail
+  return { group, radarPivot: null, turretPivot: turret }
+}
+
+/** Self-propelled AA gun: tracked hull, boxy turret with four barrels and a dish. */
+function buildSpaag(spec: GroundTargetSpec): GroundTargetModel {
+  const group = new THREE.Group()
+  const body = std(spec.meshColor)
+  const track = std(0x222222, 0.95, 0.2)
+  const dark = std(0x1a1a1a, 0.4, 0.8)
+  const { lengthM: L, widthM: W } = spec.meshSize
+  const deck = trackedHull(group, L, W, body, track, dark, 0.85)
+  const turret = new THREE.Group()
+  turret.position.set(0, deck, 0.2)
+  group.add(turret)
+  box(turret, W * 0.82, 1.0, 2.6, body, 0, 0.5, 0)
+  for (const x of [-0.35, 0.35]) {
+    for (const y of [0.55, 0.85]) {
+      const b = barrel(turret, 0.04, 2.6, dark, x, y, -1.2)
+      b.rotation.x = 0.25
+    }
+  }
+  // Radar dish folded up behind the turret, spinning in search.
+  const mast = add(turret, new THREE.CylinderGeometry(0.08, 0.08, 0.8, 6), dark, 0, 1.4, 1.0)
+  void mast
+  const dish = new THREE.Group()
+  dish.position.set(0, 1.85, 1.0)
+  turret.add(dish)
+  const d = add(dish, new THREE.CylinderGeometry(0.6, 0.6, 0.12, 14), std(0x8a8f86, 0.6, 0.35), 0, 0, 0)
+  d.rotation.x = Math.PI / 2
+  return { group, radarPivot: dish, turretPivot: turret }
+}
+
+/** Towed twin 23 mm on its two-wheel carriage, legs spread. */
+function buildTowedAAA(spec: GroundTargetSpec): GroundTargetModel {
+  const group = new THREE.Group()
+  const body = std(spec.meshColor)
+  const dark = std(0x1a1a1a, 0.4, 0.8)
+  const tyre = std(0x1b1b1b, 0.95, 0)
+  const bag = std(0x7a6e52, 1, 0)
+  box(group, 1.6, 0.25, 3.0, body, 0, 0.45, 0)
+  for (const side of [-1, 1]) {
+    const leg = box(group, 0.15, 0.15, 1.8, dark, side * 0.9, 0.2, 0.6)
+    leg.rotation.y = side * 0.6
+    wheel(group, 0.4, 0.2, tyre, side * 1.2, 0.4, 0.3)
+  }
+  const turret = new THREE.Group()
+  turret.position.set(0, 0.6, 0)
+  group.add(turret)
+  box(turret, 1.2, 0.6, 1.2, body, 0, 0.3, 0)
+  for (const x of [-0.25, 0.25]) {
+    const b = barrel(turret, 0.04, 2.4, dark, x, 0.55, -0.4)
+    b.rotation.x = 0.35
+  }
+  box(turret, 0.6, 0.5, 0.4, dark, 0, 0.75, 0.6)   // gunner's seat and sight
+  // Sandbag emplacement.
+  for (let i = 0; i < 12; i++) {
+    const a = (i / 12) * Math.PI * 2
+    const b2 = box(group, 1.0, 0.55, 0.5, bag, Math.cos(a) * 2.6, 0.28, Math.sin(a) * 2.6)
+    b2.rotation.y = -a
+  }
+  return { group, radarPivot: null, turretPivot: turret }
+}
+
+/** Short-range SAM vehicle: one carrier with its own radar and launch rails or canisters. */
+function buildSamVehicle(spec: GroundTargetSpec): GroundTargetModel {
+  const group = new THREE.Group()
+  const body = std(spec.meshColor)
+  const track = std(0x222222, 0.95, 0.2)
+  const tyre = std(0x1b1b1b, 0.95, 0)
+  const dark = std(0x1a1a1a, 0.4, 0.8)
+  const missile = std(0xc9c9bd, 0.6, 0.2)
+  const { lengthM: L, widthM: W } = spec.meshSize
+  let deck: number
+  if (spec.id === 'sa8') {
+    // Boat-shaped six-wheeler.
+    box(group, W * 0.9, 1.3, L, body, 0, 1.35, 0)
+    for (const z of [-L * 0.32, 0, L * 0.32]) {
+      for (const side of [-1, 1]) wheel(group, 0.6, 0.4, tyre, side * (W / 2 - 0.2), 0.6, z)
+    }
+    deck = 2.0
+  } else {
+    deck = trackedHull(group, L, W, body, track, dark, 1.1)
+  }
+  const turret = new THREE.Group()
+  turret.position.set(0, deck, 0.3)
+  group.add(turret)
+  let radarPivot: THREE.Object3D | null = null
+  if (spec.id === 'sa15') {
+    // Tall box turret with vertical cells and a search radar on top.
+    box(turret, W * 0.8, 2.2, 3.2, body, 0, 1.1, 0)
+    box(turret, 1.4, 1.0, 0.3, std(0x8a8f86, 0.6, 0.35), 0, 1.2, -1.7)
+    radarPivot = new THREE.Group()
+    radarPivot.position.set(0, 2.5, 0.6)
+    turret.add(radarPivot)
+    box(radarPivot, 2.0, 0.7, 0.15, std(0x8a8f86, 0.6, 0.35), 0, 0.3, 0)
+  } else {
+    // Rails (SA-8) or four canisters (SA-13) either side of a radar or sensor head.
+    box(turret, 1.2, 0.8, 1.2, body, 0, 0.4, 0)
+    const tubes = spec.id === 'sa13' ? 2 : 3
+    for (const side of [-1, 1]) {
+      for (let i = 0; i < tubes; i++) {
+        const t = barrel(turret, spec.id === 'sa13' ? 0.14 : 0.11, spec.id === 'sa13' ? 2.4 : 3.1,
+          spec.id === 'sa13' ? body : missile, side * (0.9 + i * 0.32), 0.9, 1.0)
+        t.rotation.x = 0.35
+      }
+    }
+    if (spec.id === 'sa8') {
+      radarPivot = new THREE.Group()
+      radarPivot.position.set(0, 1.4, 0)
+      turret.add(radarPivot)
+      const dish = add(radarPivot, new THREE.CylinderGeometry(0.7, 0.7, 0.15, 14), std(0x8a8f86, 0.6, 0.35), 0, 0.4, 0)
+      dish.rotation.x = Math.PI / 2 - 0.3
+    }
+  }
+  return { group, radarPivot, turretPivot: spec.id === 'sa15' ? null : turret }
+}
+
 // ── Frigate ───────────────────────────────────────────────────────────────────
 
 function hullGeometry(length: number, beam: number, depth: number): THREE.BufferGeometry {
@@ -322,8 +518,10 @@ function buildShelter(spec: GroundTargetSpec): GroundTargetModel {
 
 export function buildGroundTargetModel(spec: GroundTargetSpec): GroundTargetModel {
   switch (spec.category) {
-    case 'SAM_SITE': return buildSamSite(spec)
-    case 'ARMOR':    return buildTank(spec)
+    case 'SAM_SITE': return spec.id === 'sa10' ? buildSamSite(spec) : buildSamVehicle(spec)
+    case 'ARMOR':    return spec.armour === 'LIGHT' ? buildIfv(spec) : buildTank(spec)
+    case 'AAA':      return spec.aaa?.radarDirected ? buildSpaag(spec) : buildTowedAAA(spec)
+    case 'SOFT_VEHICLE': return spec.id === 'manpads' ? buildManpads(spec) : buildTruck(spec)
     case 'SHIP':     return buildFrigate(spec)
     case 'STRUCTURE':return buildShelter(spec)
   }

@@ -46,6 +46,8 @@ const GROUND_TARGET_CLASS: Readonly<Record<GroundCategory, TargetClass>> = Objec
   ARMOR: 'ARMOR',
   SHIP: 'SHIP',
   STRUCTURE: 'STRUCTURE',
+  AAA: 'AAA',
+  SOFT_VEHICLE: 'SOFT',
 })
 
 /**

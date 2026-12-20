@@ -23,6 +23,7 @@ import { isAirframeLost } from '../types/damage'
 import { nedToThree, nedQuatToThree, MESH_BIAS_QUAT } from '../utils/MathUtils'
 import { GroundTarget } from './GroundTarget'
 import { AirDefence } from '../battlefield/AirDefence'
+import { GroundWrecks } from '../scene/GroundWrecks'
 import type { GroundTargetSpec } from '../types/groundTarget'
 import type { DamageZone, NetPlayerState, Team } from '../network/MultiplayerTypes'
 import { DEFAULT_TEAM, opposingTeam } from '../network/MultiplayerTypes'
@@ -93,6 +94,8 @@ export class EntityManager {
   private samMissiles: MissileSystem
   /** Ground air defence: SAM engagement against the player, stepped after the ground units. */
   private readonly airDefence: AirDefence
+  /** Burning wrecks the destroyed ground units leave behind. */
+  private readonly wrecks: GroundWrecks
   /** Bandits the local player is credited with destroying. */
   killCount = 0
   /** Every bandit destroyed by anyone or anything — what mission objectives count. */
@@ -172,7 +175,12 @@ export class EntityManager {
     this.offWingmanRadio = this.bus.onAny(this.handleWingmanRadio)
     this.debugMissiles.setCombatEventSink(this.emitCombatEvent)
     this.samMissiles.setCombatEventSink(this.emitCombatEvent, { weaponClass: 'SAM' })
-    this.airDefence = new AirDefence(this.samMissiles)
+    this.airDefence = new AirDefence(this.samMissiles, {
+      scene,
+      // Read the bus each time: the session swaps its own in after construction.
+      eventSink: () => e => this.bus.emit(e),
+    })
+    this.wrecks = new GroundWrecks(scene)
   }
 
   /** The bus this manager publishes on: the session's once injected, else its own. */
@@ -470,6 +478,9 @@ export class EntityManager {
       friendlyToLocal: false,
       ...credit,
     })
+    // The model stays where it died, as a burning wreck; the entity goes.
+    const { lengthM, widthM } = gt.spec.meshSize
+    this.wrecks.add(gt.entityId, gt.spec.displayName, gt.state.positionNED, gt.detachWreckMesh(), Math.max(lengthM, widthM))
     gt.dispose()
     this.groundTargets.splice(idx, 1)
     this.groundKillCount++
@@ -822,6 +833,12 @@ export class EntityManager {
     // Same reverse site order as the loop above: each site's engagement reads
     // only its own freshly stepped state and its own rounds in the air.
     this.airDefence.tick(dt, player, this.groundTargets)
+    this.wrecks.update(dt)
+  }
+
+  /** Wrecks of the ground units destroyed this sortie (for BDA). */
+  getGroundWrecks(): ReturnType<GroundWrecks['getWrecks']> {
+    return this.wrecks.getWrecks()
   }
 
   updateMeshes(playerPos?: readonly [number, number, number], meshDt = 0.016): void {
@@ -841,6 +858,7 @@ export class EntityManager {
     }
     for (const rp of this.remotePlayers.values()) rp.updateMesh(meshDt)
     for (const gt of this.groundTargets) gt.updateMesh()
+    this.airDefence.updateMeshes()
   }
 
   /**
@@ -1065,6 +1083,7 @@ export class EntityManager {
     this.debugMissiles.dispose()
     this.wreckage.dispose()
     this.airDefence.dispose()
+    this.wrecks.dispose()
     this.samMissiles.dispose()
   }
 }

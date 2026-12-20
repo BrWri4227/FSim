@@ -58,7 +58,7 @@ Decimal phases appear between their surrounding integers in numeric order. Phase
 - [ ] **Phase 4: Aiming Aids** - [Track 1] Correct pipper everywhere, EEGS funnel, range cue, TD box and off-screen arrow, auto-acquire, padlock, launch-refusal reasons
 - [ ] **Phase 5: Combat Feedback** - [Track 1] Hit markers, damage cues, kill confirmation, real-time explosions, incoming-fire cues, impact effects, replay hit marks, generated wingman voice
 - [ ] **Phase 6: A-10 Airframe & Cockpit** - [Track 2] Flyable A-10C matched to published figures, exterior model, CAS cockpit, RWR/CMS, selectable in existing scenarios
-- [ ] **Phase 7: Ground Battlefield & Air Defences** - [Track 2] Static armour, trucks, AAA and SAMs from scenario data, with a weapon-vs-armour damage table, wrecks, line-of-sight-limited shoot-back
+- [x] **Phase 7: Ground Battlefield & Air Defences** - [Track 2] Static armour, trucks, AAA and SAMs from scenario data, with a weapon-vs-armour damage table, wrecks, line-of-sight-limited shoot-back
 - [ ] **Phase 8: JTAC 9-Line Brief & Radio Voice** - [Track 2] One 9-line data model rendered as voice clips, line-by-line comms text, kneeboard card, map overlay and steerpoints
 - [ ] **Phase 9: A-10 Gun, Bombs & Rockets** - [Track 2] GAU-8 with pooled rendering and recoil, CCIP/CCRP bombing, Hydra rockets, A-10 HUD, A-10 survivability
 - [ ] **Phase 10: Targeting Pod & Precision Weapons** - [Track 2] Pod designate/track/lase, Maverick seeker lock, laser-code matching, GBU-12, JDAM, full 11-station loadout
@@ -236,10 +236,10 @@ Plans:
   3. The A-10 cockpit is modelled, with MFD pages for TGP, Maverick, stores/status and RWR.
   4. The A-10's RWR and countermeasures (flares and chaff) work against existing threats.
   5. The player can select the A-10 in existing single-player scenarios, including air-to-air ones. Those scenarios keep working even though the A-10 has no radar.
-**Plans**: 5/8 plans executed
-- [ ] 06-06-PLAN.md
-- [ ] 06-07-PLAN.md
-- [ ] 06-08-PLAN.md
+**Plans**: 8/8 plans executed (UAT retest pending)
+- [x] 06-06-PLAN.md
+- [x] 06-07-PLAN.md
+- [x] 06-08-PLAN.md
 - [x] 06-01-PLAN.md
 - [x] 06-02-PLAN.md
 - [x] 06-03-PLAN.md
@@ -259,7 +259,7 @@ Plans:
   3. AAA engages opposing aircraft after a reaction delay, with dispersed ballistic fire, visible tracers, and per-type burst patterns and miss distances.
   4. Radar and IR SAMs detect, launch and guide on aircraft inside their altitude and range envelopes. They trigger RWR spike and launch warnings and can be defeated with flares or chaff.
   5. AAA and SAMs need terrain line of sight, so flying low behind a ridge masks the aircraft.
-**Plans**: TBD
+**Plans**: implemented in one pass — see phases/07-ground-battlefield-air-defences/07-SUMMARY.md; in-sim checks in 07-UAT.md
 
 ### Phase 8: JTAC 9-Line Brief & Radio Voice
 **Goal**: A CAS tasking produces a JTAC 9-line that the player hears, reads line by line, and can review on a kneeboard and the map, all derived from one data model. Until Phase 11's missions exist, this is demonstrated on a development CAS tasking that uses existing ground targets.

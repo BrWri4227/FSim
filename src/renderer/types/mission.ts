@@ -76,6 +76,8 @@ export interface ScenarioOffsetM {
 }
 
 export type AISkill = 'ROOKIE' | 'REGULAR' | 'VETERAN' | 'ACE'
+import type { GroundTeam } from './groundTarget'
+
 export type GroundSpawnRole = 'TARGET' | 'THREAT' | 'FRIENDLY' | 'NEUTRAL'
 
 export interface ScenarioEnemySpawn {
@@ -107,6 +109,10 @@ export interface ScenarioGroundSpawn {
   targetId: string
   offsetM: Omit<ScenarioOffsetM, 'up'>
   headingDeg?: number
+  /** Side the unit fights for. Default RED (engages the player). */
+  team?: GroundTeam
+  /** Named group (a column, a layered air-defence cluster), kept on the unit for briefs and BDA. */
+  group?: string
 }
 
 export type WinCondition = 'primary_objectives_complete' | 'all_enemies_destroyed'
