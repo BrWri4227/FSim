@@ -90,6 +90,9 @@ export const FUEL_DUMP_RATE_KG_S = 15
  */
 export const FUEL_DUMP_FLOOR_FRACTION = 0.2
 
+/** Engine-blast share reaching the other engine when the nacelles are far apart. */
+const SEPARATED_ENGINE_BLAST = 0.05
+
 export class Aircraft {
   readonly type = 'AIRCRAFT' as const
   readonly entityId: string
@@ -812,11 +815,16 @@ export class Aircraft {
    * should raise feedback or four sounds stack on one impact.
    */
   applyIncomingHit(zone: DamageZone, severity: number, notify = true): boolean {
-    const destroyed = applyHit(this.damage, zone, severity, this.state.invincible)
+    // A tougher airframe (the A-10's armour and redundancy) takes less from each hit.
+    const taken = severity / Math.max(0.1, this.spec?.damageResilience ?? 1)
+    const destroyed = applyHit(
+      this.damage, zone, taken, this.state.invincible, undefined,
+      this.spec?.separatedEngines ? SEPARATED_ENGINE_BLAST : undefined,
+    )
     this.dropStoresFromLostWings()
     // No feedback while invincible — applyHit was a no-op, so reporting a hit
     // would tell the player about damage they did not take.
-    if (notify && !this.state.invincible) this.onHitTaken?.(zone, severity)
+    if (notify && !this.state.invincible) this.onHitTaken?.(zone, taken)
     return destroyed
   }
 

@@ -7,13 +7,33 @@ import type { DamageZone } from '../types/damage'
 import { updateGunRound } from './GunRound'
 import { v3add, v3scale, quatRotateVec, quatConjugate, nedToThree } from '../utils/MathUtils'
 import { sweepRound } from '../combat/HitResolver'
-import { hittableFromAircraft } from '../combat/Hittable'
+import { hittableFromAircraft, hittableFromGround, type Hittable } from '../combat/Hittable'
+import { gunGroundDamageKind, gunRoundGroundDamage } from '../combat/DamageTable'
+import { defaultRng, type Rng } from '../combat/rng'
+import type { GroundTarget } from '../entities/GroundTarget'
+import { RoundRenderer } from '../scene/RoundRenderer'
 import type { CombatEventSink } from '../combat/CombatEvents'
 import { ExplosionManager, impactSurface } from '../scene/ExplosionEffect'
 import { getTerrainHeightAtNED } from '../scene/TerrainHeight'
 import { reportNearMiss } from './NearMiss'
 /** Float slack so an interval that should land exactly on a tick boundary does. */
 const FIRE_TIMER_EPS = 1e-9
+/** Fraction of the full rate a spinning-up gun starts at. */
+const SPIN_START_FRACTION = 0.25
+/** Drawn length of a round's tracer streak (m). */
+const ROUND_STREAK_M = 7
+
+/** A ground unit's hit sphere for gun rounds: most of its footprint. */
+export function groundGunHitRadiusM(gt: GroundTarget): number {
+  const { lengthM, widthM, heightM } = gt.spec.meshSize
+  return Math.max(1.5, 0.45 * Math.hypot(lengthM, widthM, heightM))
+}
+
+/** Damage-model severity one round of this gun does to an aircraft zone. */
+export function gunAirSeverity(spec: GunSpec): number {
+  if (spec.airSeverity !== undefined) return spec.airSeverity
+  return spec.id === M61A1.id ? 0.0085 : 0.22
+}
 
 /**
  * Which part of the airframe a round struck, from where it passed relative to
@@ -46,6 +66,12 @@ function makeMuzzleFlashTex(): THREE.Texture {
   return new THREE.CanvasTexture(c)
 }
 
+/** Standard normal sample (Box–Muller). */
+function gauss(rng: Rng): number {
+  const a = Math.max(1e-9, rng())
+  return Math.sqrt(-2 * Math.log(a)) * Math.cos(2 * Math.PI * rng())
+}
+
 export class GunSystem {
   private impacts: ExplosionManager
   private spec: GunSpec | null
@@ -55,7 +81,13 @@ export class GunSystem {
   private fireTimer = 0
   /** Set by fire() for this tick; update() turns it into however many rounds are due. */
   private trigger: { state: AircraftState; spec: import('../types/aircraft').AircraftSpec } | null = null
-  private roundMeshes: THREE.Mesh[] = []
+  /** Every round of this gun drawn in one instanced mesh (HIT-08). */
+  private readonly renderer: RoundRenderer
+  /** 0..1: how far the barrels are up to speed. */
+  private spin = 0
+  /** Recoil force (N) this tick, for the owner's flight model. */
+  private recoilThisTickN = 0
+  private rng: Rng = defaultRng
   /** Rounds already heard cracking past the pilot, so a round is reported once. */
   private readonly nearMissed = new WeakSet<GunRoundState>()
   private scene: THREE.Scene
@@ -64,8 +96,6 @@ export class GunSystem {
   private eventSink: CombatEventSink | null = null
   private shooterId = ''
 
-  private roundMat = new THREE.MeshBasicMaterial({ color: 0xffdd00 })
-  private roundGeo = new THREE.SphereGeometry(0.15, 4, 4)
 
   private modelMuzzle: [number, number, number] | null = null
   private muzzleFlash: THREE.Sprite
@@ -87,6 +117,11 @@ export class GunSystem {
     this.spec = spec
     this.scene = scene
     this.remainingRounds = spec?.totalRounds ?? 0
+    this.renderer = new RoundRenderer(scene, {
+      capacity: Math.max(64, Math.ceil(((spec?.rateOfFireRPM ?? 1000) / 60) * 5.5)),
+      color: 0xffdd00,
+      radiusM: spec && spec.roundDiameterM >= 0.025 ? 0.16 : 0.12,
+    })
 
     const flashSprite = new THREE.Sprite(new THREE.SpriteMaterial({
       map: makeMuzzleFlashTex(),
@@ -105,6 +140,26 @@ export class GunSystem {
       scene.add(flashSprite)
     }
     this.muzzleFlash = flashSprite
+  }
+
+  /** Random source for dispersion and the API/HEI belt (seed it in tests). */
+  setRng(rng: Rng): void {
+    this.rng = rng
+  }
+
+  /** Recoil force on the airframe from the rounds fired this tick (N, along body -x). */
+  get recoilForceN(): number {
+    return this.recoilThisTickN
+  }
+
+  /** Rounds left in the drum. */
+  get roundsRemaining(): number {
+    return this.remainingRounds
+  }
+
+  /** 0..1 barrel spin (1 = full rate). */
+  get spinFraction(): number {
+    return this.spin
   }
 
   setOnTargetHit(cb: ((target: Aircraft, zone: DamageZone, severity: number) => void) | null): void {
@@ -134,10 +189,15 @@ export class GunSystem {
     const gun = this.spec!
     // Spawn round at the gun muzzle, along body +x direction. The muzzle offset is
     // in body frame (+x fwd, +y right, +z down); rotate it into NED and add to CG.
-    const bodyForward: [number,number,number] = [1, 0, 0]
+    const sigma = (gun.dispersionMrad ?? 0) / 1000
+    const bodyForward: [number,number,number] = sigma > 0
+      ? [1, gauss(this.rng) * sigma, gauss(this.rng) * sigma]
+      : [1, 0, 0]
     const forwardNED = quatRotateVec(state.attitudeQuat, bodyForward)
     const muzzlePosNED = this.muzzlePosition(state, spec)
     const vel = v3add(state.velocityNED, v3scale(forwardNED, gun.muzzleVelocityMS))
+    const firedSoFar = gun.totalRounds - this.remainingRounds
+    const api = gun.apiPerHei ?? 0
 
     const round: GunRoundState = {
       positionNED: v3add(muzzlePosNED, v3scale(vel, lagSec)) as [number, number, number],
@@ -146,6 +206,7 @@ export class GunSystem {
       active: true,
       shooterEntityId: this.shooterId,
       spec: gun,
+      kind: api > 0 && firedSoFar % (api + 1) !== api ? 'API' : 'HEI',
     }
     this.rounds.push(round)
 
@@ -154,33 +215,42 @@ export class GunSystem {
     this.muzzleFlash.visible = true
     this.muzzleFlashTimer = GunSystem.MUZZLE_FLASH_DURATION
 
-    // Round mesh
-    const mesh = new THREE.Mesh(this.roundGeo, this.roundMat)
-    mesh.position.copy(nedToThree(round.positionNED))
-    this.scene.add(mesh)
-    this.roundMeshes.push(mesh)
-
     this.remainingRounds--
   }
 
-  update(dt: number, enemies: Aircraft[]): void {
+  update(dt: number, enemies: Aircraft[], groundTargets: readonly GroundTarget[] = []): void {
+    this.recoilThisTickN = 0
+    const spinUp = this.spec?.spinUpSec ?? 0
     if (this.trigger && this.spec) {
-      const interval = 60 / this.spec.rateOfFireRPM
+      // Barrels spin up while the trigger is held; the rate follows the spin.
+      this.spin = spinUp > 0 ? Math.min(1, this.spin + dt / spinUp) : 1
+      const rateFraction = spinUp > 0 ? SPIN_START_FRACTION + (1 - SPIN_START_FRACTION) * this.spin : 1
+      const interval = 60 / (this.spec.rateOfFireRPM * rateFraction)
       this.fireTimer -= dt
+      let fired = 0
       while (this.fireTimer <= FIRE_TIMER_EPS && this.remainingRounds > 0) {
         // How long ago this round was due — the earlier in the tick, the
         // further along its path it already is.
         const lagSec = Math.min(dt, Math.max(0, -this.fireTimer))
         this.spawnRound(this.trigger.state, this.trigger.spec, lagSec)
         this.fireTimer += interval
+        fired++
+      }
+      // Recoil is the momentum the rounds carry away, spread over the tick.
+      if (fired > 0 && dt > 0) {
+        const perRound = this.spec.recoilN !== undefined
+          ? this.spec.recoilN * 60 / this.spec.rateOfFireRPM
+          : this.spec.roundMassKg * this.spec.muzzleVelocityMS * 1.3
+        this.recoilThisTickN = (perRound * fired) / dt
       }
       // Only reachable with the magazine empty: don't let a held trigger bank
       // overdue rounds that would all come out at once after a reload.
       if (this.fireTimer < 0) this.fireTimer = 0
       this.trigger = null
-    } else if (this.fireTimer > 0) {
+    } else {
       // Released: let the bolt cycle finish, but never bank time for a burst.
-      this.fireTimer = Math.max(0, this.fireTimer - dt)
+      if (this.fireTimer > 0) this.fireTimer = Math.max(0, this.fireTimer - dt)
+      this.spin = spinUp > 0 ? Math.max(0, this.spin - dt / (spinUp * 2)) : 0
     }
 
     // Fade out muzzle flash
@@ -191,6 +261,9 @@ export class GunSystem {
 
     // One adapter per enemy per update, not per round.
     const targets = enemies.map(hittableFromAircraft)
+    const grounds: Hittable[] = this.rounds.length > 0
+      ? groundTargets.map(gt => hittableFromGround(gt, groundGunHitRadiusM(gt)))
+      : []
 
     for (let i = this.rounds.length - 1; i >= 0; i--) {
       const round = this.rounds[i]!
@@ -214,7 +287,7 @@ export class GunSystem {
           this.impacts.spawn(nedToThree(p), 'cannon', 'skin')
           const offsetNED: [number, number, number] = [p[0] - centre[0], p[1] - centre[1], p[2] - centre[2]]
           const zone = gunHitZoneFromBodyOffset(quatRotateVec(quatConjugate(enemy.state.attitudeQuat), offsetNED))
-          const severity = round.spec.id === M61A1.id ? 0.0085 : 0.22
+          const severity = gunAirSeverity(round.spec)
           enemy.applyIncomingHit(zone, severity)
           this.onTargetHit?.(enemy, zone, severity)
           this.eventSink?.({
@@ -234,6 +307,32 @@ export class GunSystem {
         }
       }
 
+      if (!aircraftHit && grounds.length > 0) {
+        for (let g = 0; g < grounds.length; g++) {
+          const h = grounds[g]!
+          if (h.isDestroyed()) continue
+          const contact = sweepRound(prevPos, round.positionNED, h, dt)
+          if (!contact) continue
+          const gt = groundTargets[g]!
+          const kind = round.kind === 'API' ? gunGroundDamageKind(round.spec.roundDiameterM) : 'GUN_HEI'
+          const dealt = gt.applyDamage(gunRoundGroundDamage(round.spec.roundDiameterM), kind)
+          this.impacts.spawn(nedToThree(contact.impactNED), 'cannon', 'skin')
+          this.eventSink?.({
+            kind: 'HIT',
+            shooterId: round.shooterEntityId,
+            targetId: gt.entityId,
+            targetKind: 'GROUND',
+            weaponId: round.spec.id,
+            weaponClass: 'GUN',
+            damage: dealt,
+            impactNED: contact.impactNED,
+          })
+          aircraftHit = true
+          round.active = false
+          break
+        }
+      }
+
       if (!aircraftHit && !this.nearMissed.has(round) &&
           reportNearMiss('round', prevPos, round.positionNED, round.ageSec)) {
         this.nearMissed.add(round)
@@ -248,27 +347,22 @@ export class GunSystem {
         }
       }
 
-      // Update mesh
-      const mesh = this.roundMeshes[i]!
-      if (round.active) {
-        mesh.position.copy(nedToThree(round.positionNED))
-      } else {
-        this.scene.remove(mesh)
-        this.rounds.splice(i, 1)
-        this.roundMeshes.splice(i, 1)
-      }
+      if (!round.active) this.rounds.splice(i, 1)
     }
+
+    // Redraw every live round in the one instanced mesh.
+    this.renderer.begin()
+    for (const r of this.rounds) this.renderer.push(r.positionNED, r.velocityNED, ROUND_STREAK_M)
+    this.renderer.end()
   }
 
   getRoundsRemaining(): number { return this.remainingRounds }
   refill(): void { this.remainingRounds = this.spec?.totalRounds ?? 0 }
 
   dispose(): void {
-    for (const m of this.roundMeshes) this.scene.remove(m)
+    this.renderer.dispose()
     this.muzzleFlash.removeFromParent()
     ;(this.muzzleFlash.material as THREE.SpriteMaterial).map?.dispose()
     ;(this.muzzleFlash.material as THREE.SpriteMaterial).dispose()
-    this.roundGeo.dispose()
-    this.roundMat.dispose()
   }
 }

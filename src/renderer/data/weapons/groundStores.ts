@@ -1,6 +1,7 @@
 import type { WeaponCategory } from '../../types/aircraft'
 import { BOMB_SPECS } from './bombs'
 import { MISSILE_SPECS, getStoreDragPenalty } from './catalog'
+import { ROCKET_SPECS } from './rockets'
 
 /** Drag penalty for a bomb on a pylon, matching the debug A/G loader. */
 const BOMB_DRAG_PENALTY = 0.0025
@@ -13,6 +14,8 @@ export interface LoadoutStoreInfo {
   dragPenalty: number
   /** Nation lock; bombs are free-issue, so left undefined. */
   nation?: 'USA' | 'RUS'
+  /** Rounds in the store (rocket pods); 1 for everything else. */
+  rounds: number
 }
 
 /**
@@ -30,6 +33,7 @@ export function getLoadoutStore(weaponId: string): LoadoutStoreInfo | undefined 
       massKg: missile.massKg,
       dragPenalty: getStoreDragPenalty(missile),
       nation: missile.nation,
+      rounds: 1,
     }
   }
   const bomb = BOMB_SPECS[weaponId]
@@ -40,6 +44,19 @@ export function getLoadoutStore(weaponId: string): LoadoutStoreInfo | undefined 
       category: bomb.laserGuided ? 'LGB' : 'BOMB',
       massKg: bomb.massKg,
       dragPenalty: BOMB_DRAG_PENALTY,
+      rounds: 1,
+    }
+  }
+  const rocket = ROCKET_SPECS[weaponId]
+  if (rocket) {
+    return {
+      id: weaponId,
+      label: rocket.displayName,
+      category: 'ROCKET_POD',
+      massKg: rocket.podEmptyMassKg + rocket.massKg * rocket.podRounds,
+      dragPenalty: rocket.podDragPenalty,
+      nation: 'USA',
+      rounds: rocket.podRounds,
     }
   }
   return undefined

@@ -60,7 +60,7 @@ Decimal phases appear between their surrounding integers in numeric order. Phase
 - [ ] **Phase 6: A-10 Airframe & Cockpit** - [Track 2] Flyable A-10C matched to published figures, exterior model, CAS cockpit, RWR/CMS, selectable in existing scenarios
 - [x] **Phase 7: Ground Battlefield & Air Defences** - [Track 2] Static armour, trucks, AAA and SAMs from scenario data, with a weapon-vs-armour damage table, wrecks, line-of-sight-limited shoot-back
 - [ ] **Phase 8: JTAC 9-Line Brief & Radio Voice** - [Track 2] One 9-line data model rendered as voice clips, line-by-line comms text, kneeboard card, map overlay and steerpoints
-- [ ] **Phase 9: A-10 Gun, Bombs & Rockets** - [Track 2] GAU-8 with pooled rendering and recoil, CCIP/CCRP bombing, Hydra rockets, A-10 HUD, A-10 survivability
+- [x] **Phase 9: A-10 Gun, Bombs & Rockets** - [Track 2] GAU-8 with pooled rendering and recoil, CCIP/CCRP bombing, Hydra rockets, A-10 HUD, A-10 survivability
 - [ ] **Phase 10: Targeting Pod & Precision Weapons** - [Track 2] Pod designate/track/lase, Maverick seeker lock, laser-code matching, GBU-12, JDAM, full 11-station loadout
 - [ ] **Phase 11: CAS Missions** - [Track 2] Three authored CAS missions with briefing, air or runway start, JTAC marks, BDA, win/fail rules, in-flight re-task
 - [ ] **Phase 12: JTAC Callouts & CAS Debrief** - [Track 2] Wrong-target, restriction and ordnance callouts, impact corrections, prioritised radio queue, scored debrief
@@ -288,7 +288,7 @@ Plans:
   3. The player can drop Mk-82-class and cluster bombs using CCIP. The bombs land at the pipper, respect fuze arming and use published filled weights. The player can also release in CCRP on a designated point.
   4. The player can fire Hydra-70 rockets, both HE and WP marking.
   5. The A-10 survives damage that would down a fighter and stays controllable on one engine.
-**Plans**: TBD
+**Plans**: implemented in one pass — see phases/09-a10-gun-bombs-rockets/09-SUMMARY.md; in-sim checks in 09-UAT.md
 
 ### Phase 10: Targeting Pod & Precision Weapons
 **Goal**: The player can find, designate and lase targets with the targeting pod, and kill them with Mavericks, laser-guided bombs and JDAMs from a full A-10 loadout.
