@@ -67,7 +67,7 @@ import { RespawnOverlay } from './ui/RespawnOverlay'
 import { MatchEndScreen } from './ui/MatchEndScreen'
 import type { ScoreboardRow } from './ui/HUDElements/Scoreboard'
 import { SortieStats } from './mission/SortieStats'
-import { saveSettings } from './persistence'
+import { loadSettings, saveSettings } from './persistence'
 import { getAGLM } from './scene/Terrain'
 import { applyWeatherPreset, type WeatherPreset } from './physics/WeatherPresets'
 import type { TimeOfDayPreset } from './scene/TimeOfDay'
@@ -425,6 +425,7 @@ export class FlightSession {
     this.player = new PlayerAircraft(
       spec, stores, this.sceneManager.scene, this.autoRudder, this.glocEnabled, options.preflight,
     )
+    this.player.aimingPicture.mode = loadSettings().sightMode
     const [bodyMat, finMat] = this.player.missiles.getWarmupMaterials()
     warmupMissileVisuals(
       this.sceneManager.renderer,
@@ -978,6 +979,8 @@ export class FlightSession {
     if (controls.wingmanRTB)    this.entityManager.commandWingmen('RTB')
     if (controls.wingmanRejoin) this.entityManager.commandWingmen('REJOIN')
     // View aids. The target itself is resolved in render(), where the camera runs.
+    const aiming = this.inputManager.pollAimingActions()
+    if (aiming.sightMode) saveSettings({ sightMode: this.player.aimingPicture.cycleMode() })
     this.cameraManager.setLookBack(controls.lookBack)
     if (controls.padlockToggle) this.cameraManager.togglePadlock()
     // [2] Explosion pools.

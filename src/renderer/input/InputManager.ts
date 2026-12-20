@@ -47,6 +47,7 @@ export class InputManager {
   private flapsPrev = false
   private radarAirGroundPrev = false
   private padlockPrev = false
+  private sightModePrev = false
   private radarSelectPrev = false
   private radarLockPrev = false
   private radarUnlockPrev = false
@@ -112,6 +113,7 @@ export class InputManager {
   /** Forget every held key, as if all were released. Throttle is kept. */
   releaseAllKeys(): void {
     this.keys.clear()
+    this.sightModePrev = false
     this.fineThrottleKeys.clear()
     this.lastPad = null
     // A key lost to a focus change was not a tap: do not drop tanks for it.
@@ -120,10 +122,21 @@ export class InputManager {
     this.jettisonPressLatched = false
   }
 
+  pollAimingActions(): { sightMode: boolean } {
+    const held = this.keys.has(preferences.keys.sightMode)
+    const sightMode = held && !this.sightModePrev
+    this.sightModePrev = held
+    return { sightMode }
+  }
+
   setInvertPitch(invert: boolean): void { this.opts.invertPitch = invert }
 
   private onKeyDown = (e: KeyboardEvent) => {
     if (e.ctrlKey && (e.code === 'KeyW' || e.code === 'KeyS' || e.code === 'KeyR')) e.preventDefault()
+    if (e.code === preferences.keys.sightMode) {
+      e.preventDefault()
+      if (e.repeat && !this.keys.has(e.code)) return
+    }
     this.handleKey(e.code, true)
   }
 

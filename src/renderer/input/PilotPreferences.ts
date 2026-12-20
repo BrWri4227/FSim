@@ -2,7 +2,7 @@ import { FIELDS } from '../scene/Fields'
 import { DEFAULT_BINDINGS } from './ControlMapping'
 import { readJSON, writeJSON } from '../persistence/Storage'
 
-export const defaults = { ...DEFAULT_BINDINGS, precision: 'ShiftRight' }
+export const defaults = { ...DEFAULT_BINDINGS, precision: 'ShiftRight', sightMode: 'F3' }
 export type Action = keyof typeof defaults
 export const actions = Object.keys(defaults) as Action[]
 const reserved = new Set(['KeyI', 'KeyN', 'Tab', 'Escape', 'F1', 'F2', 'F11', 'F12', 'MetaLeft', 'MetaRight'])

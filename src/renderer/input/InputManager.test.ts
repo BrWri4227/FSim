@@ -171,3 +171,15 @@ describe('InputManager — focus loss', () => {
     }
   })
 })
+
+it('polls a sight mode press once and releases it at focus loss', () => {
+  const input = harness(() => null)
+  input.handleKey('F3', true)
+  expect(input.pollAimingActions().sightMode).toBe(true)
+  expect(input.pollAimingActions().sightMode).toBe(false)
+  input.releaseAllKeys()
+  expect(input.pollAimingActions().sightMode).toBe(false)
+  input.handleKey('F3', true)
+  expect(input.pollAimingActions().sightMode).toBe(true)
+  input.dispose()
+})

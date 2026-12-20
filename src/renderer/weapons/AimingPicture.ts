@@ -17,6 +17,11 @@ export class AimingPicture {
 
   constructor(private readonly sight = new GunSight()) {}
 
+  cycleMode(): SightMode {
+    this.mode = this.mode === 'COMBINED' ? 'PIPPER_ONLY' : 'COMBINED'
+    return this.mode
+  }
+
   get solution() { return this.sight.solution }
   get wingspanM(): number { return this.target?.spec.mass.wingspanM ?? 0 }
 

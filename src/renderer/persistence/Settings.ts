@@ -1,3 +1,4 @@
+import type { SightMode } from '../weapons/AimingPicture'
 import type { AISkill } from '../types/mission'
 import { AI_SKILLS } from '../ai/AISkillProfiles'
 /**
@@ -38,6 +39,7 @@ export interface SavedServer {
 export const MAX_SAVED_SERVERS = 20
 
 export interface PilotSettings {
+  sightMode: SightMode
   aiSkill: AISkill
   lastAircraftId: string | null
   lastScenarioId: string | null
@@ -68,6 +70,7 @@ export interface PilotSettings {
 }
 
 export const DEFAULT_SETTINGS: PilotSettings = {
+  sightMode: 'COMBINED',
   aiSkill: 'REGULAR',
   lastAircraftId: null,
   lastScenarioId: null,
@@ -126,6 +129,7 @@ function sanitizeSettings(raw: unknown): PilotSettings {
   return {
     lastAircraftId: typeof s.lastAircraftId === 'string' && getAircraftById(s.lastAircraftId) ? s.lastAircraftId : null,
     lastScenarioId: typeof s.lastScenarioId === 'string' && getScenarioById(s.lastScenarioId) ? s.lastScenarioId : null,
+    sightMode: oneOf(s.sightMode, ['COMBINED', 'PIPPER_ONLY'], d.sightMode),
     aiSkill: oneOf(s.aiSkill, AI_SKILLS, d.aiSkill),
     glocEnabled: typeof s.glocEnabled === 'boolean' ? s.glocEnabled : d.glocEnabled,
     autoRudder: typeof s.autoRudder === 'boolean' ? s.autoRudder : d.autoRudder,
