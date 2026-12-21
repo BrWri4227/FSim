@@ -11,9 +11,33 @@ window.radioSmoke = (() => {
     return { speaker: c.speaker, text: `${LABEL[c.speaker]}: ${c.phrase}`, clips: [id] }
   }
 
-  const scenarios = () => [
-    { name: 'Player splash one', calls: [single('player.splash_one')], expect: ['completed'] },
-  ]
+  // The combat calls come from the packaged builders (RadioVoice.calls).
+  const scenarios = () => {
+    const calls = voice.constructor.calls
+    const contact = calls.awacsContact({ bearingDeg: 95, rangeNm: 19, angelsKft: 25 })
+    const splash = calls.playerSplashOne('You')
+    const later = (call, afterMs) => ({ ...call, afterMs })
+    return [
+      { name: 'Wingman calls', inTurn: true, expect: Array(5).fill('completed'),
+        calls: ['Fox 2', 'Guns', 'Splash one', 'Hit, ejecting!', 'Going down!'].map(c => calls.wingman('Two', c)) },
+      { name: 'AWACS contact, missile and nose', inTurn: true, expect: Array(3).fill('completed'),
+        calls: [contact, calls.awacsIncomingMissile(), single('awacs.bandit_nose')] },
+      { name: 'Player splash one', calls: [splash], expect: ['completed'] },
+      { name: 'JTAC voice sample', calls: [single('jtac.sample')], expect: ['completed'] },
+      { name: 'Three voices back to back', inTurn: true, expect: Array(3).fill('completed'),
+        calls: [single('jtac.sample'), calls.wingman('Two', 'Splash one'), contact] },
+      { name: 'Urgent call interrupts the JTAC', expect: ['interrupted', 'completed'],
+        calls: [single('jtac.sample'), later(calls.awacsIncomingMissile(), 2000)] },
+      { name: 'Routine calls wait their turn', expect: ['completed', 'completed'],
+        calls: [splash, calls.wingman('Two', 'Fox 2')] },
+      { name: 'Newer AWACS picture replaces a waiting one', expect: ['completed', 'superseded', 'completed'],
+        calls: [splash, contact, calls.awacsContact({ bearingDeg: 270, rangeNm: 8, angelsKft: 14 })] },
+      { name: 'Late call is dropped unheard', expect: ['completed', 'expired'],
+        calls: [single('jtac.sample'), { ...contact, maxAgeSec: 2 }] },
+      { name: 'Missing audio keeps the text', expect: ['unavailable', 'completed'],
+        calls: [{ speaker: 'wingman', text: 'Two: text stays when audio is missing', clips: ['wingman.not_shipped'] }, splash] },
+    ]
+  }
 
   const level = () => {
     const samples = new Float32Array(analyser.fftSize)
@@ -31,11 +55,15 @@ window.radioSmoke = (() => {
   /** Play one call and measure what reached the radio bus. */
   async function send(call) {
     const t0 = performance.now()
-    const seen = { text: call.text, shownMs: null, heardMs: null, peakRms: 0 }
+    const seen = { text: call.text, shownMs: null, audioAfterTextMs: null, peakRms: 0 }
+    // Measured only from this call's own text onwards, not the call before it.
     const meter = setInterval(() => {
+      if (seen.shownMs === null) return
       const rms = level()
       seen.peakRms = Math.max(seen.peakRms, +rms.toFixed(4))
-      if (rms > 0.005 && seen.heardMs === null) seen.heardMs = Math.round(performance.now() - t0)
+      if (rms > 0.005 && seen.audioAfterTextMs === null) {
+        seen.audioAfterTextMs = Math.round(performance.now() - t0) - seen.shownMs
+      }
     }, 5)
     const outcome = await voice.play({
       ...call,
@@ -55,6 +83,7 @@ window.radioSmoke = (() => {
     for (const call of scenario.calls) {
       if (call.afterMs) await new Promise(done => setTimeout(done, call.afterMs))
       pending.push(send(call))
+      if (scenario.inTurn) await pending[pending.length - 1]
     }
     return Promise.all(pending)
   }
@@ -76,12 +105,21 @@ window.radioSmoke = (() => {
       const results = []
       for (const scenario of scenarios()) {
         const calls = await play(scenario)
+        // Every outcome as expected, sound behind every completed call, and no
+        // text for a call that never went on the air.
         const passed = calls.every((c, i) => c.outcome === scenario.expect[i] &&
-          (c.outcome !== 'completed' || c.peakRms > 0.01))
+          (c.outcome !== 'completed' || c.peakRms > 0.01) &&
+          ((c.outcome === 'superseded' || c.outcome === 'expired') === (c.shownMs === null)))
         results.push({ name: scenario.name, passed, calls })
       }
+      // Every manifest entry, through the bundled allowlist and decoder.
+      const catalog = []
+      for (const c of manifest.clips) catalog.push({ id: c.id, ...await send(single(c.id)) })
+      const failedClips = catalog.filter(c => c.outcome !== 'completed' || c.peakRms <= 0.01).map(c => c.id)
       return {
-        passed: results.every(r => r.passed),
+        passed: results.every(r => r.passed) && failedClips.length === 0,
+        catalogPlayed: catalog.length,
+        failedClips,
         page: location.href,
         contextState: audio.ctx.state,
         results,
@@ -112,6 +150,7 @@ window.radioSmoke = (() => {
       }
       heading('CHECKS')
       scenarios().forEach((scenario, i) => button(`${i + 1}. ${scenario.name}`, () => play(scenario)))
+      button('Clear log', () => { log.textContent = '' })
       heading('EVERY CLIP (id, voice, comms text)')
       for (const c of manifest.clips) {
         button(`${c.id}  [${c.voice}]  "${c.phrase}"`, () => send(single(c.id)))

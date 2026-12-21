@@ -5,12 +5,33 @@
     "voices-v1.0.bin": "bca610b8308e8d99f32e6fe4197e7ec01679264efed0cac9140fe9c29f1fbf7d"
   },
   "voices": {
-    "jtac": { "voice": "am_michael", "lang": "en-us", "speed": 0.95 },
-    "wingman": { "voice": "bm_george", "lang": "en-gb", "speed": 1.05 },
-    "awacs": { "voice": "af_heart", "lang": "en-us", "speed": 1.05 },
-    "player": { "voice": "am_fenrir", "lang": "en-us", "speed": 1.05 }
+    "jtac": {"voice": "am_michael", "lang": "en-us", "speed": 0.95},
+    "wingman": {"voice": "bm_george", "lang": "en-gb", "speed": 1.05},
+    "awacs": {"voice": "af_heart", "lang": "en-us", "speed": 1.05},
+    "player": {"voice": "am_fenrir", "lang": "en-us", "speed": 1.05}
   },
   "clips": [
-    { "id": "player.splash_one", "speaker": "player", "phrase": "Splash one", "spoken": "Splash one." }
+    {"id": "wingman.fox2", "speaker": "wingman", "phrase": "Fox 2", "spoken": "Fox two."},
+    {"id": "wingman.guns", "speaker": "wingman", "phrase": "Guns", "spoken": "Guns."},
+    {"id": "wingman.splash_one", "speaker": "wingman", "phrase": "Splash one", "spoken": "Splash one."},
+    {"id": "wingman.hit_ejecting", "speaker": "wingman", "phrase": "Hit, ejecting!", "spoken": "Hit, ejecting!"},
+    {"id": "wingman.going_down", "speaker": "wingman", "phrase": "Going down!", "spoken": "Going down!"},
+    {"id": "player.splash_one", "speaker": "player", "phrase": "Splash one", "spoken": "Splash one."},
+    {"id": "awacs.bandit_bra", "speaker": "awacs", "phrase": "Bandit, BRA", "spoken": "Bandit, braa,"},
+    {"id": "awacs.for", "speaker": "awacs", "phrase": "for", "spoken": "for,"},
+    {"id": "awacs.angels", "speaker": "awacs", "phrase": "angels", "spoken": "angels,"},
+    {"id": "awacs.digit_0", "speaker": "awacs", "phrase": "0", "spoken": "zero,"},
+    {"id": "awacs.digit_1", "speaker": "awacs", "phrase": "1", "spoken": "one,"},
+    {"id": "awacs.digit_2", "speaker": "awacs", "phrase": "2", "spoken": "two,"},
+    {"id": "awacs.digit_3", "speaker": "awacs", "phrase": "3", "spoken": "three,"},
+    {"id": "awacs.digit_4", "speaker": "awacs", "phrase": "4", "spoken": "four,"},
+    {"id": "awacs.digit_5", "speaker": "awacs", "phrase": "5", "spoken": "fife,"},
+    {"id": "awacs.digit_6", "speaker": "awacs", "phrase": "6", "spoken": "six,"},
+    {"id": "awacs.digit_7", "speaker": "awacs", "phrase": "7", "spoken": "seven,"},
+    {"id": "awacs.digit_8", "speaker": "awacs", "phrase": "8", "spoken": "eight,"},
+    {"id": "awacs.digit_9", "speaker": "awacs", "phrase": "9", "spoken": "niner,"},
+    {"id": "awacs.incoming_missile", "speaker": "awacs", "phrase": "Incoming missile", "spoken": "Incoming missile!"},
+    {"id": "awacs.bandit_nose", "speaker": "awacs", "phrase": "Bandit, nose", "spoken": "Bandit, nose."},
+    {"id": "jtac.sample", "speaker": "jtac", "phrase": "Hog 11, this is Axe 21. Target grid 95 19 50, elevation 950 feet. Read back.", "spoken": "Hog one one, this is Axe two one. Target grid, niner fife, one niner, fife zero. Elevation, niner fife zero feet. Read back."}
   ]
 }

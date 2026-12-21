@@ -31,6 +31,38 @@ what the voice is given ("niner", "fife"). Voice IDs are under `voices`. The
 radio treatment (300 to 3600 Hz band, mild saturation, level match, no added
 noise) is at the top of `generate.py`.
 
+## Calls and clips
+
+| Call | Comms text | Clips | Priority |
+| --- | --- | --- | --- |
+| Wingman shot, kill | `<callsign>: Fox 2`, `Guns`, `Splash one` | `wingman.fox2`, `wingman.guns`, `wingman.splash_one` | routine |
+| Wingman lost | `<callsign>: Hit, ejecting!`, `Going down!` | `wingman.hit_ejecting`, `wingman.going_down` | urgent |
+| Player kill | `<callsign>: Splash one` | `player.splash_one` | routine |
+| AWACS contact | `AWACS: Bandit, BRA <bbb> for <nm>, angels <kft>` | `awacs.bandit_bra`, `awacs.digit_0` to `digit_9`, `awacs.for`, `awacs.angels` | urgent within 2 nm; keyed `awacs-contact` |
+| AWACS missile | `AWACS: Incoming missile` | `awacs.incoming_missile` | urgent |
+| Roadmap example (no caller yet) | `AWACS: Bandit, nose` | `awacs.bandit_nose` | caller's choice |
+| Voice check only | fictional JTAC line | `jtac.sample` | caller's choice |
+
+Text-only or partial variants:
+
+- Callsigns are shown but not spoken: the audio is the phrase after the colon,
+  so any wingman or player callsign works.
+- An AWACS contact whose bearing, range or altitude is not a whole number from
+  0 to 999 (a negative altitude, say) plays no audio and shows the full line.
+- A call whose clip is missing or will not decode shows its text and holds the
+  channel for three seconds.
+- Tower and ground replies (`towerReply`) still use the browser's speech
+  synthesis. They are not part of this catalog.
+
+## Check a package
+
+```sh
+npm run build && npm run dist:win
+node scripts/verify-radio-package.cjs release/win-unpacked
+node tools/radio-smoke/run.cjs            # drives the packaged game, prints evidence
+tools/radio-smoke/listen.cmd              # same game with buttons, for listening
+```
+
 ## Provenance and licences
 
 | Component | Version | Source | Licence |

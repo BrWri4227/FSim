@@ -13,6 +13,7 @@ import wave
 from pathlib import Path
 
 import numpy as np
+import onnxruntime
 from kokoro_onnx import Kokoro
 
 TOOL = Path(__file__).resolve().parent
@@ -102,22 +103,27 @@ def write_wav(path, samples, rate):
         out.writeframes(pcm.tobytes())
 
 
+def synthesize(spoken, voice):
+    """The model draws random noise. Seeding before each new session makes a clip
+    depend only on its own inputs, so regenerating leaves unchanged lines alone."""
+    onnxruntime.set_seed(0)
+    kokoro = Kokoro(str(MODELS / "kokoro-v1.0.onnx"), str(MODELS / "voices-v1.0.bin"))
+    return kokoro.create(spoken, voice=voice["voice"], speed=voice["speed"], lang=voice["lang"])
+
+
 def main():
     catalog = json.loads((TOOL / "catalog.json").read_text(encoding="utf-8"))
     ids = [clip["id"] for clip in catalog["clips"]]
     if len(ids) != len(set(ids)):
         sys.exit("catalog.json has duplicate clip ids")
     verify_models(catalog["models"])
-    kokoro = Kokoro(str(MODELS / "kokoro-v1.0.onnx"), str(MODELS / "voices-v1.0.bin"))
 
     CLIPS.mkdir(parents=True, exist_ok=True)
     entries = []
     sample_rate = None
     for clip in catalog["clips"]:
         voice = catalog["voices"][clip["speaker"]]
-        audio, rate = kokoro.create(
-            clip["spoken"], voice=voice["voice"], speed=voice["speed"], lang=voice["lang"]
-        )
+        audio, rate = synthesize(clip["spoken"], voice)
         sample_rate = rate
         samples = radio(audio, rate)
         file = f"{clip['id']}.wav"

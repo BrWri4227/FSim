@@ -12,14 +12,224 @@
   },
   "clips": [
     {
+      "id": "wingman.fox2",
+      "speaker": "wingman",
+      "voice": "bm_george",
+      "phrase": "Fox 2",
+      "spoken": "Fox two.",
+      "file": "wingman.fox2.wav",
+      "durationSec": 0.946,
+      "sha256": "346b707d5dfce3a21455dbf0b518f3188bce9155768545ef113ee7798c509120"
+    },
+    {
+      "id": "wingman.guns",
+      "speaker": "wingman",
+      "voice": "bm_george",
+      "phrase": "Guns",
+      "spoken": "Guns.",
+      "file": "wingman.guns.wav",
+      "durationSec": 0.745,
+      "sha256": "8c51b8ed85bd5f2b043e351b7bf1ffbe6a1df559b172a1bbffb3919fe57c8701"
+    },
+    {
+      "id": "wingman.splash_one",
+      "speaker": "wingman",
+      "voice": "bm_george",
+      "phrase": "Splash one",
+      "spoken": "Splash one.",
+      "file": "wingman.splash_one.wav",
+      "durationSec": 0.941,
+      "sha256": "9548a6860e4c72cf0dbe33124b0d2ea051154c5b1ac4d5ee896948f8430d6c7e"
+    },
+    {
+      "id": "wingman.hit_ejecting",
+      "speaker": "wingman",
+      "voice": "bm_george",
+      "phrase": "Hit, ejecting!",
+      "spoken": "Hit, ejecting!",
+      "file": "wingman.hit_ejecting.wav",
+      "durationSec": 1.334,
+      "sha256": "7f88dc6f15af3254f1ff34ccf74119728ed3698dd3211bbc70d0824931625c4f"
+    },
+    {
+      "id": "wingman.going_down",
+      "speaker": "wingman",
+      "voice": "bm_george",
+      "phrase": "Going down!",
+      "spoken": "Going down!",
+      "file": "wingman.going_down.wav",
+      "durationSec": 1.016,
+      "sha256": "47ae2a39e41c1d29b38140c1d916224069e4ae2f6d1cebd7205c73efee2f1675"
+    },
+    {
       "id": "player.splash_one",
       "speaker": "player",
       "voice": "am_fenrir",
       "phrase": "Splash one",
       "spoken": "Splash one.",
       "file": "player.splash_one.wav",
-      "durationSec": 0.734,
-      "sha256": "c36993a10c7e6bad9bc473094a5a6aef4b9ff342f8a82c03eb2ba2f64163939e"
+      "durationSec": 0.732,
+      "sha256": "2fce829cbee0cd5a3687bbbb07e44a23b72b68d62c6187a823976daff1508879"
+    },
+    {
+      "id": "awacs.bandit_bra",
+      "speaker": "awacs",
+      "voice": "af_heart",
+      "phrase": "Bandit, BRA",
+      "spoken": "Bandit, braa,",
+      "file": "awacs.bandit_bra.wav",
+      "durationSec": 0.945,
+      "sha256": "0255072ab3a6e59a9254b41493116498cd799729840e96178682b2b9fd54ce9a"
+    },
+    {
+      "id": "awacs.for",
+      "speaker": "awacs",
+      "voice": "af_heart",
+      "phrase": "for",
+      "spoken": "for,",
+      "file": "awacs.for.wav",
+      "durationSec": 0.442,
+      "sha256": "b9ea9e8690c4938bfad84bbf96a54840b6036c23fccd63ebebc8d7900a60d6f9"
+    },
+    {
+      "id": "awacs.angels",
+      "speaker": "awacs",
+      "voice": "af_heart",
+      "phrase": "angels",
+      "spoken": "angels,",
+      "file": "awacs.angels.wav",
+      "durationSec": 0.657,
+      "sha256": "3b70ab2a9c71b990a08787cbc9dc0f6f71493bfe86b82077256dc5a8c28a5b6f"
+    },
+    {
+      "id": "awacs.digit_0",
+      "speaker": "awacs",
+      "voice": "af_heart",
+      "phrase": "0",
+      "spoken": "zero,",
+      "file": "awacs.digit_0.wav",
+      "durationSec": 0.557,
+      "sha256": "c28bda2aac52eb1d638e3308ab471a3f8ba492465d6c1fc8d6a663b91cb2fd06"
+    },
+    {
+      "id": "awacs.digit_1",
+      "speaker": "awacs",
+      "voice": "af_heart",
+      "phrase": "1",
+      "spoken": "one,",
+      "file": "awacs.digit_1.wav",
+      "durationSec": 0.459,
+      "sha256": "c3189f415282fcc26df00b61d34f37c22ab7eedf2902dd4e6b5983bd75aae4b3"
+    },
+    {
+      "id": "awacs.digit_2",
+      "speaker": "awacs",
+      "voice": "af_heart",
+      "phrase": "2",
+      "spoken": "two,",
+      "file": "awacs.digit_2.wav",
+      "durationSec": 0.469,
+      "sha256": "ca0e6aeeb1fdf168e051c32e581eb8f9bdf5438d064ac4b744151aeca6a9a8f1"
+    },
+    {
+      "id": "awacs.digit_3",
+      "speaker": "awacs",
+      "voice": "af_heart",
+      "phrase": "3",
+      "spoken": "three,",
+      "file": "awacs.digit_3.wav",
+      "durationSec": 0.536,
+      "sha256": "bb60db73687355ab1e46be5956548597f13c0f59b2ff5ae6711670022bcf0868"
+    },
+    {
+      "id": "awacs.digit_4",
+      "speaker": "awacs",
+      "voice": "af_heart",
+      "phrase": "4",
+      "spoken": "four,",
+      "file": "awacs.digit_4.wav",
+      "durationSec": 0.494,
+      "sha256": "c87307d9b9d502b5fde7a92f0b0f316068b7e57b9854e43443d3f8e49ed1761d"
+    },
+    {
+      "id": "awacs.digit_5",
+      "speaker": "awacs",
+      "voice": "af_heart",
+      "phrase": "5",
+      "spoken": "fife,",
+      "file": "awacs.digit_5.wav",
+      "durationSec": 0.518,
+      "sha256": "9d959c5cdc24f3fcddc6704156f24a8fb4eb67a2e4cc11b16ad840ddccf72af1"
+    },
+    {
+      "id": "awacs.digit_6",
+      "speaker": "awacs",
+      "voice": "af_heart",
+      "phrase": "6",
+      "spoken": "six,",
+      "file": "awacs.digit_6.wav",
+      "durationSec": 0.551,
+      "sha256": "edeafc7360bf478fc78cd5b81677f71b290c2b56c226bf32696a34382226db62"
+    },
+    {
+      "id": "awacs.digit_7",
+      "speaker": "awacs",
+      "voice": "af_heart",
+      "phrase": "7",
+      "spoken": "seven,",
+      "file": "awacs.digit_7.wav",
+      "durationSec": 0.54,
+      "sha256": "8bab2f6480762bc86e5ccad6ce4ab5af526d74e2b152d6bab744fa7dfba6a192"
+    },
+    {
+      "id": "awacs.digit_8",
+      "speaker": "awacs",
+      "voice": "af_heart",
+      "phrase": "8",
+      "spoken": "eight,",
+      "file": "awacs.digit_8.wav",
+      "durationSec": 0.481,
+      "sha256": "f657ac39d34c7394a4051b8b0238faf241ef90024377a2c506db9c86176305ce"
+    },
+    {
+      "id": "awacs.digit_9",
+      "speaker": "awacs",
+      "voice": "af_heart",
+      "phrase": "9",
+      "spoken": "niner,",
+      "file": "awacs.digit_9.wav",
+      "durationSec": 0.529,
+      "sha256": "2374f471764fd21901480d05e0228e52485103e6cffc7e61f23d7aedd2b9537b"
+    },
+    {
+      "id": "awacs.incoming_missile",
+      "speaker": "awacs",
+      "voice": "af_heart",
+      "phrase": "Incoming missile",
+      "spoken": "Incoming missile!",
+      "file": "awacs.incoming_missile.wav",
+      "durationSec": 0.927,
+      "sha256": "de0712170242e8bc20f8958e7a3ff0bc748f169d31e4382e540dcdd354827f79"
+    },
+    {
+      "id": "awacs.bandit_nose",
+      "speaker": "awacs",
+      "voice": "af_heart",
+      "phrase": "Bandit, nose",
+      "spoken": "Bandit, nose.",
+      "file": "awacs.bandit_nose.wav",
+      "durationSec": 0.885,
+      "sha256": "7803ada2c79cb38a3261194b5014126b3356208ad4cc8ed63504a47d63a3fb46"
+    },
+    {
+      "id": "jtac.sample",
+      "speaker": "jtac",
+      "voice": "am_michael",
+      "phrase": "Hog 11, this is Axe 21. Target grid 95 19 50, elevation 950 feet. Read back.",
+      "spoken": "Hog one one, this is Axe two one. Target grid, niner fife, one niner, fife zero. Elevation, niner fife zero feet. Read back.",
+      "file": "jtac.sample.wav",
+      "durationSec": 10.279,
+      "sha256": "a0a9f76d6c29e198306e52e9db60a65dbea410bfdcf9f09f659020ed54bf2a8b"
     }
   ]
 }
