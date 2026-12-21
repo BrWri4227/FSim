@@ -180,6 +180,14 @@ describe('the development tasking', () => {
     expect(flight.practiceClockSec).toBe(0)
   })
 
+  it('keeps the brief to its comms line, and captions other voiced calls', () => {
+    const { flight } = session()
+    flight.presentRadio({ speaker: 'jtac', text: LINES[0]!.text, audible: true })
+    expect(flight.hud.showCaption).not.toHaveBeenCalled()
+    flight.presentRadio({ speaker: 'awacs', text: 'AWACS: Incoming missile', audible: true })
+    expect(flight.hud.showCaption).toHaveBeenCalledWith('AWACS: Incoming missile', 2)
+  })
+
   it('leaves flight and release controls as the pilot set them while the brief plays', async () => {
     const { flight, player, frame } = session()
     flight.startBriefing()

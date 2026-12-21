@@ -1,5 +1,5 @@
 import { CombatRadio } from './ui/CombatRadio'
-import type { RadioVoice } from './audio/RadioVoice'
+import type { RadioStart, RadioVoice } from './audio/RadioVoice'
 import { BriefSequencer } from './mission/cas/BriefSequencer'
 import type { AISkill } from './types/mission'
 import { viewReplay } from './ui/ReplayViewer'
@@ -401,7 +401,7 @@ export class FlightSession {
     this.audioManager.setMasterVolume(options.masterVolume)
     // Attempt to load real sound files from public/sounds/. Falls back to synthesis silently.
     void this.audioManager.loadSounds('sounds/')
-    this.radioVoice = this.audioManager.createRadioVoice(start => this.hud.showCaption(start.text, 2))
+    this.radioVoice = this.audioManager.createRadioVoice(start => this.presentRadio(start))
 
     setExplosionAudioHook((worldPos, family, surface) => {
       const cam = this.sceneManager.camera
@@ -719,6 +719,12 @@ export class FlightSession {
     this.onVisibility()
     this.loop(this.sessionStartTime)
     this.startBriefing()
+  }
+
+  /** Caption a voiced call as it goes on the air, as combat radio text is captioned. */
+  private presentRadio(start: RadioStart): void {
+    // The brief has its own comms line; a caption would repeat it over the gunsight as a CAUTION.
+    if (start.speaker !== 'jtac') this.hud.showCaption(start.text, 2)
   }
 
   /** Read the tasking's 9-line, if it has one. Controls are not involved. */
