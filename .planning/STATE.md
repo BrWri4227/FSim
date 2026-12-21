@@ -1,17 +1,17 @@
 ---
 gsd_state_version: "1.0"
-current_phase: 10
-current_phase_name: Targeting Pod & Precision Weapons
+current_phase: 11
+current_phase_name: CAS Missions
 status: planned
-stopped_at: Phase 10 planned
-last_updated: "2026-12-21T20:28:29.736Z"
+stopped_at: Phase 11 planned
+last_updated: "2026-12-21T20:55:18.366Z"
 last_activity: 2026-12-21
-last_activity_desc: Phase 10 planned in six waves
-state_head: cbec8d397e694ecff8b246ac4a0365f801621a25
+last_activity_desc: Phase 11 planned in seven waves
+state_head: 11364383ba1dfd3067621165bbb8bdb89e1f5597
 progress:
   total_phases: 13
   completed_phases: 3
-  total_plans: 46
+  total_plans: 55
   completed_plans: 36
   percent: 23
 ---
@@ -23,14 +23,14 @@ progress:
 See: .planning/PROJECT.md (updated 2026-12-16)
 
 **Core value:** A 1v1 guns dogfight against the AI is fair and readable: hits that should land do land and register, the AI commits to a turning fight, and the player can tell what is happening. It is winnable and losable on skill.
-**Current focus:** Phase 10 planning complete. Wave 2 requires the Phase 8 brief.
+**Current focus:** Phase 11 planning complete. Execution depends on Phases 7, 8 and 10.
 
 ## Current Position
 
-Phase: 10 (Targeting Pod & Precision Weapons) — READY TO EXECUTE
-Plan: 0 of 6 executed
-Status: Ready to execute
-Last activity: 2026-12-21 — Phase 10 planned in six waves
+Phase: 11 (CAS Missions) — PLANNED
+Plan: 0 of 9 executed
+Status: Waiting for Phases 7, 8 and 10
+Last activity: 2026-12-21 — Phase 11 planned in seven waves
 
 Phase 4 implemented 5 of 5 plans and awaits simulator acceptance in 04-UAT.md.
 
