@@ -273,7 +273,15 @@ Plans:
   3. The player can press a key to hear the brief again ("say again").
   4. Line 6's grid reference is shown on the map and HUD. The map shows the IP, ingress line and offset side, target area, friendly zone, egress and restricted sectors. The IP and target load as steerpoints.
   5. The player can attack at any time. The brief never makes them wait for a clearance.
-**Plans**: TBD
+**Plans**: 0/3 plans executed
+**Wave 1**
+- [ ] 08-01-PLAN.md
+
+**Wave 2** *(blocked on Wave 1 completion)*
+- [ ] 08-02-PLAN.md
+
+**Wave 3** *(blocked on Wave 2 completion)*
+- [ ] 08-03-PLAN.md
 **UI hint**: yes
 
 ### Phase 9: A-10 Gun, Bombs & Rockets
@@ -302,7 +310,14 @@ Plans:
   3. The player can drop GBU-12s that guide onto a matching laser spot, and JDAM-class bombs that hit 9-line coordinates.
   4. Pod and Maverick laser codes are prefilled from the 9-line and must match the JTAC code to lock.
   5. The player can load the A-10's 11 stations within the correct station limits, pick CAS loadout presets, or carry AIM-9s plus the gun for air-to-air.
-**Plans**: TBD
+**Plans**: 0/6 plans executed. Run waves in order because they share flight, display and inventory state. Wave 2 requires the Phase 8 brief.
+
+- [ ] 10-01-PLAN.md — Wave 1 — Pod picture and controls
+- [ ] 10-02-PLAN.md — Wave 2 — Brief and pod code display
+- [ ] 10-03-PLAN.md — Wave 3 — Guided store gameplay and HUD
+- [ ] 10-04-PLAN.md — Wave 4 — Seeker page and variants
+- [ ] 10-05-PLAN.md — Wave 5 — Station inventory and racks
+- [ ] 10-06-PLAN.md — Wave 6 — Preset preview and launch validation
 **UI hint**: yes
 
 ### Phase 11: CAS Missions
@@ -380,9 +395,9 @@ Phase 1 first (serial). Then Track 1 (2 → 3 → 4 → 5) and Track 2 (6 → 7 
 | 5. Combat Feedback | 4/5 | Awaiting Phase 8 voice assets | - |
 | 6. A-10 Airframe & Cockpit | 5/8 | In Progress | - |
 | 7. Ground Battlefield & Air Defences | 0/TBD | Not started | - |
-| 8. JTAC 9-Line Brief & Radio Voice | 0/TBD | Not started | - |
+| 8. JTAC 9-Line Brief & Radio Voice | 0/3 | Planned     | - |
 | 9. A-10 Gun, Bombs & Rockets | 0/TBD | Not started | - |
-| 10. Targeting Pod & Precision Weapons | 0/TBD | Not started | - |
+| 10. Targeting Pod & Precision Weapons | 0/6 | Planned | - |
 | 11. CAS Missions | 0/TBD | Not started | - |
 | 12. JTAC Callouts & CAS Debrief | 0/TBD | Not started | - |
 | 13. Multiplayer Integration | 0/TBD | Not started | - |

@@ -1,17 +1,17 @@
 ---
 gsd_state_version: "1.0"
-current_phase: 5
-current_phase_name: Combat Feedback
-status: executing
-stopped_at: 05-01 through 05-04 implemented. Live acceptance pending. 05-05 awaits Phase 8 offline assets.
-last_updated: "2026-12-20T19:40:51.385Z"
-last_activity: 2026-12-18
-last_activity_desc: Plans 05-01 through 05-04 implemented and CI verified
-state_head: 6e8faf449e02b85049d0337130f7c4c8564d965f
+current_phase: 10
+current_phase_name: Targeting Pod & Precision Weapons
+status: planned
+stopped_at: Phase 10 planned
+last_updated: "2026-12-21T20:28:29.736Z"
+last_activity: 2026-12-21
+last_activity_desc: Phase 10 planned in six waves
+state_head: cbec8d397e694ecff8b246ac4a0365f801621a25
 progress:
   total_phases: 13
   completed_phases: 3
-  total_plans: 37
+  total_plans: 46
   completed_plans: 36
   percent: 23
 ---
@@ -23,14 +23,14 @@ progress:
 See: .planning/PROJECT.md (updated 2026-12-16)
 
 **Core value:** A 1v1 guns dogfight against the AI is fair and readable: hits that should land do land and register, the AI commits to a turning fight, and the player can tell what is happening. It is winnable and losable on skill.
-**Current focus:** Phase 1 verified on the phase branch. Track work awaits merge to main.
+**Current focus:** Phase 10 planning complete. Wave 2 requires the Phase 8 brief.
 
 ## Current Position
 
-Phase: 5 (Combat Feedback) — 05-05 awaits Phase 8
-Plan: 4 of 5 executed
-Status: In progress
-Last activity: 2026-12-18 — Plans 05-01 through 05-04 implemented and CI verified
+Phase: 10 (Targeting Pod & Precision Weapons) — READY TO EXECUTE
+Plan: 0 of 6 executed
+Status: Ready to execute
+Last activity: 2026-12-21 — Phase 10 planned in six waves
 
 Phase 4 implemented 5 of 5 plans and awaits simulator acceptance in 04-UAT.md.
 
@@ -134,8 +134,8 @@ Items acknowledged and deferred at milestone close, most recent first:
 
 ## Session Continuity
 
-Last session: 2026-12-20T19:40:50.020Z
-Stopped at: 05-01 through 05-04 implemented. Live acceptance pending. 05-05 awaits Phase 8 offline assets.
-Resume file: .planning/phases/05-combat-feedback/05-05-PLAN.md
+Last session: 2026-12-21T15:45:50.500Z
+Stopped at: Phase 8 context gathered
+Resume file: .planning/phases/08-jtac-9-line-brief-radio-voice/08-CONTEXT.md
 
 Phase 4 acceptance: .planning/phases/04-aiming-aids/04-UAT.md
