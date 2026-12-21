@@ -141,10 +141,12 @@ describe('the map cues', () => {
     expect(side({ x: egress[0]!, y: egress[1]! })).toBeGreaterThan(0)
   })
 
-  it('keeps only the target label on the theatre map', () => {
+  it('draws only the run in and the target on the theatre map', () => {
     const wide = recorder()
     drawBriefMap(wide.ctx, mapView({ north: 0, east: 0 }, 400, 400, 300), nav, false)
-    expect(wide.texts().map(c => c.text)).toEqual(['TGT FS 477 591'])
+    expect(wide.texts().map(c => c.text)).toEqual(['TGT'])
+    expect(wide.calls.filter(c => c.method === 'arc')).toHaveLength(1)
+    expect(wide.calls.some(c => c.method === 'quadraticCurveTo')).toBe(false)
   })
 })
 

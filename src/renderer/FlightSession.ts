@@ -745,7 +745,7 @@ export class FlightSession {
     this.taskingNav = tasking
     this.loadSteerpoints()
     this.desk.setTasking(tasking, () => this.loadSteerpoints())
-    const hint = `${keyLabel(preferences.keys.kneeboard)} close   ${keyLabel(preferences.keys.sayAgain)} say again`
+    const hint = `${keyLabel(preferences.keys.kneeboard)} close · ${keyLabel(preferences.keys.sayAgain)} say again`
     const kneeboard = new BriefKneeboard(brief, hint)
     this.kneeboard = kneeboard
     const sequencer = new BriefSequencer(this.radioVoice, () => {
@@ -776,6 +776,8 @@ export class FlightSession {
     this.hud.setSteerpoint(null)
     this.hud.setPracticeLines([])
     this.practiceClockSec = 0
+    // The debrief freezes the last frame behind it; redraw it without the cues.
+    this.hud.render(this.sceneManager.camera, this.cameraManager.getMode())
   }
 
   /**

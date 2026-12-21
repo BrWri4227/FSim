@@ -140,11 +140,11 @@ const toCanvasAngle = (bearing: number): number => ((bearing - 90) * Math.PI) / 
 
 /**
  * IP, ingress and offset side, target area, friendly zone, egress and the
- * restricted sector. `labels` is off where the view is too wide to read them,
- * leaving one label on the target.
+ * restricted sector. Without `detail`, for a view too wide to read them, only
+ * the run in and the target are drawn.
  */
 export function drawBriefMap(
-  ctx: CanvasRenderingContext2D, view: MapView, nav: BriefNavigation, labels = true,
+  ctx: CanvasRenderingContext2D, view: MapView, nav: BriefNavigation, detail = true,
 ): void {
   const ip = view.toScreen(nav.ip)
   const target = view.toScreen(nav.target)
@@ -181,6 +181,22 @@ export function drawBriefMap(
   ctx.font = 'bold 11px monospace'
   ctx.textBaseline = 'middle'
   ctx.lineJoin = 'round'
+
+  if (!detail) {
+    line(MAP_COLOURS.ingress, 2)
+    ctx.beginPath()
+    ctx.moveTo(ip.x, ip.y)
+    ctx.lineTo(target.x, target.y)
+    ctx.stroke()
+    line(MAP_COLOURS.target, 2)
+    ctx.beginPath()
+    ctx.arc(target.x, target.y, 5, 0, Math.PI * 2)
+    ctx.stroke()
+    // On the left, clear of the place names east of the airbase.
+    label('TGT', target.x - 9, target.y, MAP_COLOURS.target, 'right')
+    ctx.restore()
+    return
+  }
 
   // Restricted sector, under everything else.
   const { fromDeg, toDeg, radiusM } = nav.restricted
@@ -252,19 +268,17 @@ export function drawBriefMap(
   ctx.strokeRect(ip.x - 5, ip.y - 5, 10, 10)
 
   label(`TGT ${nav.grid}`, target.x + area + 5, target.y - 7, MAP_COLOURS.target)
-  if (labels) {
-    label(`IP ${nav.ip.name}`, ip.x + 9, ip.y + 4, MAP_COLOURS.ingress)
-    if (nav.egress.name !== nav.ip.name) label(nav.egress.name, egress.x + 9, egress.y - 6, MAP_COLOURS.egress)
-    label('FRIENDLY', friendlies.x - zone - 5, friendlies.y, MAP_COLOURS.friendly, 'right')
-    const middle = view.toScreen(between(nav.ip, nav.target, 0.5))
-    label('INGRESS', middle.x - 8, middle.y + 6, MAP_COLOURS.ingress, 'right')
-    label(`OFFSET ${nav.offset.toUpperCase()}`, tip.x + 5, tip.y, MAP_COLOURS.ingress)
-    const out = view.toScreen(egressCurve(nav).apex)
-    label('EGRESS', out.x + 6, out.y, MAP_COLOURS.egress)
-    // Below the sector's far edge, clear of the friendly zone inside it.
-    const spread = (toDeg - fromDeg + 360) % 360
-    const rim = view.toScreen(along(nav.target, fromDeg + spread / 2, radiusM))
-    label('NO OVERFLY', rim.x, rim.y + 13, MAP_COLOURS.restricted, 'center')
-  }
+  label(`IP ${nav.ip.name}`, ip.x + 9, ip.y + 4, MAP_COLOURS.ingress)
+  if (nav.egress.name !== nav.ip.name) label(nav.egress.name, egress.x + 9, egress.y - 6, MAP_COLOURS.egress)
+  label('FRIENDLY', friendlies.x - zone - 5, friendlies.y, MAP_COLOURS.friendly, 'right')
+  const middle = view.toScreen(between(nav.ip, nav.target, 0.5))
+  label('INGRESS', middle.x - 8, middle.y + 6, MAP_COLOURS.ingress, 'right')
+  label(`OFFSET ${nav.offset.toUpperCase()}`, tip.x + 5, tip.y, MAP_COLOURS.ingress)
+  const out = view.toScreen(egressCurve(nav).apex)
+  label('EGRESS', out.x + 6, out.y, MAP_COLOURS.egress)
+  // Below the sector's far edge, clear of the friendly zone inside it.
+  const spread = (toDeg - fromDeg + 360) % 360
+  const rim = view.toScreen(along(nav.target, fromDeg + spread / 2, radiusM))
+  label('NO OVERFLY', rim.x, rim.y + 13, MAP_COLOURS.restricted, 'center')
   ctx.restore()
 }

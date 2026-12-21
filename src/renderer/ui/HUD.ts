@@ -235,6 +235,8 @@ export class HUD {
   }
 
   setSteerpoint(steerpoint: MissionWaypoint | null): void {
+    // Losing the steerpoint repaints at once: a session may draw no further frame.
+    if (this.steerpoint && !steerpoint) this.forceRedraw = true
     this.steerpoint = steerpoint
   }
 

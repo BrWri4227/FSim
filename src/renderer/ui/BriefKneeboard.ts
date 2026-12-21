@@ -42,7 +42,12 @@ function make(css: string, text = ''): HTMLDivElement {
 }
 
 const HEADING = 'margin-top:0.6em;border-top:1px solid #358263;padding-top:0.3em;color:#8dffbe;font-weight:bold;letter-spacing:1px'
-const ROW = 'display:grid;grid-template-columns:1.6em 7.2em 1fr;column-gap:0.4em;padding:0 3px'
+const ROW = 'display:grid;grid-template-columns:1.2em 6.8em 1fr;column-gap:0.4em;padding:0 3px'
+/**
+ * As wide as the space right of the chase view's altitude tape and radar scope
+ * (HUD.ts places both from the middle of the window), so it covers neither.
+ */
+const WIDTH = 'clamp(190px, calc(50vw - clamp(170px, 24vw, 370px) - 70px), 340px)'
 
 export class BriefKneeboard {
   /** Hidden until the pilot opens it. */
@@ -52,12 +57,12 @@ export class BriefKneeboard {
   private readonly rows = make('')
 
   constructor(brief: CasBrief, hint: string, host: HTMLElement = document.body) {
-    this.root = make('position:fixed;right:12px;bottom:12px;z-index:6000;pointer-events:none;' +
-      'width:clamp(260px,22vw,340px);max-height:calc(100vh - 24px);overflow:hidden;' +
-      'background:#04140ce8;color:#ceffde;border:1px solid #358263;padding:8px 10px;' +
+    this.root = make('position:fixed;right:8px;bottom:8px;z-index:6000;pointer-events:none;' +
+      `width:${WIDTH};max-height:calc(100vh - 16px);overflow:hidden;box-sizing:border-box;` +
+      'background:#04140ce8;color:#ceffde;border:1px solid #358263;padding:8px;' +
       'font:clamp(10px,1.45vh,13px)/1.45 monospace')
     this.root.append(
-      make('color:#8dffbe;font-weight:bold;letter-spacing:1px;margin-bottom:0.3em', `${brief.jtac}  9-LINE`),
+      make('color:#8dffbe;font-weight:bold;letter-spacing:1px;margin-bottom:0.3em', `${brief.jtac} · 9-LINE`),
       this.rows,
       make(HEADING, 'RESTRICTIONS'),
       ...briefRestrictions(brief).map(text => make('color:#ffc070', text)),

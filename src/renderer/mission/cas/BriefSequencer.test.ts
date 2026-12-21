@@ -147,7 +147,7 @@ function session(scenario = CAS_BRIEF_DEV) {
     combatRadio: { tick: vi.fn(), submit: vi.fn() },
     hud: {
       setInboundPicture: vi.fn(), showCaption: vi.fn(), isRadarShootCueActive: () => false,
-      setSteerpoint: vi.fn(), setPracticeLines: vi.fn(),
+      setSteerpoint: vi.fn(), setPracticeLines: vi.fn(), render: vi.fn(),
     },
     audioManager: { update: vi.fn(), play: vi.fn(), playThrottleClick: vi.fn() },
     entityManager: {
@@ -155,8 +155,10 @@ function session(scenario = CAS_BRIEF_DEV) {
       getAllAircraft: () => [], getWingmen: () => [], getLocalTeam: () => 'BLUE', teamOf: () => 'BLUE',
       getInboundMissiles: () => [],
     },
-    cameraManager: { setLookBack: vi.fn(), setPadlockHeld: vi.fn(), togglePadlock: vi.fn() },
-    sceneManager: { scene: { name: 'scene' } },
+    cameraManager: {
+      setLookBack: vi.fn(), setPadlockHeld: vi.fn(), togglePadlock: vi.fn(), getMode: () => 'COCKPIT',
+    },
+    sceneManager: { scene: { name: 'scene' }, camera: {} },
     nav: { route: [] },
     taskingNav: null,
     taskingPoints: [],
