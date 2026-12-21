@@ -24,6 +24,7 @@ A 1v1 guns dogfight against the AI is fair and readable: hits that should land d
 - ✓ LAN multiplayer: teams, server-owned match state, host lobby, match end, interpolated remote entities, dedicated server — existing
 - ✓ Takeoff/landing, runway spawn, landing aids, terrain with oceans/mountains, time of day and weather presets — existing
 - ✓ Keyboard + gamepad input merged per frame; generated audio (cannon, flight sounds, impacts) — existing
+- ✓ JTAC 9-line brief from one data model: offline voice clips, line-by-line comms text, kneeboard card, map overlay, HUD grid and steerpoints, shown on a development tasking — Phase 8
 
 ### Active
 
@@ -42,7 +43,7 @@ A 1v1 guns dogfight against the AI is fair and readable: hits that should land d
 - [ ] A-10 weapons: GAU-8/A Avenger 30 mm, AGM-65 Mavericks, unguided and guided bombs, on correct hardpoints
 - [ ] Static ground battlefield: tanks, trucks and SAM/AAA sites, with SAMs and AAA that engage the player
 - [ ] New single-player CAS missions built around those targets
-- [ ] JTAC 9-line for each CAS mission, delivered three ways at once: kneeboard card, voice (offline-generated TTS clips), and on-screen comms text one line at a time
+- [ ] JTAC 9-line authored for each CAS mission, using the Phase 8 delivery (kneeboard, voice and comms text)
 - [ ] JTAC 9-line is briefing-only (no clearance required to attack); the JTAC gives different callouts when the player hits the wrong target, ignores the attack restrictions, or uses the wrong ordnance; BDA is always given
 - [ ] JTAC target marking by smoke/WP rocket, laser/IR spot (pod and Maverick can lock it), and coordinates
 - [ ] A-10 selectable in existing scenarios (including air-to-air) and in the multiplayer lobby, with ground targets available in multiplayer matches
@@ -81,7 +82,7 @@ A 1v1 guns dogfight against the AI is fair and readable: hits that should land d
 | Run dogfighting fixes and A-10 as parallel tracks | They touch mostly separate code; user wants both | — Pending |
 | CAS battlefield starts static (tanks, trucks, SAM/AAA) | Ship CAS sooner; moving forces later | — Pending |
 | JTAC 9-line is briefing-only with deviation callouts + BDA | Keeps flow light while still rewarding following the 9-line | — Pending |
-| JTAC voice from offline TTS clips | Consistent quality, matches existing generated-audio pipeline | — Pending |
+| JTAC voice from offline TTS clips | Consistent quality, matches existing generated-audio pipeline | ✓ Good: Kokoro clips approved by listening in Phase 8 |
 | Dogfight "done" = 1v1 guns vs AI feels fair | Concrete, testable bar for Track 1 | — Pending |
 | Phases write automated tests for their requirements but do not run them; no verifier agent | User preference set at init (config: verifier off, nyquist_validation on) | — Pending |
 | Planning docs are tracked in git (`commit_docs: true`) | User switched from local-only after the roadmap so docs reach the main checkout | — Pending |
@@ -104,4 +105,4 @@ This document evolves at phase transitions and milestone boundaries.
 4. Update Context with current state
 
 ---
-*Last updated: 2026-12-16 after initialization*
+*Last updated: 2026-12-21 after Phase 8*

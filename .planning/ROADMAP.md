@@ -59,7 +59,7 @@ Decimal phases appear between their surrounding integers in numeric order. Phase
 - [ ] **Phase 5: Combat Feedback** - [Track 1] Hit markers, damage cues, kill confirmation, real-time explosions, incoming-fire cues, impact effects, replay hit marks, generated wingman voice
 - [ ] **Phase 6: A-10 Airframe & Cockpit** - [Track 2] Flyable A-10C matched to published figures, exterior model, CAS cockpit, RWR/CMS, selectable in existing scenarios
 - [x] **Phase 7: Ground Battlefield & Air Defences** - [Track 2] Static armour, trucks, AAA and SAMs from scenario data, with a weapon-vs-armour damage table, wrecks, line-of-sight-limited shoot-back
-- [ ] **Phase 8: JTAC 9-Line Brief & Radio Voice** - [Track 2] One 9-line data model rendered as voice clips, line-by-line comms text, kneeboard card, map overlay and steerpoints
+- [x] **Phase 8: JTAC 9-Line Brief & Radio Voice** - [Track 2] One 9-line data model rendered as voice clips, line-by-line comms text, kneeboard card, map overlay and steerpoints (completed 2026-12-21)
 - [x] **Phase 9: A-10 Gun, Bombs & Rockets** - [Track 2] GAU-8 with pooled rendering and recoil, CCIP/CCRP bombing, Hydra rockets, A-10 HUD, A-10 survivability
 - [ ] **Phase 10: Targeting Pod & Precision Weapons** - [Track 2] Pod designate/track/lase, Maverick seeker lock, laser-code matching, GBU-12, JDAM, full 11-station loadout
 - [ ] **Phase 11: CAS Missions** - [Track 2] Three authored CAS missions with briefing, air or runway start, JTAC marks, BDA, win/fail rules, in-flight re-task
@@ -273,15 +273,15 @@ Plans:
   3. The player can press a key to hear the brief again ("say again").
   4. Line 6's grid reference is shown on the map and HUD. The map shows the IP, ingress line and offset side, target area, friendly zone, egress and restricted sectors. The IP and target load as steerpoints.
   5. The player can attack at any time. The brief never makes them wait for a clearance.
-**Plans**: 0/3 plans executed
+**Plans**: 3/3 plans complete
 **Wave 1**
-- [ ] 08-01-PLAN.md
+- [x] 08-01-PLAN.md
 
 **Wave 2** *(blocked on Wave 1 completion)*
-- [ ] 08-02-PLAN.md
+- [x] 08-02-PLAN.md
 
 **Wave 3** *(blocked on Wave 2 completion)*
-- [ ] 08-03-PLAN.md
+- [x] 08-03-PLAN.md
 **UI hint**: yes
 
 ### Phase 9: A-10 Gun, Bombs & Rockets
@@ -357,7 +357,14 @@ Plans:
   3. The JTAC's corrections come from actual impacts ("From hits, north one hundred").
   4. Radio traffic is queued with priority and debounce. There is one call per deviation per pass, calls escalate on repeats, and abort or check-fire preempts everything else.
   5. The debrief screen shows targets destroyed, deviations, BDA history and weapons used. It scores restriction compliance, ordnance economy and collateral damage.
-**Plans**: TBD
+**Plans**: 0/6 plans executed across six waves, one after another. Start after Phases 8, 10 and 11 land. The first task checks that what they landed is what this phase needs.
+
+- [ ] 12-01-PLAN.md — Wave 1 — Wrong-ordnance call and the first debrief pass row
+- [ ] 12-02-PLAN.md — Wave 2 — Heading, altitude and restricted-area calls
+- [ ] 12-03-PLAN.md — Wave 3 — Check-fire priority, combined calls and aborts
+- [ ] 12-04-PLAN.md — Wave 4 — Parked trucks, wrong-target calls and danger close
+- [ ] 12-05-PLAN.md — Wave 5 — Corrections from hits and the pass timeline
+- [ ] 12-06-PLAN.md — Wave 6 — Grade, best grade and packaged acceptance
 **UI hint**: yes
 
 ### Phase 13: Multiplayer Integration
@@ -405,9 +412,9 @@ Phase 1 first (serial). Then Track 1 (2 → 3 → 4 → 5) and Track 2 (6 → 7 
 | 5. Combat Feedback | 4/5 | Awaiting Phase 8 voice assets | - |
 | 6. A-10 Airframe & Cockpit | 5/8 | In Progress | - |
 | 7. Ground Battlefield & Air Defences | 0/TBD | Not started | - |
-| 8. JTAC 9-Line Brief & Radio Voice | 0/3 | Planned     | - |
+| 8. JTAC 9-Line Brief & Radio Voice | 3/3 | Complete    | 2026-12-21 |
 | 9. A-10 Gun, Bombs & Rockets | 0/TBD | Not started | - |
 | 10. Targeting Pod & Precision Weapons | 0/6 | Planned | - |
 | 11. CAS Missions | 0/9 | Planned | - |
-| 12. JTAC Callouts & CAS Debrief | 0/TBD | Not started | - |
+| 12. JTAC Callouts & CAS Debrief | 0/6 | Planned | - |
 | 13. Multiplayer Integration | 0/TBD | Not started | - |

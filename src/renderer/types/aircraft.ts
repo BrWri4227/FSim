@@ -258,6 +258,10 @@ export interface ControlInputs {
   lookBack: boolean
   /** Keep the designated bandit framed while the aircraft still flies to your stick (one-shot edge). */
   padlockToggle: boolean
+  /** Radio: repeat the JTAC brief from line 1. One frame per press. */
+  sayAgain?: boolean
+  /** Open or close the 9-line kneeboard. One frame per press. */
+  kneeboardToggle?: boolean
   /** Autopilot master: engage HDG + ALT, or disconnect all modes (one-shot edge). */
   apMaster: boolean
   /** Autopilot mode toggles (one-shot edges). */

@@ -4,6 +4,7 @@ import { getMissileSpec } from '../data/weapons/catalog'
 import { AircraftAudio } from './AircraftAudio'
 import { impactSoundParams, type ImpactFamily, type ImpactSurfaceKind } from './ImpactSound'
 import { positiveGLimit } from '../systems/OverGModel'
+import { RadioVoice, type RadioStart } from './RadioVoice'
 
 export type AudioEvent =
   | 'RADAR_SEARCH'
@@ -214,6 +215,7 @@ export class AudioManager {
     return ['splash', 'flare', 'chaff'].includes(key) ? this.radioBus : this.masterGain
   }
   private masterVolumeValue = 1.0
+  private radios: RadioVoice[] = []
 
   constructor() {
     this.ctx = new AudioContext()
@@ -241,6 +243,27 @@ export class AudioManager {
     this.warningBus = bus(preferences.warnings)
     this.radioBus = bus(preferences.radio)
     this.aircraftAudio = new AircraftAudio(this.ctx, bus(preferences.engine))
+  }
+
+  /**
+   * Offline radio speech on this graph, so the radio and master volumes and the
+   * pause menu apply to it. Share one instance between every radio producer.
+   */
+  createRadioVoice(present: (start: RadioStart) => void): RadioVoice {
+    const radio = new RadioVoice({
+      context: this.ctx,
+      destination: this.radioBus,
+      present,
+      loadClip: async path => {
+        for (const base of await this.getSoundBaseCandidates()) {
+          const bytes = await this.fetchArrayBuffer(base + path)
+          if (bytes) return bytes
+        }
+        return null
+      },
+    })
+    this.radios.push(radio)
+    return radio
   }
 
   // ── Sound file loading ──────────────────────────────────────────────────
@@ -1133,6 +1156,8 @@ export class AudioManager {
   // ── Lifecycle ─────────────────────────────────────────────────────────────
 
   dispose(): void {
+    for (const radio of this.radios) radio.dispose()
+    this.radios.length = 0
     this.stopGun()
     this.stopGrowl()
     this.stopRadarTone()

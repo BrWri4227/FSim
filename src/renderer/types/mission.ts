@@ -2,6 +2,7 @@ import type { AIBehavior } from '../ai/AIAircraft'
 import type { TimeOfDayPreset } from '../scene/TimeOfDay'
 import type { WeatherPreset } from '../physics/WeatherPresets'
 import type { SortieStatsResult } from '../mission/SortieStats'
+import type { CasBrief } from '../mission/cas/Brief'
 
 export type MissionOutcome = 'success' | 'failure' | 'aborted' | 'ejected' | 'killed'
 
@@ -129,6 +130,8 @@ export type ScenarioMultiplayerKind = 'versus' | 'coop' | 'none'
 export interface ScenarioDescriptor {
   /** Optional story cues keyed to playable objectives in the scenario. */
   objectiveBriefing?: ObjectiveBriefing
+  /** A JTAC 9-line read out over the radio once the flight starts. */
+  brief?: CasBrief
   id: string
   name: string
   description: string

@@ -40,3 +40,8 @@ desktop.ini
 !src/renderer/public/sounds/
 !src/renderer/public/sounds/**
 
+
+# Offline radio-voice authoring (tools/tts): local Python env and Kokoro model files
+tools/tts/.venv/
+tools/tts/models/
+tools/tts/__pycache__/

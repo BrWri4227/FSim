@@ -1,0 +1,15 @@
+# Authoring only. None of this ships with the game or runs in the npm build.
+# Python 3.12, Windows x64. Every transitive dependency is pinned.
+kokoro-onnx==0.6.1
+espeakng-loader==0.2.4
+numpy==2.5.5
+onnxruntime==1.32.0
+phonemizer==3.6.0
+attrs==26.1.0
+protobuf==7.37.1
+dlinfo==2.0.0
+flatbuffers==26.12.11
+joblib==1.6.0
+packaging==26.4
+typing_extensions==4.16.0
+cloudpickle==3.1.3

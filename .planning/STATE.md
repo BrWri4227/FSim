@@ -3,38 +3,38 @@ gsd_state_version: "1.0"
 current_phase: 11
 current_phase_name: CAS Missions
 status: planned
-stopped_at: Phase 11 planned
-last_updated: "2026-12-21T20:55:18.366Z"
+stopped_at: Phase 12 context gathered
+last_updated: "2026-12-21T21:51:13.555Z"
 last_activity: 2026-12-21
-last_activity_desc: Phase 11 planned in seven waves
-state_head: 11364383ba1dfd3067621165bbb8bdb89e1f5597
+last_activity_desc: Phase 08 complete; Phases 11 and 12 planned
+state_head: f872088e1c012e8306de549b17761d743e8e42ba
 progress:
   total_phases: 13
-  completed_phases: 3
-  total_plans: 55
-  completed_plans: 36
-  percent: 23
+  completed_phases: 4
+  total_plans: 61
+  completed_plans: 39
+  percent: 31
 ---
 
 # Project State
 
 ## Project Reference
 
-See: .planning/PROJECT.md (updated 2026-12-16)
+See: .planning/PROJECT.md (updated 2026-12-21)
 
 **Core value:** A 1v1 guns dogfight against the AI is fair and readable: hits that should land do land and register, the AI commits to a turning fight, and the player can tell what is happening. It is winnable and losable on skill.
-**Current focus:** Phase 11 planning complete. Execution depends on Phases 7, 8 and 10.
+**Current focus:** Phase 11 planning complete. Phase 8 is complete. Execution depends on Phases 7 and 10.
 
 ## Current Position
 
 Phase: 11 (CAS Missions) — PLANNED
 Plan: 0 of 9 executed
-Status: Waiting for Phases 7, 8 and 10
-Last activity: 2026-12-21 — Phase 11 planned in seven waves
+Status: Waiting for Phases 7 and 10
+Last activity: 2026-12-21 — Phase 08 complete; Phase 11 planned in seven waves
 
 Phase 4 implemented 5 of 5 plans and awaits simulator acceptance in 04-UAT.md.
 
-Progress: [██░░░░░░░░] 23%
+Progress: [███░░░░░░░] 31%
 
 **Track positions (after Phase 1 lands):**
 - Track 1 / Session A (Dogfighting): next is Phase 2, waiting on Phase 1
@@ -43,7 +43,7 @@ Progress: [██░░░░░░░░] 23%
 ## Performance Metrics
 
 **Velocity:**
-- Total plans completed: 19
+- Total plans completed: 22
 - Average duration: -
 - Total execution time: 0.0 hours
 
@@ -54,6 +54,7 @@ Progress: [██░░░░░░░░] 23%
 | 1 | 10 | - | - |
 | 2 | 5 | - | - |
 | 3 | 4 | - | - |
+| 08 | 3 | - | - |
 
 **Recent Trend:**
 - Last 5 plans: -
@@ -73,6 +74,9 @@ Progress: [██░░░░░░░░] 23%
 | Phase 01 P07 | 6 min | 2 tasks | 8 files |
 | Phase 01 P09 | 4 min | 2 tasks | 6 files |
 | Phase 01 P08 | 10 min | 3 tasks | 13 files |
+| Phase 08 P01 | 22 min | 3 tasks | 36 files |
+| Phase 08 P02 | 18 min | 2 tasks | 31 files |
+| Phase 08 P03 | 25 min | 2 tasks | 17 files |
 
 ## Accumulated Context
 
@@ -111,6 +115,16 @@ Recent decisions affecting current work:
 - [Phase 01]: 01-08: refused-launch sound moved from AudioManager's inhibit-timer poll to combatFeedback on LAUNCH_REFUSED (same tick, no audible change); the 1.6 s NO LOCK timer stays on PlayerAircraft
 - [Phase 01]: 01-08: air-to-ground target selection and release live in weapons/AirToGroundRelease.ts (Track 2 boundary); air-to-air launch gating in PlayerAircraft.launchAirToAir (Track 1); both return LaunchRefusal | null and spend the store on release
 - [Phase 01]: 01-08: bomb data (BombSpec, MK82, GBU12, BOMB_SPECS) lives only in data/weapons/bombs.ts, no re-export from BombSystem; values unchanged (mass correction is Track 2)
+- [Phase 08]: 08-01: Radio voices are JTAC am_michael, wingman bm_george, AWACS af_heart, player am_fenrir; all radio producers share one RadioVoice from AudioManager.createRadioVoice
+- [Phase 08]: 08-01: An urgent radio call cuts off a playing routine call but never another urgent one
+- [Phase 08]: 08-01: AWACS contacts are read digit by digit; values outside whole numbers 0 to 999 are text only; callsigns are shown but not spoken
+- [Phase 08]: 08-01: Radio clips regenerate byte-identically because ONNX Runtime is seeded before each clip
+- [Phase 08]: 08-02: ScenarioDescriptor.brief carries a CasBrief; comms text, spoken forms and clip ids derive from it, and FlightSession.briefing holds delivered-line state for the kneeboard
+- [Phase 08]: 08-02: Say Again is F6, keyboard only; an interrupted brief line restarts once the radio is free
+- [Phase 08]: 08-02: ScenarioSpawner offsets are mirrored east to west (pre-existing, in deferred-items.md); check map views against spawned positions
+- [Phase 08]: Kneeboard is F7, keyboard only; saved keyboards already using F7 keep their key
+- [Phase 08]: A tasking's target steerpoint is held after an overfly; other waypoints sequence as before
+- [Phase 08]: The flight panel map frames the active tasking; the theatre view shows only the run in and target
 
 ### Pending Todos
 
@@ -119,10 +133,9 @@ None yet.
 ### Blockers/Concerns
 
 - [Phase 1]: All ten plans verified on the phase branch. Both tracks await merge to main (D-02).
-- [Cross-track]: Phase 9 hard-waits on Phase 2. Phase 5 (FDBK-08 only) waits on Phase 8. Phase 10 waits on Phase 8.
+- [Cross-track]: Phase 9 hard-waits on Phase 2. Phase 8 is complete, so Phase 5's last plan (05-05, FDBK-08) and Phase 10 no longer wait on it once its branch is merged.
 - [Balance]: Track 2 is about 1.6x Track 1 (51 vs 32 requirements). Session A can take floater Phase 7 or 8 if it finishes early.
 - [Phase 6]: No public A-10 drag polar or CLmax; tune against the envelope test (research/STACK.md gaps)
-- [Phase 8]: Kokoro voice quality on military number words ("niner", "fife") needs a human listen
 
 ## Deferred Items
 
@@ -134,8 +147,8 @@ Items acknowledged and deferred at milestone close, most recent first:
 
 ## Session Continuity
 
-Last session: 2026-12-21T15:45:50.500Z
-Stopped at: Phase 8 context gathered
-Resume file: .planning/phases/08-jtac-9-line-brief-radio-voice/08-CONTEXT.md
+Last session: 2026-12-21T20:59:57.829Z
+Stopped at: Phase 12 context gathered
+Resume file: .planning/phases/12-jtac-callouts-cas-debrief/12-CONTEXT.md
 
 Phase 4 acceptance: .planning/phases/04-aiming-aids/04-UAT.md

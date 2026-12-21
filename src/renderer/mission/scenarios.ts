@@ -2,6 +2,7 @@ import type { AircraftSpec } from '../types/aircraft'
 import type { MissionPhase, ScenarioDescriptor } from '../types/mission'
 import { hasOnboardRadar } from '../data/aircraft/capabilities'
 import { column, layeredDefence } from './airDefenceTemplates'
+import { DEV_TASKING, type MapPoint } from './cas/Brief'
 
 /**
  * How far ahead a hostile fighter spawns in a PvE scenario.
@@ -773,6 +774,59 @@ export const RELAY: ScenarioDescriptor = {
   weather: 'CLEAR', timeOfDay: 'DAY',
 }
 
+/** Where the development tasking starts: south of the IP, heading north. */
+const BRIEF_DEV_SPAWN: [number, number, number] = [-6000, 1500, -1500]
+
+/**
+ * A parked unit at a tasking's map point. The player starts heading north, where
+ * the spawner's positive `right` offset runs west, hence the reversed east term.
+ */
+function briefUnit(targetId: string, point: MapPoint, dNorth: number, dEast: number) {
+  return {
+    targetId,
+    offsetM: {
+      forward: point.north + dNorth - BRIEF_DEV_SPAWN[0],
+      right: BRIEF_DEV_SPAWN[1] - (point.east + dEast),
+    },
+    headingDeg: 90,
+  }
+}
+
+export const CAS_BRIEF_DEV: ScenarioDescriptor = {
+  id: 'cas_brief_dev',
+  name: 'CAS Brief (Development)',
+  description: 'Hear a JTAC 9-line for four parked trucks. No threats and no objectives.',
+  briefing:
+    'Axe 21 reads you a nine-line as you fly north toward IP Copper. Say Again repeats ' +
+    'it from line 1, and the kneeboard card shows it in writing; both keys are on the HUD. The Insert map ' +
+    'shows the tasking, and the IP and target are your steerpoints. You can manoeuvre and ' +
+    'release weapons at any time: the brief never waits for you and you never wait for it.',
+  playerSpawn: {
+    positionNED: BRIEF_DEV_SPAWN,
+    velocityNED: [150, 0, 0],
+  },
+  enemies: [],
+  wingmen: [],
+  groundTargets: [
+    ...[[0, -30], [0, -10], [0, 10], [0, 30]].map(([n, e]) => ({
+      ...briefUnit('ural', DEV_TASKING.target, n!, e!),
+      group: 'brief_target',
+    })),
+    ...[-15, 15].map(e => ({
+      ...briefUnit('bmp2', DEV_TASKING.friendlies, 0, e),
+      team: 'BLUE' as const,
+      group: 'brief_friendly',
+    })),
+  ],
+  objectives: [],
+  winConditions: [],
+  loseConditions: ['player_killed', 'player_ejected'],
+  timeOfDay: 'DAY',
+  weather: 'CLEAR',
+  multiplayer: 'none',
+  brief: DEV_TASKING,
+}
+
 export const SCENARIO_CATALOG: ScenarioDescriptor[] = [
   LEARN, CROSSWIND, FRONT, RELAY,
   TRAFFIC_PATTERN,
@@ -788,6 +842,7 @@ export const SCENARIO_CATALOG: ScenarioDescriptor[] = [
   SEA_LANE,
   BASE_DEFENSE,
   BARRIER_CAP,
+  CAS_BRIEF_DEV,
 ]
 
 export function getScenarioById(id: string): ScenarioDescriptor | null {

@@ -60,6 +60,8 @@ export class InputManager {
   private wmCoverPrev = false
   private wmRtbPrev = false
   private wmRejoinPrev = false
+  private sayAgainPrev = false
+  private kneeboardPrev = false
   private cmdsProgramPrev = false
   private cmdsModePrev = false
   private apMasterPrev = false
@@ -138,7 +140,8 @@ export class InputManager {
 
   private onKeyDown = (e: KeyboardEvent) => {
     if (e.ctrlKey && (e.code === 'KeyW' || e.code === 'KeyS' || e.code === 'KeyR')) e.preventDefault()
-    if ([preferences.keys.sightMode, preferences.keys.padlockHold, preferences.keys.visualTargetCycle].includes(e.code)) {
+    if ([preferences.keys.sightMode, preferences.keys.padlockHold, preferences.keys.visualTargetCycle,
+      preferences.keys.sayAgain, preferences.keys.kneeboard].includes(e.code)) {
       e.preventDefault()
       if (e.repeat && !this.keys.has(e.code)) return
     }
@@ -268,6 +271,8 @@ export class InputManager {
     const wmCover  = this.keys.has(preferences.keys.wingmanCover)
     const wmRtb    = this.keys.has(preferences.keys.wingmanRTB)
     const wmRejoin = this.keys.has(preferences.keys.wingmanRejoin)
+    const sayAgain = this.keys.has(preferences.keys.sayAgain)
+    const kneeboard = this.keys.has(preferences.keys.kneeboard)
     const lookBack = this.keys.has(preferences.keys.lookBack)
     const padlock  = this.keys.has(preferences.keys.padlock)
 
@@ -289,6 +294,8 @@ export class InputManager {
     const wmCoverEdge = wmCover && !this.wmCoverPrev
     const wmRtbEdge = wmRtb && !this.wmRtbPrev
     const wmRejoinEdge = wmRejoin && !this.wmRejoinPrev
+    const sayAgainEdge = sayAgain && !this.sayAgainPrev
+    const kneeboardEdge = kneeboard && !this.kneeboardPrev
 
     this.fireMissilePrev = fireMissile
     const cyclePrevEdge = cyclePrev && !this.cyclePrevWeaponPrev
@@ -309,6 +316,8 @@ export class InputManager {
     this.wmCoverPrev = wmCover
     this.wmRtbPrev = wmRtb
     this.wmRejoinPrev = wmRejoin
+    this.sayAgainPrev = sayAgain
+    this.kneeboardPrev = kneeboard
     const cmdsProgram = this.keys.has(preferences.keys.cmdsProgram)
     const cmdsMode = this.keys.has(preferences.keys.cmdsMode)
     const cmdsProgramEdge = cmdsProgram && !this.cmdsProgramPrev
@@ -397,6 +406,8 @@ export class InputManager {
       wingmanCover: wmCoverEdge,
       wingmanRTB: wmRtbEdge,
       wingmanRejoin: wmRejoinEdge,
+      sayAgain: sayAgainEdge,
+      kneeboardToggle: kneeboardEdge,
       lookBack,
       padlockToggle: padlockEdge,
       apMaster: apMasterEdge,
