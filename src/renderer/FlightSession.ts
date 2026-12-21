@@ -1,4 +1,6 @@
 import { CombatRadio } from './ui/CombatRadio'
+import type { RadioVoice } from './audio/RadioVoice'
+import { BriefSequencer } from './mission/cas/BriefSequencer'
 import type { AISkill } from './types/mission'
 import { viewReplay } from './ui/ReplayViewer'
 import { FlightDesk } from './ui/FlightDesk'
@@ -240,6 +242,10 @@ export class FlightSession {
   })
   private radioText = ''
   private radioUntil = 0
+  /** Spoken radio. Every voiced producer in the session shares this one channel. */
+  private readonly radioVoice: RadioVoice
+  /** The 9-line of the tasking being flown, if it has one. */
+  private briefing: BriefSequencer | null = null
   private towerCalls = new Set<string>()
   /** Called once, after the first flight frame is drawn (loading screen hand-off). */
   onFirstFrame: (() => void) | null = null
@@ -395,6 +401,7 @@ export class FlightSession {
     this.audioManager.setMasterVolume(options.masterVolume)
     // Attempt to load real sound files from public/sounds/. Falls back to synthesis silently.
     void this.audioManager.loadSounds('sounds/')
+    this.radioVoice = this.audioManager.createRadioVoice(start => this.hud.showCaption(start.text, 2))
 
     setExplosionAudioHook((worldPos, family, surface) => {
       const cam = this.sceneManager.camera
@@ -711,6 +718,16 @@ export class FlightSession {
     }
     this.onVisibility()
     this.loop(this.sessionStartTime)
+    this.startBriefing()
+  }
+
+  /** Read the tasking's 9-line, if it has one. Controls are not involved. */
+  private startBriefing(): void {
+    const brief = this.scenario.brief
+    if (!brief || this.disposed) return
+    // Redraw the comms lines on the next tick, so the text arrives with the voice.
+    this.briefing = new BriefSequencer(this.radioVoice, () => { this.practiceClockSec = 0 })
+    this.briefing.start(brief)
   }
 
   /**
@@ -1344,6 +1361,8 @@ export class FlightSession {
     }
     if (this.requestIndex >= 0) lines.push('HOME  ' + REQUESTS[this.requestIndex] + '    END  Send')
     else if (this.simTimeSec < this.radioUntil) lines.push(this.radioText)
+    const briefLine = this.briefing?.onAir
+    if (briefLine) lines.push(briefLine.text)
     if (s.gearDown) {
       const a = approachData(s)
       if (a.range < 15000) {
@@ -2166,6 +2185,7 @@ export class FlightSession {
     cancelAnimationFrame(this.rafId)
     this.stopAwayTimer()
     this.audioManager.onCaption = undefined
+    this.briefing?.stop()
     this.checklistPanel?.dispose()
     this.checklistPanel = null
     setAirTime(null)

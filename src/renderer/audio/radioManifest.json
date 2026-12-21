@@ -230,6 +230,16 @@
       "file": "jtac.sample.wav",
       "durationSec": 10.279,
       "sha256": "a0a9f76d6c29e198306e52e9db60a65dbea410bfdcf9f09f659020ed54bf2a8b"
+    },
+    {
+      "id": "jtac.brief_dev_line1",
+      "speaker": "jtac",
+      "voice": "am_michael",
+      "phrase": "Line 1. IP Copper",
+      "spoken": "Line one. I P Copper.",
+      "file": "jtac.brief_dev_line1.wav",
+      "durationSec": 1.902,
+      "sha256": "3605df233c668f01cd83bbd7ddc945a7cfcfff1c069ed93d4a3589c053730b7a"
     }
   ]
 }

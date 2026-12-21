@@ -1,0 +1,210 @@
+/**
+ * A fictional JTAC 9-line: one authored record from which the comms text, the
+ * voice clips and (in 08-03) the kneeboard, map and HUD cues are all derived.
+ *
+ * Map-local convention: points are metres from the airbase, `north` and `east`
+ * (the NED x and y the simulator flies in). Bearings are degrees clockwise from
+ * north. Grid references are read easting first, then northing.
+ *
+ * Every spoken line has its own clip. After changing a tasking, copy the new
+ * `phrase` and `spoken` values into tools/tts/catalog.json and regenerate;
+ * Brief.test.ts fails until the text and the clips agree.
+ */
+
+export interface MapPoint {
+  north: number
+  east: number
+}
+
+export interface NamedPoint extends MapPoint {
+  name: string
+}
+
+/** Line 7. Marks arrive with the CAS missions; until then the grid is all there is. */
+export type BriefMark = 'none'
+
+export interface CasBrief {
+  /** Names the tasking and its clips. */
+  id: string
+  /** Speaker label on the comms text. */
+  jtac: string
+  /** Line 1. */
+  ip: NamedPoint
+  /** Line 2: the side of the IP-to-target line to offset to. */
+  offset: 'left' | 'right'
+  /** Lines 4 to 6. `radiusM` is the target area drawn on the map. */
+  target: MapPoint & { elevationFt: number; count: number; kind: string; radiusM: number }
+  mark: BriefMark
+  /** Line 8. `radiusM` is the friendly zone drawn on the map. */
+  friendlies: MapPoint & { radiusM: number }
+  /** Line 9: where to go after the attack. */
+  egress: NamedPoint
+  /** Attack headings allowed in the final run, clockwise `from` to `to`. */
+  finalAttackHeadingDeg: { from: number; to: number }
+  /** No overflight within this half angle and range of the friendlies' bearing from the target. */
+  restrictedSector: { halfAngleDeg: number; radiusM: number }
+  remarks: readonly string[]
+}
+
+export interface BriefLine {
+  /** 1 to 9. */
+  number: number
+  /** Kneeboard row heading. */
+  label: string
+  /** Kneeboard row value. */
+  value: string
+  /** Full comms line, speaker included. */
+  text: string
+  /** Comms line without the speaker; the clip says exactly this. */
+  phrase: string
+  /** `phrase` written the way the voice has to be given it. */
+  spoken: string
+  /** Id in radioManifest.json. */
+  clipId: string
+}
+
+/** The development tasking: four parked trucks, friendlies to the south west. */
+export const DEV_TASKING: CasBrief = {
+  id: 'dev',
+  jtac: 'Axe 21',
+  ip: { name: 'Copper', north: 2000, east: 1500 },
+  offset: 'right',
+  target: { north: 12500, east: -3200, elevationFt: 430, count: 4, kind: 'trucks', radiusM: 200 },
+  mark: 'none',
+  friendlies: { north: 11864, east: -3836, radiusM: 150 },
+  egress: { name: 'Copper', north: 2000, east: 1500 },
+  finalAttackHeadingDeg: { from: 300, to: 10 },
+  restrictedSector: { halfAngleDeg: 30, radiusM: 1500 },
+  remarks: ['No known air defences', 'Trucks are parked'],
+}
+
+const DIGITS = ['zero', 'one', 'two', 'three', 'four', 'fife', 'six', 'seven', 'eight', 'niner']
+const COMPASS = ['north', 'north east', 'east', 'south east', 'south', 'south west', 'west', 'north west']
+const METRES_PER_NM = 1852
+
+/** The 100 km grid square centred on the airbase. */
+const GRID_SQUARE = { letters: 'FS', spoken: 'Foxtrot Sierra', halfSizeM: 50000 }
+
+export function bearingDeg(from: MapPoint, to: MapPoint): number {
+  const deg = (Math.atan2(to.east - from.east, to.north - from.north) * 180) / Math.PI
+  return (deg + 360) % 360
+}
+
+export function distanceM(from: MapPoint, to: MapPoint): number {
+  return Math.hypot(to.north - from.north, to.east - from.east)
+}
+
+function gridDigits(point: MapPoint): [string, string] {
+  const [easting, northing] = [point.east, point.north].map(metres => {
+    const fromCorner = metres + GRID_SQUARE.halfSizeM
+    if (fromCorner < 0 || fromCorner >= 2 * GRID_SQUARE.halfSizeM) {
+      throw new Error(`Point is outside grid square ${GRID_SQUARE.letters}`)
+    }
+    return String(Math.floor(fromCorner / 100)).padStart(3, '0')
+  })
+  return [easting!, northing!]
+}
+
+/** Six-figure reference to 100 m, for example "FS 468 625". */
+export function mapGrid(point: MapPoint): string {
+  return `${GRID_SQUARE.letters} ${gridDigits(point).join(' ')}`
+}
+
+/** A bearing as it is briefed: whole degrees, 001 to 360. */
+function briefedBearing(deg: number): string {
+  return String(((Math.round(deg) + 359) % 360) + 1).padStart(3, '0')
+}
+
+function compass(deg: number): string {
+  return COMPASS[Math.round(deg / 45) % 8]!
+}
+
+function sayDigits(value: string): string {
+  return [...value].map(c => (c === '.' ? 'point' : DIGITS[Number(c)])).join(' ')
+}
+
+/** A whole number of hundreds below ten thousand, as said on the radio. */
+function sayHundreds(value: number): string {
+  const thousands = Math.floor(value / 1000)
+  const hundreds = (value % 1000) / 100
+  return [
+    thousands ? `${DIGITS[thousands]} thousand` : '',
+    hundreds ? `${DIGITS[hundreds]} hundred` : '',
+  ].filter(Boolean).join(' ')
+}
+
+const capitalise = (text: string): string => text.charAt(0).toUpperCase() + text.slice(1)
+
+/** The area no attack should overfly, as bearings from the target. */
+export function restrictedBearings(brief: CasBrief): { fromDeg: number; toDeg: number; radiusM: number } {
+  const centre = bearingDeg(brief.target, brief.friendlies)
+  const { halfAngleDeg, radiusM } = brief.restrictedSector
+  return {
+    fromDeg: Math.round(centre - halfAngleDeg + 360) % 360,
+    toDeg: Math.round(centre + halfAngleDeg) % 360,
+    radiusM,
+  }
+}
+
+/** Restrictions as kneeboard text. They are on the card and are not spoken. */
+export function briefRestrictions(brief: CasBrief): string[] {
+  const { from, to } = brief.finalAttackHeadingDeg
+  const sector = restrictedBearings(brief)
+  return [
+    `Final attack heading ${briefedBearing(from)} to ${briefedBearing(to)}`,
+    `No overflight ${briefedBearing(sector.fromDeg)} to ${briefedBearing(sector.toDeg)} from target, ${sector.radiusM} m`,
+  ]
+}
+
+/** The nine lines, in order. */
+export function briefLines(brief: CasBrief): BriefLine[] {
+  const { ip, target, friendlies, egress } = brief
+  const heading = briefedBearing(bearingDeg(ip, target))
+  const distance = (distanceM(ip, target) / METRES_PER_NM).toFixed(1)
+  const elevation = String(target.elevationFt)
+  const [easting, northing] = gridDigits(target)
+  const friendlyDirection = compass(bearingDeg(target, friendlies))
+  const friendlyMetres = Math.round(distanceM(target, friendlies) / 100) * 100
+  const egressDirection = compass(bearingDeg(target, egress))
+
+  // [label, kneeboard value, comms phrase, spoken form]
+  const rows: [string, string, string, string][] = [
+    ['IP', ip.name, `IP ${ip.name}`, `I P ${ip.name}`],
+    ['Heading', `${heading}°, offset ${brief.offset}`,
+      `Heading ${heading}, offset ${brief.offset}`,
+      `Heading ${sayDigits(heading)}, offset ${brief.offset}`],
+    ['Distance', `${distance} nm`,
+      `Distance ${distance} miles`,
+      `Distance ${sayDigits(distance)} miles`],
+    ['Elevation', `${elevation} ft`,
+      `Elevation ${elevation} feet`,
+      `Elevation ${sayDigits(elevation)} feet`],
+    ['Description', `${target.count} ${target.kind}`,
+      `Target is ${target.count} ${target.kind}`,
+      `Target is ${DIGITS[target.count]} ${target.kind}`],
+    ['Location', mapGrid(target),
+      `Grid ${mapGrid(target)}`,
+      `Grid, ${GRID_SQUARE.spoken}, ${sayDigits(easting)}, ${sayDigits(northing)}`],
+    ['Mark', 'None, grid only', 'No mark, grid only', 'No mark, grid only'],
+    ['Friendlies', `${capitalise(friendlyDirection)} ${friendlyMetres} m`,
+      `Friendlies ${friendlyDirection} ${friendlyMetres} metres`,
+      `Friendlies ${friendlyDirection}, ${sayHundreds(friendlyMetres)} metres`],
+    ['Egress', `${capitalise(egressDirection)} to IP ${egress.name}`,
+      `Egress ${egressDirection} to IP ${egress.name}`,
+      `Egress ${egressDirection}, to I P ${egress.name}`],
+  ]
+
+  return rows.map(([label, value, phrase, spoken], index) => {
+    const number = index + 1
+    const line = `Line ${number}. ${phrase}`
+    return {
+      number,
+      label,
+      value,
+      text: `${brief.jtac}: ${line}`,
+      phrase: line,
+      spoken: `Line ${DIGITS[number]}. ${spoken}.`,
+      clipId: `jtac.brief_${brief.id}_line${number}`,
+    }
+  })
+}
