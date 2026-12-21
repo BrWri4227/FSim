@@ -192,3 +192,22 @@ Pod zoom, picture modes and symbology; Maverick range, seeker limits and follow-
 ## Deferred Ideas
 
 None.
+
+## Interface discussion
+
+| Decision | Selected | Other options discussed |
+|---|---|---|
+| Persistent labels | View name and zoom | Persistent control legend or fading labels |
+| Placement | Together, upper left | Opposite corners or strip below image |
+| Contrast | White on translucent dark backing | Outline or cockpit-colored text |
+| Help | Tap to toggle | Hold or timed display |
+| Mouse pan | Click and drag | Toggle mouse look or edge pan |
+| Controller pan | Variable speed, immediate stop | Fixed speed or eased stop |
+| Zoom | Fixed steps on both devices | Smooth zoom or hold to repeat |
+| Recenter | Face forward and preserve zoom | Reset zoom or offer a hold shortcut |
+| Preset browsing | List and adjacent preview | Comparison columns or summary cards |
+| Differences | Full preview with labeled changes | Equal emphasis or changes only |
+| Apply | Stay open and mark Equipped | Return to previous screen |
+| Close with preview | Discard immediately | Ask before closing |
+
+The user approved saving all three areas.
