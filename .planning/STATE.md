@@ -3,16 +3,16 @@ gsd_state_version: "1.0"
 current_phase: 08
 current_phase_name: JTAC 9-Line Brief & Radio Voice
 status: executing
-stopped_at: Completed 08-01-PLAN.md
-last_updated: "2026-12-21T20:35:02.748Z"
+stopped_at: Completed 08-02-PLAN.md
+last_updated: "2026-12-21T20:57:20.943Z"
 last_activity: 2026-12-21
 last_activity_desc: Phase 08 execution started
-state_head: ca36466b5d7f1aa4d0e3969638e97734aaec6051
+state_head: d7ece9dbdb7b08117b294f9ff800ada8071f9614
 progress:
   total_phases: 13
   completed_phases: 3
   total_plans: 40
-  completed_plans: 37
+  completed_plans: 38
   percent: 23
 ---
 
@@ -28,7 +28,7 @@ See: .planning/PROJECT.md (updated 2026-12-16)
 ## Current Position
 
 Phase: 08 (JTAC 9-Line Brief & Radio Voice) — EXECUTING
-Plan: 2 of 3
+Plan: 3 of 3
 Status: Ready to execute
 Last activity: 2026-12-21 — Phase 08 execution started
 
@@ -74,6 +74,7 @@ Progress: [██░░░░░░░░] 23%
 | Phase 01 P09 | 4 min | 2 tasks | 6 files |
 | Phase 01 P08 | 10 min | 3 tasks | 13 files |
 | Phase 08 P01 | 22 min | 3 tasks | 36 files |
+| Phase 08 P02 | 18 min | 2 tasks | 31 files |
 
 ## Accumulated Context
 
@@ -116,6 +117,9 @@ Recent decisions affecting current work:
 - [Phase 08]: 08-01: An urgent radio call cuts off a playing routine call but never another urgent one
 - [Phase 08]: 08-01: AWACS contacts are read digit by digit; values outside whole numbers 0 to 999 are text only; callsigns are shown but not spoken
 - [Phase 08]: 08-01: Radio clips regenerate byte-identically because ONNX Runtime is seeded before each clip
+- [Phase 08]: 08-02: ScenarioDescriptor.brief carries a CasBrief; comms text, spoken forms and clip ids derive from it, and FlightSession.briefing holds delivered-line state for the kneeboard
+- [Phase 08]: 08-02: Say Again is F6, keyboard only; an interrupted brief line restarts once the radio is free
+- [Phase 08]: 08-02: ScenarioSpawner offsets are mirrored east to west (pre-existing, in deferred-items.md); check map views against spawned positions
 
 ### Pending Todos
 
@@ -138,8 +142,8 @@ Items acknowledged and deferred at milestone close, most recent first:
 
 ## Session Continuity
 
-Last session: 2026-12-21T20:35:01.540Z
-Stopped at: Completed 08-01-PLAN.md
+Last session: 2026-12-21T20:57:19.612Z
+Stopped at: Completed 08-02-PLAN.md
 Resume file: None
 
 Phase 4 acceptance: .planning/phases/04-aiming-aids/04-UAT.md

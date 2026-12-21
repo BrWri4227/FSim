@@ -110,13 +110,13 @@ Research: `.planning/research/` (STACK, FEATURES, ARCHITECTURE, PITFALLS; no SUM
 
 ### JTAC 9-Line
 
-- [ ] **JTAC-01**: Each CAS mission has one 9-line data model (lines 1–9, remarks, restrictions, target set, mark, friendlies) from which the card, text and voice are all derived
+- [x] **JTAC-01**: Each CAS mission has one 9-line data model (lines 1–9, remarks, restrictions, target set, mark, friendlies) from which the card, text and voice are all derived
 - [ ] **JTAC-02**: Line 6 uses a map-local grid reference (MGRS-style look), shown on the map and HUD so the player can find it
 - [ ] **JTAC-03**: Player can open a kneeboard card showing all nine lines, remarks and restrictions, filling in as lines are delivered
-- [ ] **JTAC-04**: The 9-line appears as on-screen comms text one line at a time, timed to the voice
-- [ ] **JTAC-05**: The JTAC speaks each line with offline-generated, radio-filtered TTS clips shipped as audio files (Kokoro via build-time tool; clips committed)
-- [ ] **JTAC-06**: Player can replay the brief ("say again") with a key
-- [ ] **JTAC-07**: The brief is briefing-only: attacks never wait for a clearance
+- [x] **JTAC-04**: The 9-line appears as on-screen comms text one line at a time, timed to the voice
+- [x] **JTAC-05**: The JTAC speaks each line with offline-generated, radio-filtered TTS clips shipped as audio files (Kokoro via build-time tool; clips committed)
+- [x] **JTAC-06**: Player can replay the brief ("say again") with a key
+- [x] **JTAC-07**: The brief is briefing-only: attacks never wait for a clearance
 - [ ] **JTAC-08**: JTAC marks targets per Line 7: smoke/WP (with colour, drifting with wind), laser spot with code, or coordinates only
 - [ ] **JTAC-09**: JTAC calls out a wrong target (impact/lock on a non-briefed or friendly entity), with check-fire and mission fail for fratricide
 - [ ] **JTAC-10**: JTAC calls out ignored restrictions (attack heading sector, minimum/maximum altitude, egress) at release or after
@@ -254,13 +254,13 @@ Which phases cover which requirements. Updated during roadmap creation.
 | CAS-06 | Phase 12 | Pending |
 | CAS-07 | Phase 11 | Pending |
 | CAS-08 | Phase 6 | Pending |
-| JTAC-01 | Phase 8 | Pending |
+| JTAC-01 | Phase 8 | Complete |
 | JTAC-02 | Phase 8 | Pending |
 | JTAC-03 | Phase 8 | Pending |
-| JTAC-04 | Phase 8 | Pending |
-| JTAC-05 | Phase 8 | Pending |
-| JTAC-06 | Phase 8 | Pending |
-| JTAC-07 | Phase 8 | Pending |
+| JTAC-04 | Phase 8 | Complete |
+| JTAC-05 | Phase 8 | Complete |
+| JTAC-06 | Phase 8 | Complete |
+| JTAC-07 | Phase 8 | Complete |
 | JTAC-08 | Phase 11 | Pending |
 | JTAC-09 | Phase 12 | Pending |
 | JTAC-10 | Phase 12 | Pending |
