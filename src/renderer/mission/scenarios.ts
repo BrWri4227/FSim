@@ -305,10 +305,10 @@ export const DEEP_STRIKE: ScenarioDescriptor = chainedMission({
       message: 'At the IP. Depot is ten kilometres north. SA-10 is active. Weapons free.',
       anchor: 'world',
       groundTargets: [
-        { targetId: 'sa10', offsetM: { forward: 36000, right: -2500 } },
-        { targetId: 't90', offsetM: { forward: 34500, right: -4800 } },
-        { targetId: 't90', offsetM: { forward: 34700, right: -4300 } },
-        { targetId: 'shelter', offsetM: { forward: 35200, right: -3600 } },
+        { targetId: 'sa10', offsetM: { forward: 35100, right: -1100 } },
+        { targetId: 't90', offsetM: { forward: 33600, right: -3400 } },
+        { targetId: 't90', offsetM: { forward: 33800, right: -2900 } },
+        { targetId: 'shelter', offsetM: { forward: 34300, right: -2200 } },
       ],
       objectives: [
         { id: 'lr_depot', description: 'Destroy 3 of 4 depot targets', type: 'destroy_ground', targetCount: 3 },
@@ -523,7 +523,7 @@ export const IRON_HAND: ScenarioDescriptor = chainedMission({
       anchor: 'world',
       groundTargets: [
         { targetId: 'sa10', offsetM: { forward: 30000, right: -14000 } },
-        { targetId: 'sa10', offsetM: { forward: 34000, right: -9000 } },
+        { targetId: 'sa10', offsetM: { forward: 34600, right: -9100 } },
       ],
       objectives: [{ id: 'ih_sams', description: 'Destroy both SA-10 sites', type: 'destroy_ground', targetCount: 2 }],
       delaySec: 2,
@@ -534,9 +534,9 @@ export const IRON_HAND: ScenarioDescriptor = chainedMission({
       message: 'Corridor open. Armoured column moving out behind the SAM line. Hit them.',
       anchor: 'world',
       groundTargets: [
-        { targetId: 't90', offsetM: { forward: 38000, right: -13000 } },
-        { targetId: 't90', offsetM: { forward: 38250, right: -12700 } },
-        { targetId: 't90', offsetM: { forward: 38500, right: -12400 } },
+        { targetId: 't90', offsetM: { forward: 37600, right: -13000 } },
+        { targetId: 't90', offsetM: { forward: 37850, right: -12700 } },
+        { targetId: 't90', offsetM: { forward: 38100, right: -12400 } },
         { targetId: 'shelter', offsetM: { forward: 39500, right: -11500 } },
       ],
       objectives: [
@@ -778,15 +778,15 @@ export const RELAY: ScenarioDescriptor = {
 const BRIEF_DEV_SPAWN: [number, number, number] = [-6000, 1500, -1500]
 
 /**
- * A parked unit at a tasking's map point. The player starts heading north, where
- * the spawner's positive `right` offset runs west, hence the reversed east term.
+ * A parked unit at a tasking's map point. The player starts heading north, so
+ * `forward` is north and `right` is east of the start.
  */
 function briefUnit(targetId: string, point: MapPoint, dNorth: number, dEast: number) {
   return {
     targetId,
     offsetM: {
       forward: point.north + dNorth - BRIEF_DEV_SPAWN[0],
-      right: BRIEF_DEV_SPAWN[1] - (point.east + dEast),
+      right: point.east + dEast - BRIEF_DEV_SPAWN[1],
     },
     headingDeg: 90,
   }

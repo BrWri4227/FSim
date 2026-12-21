@@ -131,6 +131,7 @@ function placeOnGround(
   player.state.speedBrake = false
 }
 
+/** Unit vectors along the direction of travel (u) and to its right (r), in north/east. */
 function horizontalBasis(velocityNED: readonly [number, number, number]): {
   uN: number
   uE: number
@@ -141,7 +142,7 @@ function horizontalBasis(velocityNED: readonly [number, number, number]): {
   const speed = Math.hypot(velocityNED[0], velocityNED[1], velocityNED[2]) || 250
   const uN = velocityNED[0] / speed
   const uE = velocityNED[1] / speed
-  return { uN, uE, rN: uE, rE: -uN, speed }
+  return { uN, uE, rN: -uE, rE: uN, speed }
 }
 
 function offsetToWorld(
