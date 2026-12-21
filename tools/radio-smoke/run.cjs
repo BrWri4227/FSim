@@ -6,11 +6,9 @@
 //   node tools/radio-smoke/run.cjs --listen     open the game with a listening panel
 //   --out <file>          also write the evidence JSON
 //   --screenshot <file>   save a picture of the panel
-const { spawn, execFileSync } = require('child_process')
 const fs = require('fs')
-const net = require('net')
-const os = require('os')
 const path = require('path')
+const { exe, sleep, until, launchGame } = require('./game.cjs')
 
 const root = path.resolve(__dirname, '../..')
 const args = process.argv.slice(2)
@@ -19,80 +17,12 @@ const option = name => {
   return at >= 0 ? args[at + 1] : undefined
 }
 const listen = args.includes('--listen')
-const exe = path.join(root, 'release/win-unpacked/FSim.exe')
 const manifest = JSON.parse(fs.readFileSync(path.join(root, 'src/renderer/audio/radioManifest.json'), 'utf8'))
 
-const sleep = ms => new Promise(done => setTimeout(done, ms))
-
-async function until(what, probe, timeoutMs = 30000) {
-  const end = Date.now() + timeoutMs
-  for (;;) {
-    const value = await probe().catch(() => null)
-    if (value) return value
-    if (Date.now() > end) throw new Error(`Timed out waiting for ${what}`)
-    await sleep(200)
-  }
-}
-
-const freePort = () => new Promise(done => {
-  const server = net.createServer()
-  server.listen(0, '127.0.0.1', () => {
-    const { port } = server.address()
-    server.close(() => done(port))
-  })
-})
-
-async function connect(url) {
-  const socket = new WebSocket(url)
-  await new Promise((done, fail) => {
-    socket.onopen = done
-    socket.onerror = () => fail(new Error('debugger connection failed'))
-  })
-  let nextId = 0
-  const waiting = new Map()
-  const listeners = []
-  socket.onmessage = ({ data }) => {
-    const message = JSON.parse(data)
-    if (!message.id) {
-      for (const listener of listeners) listener(message)
-      return
-    }
-    const call = waiting.get(message.id)
-    waiting.delete(message.id)
-    if (message.error) call.fail(new Error(message.error.message))
-    else call.done(message.result)
-  }
-  const send = (method, params = {}) => new Promise((done, fail) => {
-    waiting.set(++nextId, { done, fail })
-    socket.send(JSON.stringify({ id: nextId, method, params }))
-  })
-  const evaluate = async expression => {
-    const { result, exceptionDetails } = await send('Runtime.evaluate', {
-      expression, awaitPromise: true, returnByValue: true,
-    })
-    if (exceptionDetails) throw new Error(exceptionDetails.exception?.description ?? exceptionDetails.text)
-    return result.value
-  }
-  return { send, evaluate, on: listener => listeners.push(listener), close: () => socket.close() }
-}
-
 async function main() {
-  if (!fs.existsSync(exe)) throw new Error(`No package at ${exe}. Run npm run build && npm run dist:win.`)
-  const port = await freePort()
-  const profile = fs.mkdtempSync(path.join(os.tmpdir(), 'fsim-radio-smoke-'))
-  // A throwaway profile keeps the player's saves untouched. The dead update feed
-  // stops this build downloading or installing a release over the real install.
-  const child = spawn(exe, [`--remote-debugging-port=${port}`, `--user-data-dir=${profile}`], {
-    env: { ...process.env, FSIM_UPDATE_FEED: 'http://127.0.0.1:9/' },
-    stdio: 'ignore',
-  })
-  const exited = new Promise(done => child.once('exit', done))
+  const game = await launchGame()
+  const { page, exited } = game
   try {
-    const target = await until('the game window', async () => {
-      const list = await (await fetch(`http://127.0.0.1:${port}/json/list`)).json()
-      return list.find(t => t.type === 'page' && t.url.startsWith('file:'))
-    })
-    const page = await connect(target.webSocketDebuggerUrl)
     const requests = new Set()
     page.on(message => {
       if (message.method === 'Network.requestWillBeSent') requests.add(message.params.request.url)
@@ -151,18 +81,9 @@ async function main() {
       const { data } = await page.send('Page.captureScreenshot', { format: 'png' })
       fs.writeFileSync(shot, Buffer.from(data, 'base64'))
     }
-    await page.evaluate('setTimeout(() => window.close(), 100)')
-    await Promise.race([exited, sleep(8000)])
-    page.close()
     if (!report.passed) process.exitCode = 1
   } finally {
-    if (child.exitCode === null) {
-      // Only the process tree this script started.
-      try { execFileSync('taskkill', ['/PID', String(child.pid), '/T', '/F'], { stdio: 'ignore' }) } catch { /* gone */ }
-      await exited
-    }
-    await sleep(500)
-    try { fs.rmSync(profile, { recursive: true, force: true }) } catch { /* still locked; it is in the temp folder */ }
+    await game.close()
   }
 }
 
