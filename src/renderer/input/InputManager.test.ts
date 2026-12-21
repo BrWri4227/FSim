@@ -194,3 +194,25 @@ it('reports padlock hold and a single cycle edge', () => {
   expect(input.pollAimingActions()).toMatchObject({ padlockHold: false, visualTargetCycle: false })
   input.dispose()
 })
+
+it('reports Say Again once per press, on F6', () => {
+  const input = harness(() => null)
+  expect(input.getControls(DT).sayAgain).toBe(false)
+  input.handleKey('F6', true)
+  expect(input.getControls(DT).sayAgain).toBe(true)
+  input.handleKey('F6', true) // key repeat
+  expect(input.getControls(DT).sayAgain).toBe(false)
+  input.handleKey('F6', false)
+  expect(input.getControls(DT).sayAgain).toBe(false)
+  input.handleKey('F6', true)
+  expect(input.getControls(DT).sayAgain).toBe(true)
+  input.dispose()
+})
+
+it('leaves Say Again to the keyboard: no controller button or stick triggers it', () => {
+  const everyButton = Array.from({ length: 17 }, (_, i) => i)
+  const input = harness(() => press(everyButton, [1, 1, 1, 1]))
+  input.beginFrame()
+  expect(input.getControls(DT).sayAgain).toBe(false)
+  input.dispose()
+})

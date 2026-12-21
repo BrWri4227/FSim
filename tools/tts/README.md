@@ -42,6 +42,12 @@ noise) is at the top of `generate.py`.
 | AWACS missile | `AWACS: Incoming missile` | `awacs.incoming_missile` | urgent |
 | Roadmap example (no caller yet) | `AWACS: Bandit, nose` | `awacs.bandit_nose` | caller's choice |
 | Voice check only | fictional JTAC line | `jtac.sample` | caller's choice |
+| JTAC 9-line, development tasking | `Axe 21: Line <n>. ...` | `jtac.brief_dev_line1` to `line9` | routine |
+
+A 9-line's comms text, spoken form and clip ids come from
+`src/renderer/mission/cas/Brief.ts`. After changing a tasking, copy its `phrase`
+and `spoken` values into `catalog.json` and regenerate; `Brief.test.ts` fails
+until the three agree. The kneeboard restrictions and remarks are not spoken.
 
 Text-only or partial variants:
 

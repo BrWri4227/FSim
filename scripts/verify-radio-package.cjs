@@ -10,13 +10,14 @@ const path = require('path')
 const root = path.resolve(__dirname, '..')
 const manifestPath = path.join(root, 'src/renderer/audio/radioManifest.json')
 const SPEAKERS = ['jtac', 'wingman', 'awacs', 'player']
-/** The clips 05-05 and the voice check depend on. */
+/** The clips the combat calls, the voice check and the development 9-line depend on. */
 const REQUIRED = [
   'jtac.sample',
   'player.splash_one',
   ...['fox2', 'guns', 'splash_one', 'hit_ejecting', 'going_down'].map(c => `wingman.${c}`),
   ...['bandit_bra', 'for', 'angels', 'incoming_missile', 'bandit_nose'].map(c => `awacs.${c}`),
   ...Array.from({ length: 10 }, (_, d) => `awacs.digit_${d}`),
+  ...Array.from({ length: 9 }, (_, i) => `jtac.brief_dev_line${i + 1}`),
 ]
 
 /** PCM layout and peak level of a WAV file; throws if it is not playable. */

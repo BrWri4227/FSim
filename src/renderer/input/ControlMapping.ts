@@ -43,6 +43,8 @@ export interface KeyBindings {
   wingmanCover:  string
   wingmanRTB:    string
   wingmanRejoin: string
+  /** Ask the JTAC to read the whole 9-line again. */
+  sayAgain:   string
   apMaster:   string
   apHdg:      string
   apAlt:      string
@@ -105,6 +107,8 @@ export const DEFAULT_BINDINGS: KeyBindings = {
   wingmanCover:  'Digit2',
   wingmanRTB:    'Digit3',
   wingmanRejoin: 'Digit4',
+  // Every letter and digit is taken; F6 follows the other sim function keys.
+  sayAgain:      'F6',
   // Autopilot panel along the top row, next to the wingman calls; the bug
   // knobs are the punctuation keys under the right hand.
   apMaster:   'Digit5',
@@ -129,7 +133,7 @@ export const DEFAULT_BINDINGS: KeyBindings = {
  *   - Left stick   → roll (X) / pitch (Y)
  *   - Right stick  → yaw (X) / throttle (Y, push up for more thrust)
  * Actions with no controller binding (wingman calls, TGP unlock, eject,
- * look-back, padlock) stay keyboard-only by design — the standard layout has no
+ * look-back, padlock, say again) stay keyboard-only by design — the standard layout has no
  * free buttons left. `countermeasures` still dispenses flares *and* chaff on the
  * pad for the same reason, though the keyboard now separates them.
  */

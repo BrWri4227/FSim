@@ -12,11 +12,11 @@ vi.mock('../../scene/AircraftExplosion', async importOriginal => ({
 }))
 
 import { FlightSession } from '../../FlightSession'
-import { RadioVoice, type RadioStart } from '../../audio/RadioVoice'
+import { RadioVoice, radioCalls, type RadioOutcome, type RadioStart } from '../../audio/RadioVoice'
 import { neutralControls } from '../../input/neutralControls'
 import { CAS_BRIEF_DEV, FREE_FLIGHT, SOLO_SCENARIOS } from '../scenarios'
 import { DEV_TASKING, briefLines } from './Brief'
-import { BriefSequencer } from './BriefSequencer'
+import { BriefSequencer, MAX_REFUSALS, type BriefRadio } from './BriefSequencer'
 
 const SOUNDS = resolve(__dirname, '../../public/sounds')
 const LINES = briefLines(DEV_TASKING)
@@ -209,6 +209,21 @@ describe('the development tasking', () => {
     expect(flight.briefing).toBeNull()
   })
 
+  it('reads the brief again when the controls report Say Again', async () => {
+    const { flight, context, shown, frame } = session()
+    flight.startBriefing()
+    await settle()
+    context.advance(30)
+    await settle()
+    expect(flight.briefing.onAir).toEqual(LINES[1])
+
+    Object.assign(frame, { sayAgain: true })
+    flight.tick(1 / 60)
+    await settle()
+    expect(flight.briefing.onAir).toEqual(LINES[0])
+    expect(shown.map(s => s.text)).toEqual([LINES[0]!.text, LINES[1]!.text, LINES[0]!.text])
+  })
+
   it('keeps one line on the air at a time', async () => {
     const { voice, context } = radio()
     const sequencer = new BriefSequencer(voice)
@@ -217,5 +232,258 @@ describe('the development tasking', () => {
     await settle()
     expect(context.playing()).toHaveLength(1)
     expect(sequencer.onAir).toEqual(LINES[0])
+  })
+})
+
+/** A sequencer on a real RadioVoice, and the means to let lines finish. */
+function briefing(loadClip?: (path: string) => Promise<ArrayBuffer | null>) {
+  const air = radio(loadClip)
+  const sequencer = new BriefSequencer(air.voice)
+  /** End whatever is on the air and let the next call start. */
+  const finish = async () => {
+    await settle()
+    air.context.advance(30)
+    await settle()
+  }
+  const finishLines = async (count: number) => {
+    for (let i = 0; i < count; i++) await finish()
+  }
+  const texts = () => air.shown.map(s => s.text)
+  const numbers = () => sequencer.delivered.map(line => line.number)
+  return { ...air, sequencer, finish, finishLines, texts, numbers }
+}
+
+const ALL_TEXT = LINES.map(line => line.text)
+const URGENT = radioCalls.awacsIncomingMissile()
+
+describe('the full brief', () => {
+  it('speaks all nine lines in order, each from its own clip', async () => {
+    const { sequencer, finishLines, texts, paths, numbers, shown, context } = briefing()
+    sequencer.start(DEV_TASKING)
+    expect(sequencer.lines).toEqual(LINES)
+    expect(sequencer.delivered).toEqual([])
+    await finishLines(9)
+    await settle()
+
+    expect(texts()).toEqual(ALL_TEXT)
+    expect(shown.every(s => s.audible)).toBe(true)
+    expect(paths).toEqual(LINES.map(line => `radio/${line.clipId}.wav`))
+    expect(numbers()).toEqual([1, 2, 3, 4, 5, 6, 7, 8, 9])
+    expect(sequencer.onAir).toBeNull()
+    expect(context.playing()).toEqual([])
+  })
+
+  it('delivers a line when it goes on the air, not before', async () => {
+    const { sequencer, finishLines, numbers } = briefing()
+    sequencer.start(DEV_TASKING)
+    await finishLines(3)
+    expect(sequencer.onAir).toEqual(LINES[3])
+    expect(numbers()).toEqual([1, 2, 3, 4])
+  })
+
+  it('reports each change of line', async () => {
+    const { voice, context } = radio()
+    const seen: Array<number | null> = []
+    const sequencer: BriefSequencer = new BriefSequencer(voice, () => seen.push(sequencer.onAir?.number ?? null))
+    sequencer.start(DEV_TASKING)
+    await settle()
+    context.advance(30)
+    await settle()
+    expect(seen.filter((n, i) => n !== seen[i - 1])).toEqual([null, 1, null, 2])
+  })
+})
+
+describe('an urgent call over the brief', () => {
+  it('cuts the line, then restarts it from the beginning and carries on in order', async () => {
+    const { sequencer, voice, context, finish, finishLines, texts, numbers } = briefing()
+    sequencer.start(DEV_TASKING)
+    await finishLines(2)
+    context.advance(1) // part way through line 3
+    const cut = context.playing()[0]!
+
+    const urgent = voice.play(URGENT)
+    expect(cut.stopped).toBe(true)
+    await settle()
+    expect(sequencer.onAir).toBeNull()
+    expect(context.playing()).toHaveLength(1)
+
+    await finish()
+    await expect(urgent).resolves.toBe('completed')
+    expect(sequencer.onAir).toEqual(LINES[2])
+    await finishLines(7)
+
+    expect(texts()).toEqual([...ALL_TEXT.slice(0, 3), URGENT.text, ...ALL_TEXT.slice(2)])
+    expect(numbers()).toHaveLength(9)
+  })
+
+  it('restarts the same line as often as it is interrupted', async () => {
+    const { sequencer, voice, finish, finishLines, texts } = briefing()
+    sequencer.start(DEV_TASKING)
+    await settle()
+    for (let i = 0; i < MAX_REFUSALS + 1; i++) {
+      void voice.play(URGENT)
+      await finish()
+      expect(sequencer.onAir).toEqual(LINES[0])
+    }
+    await finishLines(9)
+    expect(texts().filter(t => t === ALL_TEXT[0])).toHaveLength(MAX_REFUSALS + 2)
+    expect(texts().at(-1)).toBe(ALL_TEXT[8])
+  })
+})
+
+describe('say again', () => {
+  it('abandons the run part way and reads the whole brief from line 1', async () => {
+    const { sequencer, context, finishLines, texts, numbers } = briefing()
+    sequencer.start(DEV_TASKING)
+    await finishLines(4)
+    const cut = context.playing()[0]!
+
+    sequencer.sayAgain()
+    expect(cut.stopped).toBe(true)
+    expect(numbers()).toEqual([1, 2, 3, 4, 5]) // still on the card
+    await settle()
+    expect(sequencer.onAir).toEqual(LINES[0])
+    await finishLines(9)
+    await settle()
+
+    // The abandoned run adds nothing: line 6 is heard once, in the replay.
+    expect(texts()).toEqual([...ALL_TEXT.slice(0, 5), ...ALL_TEXT])
+    expect(context.playing()).toEqual([])
+  })
+
+  it('reads it again after the brief has finished', async () => {
+    const { sequencer, finishLines, texts, numbers } = briefing()
+    sequencer.start(DEV_TASKING)
+    await finishLines(9)
+    sequencer.sayAgain()
+    expect(numbers()).toHaveLength(9)
+    await finishLines(9)
+    expect(texts()).toEqual([...ALL_TEXT, ...ALL_TEXT])
+  })
+
+  it('runs one replay however often it is pressed', async () => {
+    const { sequencer, context, finishLines, texts } = briefing()
+    sequencer.start(DEV_TASKING)
+    await finishLines(2)
+    sequencer.sayAgain()
+    sequencer.sayAgain()
+    sequencer.sayAgain()
+    await settle()
+    expect(context.playing()).toHaveLength(1)
+    await finishLines(9)
+    expect(texts()).toEqual([...ALL_TEXT.slice(0, 3), ...ALL_TEXT])
+  })
+
+  it('waits for an urgent call that is on the air', async () => {
+    const { sequencer, voice, finish, finishLines, texts } = briefing()
+    sequencer.start(DEV_TASKING)
+    await finishLines(2)
+    const urgent = voice.play(URGENT)
+    await settle()
+    sequencer.sayAgain()
+    await finish()
+    await expect(urgent).resolves.toBe('completed')
+    await finishLines(9)
+    expect(texts()).toEqual([...ALL_TEXT.slice(0, 3), URGENT.text, ...ALL_TEXT])
+  })
+
+  it('does nothing without a tasking', async () => {
+    const { sequencer, texts } = briefing()
+    sequencer.sayAgain()
+    await settle()
+    expect(texts()).toEqual([])
+  })
+})
+
+describe('missing audio', () => {
+  it('shows that line as text once and carries on', async () => {
+    const { sequencer, finishLines, texts, shown, numbers } = briefing(
+      async path => (path.includes('line3') ? null : readClip(path)))
+    sequencer.start(DEV_TASKING)
+    await finishLines(9)
+
+    expect(texts()).toEqual(ALL_TEXT)
+    expect(shown.map(s => s.audible)).toEqual([true, true, false, true, true, true, true, true, true])
+    expect(numbers()).toHaveLength(9)
+  })
+
+  it('gets through the whole brief with no audio at all', async () => {
+    const { sequencer, finishLines, texts, shown } = briefing(async () => null)
+    sequencer.start(DEV_TASKING)
+    await finishLines(9)
+    expect(texts()).toEqual(ALL_TEXT)
+    expect(shown.some(s => s.audible)).toBe(false)
+    expect(sequencer.onAir).toBeNull()
+  })
+})
+
+describe('the end of a tasking or session', () => {
+  it('says nothing more once the radio is disposed', async () => {
+    const { sequencer, voice, context, finishLines, texts } = briefing()
+    sequencer.start(DEV_TASKING)
+    await finishLines(2)
+    voice.dispose()
+    await finishLines(3)
+    expect(texts()).toEqual(ALL_TEXT.slice(0, 3))
+    expect(context.playing()).toEqual([])
+  })
+
+  it('does not restart an interrupted line after stop', async () => {
+    const { sequencer, voice, finishLines, texts } = briefing()
+    sequencer.start(DEV_TASKING)
+    await finishLines(1)
+    void voice.play(URGENT)
+    await settle() // the brief is now waiting for the radio to clear
+    sequencer.stop()
+    await finishLines(3)
+    expect(texts()).toEqual([...ALL_TEXT.slice(0, 2), URGENT.text])
+    expect(sequencer.delivered).toEqual([])
+    expect(sequencer.lines).toEqual([])
+  })
+
+  it('starts a new tasking with a clean card and nothing left from the old one', async () => {
+    const { sequencer, finishLines, texts, numbers } = briefing()
+    sequencer.start(DEV_TASKING)
+    await finishLines(4)
+
+    // Same clips, another speaker, so old and new lines can be told apart.
+    const next = { ...DEV_TASKING, jtac: 'Axe 31' }
+    sequencer.start(next)
+    expect(numbers()).toEqual([])
+    await finishLines(9)
+
+    expect(texts().slice(5)).toEqual(briefLines(next).map(line => line.text))
+    expect(sequencer.brief).toBe(next)
+    expect(numbers()).toHaveLength(9)
+  })
+})
+
+describe('a radio that will not air a line', () => {
+  it.each(['dropped', 'expired', 'superseded'] as const)('offers a %s line a few times, then moves on', async outcome => {
+    const asked: string[] = []
+    const refusing: BriefRadio = {
+      play: async request => {
+        asked.push(request.clips[0]!)
+        return outcome
+      },
+      whenIdle: async () => {},
+    }
+    const sequencer = new BriefSequencer(refusing)
+    sequencer.start(DEV_TASKING)
+    await settle()
+
+    expect(asked).toEqual(LINES.flatMap(line => Array<string>(MAX_REFUSALS).fill(line.clipId)))
+    expect(sequencer.delivered).toEqual([])
+  })
+
+  it('stops asking once a call is cancelled for it', async () => {
+    let asked = 0
+    const closed: BriefRadio = {
+      play: async (): Promise<RadioOutcome> => { asked++; return 'cancelled' },
+      whenIdle: async () => {},
+    }
+    new BriefSequencer(closed).start(DEV_TASKING)
+    await settle()
+    expect(asked).toBe(1)
   })
 })

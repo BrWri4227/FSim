@@ -37,3 +37,21 @@ it('preserves older custom keys when the new default is already in use', () => {
   expect(settings.keys.padlockHold).not.toBe('F4')
   expect(new Set(Object.values(settings.keys)).size).toBe(Object.keys(defaults).length)
 })
+
+it('gives Say Again a key nothing else uses, the game or the session', () => {
+  expect(defaults.sayAgain).toBe('F6')
+  expect(validKey(defaults.sayAgain)).toBe(true)
+  expect(Object.values(defaults).filter(code => code === defaults.sayAgain)).toHaveLength(1)
+  expect(new Set(Object.values(defaults)).size).toBe(Object.keys(defaults).length)
+  // Keys FlightSession, the HUD and the camera read directly, outside the remappable set.
+  expect(['Home', 'End', 'Insert', 'Enter', 'NumpadEnter', 'Tab', 'Escape', 'KeyI', 'KeyN',
+    'F1', 'F2', 'F11', 'F12']).not.toContain(defaults.sayAgain)
+})
+
+it('keeps a custom keyboard that already used F6, and moves Say Again', () => {
+  const settings = restore({ keys: { fireGun: 'F6', gear: 'F7' } })
+  expect(settings.keys.fireGun).toBe('F6')
+  expect(settings.keys.gear).toBe('F7')
+  expect(settings.keys.sayAgain).not.toBe('F6')
+  expect(new Set(Object.values(settings.keys)).size).toBe(Object.keys(defaults).length)
+})

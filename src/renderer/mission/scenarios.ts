@@ -777,13 +777,16 @@ export const RELAY: ScenarioDescriptor = {
 /** Where the development tasking starts: south of the IP, heading north. */
 const BRIEF_DEV_SPAWN: [number, number, number] = [-6000, 1500, -1500]
 
-/** A parked unit at a tasking's map point. The player starts heading north. */
+/**
+ * A parked unit at a tasking's map point. The player starts heading north, where
+ * the spawner's positive `right` offset runs west, hence the reversed east term.
+ */
 function briefUnit(targetId: string, point: MapPoint, dNorth: number, dEast: number) {
   return {
     targetId,
     offsetM: {
       forward: point.north + dNorth - BRIEF_DEV_SPAWN[0],
-      right: point.east + dEast - BRIEF_DEV_SPAWN[1],
+      right: BRIEF_DEV_SPAWN[1] - (point.east + dEast),
     },
     headingDeg: 90,
   }

@@ -240,6 +240,86 @@
       "file": "jtac.brief_dev_line1.wav",
       "durationSec": 1.902,
       "sha256": "3605df233c668f01cd83bbd7ddc945a7cfcfff1c069ed93d4a3589c053730b7a"
+    },
+    {
+      "id": "jtac.brief_dev_line2",
+      "speaker": "jtac",
+      "voice": "am_michael",
+      "phrase": "Line 2. Heading 336, offset right",
+      "spoken": "Line two. Heading three three six, offset right.",
+      "file": "jtac.brief_dev_line2.wav",
+      "durationSec": 3.352,
+      "sha256": "69f911837bba8ae7b2928abcd299bd79f793c7ba97b2d0a6d71bb9dc0f847a66"
+    },
+    {
+      "id": "jtac.brief_dev_line3",
+      "speaker": "jtac",
+      "voice": "am_michael",
+      "phrase": "Line 3. Distance 6.2 miles",
+      "spoken": "Line three. Distance six point two miles.",
+      "file": "jtac.brief_dev_line3.wav",
+      "durationSec": 3.13,
+      "sha256": "b0da2e55598cb003dc7d20b6f8097a7a6a6fb75e29e3eacdf8360e615d84f803"
+    },
+    {
+      "id": "jtac.brief_dev_line4",
+      "speaker": "jtac",
+      "voice": "am_michael",
+      "phrase": "Line 4. Elevation 430 feet",
+      "spoken": "Line four. Elevation four three zero feet.",
+      "file": "jtac.brief_dev_line4.wav",
+      "durationSec": 3.294,
+      "sha256": "c91989aa7fe037f75709fe9e442261ec00db380684f776643e474fccb741bd40"
+    },
+    {
+      "id": "jtac.brief_dev_line5",
+      "speaker": "jtac",
+      "voice": "am_michael",
+      "phrase": "Line 5. Target is 4 trucks",
+      "spoken": "Line fife. Target is four trucks.",
+      "file": "jtac.brief_dev_line5.wav",
+      "durationSec": 2.462,
+      "sha256": "d3bbeaab06abe5888c2bef506e2f702cdd2b470109433ffa88e4c054616a5505"
+    },
+    {
+      "id": "jtac.brief_dev_line6",
+      "speaker": "jtac",
+      "voice": "am_michael",
+      "phrase": "Line 6. Grid FS 468 625",
+      "spoken": "Line six. Grid, Foxtrot Sierra, four six eight, six two fife.",
+      "file": "jtac.brief_dev_line6.wav",
+      "durationSec": 4.913,
+      "sha256": "96e7ac9e4490a969fe99af47b892dd141dfd30d7881242d8a2045bd52da9fec8"
+    },
+    {
+      "id": "jtac.brief_dev_line7",
+      "speaker": "jtac",
+      "voice": "am_michael",
+      "phrase": "Line 7. No mark, grid only",
+      "spoken": "Line seven. No mark, grid only.",
+      "file": "jtac.brief_dev_line7.wav",
+      "durationSec": 2.545,
+      "sha256": "6c6a5b18d9207e82144bb1020638c08b8701ac5a44f17ef95f94eb8ea834f436"
+    },
+    {
+      "id": "jtac.brief_dev_line8",
+      "speaker": "jtac",
+      "voice": "am_michael",
+      "phrase": "Line 8. Friendlies south west 900 metres",
+      "spoken": "Line eight. Friendlies south west, niner hundred metres.",
+      "file": "jtac.brief_dev_line8.wav",
+      "durationSec": 4.038,
+      "sha256": "f92924956052620dd5937fff6e8ab5b2c8c58f7fbcfb219b6455d2465c640729"
+    },
+    {
+      "id": "jtac.brief_dev_line9",
+      "speaker": "jtac",
+      "voice": "am_michael",
+      "phrase": "Line 9. Egress south east to IP Copper",
+      "spoken": "Line niner. Egress south east, to I P Copper.",
+      "file": "jtac.brief_dev_line9.wav",
+      "durationSec": 3.54,
+      "sha256": "61cb73d2a5c6317979b57d699126ac2dc2e428c6ffc32c2f16312ad10e88a766"
     }
   ]
 }

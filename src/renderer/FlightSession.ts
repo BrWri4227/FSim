@@ -1002,6 +1002,7 @@ export class FlightSession {
     if (controls.wingmanCover)  this.entityManager.commandWingmen('COVER')
     if (controls.wingmanRTB)    this.entityManager.commandWingmen('RTB')
     if (controls.wingmanRejoin) this.entityManager.commandWingmen('REJOIN')
+    if (controls.sayAgain) this.briefing?.sayAgain()
     // View aids. The target itself is resolved in render(), where the camera runs.
     this.updateAimingControls(controls)
     // [2] Explosion pools.

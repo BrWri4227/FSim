@@ -13,7 +13,7 @@ export const keyboardGroups: ControlGroup[] = [
   { label: 'Aircraft systems', actions: ['gLimiter', 'fuelDump', 'jettison', 'eject'] },
   { label: 'Autopilot modes', actions: ['apMaster', 'apHdg', 'apNav', 'apAlt', 'apVs', 'apFlc', 'apSpd'] },
   { label: 'Autopilot targets', actions: ['apHdgLeft', 'apHdgRight', 'apAltDown', 'apAltUp', 'apSpdDown', 'apSpdUp'] },
-  { label: 'Wingmen', actions: ['wingmanEngage', 'wingmanCover', 'wingmanRTB', 'wingmanRejoin'] },
+  { label: 'Wingmen & radio', actions: ['wingmanEngage', 'wingmanCover', 'wingmanRTB', 'wingmanRejoin', 'sayAgain'] },
   { label: 'Radar & avionics', actions: ['radarAirGround', 'radarSelectNext', 'radarLockTarget', 'radarUnlock', 'tgpToggle', 'tgpLock', 'tgpUnlock'] },
   { label: 'Weapons', actions: ['fireGun', 'fireMissile', 'cycleMissile', 'cyclePrevWeapon', 'sightMode'] },
   { label: 'Countermeasures', actions: ['flare', 'chaff', 'countermeasuresBoth', 'cmdsProgram', 'cmdsMode'] },

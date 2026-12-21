@@ -33,6 +33,14 @@
     {"id": "awacs.incoming_missile", "speaker": "awacs", "phrase": "Incoming missile", "spoken": "Incoming missile!"},
     {"id": "awacs.bandit_nose", "speaker": "awacs", "phrase": "Bandit, nose", "spoken": "Bandit, nose."},
     {"id": "jtac.sample", "speaker": "jtac", "phrase": "Hog 11, this is Axe 21. Target grid 95 19 50, elevation 950 feet. Read back.", "spoken": "Hog one one, this is Axe two one. Target grid, niner fife, one niner, fife zero. Elevation, niner fife zero feet. Read back."},
-    {"id": "jtac.brief_dev_line1", "speaker": "jtac", "phrase": "Line 1. IP Copper", "spoken": "Line one. I P Copper."}
+    {"id": "jtac.brief_dev_line1", "speaker": "jtac", "phrase": "Line 1. IP Copper", "spoken": "Line one. I P Copper."},
+    {"id": "jtac.brief_dev_line2", "speaker": "jtac", "phrase": "Line 2. Heading 336, offset right", "spoken": "Line two. Heading three three six, offset right."},
+    {"id": "jtac.brief_dev_line3", "speaker": "jtac", "phrase": "Line 3. Distance 6.2 miles", "spoken": "Line three. Distance six point two miles."},
+    {"id": "jtac.brief_dev_line4", "speaker": "jtac", "phrase": "Line 4. Elevation 430 feet", "spoken": "Line four. Elevation four three zero feet."},
+    {"id": "jtac.brief_dev_line5", "speaker": "jtac", "phrase": "Line 5. Target is 4 trucks", "spoken": "Line fife. Target is four trucks."},
+    {"id": "jtac.brief_dev_line6", "speaker": "jtac", "phrase": "Line 6. Grid FS 468 625", "spoken": "Line six. Grid, Foxtrot Sierra, four six eight, six two fife."},
+    {"id": "jtac.brief_dev_line7", "speaker": "jtac", "phrase": "Line 7. No mark, grid only", "spoken": "Line seven. No mark, grid only."},
+    {"id": "jtac.brief_dev_line8", "speaker": "jtac", "phrase": "Line 8. Friendlies south west 900 metres", "spoken": "Line eight. Friendlies south west, niner hundred metres."},
+    {"id": "jtac.brief_dev_line9", "speaker": "jtac", "phrase": "Line 9. Egress south east to IP Copper", "spoken": "Line niner. Egress south east, to I P Copper."}
   ]
 }
