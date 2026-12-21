@@ -124,3 +124,7 @@ None — discussion stayed within phase scope.
 - **Cockpit readability.** Keep the view name and zoom level together in the upper-left corner. Use white text on a translucent dark backing sized to the labels. Hide control hints initially. A tap on Help shows them until another tap hides them.
 - **Cockpit camera controls.** Click and drag right to look right. Releasing the mouse leaves the view in place and frees the cursor. Right-stick deflection controls pan speed, with an immediate stop on release. Each wheel notch or controller zoom-button press moves one fixed zoom level. Recenter faces forward and preserves zoom.
 - **Preset menu.** Highlight a preset to preview it beside the list. Show the full preset and label differences from the equipped loadout as Added, Removed, or Replaced. Only Apply changes the equipped loadout. After Apply, stay in the menu, mark the preset Equipped, and clear the change labels. Closing immediately discards an unapplied preview.
+
+### Scope of the interface decisions
+
+- **D-18:** The "Cockpit camera controls" rules above (drag, variable-speed right stick with immediate stop, stepped zoom, recenter) apply to the targeting pod picture while pod control mode (D-02) is on. "Recenter faces forward" means the pod returns to boresight and keeps its zoom. Outside pod control mode, mouse look and the right stick's yaw and throttle stay as they are today. No cockpit camera changes in this phase.
