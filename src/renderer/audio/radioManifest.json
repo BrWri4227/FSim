@@ -1,0 +1,25 @@
+{
+  "version": 1,
+  "sampleRate": 24000,
+  "directory": "radio/",
+  "source": {
+    "model": "Kokoro-82M (ONNX export)",
+    "release": "model-files-v1.1",
+    "models": {
+      "kokoro-v1.0.onnx": "beb0d1848dee9a49da392cc3df26958d46cfa35d321edf434f52949153f0df3a",
+      "voices-v1.0.bin": "bca610b8308e8d99f32e6fe4197e7ec01679264efed0cac9140fe9c29f1fbf7d"
+    }
+  },
+  "clips": [
+    {
+      "id": "player.splash_one",
+      "speaker": "player",
+      "voice": "am_fenrir",
+      "phrase": "Splash one",
+      "spoken": "Splash one.",
+      "file": "player.splash_one.wav",
+      "durationSec": 0.734,
+      "sha256": "c36993a10c7e6bad9bc473094a5a6aef4b9ff342f8a82c03eb2ba2f64163939e"
+    }
+  ]
+}
