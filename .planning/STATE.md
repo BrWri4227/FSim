@@ -127,7 +127,6 @@ None yet.
 - [Cross-track]: Phase 9 hard-waits on Phase 2. Phase 5 (FDBK-08 only) waits on Phase 8. Phase 10 waits on Phase 8.
 - [Balance]: Track 2 is about 1.6x Track 1 (51 vs 32 requirements). Session A can take floater Phase 7 or 8 if it finishes early.
 - [Phase 6]: No public A-10 drag polar or CLmax; tune against the envelope test (research/STACK.md gaps)
-- [Phase 8]: Kokoro voice quality on military number words ("niner", "fife") needs a human listen
 
 ## Deferred Items
 
