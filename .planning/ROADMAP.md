@@ -310,7 +310,14 @@ Plans:
   3. The player can drop GBU-12s that guide onto a matching laser spot, and JDAM-class bombs that hit 9-line coordinates.
   4. Pod and Maverick laser codes are prefilled from the 9-line and must match the JTAC code to lock.
   5. The player can load the A-10's 11 stations within the correct station limits, pick CAS loadout presets, or carry AIM-9s plus the gun for air-to-air.
-**Plans**: TBD
+**Plans**: 0/6 plans executed. Run waves in order because they share flight, display and inventory state. Wave 2 requires the Phase 8 brief.
+
+- [ ] 10-01-PLAN.md — Wave 1 — Pod picture and controls
+- [ ] 10-02-PLAN.md — Wave 2 — Brief and pod code display
+- [ ] 10-03-PLAN.md — Wave 3 — Guided store gameplay and HUD
+- [ ] 10-04-PLAN.md — Wave 4 — Seeker page and variants
+- [ ] 10-05-PLAN.md — Wave 5 — Station inventory and racks
+- [ ] 10-06-PLAN.md — Wave 6 — Preset preview and launch validation
 **UI hint**: yes
 
 ### Phase 11: CAS Missions
@@ -325,7 +332,17 @@ Plans:
   3. After every attack pass and at mission end, the JTAC gives BDA with counts and the targets remaining.
   4. A mission completes when its target set is destroyed and fails on fratricide or player death.
   5. In at least one mission, the JTAC re-tasks the player in flight with a second 9-line.
-**Plans**: TBD
+**Plans**: 0/9 plans executed across seven waves. Start after Phases 7, 8 and 10 land. Track 1 owns the isolated 11-02 handoff.
+
+- [ ] 11-01-PLAN.md — Wave 1 — Open Field and target-specific objectives
+- [ ] 11-02-PLAN.md — Wave 1 — Track 1 gun events and friendly casualty feedback
+- [ ] 11-03-PLAN.md — Wave 2 — Briefing, editable loadout and both starts
+- [ ] 11-04-PLAN.md — Wave 3 — Inbound smoke, renewal and spoken corrections
+- [ ] 11-05-PLAN.md — Wave 4 — Pass reports, final BDA and Continue Flying
+- [ ] 11-06-PLAN.md — Wave 5 — Depot Ridge, coordinates and protected friendlies
+- [ ] 11-07-PLAN.md — Wave 5 — Rearm at home and resume the sortie
+- [ ] 11-08-PLAN.md — Wave 6 — Timber Edge, coded laser and WP re-task
+- [ ] 11-09-PLAN.md — Wave 7 — Packaged JTAC voice and six-launch acceptance
 **UI hint**: yes
 
 ### Phase 12: JTAC Callouts & CAS Debrief
@@ -340,7 +357,14 @@ Plans:
   3. The JTAC's corrections come from actual impacts ("From hits, north one hundred").
   4. Radio traffic is queued with priority and debounce. There is one call per deviation per pass, calls escalate on repeats, and abort or check-fire preempts everything else.
   5. The debrief screen shows targets destroyed, deviations, BDA history and weapons used. It scores restriction compliance, ordnance economy and collateral damage.
-**Plans**: TBD
+**Plans**: 0/6 plans executed across six waves, one after another. Start after Phases 8, 10 and 11 land. The first task checks that what they landed is what this phase needs.
+
+- [ ] 12-01-PLAN.md — Wave 1 — Wrong-ordnance call and the first debrief pass row
+- [ ] 12-02-PLAN.md — Wave 2 — Heading, altitude and restricted-area calls
+- [ ] 12-03-PLAN.md — Wave 3 — Check-fire priority, combined calls and aborts
+- [ ] 12-04-PLAN.md — Wave 4 — Parked trucks, wrong-target calls and danger close
+- [ ] 12-05-PLAN.md — Wave 5 — Corrections from hits and the pass timeline
+- [ ] 12-06-PLAN.md — Wave 6 — Grade, best grade and packaged acceptance
 **UI hint**: yes
 
 ### Phase 13: Multiplayer Integration
@@ -390,7 +414,7 @@ Phase 1 first (serial). Then Track 1 (2 → 3 → 4 → 5) and Track 2 (6 → 7 
 | 7. Ground Battlefield & Air Defences | 0/TBD | Not started | - |
 | 8. JTAC 9-Line Brief & Radio Voice | 3/3 | Complete    | 2026-12-21 |
 | 9. A-10 Gun, Bombs & Rockets | 0/TBD | Not started | - |
-| 10. Targeting Pod & Precision Weapons | 0/TBD | Not started | - |
-| 11. CAS Missions | 0/TBD | Not started | - |
-| 12. JTAC Callouts & CAS Debrief | 0/TBD | Not started | - |
+| 10. Targeting Pod & Precision Weapons | 0/6 | Planned | - |
+| 11. CAS Missions | 0/9 | Planned | - |
+| 12. JTAC Callouts & CAS Debrief | 0/6 | Planned | - |
 | 13. Multiplayer Integration | 0/TBD | Not started | - |

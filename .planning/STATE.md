@@ -1,17 +1,17 @@
 ---
 gsd_state_version: "1.0"
-current_phase: 4
-current_phase_name: Aiming Aids
-status: verifying
-stopped_at: Phase 08 complete, ready to verify Phase 4
-last_updated: "2026-12-21T21:46:23.422Z"
+current_phase: 11
+current_phase_name: CAS Missions
+status: planned
+stopped_at: Phase 12 context gathered
+last_updated: "2026-12-21T21:51:13.555Z"
 last_activity: 2026-12-21
-last_activity_desc: Phase 08 complete, transitioned to Phase 4
-state_head: 9a71553f2b39803f11337ce3ed77438ce386ebb6
+last_activity_desc: Phase 08 complete; Phases 11 and 12 planned
+state_head: f872088e1c012e8306de549b17761d743e8e42ba
 progress:
   total_phases: 13
   completed_phases: 4
-  total_plans: 40
+  total_plans: 61
   completed_plans: 39
   percent: 31
 ---
@@ -23,14 +23,14 @@ progress:
 See: .planning/PROJECT.md (updated 2026-12-21)
 
 **Core value:** A 1v1 guns dogfight against the AI is fair and readable: hits that should land do land and register, the AI commits to a turning fight, and the player can tell what is happening. It is winnable and losable on skill.
-**Current focus:** Phase 4 — Aiming Aids (awaiting simulator acceptance)
+**Current focus:** Phase 11 planning complete. Phase 8 is complete. Execution depends on Phases 7 and 10.
 
 ## Current Position
 
-Phase: 4 — Aiming Aids
-Plan: 5
-Status: Phase complete — ready for verification
-Last activity: 2026-12-21 — Phase 08 complete, transitioned to Phase 4
+Phase: 11 (CAS Missions) — PLANNED
+Plan: 0 of 9 executed
+Status: Waiting for Phases 7 and 10
+Last activity: 2026-12-21 — Phase 08 complete; Phase 11 planned in seven waves
 
 Phase 4 implemented 5 of 5 plans and awaits simulator acceptance in 04-UAT.md.
 
@@ -147,8 +147,8 @@ Items acknowledged and deferred at milestone close, most recent first:
 
 ## Session Continuity
 
-Last session: 2026-12-21T21:25:47.944Z
-Stopped at: Phase 08 complete, ready to verify Phase 4
-Resume file: None
+Last session: 2026-12-21T20:59:57.829Z
+Stopped at: Phase 12 context gathered
+Resume file: .planning/phases/12-jtac-callouts-cas-debrief/12-CONTEXT.md
 
 Phase 4 acceptance: .planning/phases/04-aiming-aids/04-UAT.md
