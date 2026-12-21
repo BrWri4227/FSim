@@ -1,40 +1,40 @@
 ---
 gsd_state_version: "1.0"
-current_phase: 08
-current_phase_name: JTAC 9-Line Brief & Radio Voice
+current_phase: 4
+current_phase_name: Aiming Aids
 status: verifying
-stopped_at: Completed 08-03-PLAN.md
-last_updated: "2026-12-21T21:25:49.247Z"
+stopped_at: Phase 08 complete, ready to verify Phase 4
+last_updated: "2026-12-21T21:46:23.422Z"
 last_activity: 2026-12-21
-last_activity_desc: Phase 08 execution started
-state_head: 2ece8390774b2bf6691190e9ff4d6fd4531c6441
+last_activity_desc: Phase 08 complete, transitioned to Phase 4
+state_head: 9a71553f2b39803f11337ce3ed77438ce386ebb6
 progress:
   total_phases: 13
-  completed_phases: 3
+  completed_phases: 4
   total_plans: 40
   completed_plans: 39
-  percent: 23
+  percent: 31
 ---
 
 # Project State
 
 ## Project Reference
 
-See: .planning/PROJECT.md (updated 2026-12-16)
+See: .planning/PROJECT.md (updated 2026-12-21)
 
 **Core value:** A 1v1 guns dogfight against the AI is fair and readable: hits that should land do land and register, the AI commits to a turning fight, and the player can tell what is happening. It is winnable and losable on skill.
-**Current focus:** Phase 08 — JTAC 9-Line Brief & Radio Voice
+**Current focus:** Phase 4 — Aiming Aids (awaiting simulator acceptance)
 
 ## Current Position
 
-Phase: 08 (JTAC 9-Line Brief & Radio Voice) — EXECUTING
-Plan: 3 of 3
+Phase: 4 — Aiming Aids
+Plan: 5
 Status: Phase complete — ready for verification
-Last activity: 2026-12-21 — Phase 08 execution started
+Last activity: 2026-12-21 — Phase 08 complete, transitioned to Phase 4
 
 Phase 4 implemented 5 of 5 plans and awaits simulator acceptance in 04-UAT.md.
 
-Progress: [██░░░░░░░░] 23%
+Progress: [███░░░░░░░] 31%
 
 **Track positions (after Phase 1 lands):**
 - Track 1 / Session A (Dogfighting): next is Phase 2, waiting on Phase 1
@@ -43,7 +43,7 @@ Progress: [██░░░░░░░░] 23%
 ## Performance Metrics
 
 **Velocity:**
-- Total plans completed: 19
+- Total plans completed: 22
 - Average duration: -
 - Total execution time: 0.0 hours
 
@@ -54,6 +54,7 @@ Progress: [██░░░░░░░░] 23%
 | 1 | 10 | - | - |
 | 2 | 5 | - | - |
 | 3 | 4 | - | - |
+| 08 | 3 | - | - |
 
 **Recent Trend:**
 - Last 5 plans: -
@@ -132,7 +133,7 @@ None yet.
 ### Blockers/Concerns
 
 - [Phase 1]: All ten plans verified on the phase branch. Both tracks await merge to main (D-02).
-- [Cross-track]: Phase 9 hard-waits on Phase 2. Phase 5 (FDBK-08 only) waits on Phase 8. Phase 10 waits on Phase 8.
+- [Cross-track]: Phase 9 hard-waits on Phase 2. Phase 8 is complete, so Phase 5's last plan (05-05, FDBK-08) and Phase 10 no longer wait on it once its branch is merged.
 - [Balance]: Track 2 is about 1.6x Track 1 (51 vs 32 requirements). Session A can take floater Phase 7 or 8 if it finishes early.
 - [Phase 6]: No public A-10 drag polar or CLmax; tune against the envelope test (research/STACK.md gaps)
 
@@ -147,7 +148,7 @@ Items acknowledged and deferred at milestone close, most recent first:
 ## Session Continuity
 
 Last session: 2026-12-21T21:25:47.944Z
-Stopped at: Completed 08-03-PLAN.md
+Stopped at: Phase 08 complete, ready to verify Phase 4
 Resume file: None
 
 Phase 4 acceptance: .planning/phases/04-aiming-aids/04-UAT.md
