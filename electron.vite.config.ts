@@ -59,6 +59,7 @@ export default defineConfig({
   },
   renderer: {
     root: resolve(__dirname, 'src/renderer'),
+    server: { host: '127.0.0.1', port: 4173 },
     define: { __APP_BUILD__: JSON.stringify(APP_BUILD) },
     build: {
       outDir: resolve(__dirname, 'dist-electron/renderer'),
