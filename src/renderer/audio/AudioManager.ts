@@ -102,6 +102,8 @@ const OPTIONAL_SOUND_FILES = new Set([
 
 type GunSound = '20mm' | '30mm' | 'gau8'
 const GUN_GAIN: Record<GunSound, number> = { '20mm': 1, '30mm': 0.85, gau8: 0.9 }
+// gun_gau8.wav contains the recorded onset before its sustained loop.
+const GAU8_LOOP_START_SEC = 30_768 / 44_100
 
 const BINGO_FUEL_FRACTION = 0.20
 const LOW_FUEL_FRACTION = 0.10
@@ -377,12 +379,13 @@ export class AudioManager {
   }
 
   /** Start a looping sound buffer. Caller owns the returned nodes and must stop them. */
-  private startLoop(key: string, gainVal = 1.0): [AudioBufferSourceNode, GainNode] | null {
+  private startLoop(key: string, gainVal = 1.0, loopStartSec = 0): [AudioBufferSourceNode, GainNode] | null {
     const buf = this.buffers.get(key)
     if (!buf) return null
     const src = this.ctx.createBufferSource()
     src.buffer = buf
     src.loop = true
+    if (loopStartSec < buf.duration) src.loopStart = loopStartSec
     const g = this.ctx.createGain()
     g.gain.value = gainVal
     src.connect(g)
@@ -431,10 +434,7 @@ export class AudioManager {
       const isFiring = !pilotOut && controls.fireGun && player.gun.getRoundsRemaining() > 0
       const gun = player.spec.gunSpec
       const sound = gun?.id === 'gau8' ? 'gau8' : (gun?.rateOfFireRPM ?? 6000) > 3000 ? '20mm' : '30mm'
-      if (isFiring && !this.gunFiring) this.startGun(sound, player.gun.spinFraction)
-      if (isFiring && sound === 'gau8') {
-        this.gunSrc?.playbackRate.setTargetAtTime(0.8 + 0.2 * player.gun.spinFraction, this.ctx.currentTime, 0.04)
-      }
+      if (isFiring && !this.gunFiring) this.startGun(sound)
       if (!isFiring && this.gunFiring)  this.stopGun()
     }
 
@@ -842,27 +842,26 @@ export class AudioManager {
   }
 
   // Cannon
-  private startGun(sound: GunSound, spin: number): void {
+  private startGun(sound: GunSound): void {
     if (this.gunFiring) return
     this.gunFiring = true
     this.gunSound = sound
 
     const is20mm = sound === '20mm'
     const targetGain = GUN_GAIN[sound]
-    const loop = this.startLoop(`gun_${sound}`, 0.0001)
+    const loop = sound === 'gau8'
+      ? this.startLoop('gun_gau8', targetGain, GAU8_LOOP_START_SEC)
+      : this.startLoop(`gun_${sound}`, 0.0001)
     if (loop) {
       const [src, g] = loop
       this.gunSrc = src
       this.gunSrcGain = g
+      if (sound === 'gau8') return
       // Rotor spin-up: pitch + level rise as the barrels reach firing speed.
       const now    = this.ctx.currentTime
       const spinUp = is20mm ? 0.09 : 0.035
-      if (sound === 'gau8') {
-        src.playbackRate.setValueAtTime(0.8 + 0.2 * spin, now)
-      } else {
-        src.playbackRate.setValueAtTime(is20mm ? 0.87 : 0.97, now)
-        src.playbackRate.linearRampToValueAtTime(1, now + spinUp)
-      }
+      src.playbackRate.setValueAtTime(is20mm ? 0.87 : 0.97, now)
+      src.playbackRate.linearRampToValueAtTime(1, now + spinUp)
       g.gain.setValueAtTime(targetGain * 0.22, now)
       g.gain.exponentialRampToValueAtTime(targetGain, now + spinUp)
       return

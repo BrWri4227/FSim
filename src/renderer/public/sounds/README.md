@@ -17,8 +17,8 @@ synthesized placeholders. Any missing file silently falls back to synthesis.
 | `gun_30mm.wav`        | GSh-30 burst — looped while firing (script-generated)      |
 | `gun_20mm_tail.wav`   | Vulcan spin-down one-shot on trigger release (script-gen)  |
 | `gun_30mm_tail.wav`   | GSh-30 spin-down one-shot on trigger release (script-gen)  |
-| `gun_gau8.wav`        | A-10C GAU-8 field recording loop, pitched with barrel spin |
-| `gun_gau8_tail.wav`   | A-10C GAU-8 field recording release one-shot              |
+| `gun_gau8.wav`        | A-10C GAU-8 spin-up followed by sustained fire. Loops from 0.698 s |
+| `gun_gau8_tail.wav`   | A-10C GAU-8 release one-shot                               |
 | `ir_growl_cold.wav`   | AIM-9 / R-73 seeker acquiring — looped                     |
 | `ir_growl_hot.wav`    | AIM-9 / R-73 seeker locked — looped                        |
 | `rwr_search.wav`      | Single RWR search ping                                     |

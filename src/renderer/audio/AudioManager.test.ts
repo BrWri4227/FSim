@@ -69,7 +69,7 @@ describe('combat audio', () => {
   it('loops the GAU-8 recording and plays its own release on trigger-up', () => {
     const audio = new AudioManager()
     const playback = audio as unknown as {
-      startLoop(key: string, gain: number): [unknown, unknown] | null
+      startLoop(key: string, gain: number, loopStartSec?: number): [unknown, unknown] | null
       playOnce(key: string, gain: number): void
     }
     const loop = vi.spyOn(playback, 'startLoop').mockReturnValue([fakeNode(), fakeNode()])
@@ -80,14 +80,14 @@ describe('combat audio', () => {
         gunSpec: { id: 'gau8', rateOfFireRPM: 3900 },
         engine: { idleThrustN: 5000, maxThrustDryN: 40000, maxThrustWetN: 40000 },
       },
-      gun: { getRoundsRemaining: () => 100, spinFraction: 0.5 },
+      gun: { getRoundsRemaining: () => 100 },
     })
 
     audio.update(a10, { fireGun: true } as never)
     audio.update(a10, { fireGun: true } as never)
     audio.update(a10, { fireGun: false } as never)
 
-    expect(loop.mock.calls.filter(([key]) => key.startsWith('gun_'))).toEqual([['gun_gau8', 0.0001]])
+    expect(loop.mock.calls.filter(([key]) => key.startsWith('gun_'))).toEqual([['gun_gau8', 0.9, 30_768 / 44_100]])
     expect(once).toHaveBeenCalledWith('gun_gau8_tail', 0.9)
   })
 
