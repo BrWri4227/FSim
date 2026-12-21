@@ -3,11 +3,11 @@ gsd_state_version: "1.0"
 current_phase: 11
 current_phase_name: CAS Missions
 status: planned
-stopped_at: Phase 11 planned
-last_updated: "2026-12-21T20:55:18.366Z"
+stopped_at: Phase 12 context gathered
+last_updated: "2026-12-21T20:59:59.285Z"
 last_activity: 2026-12-21
 last_activity_desc: Phase 11 planned in seven waves
-state_head: 11364383ba1dfd3067621165bbb8bdb89e1f5597
+state_head: 3a0e55d4d035397d410dd3804778ca2e68ce18bb
 progress:
   total_phases: 13
   completed_phases: 3
@@ -134,8 +134,8 @@ Items acknowledged and deferred at milestone close, most recent first:
 
 ## Session Continuity
 
-Last session: 2026-12-21T15:45:50.500Z
-Stopped at: Phase 8 context gathered
-Resume file: .planning/phases/08-jtac-9-line-brief-radio-voice/08-CONTEXT.md
+Last session: 2026-12-21T20:59:57.829Z
+Stopped at: Phase 12 context gathered
+Resume file: .planning/phases/12-jtac-callouts-cas-debrief/12-CONTEXT.md
 
 Phase 4 acceptance: .planning/phases/04-aiming-aids/04-UAT.md
