@@ -4,6 +4,7 @@ import { BriefSequencer } from './mission/cas/BriefSequencer'
 import type { AISkill } from './types/mission'
 import { viewReplay } from './ui/ReplayViewer'
 import { FlightDesk } from './ui/FlightDesk'
+import { briefNavigation, targetHudLine, type BriefNavigation } from './ui/BriefNavigation'
 import { plan, cruiseStart, eventWind, Navigator, routes } from './mission/Excursion'
 import { DEFAULT_PREFLIGHT } from './data/preflight'
 import { computeTotalMass } from './physics/MassProperties'
@@ -246,6 +247,8 @@ export class FlightSession {
   private readonly radioVoice: RadioVoice
   /** The 9-line of the tasking being flown, if it has one. */
   private briefing: BriefSequencer | null = null
+  /** Where the active tasking is; the HUD and map view read it. */
+  private taskingNav: BriefNavigation | null = null
   private towerCalls = new Set<string>()
   /** Called once, after the first flight frame is drawn (loading screen hand-off). */
   onFirstFrame: (() => void) | null = null
@@ -731,6 +734,9 @@ export class FlightSession {
   private startBriefing(): void {
     const brief = this.scenario.brief
     if (!brief || this.disposed) return
+    // The navigation cues are up from the start; only the spoken lines arrive in turn.
+    this.taskingNav = briefNavigation(brief)
+    this.desk.setTasking(this.taskingNav)
     // Redraw the comms lines on the next tick, so the text arrives with the voice.
     this.briefing = new BriefSequencer(this.radioVoice, () => { this.practiceClockSec = 0 })
     this.briefing.start(brief)
@@ -1368,6 +1374,7 @@ export class FlightSession {
     }
     if (this.requestIndex >= 0) lines.push('HOME  ' + REQUESTS[this.requestIndex] + '    END  Send')
     else if (this.simTimeSec < this.radioUntil) lines.push(this.radioText)
+    if (this.taskingNav) lines.push(targetHudLine(this.taskingNav))
     const briefLine = this.briefing?.onAir
     if (briefLine) lines.push(briefLine.text)
     if (s.gearDown) {

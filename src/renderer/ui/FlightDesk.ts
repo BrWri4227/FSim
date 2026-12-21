@@ -3,8 +3,11 @@ import { button, element } from './PilotOptions'
 import { readJSON, writeJSON } from '../persistence/Storage'
 import type { AircraftState } from '../types/aircraft'
 import { FIELDS } from '../scene/Fields'
+import { drawBriefMap, mapView, taskingView, type BriefNavigation, type MapView } from './BriefNavigation'
 
 const rowCSS = 'display:flex;align-items:center;justify-content:space-between'
+/** The whole theatre: 160 by 120 km centred on the airbase. */
+const THEATRE = mapView({ north: 0, east: 0 }, 400, 400, 300)
 export function cameraProfile(id: string) {
   const values = readJSON<Record<string, number>>('camera.' + id, {})
   const num = (key: string, min: number, max: number, fallback: number) => {
@@ -26,18 +29,20 @@ export class FlightDesk {
   readonly camera: ReturnType<typeof cameraProfile>
   cinematic = false
   rate = 1
+  private view: MapView = THEATRE
+  private tasking: BriefNavigation | null = null
   constructor(id: string, private nav: Navigator, solo: boolean, switches: Record<string, () => void>) {
     this.camera = cameraProfile(id)
     this.root.hidden = true
     const top = element('div', '', rowCSS)
     top.append(element('strong', 'NAVIGATION   /   ' + id.toUpperCase()), button('CLOSE', () => this.toggle()))
     const map = this.canvas
-    map.width = 400
-    map.height = 300
+    this.setView(THEATRE)
     map.onclick = event => {
       const r = map.getBoundingClientRect()
-      const north = Math.round((0.5 - (event.clientY - r.top) / r.height) * 120000)
-      const east = Math.round(((event.clientX - r.left) / r.width - 0.5) * 160000)
+      const at = this.view.toWorld((event.clientX - r.left) / r.width * this.view.width,
+        (event.clientY - r.top) / r.height * this.view.height)
+      const north = Math.round(at.north), east = Math.round(at.east)
       this.nav.route = [places.find(p => Math.hypot(p.north - north, p.east - east) < 2700) ?? { name: 'Direct', north, east }]
     }
     this.root.append(top, map, this.status, button('CLEAR', () => { nav.route = [] }))
@@ -80,34 +85,62 @@ export class FlightDesk {
   }
 
   toggle(): void { this.root.hidden = !this.root.hidden }
+
+  /** Frame a tasking's brief on the map; null returns to the theatre. */
+  setTasking(tasking: BriefNavigation | null): void {
+    this.tasking = tasking
+    this.setView(tasking ? taskingView(tasking, 400, 420) : THEATRE)
+  }
+
+  private setView(view: MapView): void {
+    this.view = view
+    this.canvas.width = view.width
+    this.canvas.height = view.height
+  }
   update(s: AircraftState): void {
     if (this.root.hidden) return
     const ctx = this.canvas.getContext('2d')!
+    const view = this.view
     ctx.fillStyle = '#071f1b'
-    ctx.fillRect(0, 0, 400, 300)
+    ctx.fillRect(0, 0, view.width, view.height)
     ctx.strokeStyle = '#194238'
     ctx.beginPath()
-    for (let i = 0; i <= 400; i += 50) {
-      ctx.moveTo(i, 0); ctx.lineTo(i, 300)
-      ctx.moveTo(0, i); ctx.lineTo(400, i)
+    // Lines every 20 km on the theatre map, every kilometre on a tasking.
+    const stepM = view === THEATRE ? 20000 : 1000
+    const corner = view.toWorld(0, view.height)
+    for (let east = Math.ceil(corner.east / stepM) * stepM; ; east += stepM) {
+      const { x: gx } = view.toScreen({ north: 0, east })
+      if (gx > view.width) break
+      ctx.moveTo(gx, 0); ctx.lineTo(gx, view.height)
+    }
+    for (let north = Math.ceil(corner.north / stepM) * stepM; ; north += stepM) {
+      const { y: gy } = view.toScreen({ north, east: 0 })
+      if (gy < 0) break
+      ctx.moveTo(0, gy); ctx.lineTo(view.width, gy)
     }
     ctx.stroke()
     const [n, e] = s.positionNED
-    const x = 200 + e / 400, y = 150 - n / 400
+    const own = view.toScreen({ north: n, east: e })
+    // Held at the edge when the jet is outside the framed area.
+    const x = Math.min(view.width - 4, Math.max(4, own.x)), y = Math.min(view.height - 4, Math.max(4, own.y))
     ctx.beginPath()
-    ctx.moveTo(x, y)
-    for (const p of this.nav.route) ctx.lineTo(200 + p.east / 400, 150 - p.north / 400)
+    ctx.moveTo(own.x, own.y)
+    for (const p of this.nav.route) {
+      const q = view.toScreen(p)
+      ctx.lineTo(q.x, q.y)
+    }
     ctx.strokeStyle = '#f9c761'
     ctx.stroke()
     for (const p of places) {
-      const u = 200 + p.east / 400, v = 150 - p.north / 400
+      const { x: u, y: v } = view.toScreen(p)
       ctx.fillStyle = FIELDS.some(f => p === f) ? '#82f8bc' : '#96b9db'
       ctx.fillRect(u - 2, v - 2, 5, 5)
       if (p.name !== 'Blue Lake') ctx.fillText(p.name, u + 5, v + (p.name === 'South Dam' ? 13 : -4))
     }
+    if (this.tasking) drawBriefMap(ctx, view, this.tasking)
     ctx.fillStyle = '#fff'
     ctx.fillRect(x - 3, y - 3, 6, 6)
-    ctx.fillText('N ↑   20 km grid', 8, 15)
+    ctx.fillText('N ↑   ' + stepM / 1000 + ' km grid', 8, 15)
     this.status.textContent = (this.nav.route[0]?.name ?? 'Click to set waypoint') + '  ·  ' +
       (s.gearDown ? 'Gear down' : 'Gear up') + '  ·  Flaps ' + s.flaps + (s.speedBrake ? '  ·  Speed brake' : '')
   }
