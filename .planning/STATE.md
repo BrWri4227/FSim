@@ -3,16 +3,16 @@ gsd_state_version: "1.0"
 current_phase: 08
 current_phase_name: JTAC 9-Line Brief & Radio Voice
 status: executing
-stopped_at: Phase 8 context gathered
-last_updated: "2026-12-21T20:10:06.603Z"
+stopped_at: Completed 08-01-PLAN.md
+last_updated: "2026-12-21T20:35:02.748Z"
 last_activity: 2026-12-21
 last_activity_desc: Phase 08 execution started
-state_head: 841e666556ad1cd6f56a605d09c2faa3d9932ca5
+state_head: ca36466b5d7f1aa4d0e3969638e97734aaec6051
 progress:
   total_phases: 13
   completed_phases: 3
   total_plans: 40
-  completed_plans: 36
+  completed_plans: 37
   percent: 23
 ---
 
@@ -28,8 +28,8 @@ See: .planning/PROJECT.md (updated 2026-12-16)
 ## Current Position
 
 Phase: 08 (JTAC 9-Line Brief & Radio Voice) — EXECUTING
-Plan: 1 of 3
-Status: Executing Phase 08
+Plan: 2 of 3
+Status: Ready to execute
 Last activity: 2026-12-21 — Phase 08 execution started
 
 Phase 4 implemented 5 of 5 plans and awaits simulator acceptance in 04-UAT.md.
@@ -73,6 +73,7 @@ Progress: [██░░░░░░░░] 23%
 | Phase 01 P07 | 6 min | 2 tasks | 8 files |
 | Phase 01 P09 | 4 min | 2 tasks | 6 files |
 | Phase 01 P08 | 10 min | 3 tasks | 13 files |
+| Phase 08 P01 | 22 min | 3 tasks | 36 files |
 
 ## Accumulated Context
 
@@ -111,6 +112,10 @@ Recent decisions affecting current work:
 - [Phase 01]: 01-08: refused-launch sound moved from AudioManager's inhibit-timer poll to combatFeedback on LAUNCH_REFUSED (same tick, no audible change); the 1.6 s NO LOCK timer stays on PlayerAircraft
 - [Phase 01]: 01-08: air-to-ground target selection and release live in weapons/AirToGroundRelease.ts (Track 2 boundary); air-to-air launch gating in PlayerAircraft.launchAirToAir (Track 1); both return LaunchRefusal | null and spend the store on release
 - [Phase 01]: 01-08: bomb data (BombSpec, MK82, GBU12, BOMB_SPECS) lives only in data/weapons/bombs.ts, no re-export from BombSystem; values unchanged (mass correction is Track 2)
+- [Phase 08]: 08-01: Radio voices are JTAC am_michael, wingman bm_george, AWACS af_heart, player am_fenrir; all radio producers share one RadioVoice from AudioManager.createRadioVoice
+- [Phase 08]: 08-01: An urgent radio call cuts off a playing routine call but never another urgent one
+- [Phase 08]: 08-01: AWACS contacts are read digit by digit; values outside whole numbers 0 to 999 are text only; callsigns are shown but not spoken
+- [Phase 08]: 08-01: Radio clips regenerate byte-identically because ONNX Runtime is seeded before each clip
 
 ### Pending Todos
 
@@ -134,8 +139,8 @@ Items acknowledged and deferred at milestone close, most recent first:
 
 ## Session Continuity
 
-Last session: 2026-12-21T15:45:50.500Z
-Stopped at: Phase 8 context gathered
-Resume file: .planning/phases/08-jtac-9-line-brief-radio-voice/08-CONTEXT.md
+Last session: 2026-12-21T20:35:01.540Z
+Stopped at: Completed 08-01-PLAN.md
+Resume file: None
 
 Phase 4 acceptance: .planning/phases/04-aiming-aids/04-UAT.md
