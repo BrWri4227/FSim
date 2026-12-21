@@ -68,6 +68,8 @@ const SOUND_FILES: Record<string, string> = {
   gun_30mm:          'gun_30mm.wav',
   gun_20mm_tail:     'gun_20mm_tail.wav',
   gun_30mm_tail:     'gun_30mm_tail.wav',
+  gun_gau8:          'gun_gau8.wav',
+  gun_gau8_tail:     'gun_gau8_tail.wav',
   ir_growl_cold:     'ir_growl_cold.wav',
   ir_growl_hot:      'ir_growl_hot.wav',
   chaff:             'chaff.wav',
@@ -95,8 +97,11 @@ const SOUND_FILES: Record<string, string> = {
 
 const OPTIONAL_SOUND_FILES = new Set([
   'pitbull', 'shoot', 'hit', 'splash', 'explosion', 'explosion_far', 'engine_whine',
-  'gun_20mm_tail', 'gun_30mm_tail',
+  'gun_20mm_tail', 'gun_30mm_tail', 'gun_gau8_tail',
 ])
+
+type GunSound = '20mm' | '30mm' | 'gau8'
+const GUN_GAIN: Record<GunSound, number> = { '20mm': 1, '30mm': 0.85, gau8: 0.9 }
 
 const BINGO_FUEL_FRACTION = 0.20
 const LOW_FUEL_FRACTION = 0.10
@@ -195,7 +200,7 @@ export class AudioManager {
   private gunSrc:     AudioBufferSourceNode | null = null
   private gunSrcGain: GainNode | null = null
   private gunFiring   = false
-  private gunCaliber: '20mm' | '30mm' = '20mm'
+  private gunSound: GunSound = '20mm'
 
   // ── Master gain (global volume) ─────────────────────────────────────────
   private masterGain: GainNode
@@ -423,10 +428,13 @@ export class AudioManager {
 
     // Gun
     if (controls) {
-      const isFiring = controls.fireGun && player.gun.getRoundsRemaining() > 0
-      const rpm      = player.spec.gunSpec?.rateOfFireRPM ?? 6000
-      const caliber: '20mm' | '30mm' = rpm > 3000 ? '20mm' : '30mm'
-      if (isFiring && !this.gunFiring) this.startGun(caliber)
+      const isFiring = !pilotOut && controls.fireGun && player.gun.getRoundsRemaining() > 0
+      const gun = player.spec.gunSpec
+      const sound = gun?.id === 'gau8' ? 'gau8' : (gun?.rateOfFireRPM ?? 6000) > 3000 ? '20mm' : '30mm'
+      if (isFiring && !this.gunFiring) this.startGun(sound, player.gun.spinFraction)
+      if (isFiring && sound === 'gau8') {
+        this.gunSrc?.playbackRate.setTargetAtTime(0.8 + 0.2 * player.gun.spinFraction, this.ctx.currentTime, 0.04)
+      }
       if (!isFiring && this.gunFiring)  this.stopGun()
     }
 
@@ -834,24 +842,27 @@ export class AudioManager {
   }
 
   // Cannon
-  private startGun(caliber: '20mm' | '30mm'): void {
+  private startGun(sound: GunSound, spin: number): void {
     if (this.gunFiring) return
     this.gunFiring = true
-    this.gunCaliber = caliber
+    this.gunSound = sound
 
-    const fileKey    = caliber === '20mm' ? 'gun_20mm' : 'gun_30mm'
-    // The 20 mm loop is a peak-limited field recording, ~5 dB under the old synth file.
-    const targetGain = caliber === '20mm' ? 1.0 : 0.85
-    const loop = this.startLoop(fileKey, 0.0001)
+    const is20mm = sound === '20mm'
+    const targetGain = GUN_GAIN[sound]
+    const loop = this.startLoop(`gun_${sound}`, 0.0001)
     if (loop) {
       const [src, g] = loop
       this.gunSrc = src
       this.gunSrcGain = g
       // Rotor spin-up: pitch + level rise as the barrels reach firing speed.
       const now    = this.ctx.currentTime
-      const spinUp = caliber === '20mm' ? 0.09 : 0.035
-      src.playbackRate.setValueAtTime(caliber === '20mm' ? 0.87 : 0.97, now)
-      src.playbackRate.linearRampToValueAtTime(1, now + spinUp)
+      const spinUp = is20mm ? 0.09 : 0.035
+      if (sound === 'gau8') {
+        src.playbackRate.setValueAtTime(0.8 + 0.2 * spin, now)
+      } else {
+        src.playbackRate.setValueAtTime(is20mm ? 0.87 : 0.97, now)
+        src.playbackRate.linearRampToValueAtTime(1, now + spinUp)
+      }
       g.gain.setValueAtTime(targetGain * 0.22, now)
       g.gain.exponentialRampToValueAtTime(targetGain, now + spinUp)
       return
@@ -859,11 +870,11 @@ export class AudioManager {
 
     // Synthesis fallback
     const ctx = this.ctx
-    const rateHz   = caliber === '20mm' ? 100 : 30
-    const baseFreq = caliber === '20mm' ? 140 : 80
-    const fmDepth  = caliber === '20mm' ? 60  : 30
-    const bpFreq   = caliber === '20mm' ? 900 : 250
-    const gain     = caliber === '20mm' ? 0.22 : 0.40
+    const rateHz   = sound === 'gau8' ? 65 : is20mm ? 100 : 30
+    const baseFreq = is20mm ? 140 : 80
+    const fmDepth  = is20mm ? 60  : 30
+    const bpFreq   = is20mm ? 900 : 250
+    const gain     = is20mm ? 0.22 : 0.40
 
     const osc = ctx.createOscillator()
     osc.type = 'sawtooth'
@@ -885,7 +896,7 @@ export class AudioManager {
     const shelf = ctx.createBiquadFilter()
     shelf.type = 'highshelf'
     shelf.frequency.value = 2000
-    shelf.gain.value = caliber === '20mm' ? 8 : 0
+    shelf.gain.value = is20mm ? 8 : 0
 
     const gainNode = ctx.createGain()
     gainNode.gain.setValueAtTime(0.001, ctx.currentTime)
@@ -910,23 +921,24 @@ export class AudioManager {
     const now = this.ctx.currentTime
 
     if (this.gunSrc) {
-      // Fade the firing loop out fast, then let the spin-down tail (coasting
-      // rotor whine + trailing dwell rounds) carry the release.
+      // Fade the firing loop into the release sample.
       const src = this.gunSrc, g = this.gunSrcGain
       g?.gain.cancelScheduledValues(now)
-      g?.gain.setTargetAtTime(0.0001, now, 0.03)
-      setTimeout(() => { try { src.stop() } catch { /* */ } }, 160)
+      const fade = this.gunSound === 'gau8' ? 0.008 : 0.03
+      g?.gain.setTargetAtTime(0.0001, now, fade)
+      src.stop(now + fade * 5.4)
       this.gunSrc = null; this.gunSrcGain = null
 
-      const tailKey = this.gunCaliber === '20mm' ? 'gun_20mm_tail' : 'gun_30mm_tail'
-      this.playOnce(tailKey, this.gunCaliber === '20mm' ? 1.0 : 0.85)
+      this.playOnce(`gun_${this.gunSound}_tail`, GUN_GAIN[this.gunSound])
       return
     }
 
     // Synthesis fallback — fake the spin-down with a falling pitch + slow fade.
     this.gunGain?.gain.setTargetAtTime(0.0001, now, 0.06)
-    this.gunOsc?.frequency.setTargetAtTime((this.gunCaliber === '20mm' ? 140 : 80) * 0.5, now, 0.12)
-    this.gunModOsc?.frequency.setTargetAtTime((this.gunCaliber === '20mm' ? 100 : 30) * 0.4, now, 0.12)
+    const is20mm = this.gunSound === '20mm'
+    const rateHz = this.gunSound === 'gau8' ? 65 : is20mm ? 100 : 30
+    this.gunOsc?.frequency.setTargetAtTime((is20mm ? 140 : 80) * 0.5, now, 0.12)
+    this.gunModOsc?.frequency.setTargetAtTime(rateHz * 0.4, now, 0.12)
     const osc = this.gunOsc, modOsc = this.gunModOsc
     setTimeout(() => {
       try { osc?.stop()    } catch { /* */ }

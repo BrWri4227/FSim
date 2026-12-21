@@ -20,5 +20,15 @@ loudness-matched to the file it replaced.
 | `explosion_far.wav`  | "Large Explosion" — large-explosion-100420                  | onset trimmed (distant boom) |
 | `hit.wav`            | "Bullet Hit Metal" — bullet-hit-metal-84818                 | leading silence trimmed      |
 
-Everything else in this folder is synthesized by `scripts/generate-sounds.cjs` or of
+## A-10C gun
+
+`gun_gau8.wav` and `gun_gau8_tail.wav` are derived from the
+[brrt.ogg edit](https://github.com/SamsterBirdies/pilotable-planes/blob/main/Dogfights/.dev/dogfights/Assets/brrt.ogg)
+in SamsterBirdies' Pilotable Planes repository. The repository credits
+[A-10 Thunderbolt ("Warthog") 30mm GAU cannon 2](https://freesound.org/s/127729/)
+by nicStage under [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/).
+FSim downmixed and filtered the clip, trimmed and crossfaded its sustained
+section for looping, and faded the release section as a separate sample.
+
+Remaining sounds are synthesized by `scripts/generate-sounds.cjs` or of
 earlier, unrecorded origin.

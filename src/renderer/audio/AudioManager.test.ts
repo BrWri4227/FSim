@@ -6,6 +6,7 @@ function fakeNode(): unknown {
   const param = () => ({
     value: 0, setTargetAtTime: () => {}, setValueAtTime: () => {},
     exponentialRampToValueAtTime: () => {}, linearRampToValueAtTime: () => {},
+    cancelScheduledValues: () => {},
   })
   return {
     gain: param(), frequency: param(), Q: param(), playbackRate: param(), pan: param(),
@@ -65,6 +66,31 @@ function player(over: Record<string, unknown> = {}) {
 }
 
 describe('combat audio', () => {
+  it('loops the GAU-8 recording and plays its own release on trigger-up', () => {
+    const audio = new AudioManager()
+    const playback = audio as unknown as {
+      startLoop(key: string, gain: number): [unknown, unknown] | null
+      playOnce(key: string, gain: number): void
+    }
+    const loop = vi.spyOn(playback, 'startLoop').mockReturnValue([fakeNode(), fakeNode()])
+    const once = vi.spyOn(playback, 'playOnce')
+    const a10 = player({
+      spec: {
+        id: 'a10c', mass: { fuelCapacityKg: 3000 }, maxAoADeg: 25, maxGPositive: 9,
+        gunSpec: { id: 'gau8', rateOfFireRPM: 3900 },
+        engine: { idleThrustN: 5000, maxThrustDryN: 40000, maxThrustWetN: 40000 },
+      },
+      gun: { getRoundsRemaining: () => 100, spinFraction: 0.5 },
+    })
+
+    audio.update(a10, { fireGun: true } as never)
+    audio.update(a10, { fireGun: true } as never)
+    audio.update(a10, { fireGun: false } as never)
+
+    expect(loop.mock.calls.filter(([key]) => key.startsWith('gun_'))).toEqual([['gun_gau8', 0.0001]])
+    expect(once).toHaveBeenCalledWith('gun_gau8_tail', 0.9)
+  })
+
   it('calls every new missile, cutting off other speech', () => {
     const audio = new AudioManager()
     audio.update(player())
