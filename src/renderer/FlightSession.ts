@@ -743,8 +743,9 @@ export class FlightSession {
     // The navigation cues are up from the start; only the spoken lines arrive in turn.
     const tasking = briefNavigation(brief)
     this.taskingNav = tasking
+    this.taskingPoints = briefSteerpoints(tasking)
     this.loadSteerpoints()
-    this.desk.setTasking(tasking, () => this.loadSteerpoints())
+    this.desk.setTasking(tasking, this.taskingPoints, () => this.loadSteerpoints())
     const hint = `${keyLabel(preferences.keys.kneeboard)} close · ${keyLabel(preferences.keys.sayAgain)} say again`
     const kneeboard = new BriefKneeboard(brief, hint)
     this.kneeboard = kneeboard
@@ -759,8 +760,15 @@ export class FlightSession {
 
   private loadSteerpoints(): void {
     if (!this.taskingNav) return
-    this.taskingPoints = briefSteerpoints(this.taskingNav)
     this.nav.route = [...this.taskingPoints]
+  }
+
+  /** Each frame: hide the card when something covers it, and mark the active steerpoint. */
+  private showTasking(pilotOut: boolean): void {
+    this.kneeboard?.setSuppressed(pilotOut || !!this.pauseMenu || !this.desk.root.hidden)
+    const next = this.nav.route[0]
+    this.hud.setSteerpoint(next && this.taskingPoints.includes(next)
+      ? { north: next.north, east: next.east, label: next.name } : null)
   }
 
   /** The tasking is over: silence the brief and take its cues off every view. */
@@ -1488,6 +1496,8 @@ export class FlightSession {
     const player = this.player
     if (player.state.ejected && !this.pilotOutHandled) {
       this.pilotOutHandled = true
+      // Nobody is in the jet to hear the rest, and Say Again has nothing to repeat.
+      this.briefing?.stop()
       if (player.voluntaryEject) {
         this.ejection = new EjectionSequence(this.sceneManager.scene, {
           positionNED: [...player.state.positionNED] as [number, number, number],
@@ -1696,7 +1706,8 @@ export class FlightSession {
             }
         : undefined
 
-    this.endTasking()
+    // A sortie the pilot can fly on from keeps its tasking, paused with the rest.
+    if (!canContinue) this.endTasking()
     this.onComplete({
       fromMatchEnd,
       kills: this.entityManager.killCount,
@@ -2187,10 +2198,7 @@ export class FlightSession {
     // Canvas HUD
     if (pilotOut || this.pauseMenu) this.desk.root.hidden = true
     this.desk.update(playerState)
-    this.kneeboard?.setSuppressed(pilotOut || !!this.pauseMenu || !this.desk.root.hidden)
-    const next = this.nav.route[0]
-    this.hud.setSteerpoint(next && this.taskingPoints.includes(next)
-      ? { north: next.north, east: next.east, label: next.name } : null)
+    this.showTasking(pilotOut)
     this.hud.setCinematic(this.desk.cinematic && !pilotOut)
     this.hud.render(this.sceneManager.camera, this.cameraManager.getMode())
 

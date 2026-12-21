@@ -1,9 +1,9 @@
-import { plan, savePlan, places, routes, type Navigator } from '../mission/Excursion'
+import { plan, savePlan, places, routes, type Navigator, type Point } from '../mission/Excursion'
 import { button, element } from './PilotOptions'
 import { readJSON, writeJSON } from '../persistence/Storage'
 import type { AircraftState } from '../types/aircraft'
 import { FIELDS } from '../scene/Fields'
-import { drawBriefMap, mapView, taskingView, type BriefNavigation, type MapView } from './BriefNavigation'
+import { drawBriefMap, mapView, nearestPoint, taskingView, type BriefNavigation, type MapView } from './BriefNavigation'
 
 const rowCSS = 'display:flex;align-items:center;justify-content:space-between'
 /** The whole theatre: 160 by 120 km centred on the airbase. */
@@ -31,6 +31,7 @@ export class FlightDesk {
   rate = 1
   private view: MapView = THEATRE
   private tasking: BriefNavigation | null = null
+  private taskingPoints: readonly Point[] = []
   private framed = false
   private readonly frame = button('', () => this.setFramed(!this.framed))
   private readonly reload = button('IP > TGT STEERPOINTS', () => {})
@@ -46,7 +47,7 @@ export class FlightDesk {
       const at = this.view.toWorld((event.clientX - r.left) / r.width * this.view.width,
         (event.clientY - r.top) / r.height * this.view.height)
       const north = Math.round(at.north), east = Math.round(at.east)
-      this.nav.route = [places.find(p => Math.hypot(p.north - north, p.east - east) < 2700) ?? { name: 'Direct', north, east }]
+      this.nav.route = [nearestPoint(this.view, [...this.taskingPoints, ...places], { north, east }) ?? { name: 'Direct', north, east }]
     }
     this.frame.hidden = this.reload.hidden = true
     this.root.append(top, map, this.status, button('CLEAR', () => { nav.route = [] }), this.frame, this.reload)
@@ -92,10 +93,14 @@ export class FlightDesk {
 
   /**
    * Draw a tasking's brief on the map, framed on it; null returns to the
-   * theatre. `loadSteerpoints` puts its IP and target back on the route.
+   * theatre. `points` are its steerpoints, which a click on the map can pick, and
+   * `loadSteerpoints` puts them back on the route.
    */
-  setTasking(tasking: BriefNavigation | null, loadSteerpoints: () => void = () => {}): void {
+  setTasking(
+    tasking: BriefNavigation | null, points: readonly Point[] = [], loadSteerpoints: () => void = () => {},
+  ): void {
     this.tasking = tasking
+    this.taskingPoints = points
     this.reload.onclick = loadSteerpoints
     this.frame.hidden = this.reload.hidden = !tasking
     this.setFramed(!!tasking)

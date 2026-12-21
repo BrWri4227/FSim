@@ -48,7 +48,15 @@ async function connect(url) {
     if (message.error) call.fail(new Error(message.error.message))
     else call.done(message.result)
   }
+  // A game that exits mid-check fails the check instead of leaving it waiting.
+  let closed = false
+  socket.onclose = () => {
+    closed = true
+    for (const call of waiting.values()) call.fail(new Error('the game closed the debugger connection'))
+    waiting.clear()
+  }
   const send = (method, params = {}) => new Promise((done, fail) => {
+    if (closed) return fail(new Error('the game has closed'))
     waiting.set(++nextId, { done, fail })
     socket.send(JSON.stringify({ id: nextId, method, params }))
   })

@@ -352,8 +352,15 @@ export class RadioVoice {
     const path = CLIP_FILES.get(id)
     if (!path) return Promise.resolve(null)
     const loading = this.deps.loadClip(path)
-      .then(bytes => (bytes ? this.deps.context.decodeAudioData(bytes) : null))
-      .catch(() => null)
+      .then(bytes => {
+        if (bytes) return this.deps.context.decodeAudioData(bytes)
+        console.warn('[Radio] Clip missing', path)
+        return null
+      })
+      .catch((err: unknown) => {
+        console.warn('[Radio] Clip failed to load', path, err)
+        return null
+      })
       .then(buffer => {
         // Failures are not cached, so a later call tries again.
         if (!buffer) this.buffers.delete(id)

@@ -1,6 +1,6 @@
 import { readFileSync } from 'fs'
 import { resolve } from 'path'
-import { describe, expect, it, vi } from 'vitest'
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 
 vi.mock('../../scene/ExplosionEffect', async importOriginal => ({
   ...await importOriginal<typeof import('../../scene/ExplosionEffect')>(),
@@ -15,12 +15,14 @@ vi.mock('../../ui/BriefKneeboard', () => ({
   BriefKneeboard: class {
     update = vi.fn()
     toggle = vi.fn()
+    setSuppressed = vi.fn()
     dispose = vi.fn()
   },
 }))
 
 import { FlightSession } from '../../FlightSession'
 import { RadioVoice, radioCalls, type RadioOutcome, type RadioStart } from '../../audio/RadioVoice'
+import { defaultDamageState } from '../../types/damage'
 import { neutralControls } from '../../input/neutralControls'
 import { CAS_BRIEF_DEV, FREE_FLIGHT, SOLO_SCENARIOS } from '../scenarios'
 import { DEV_TASKING, briefLines } from './Brief'
@@ -178,6 +180,111 @@ function session(scenario = CAS_BRIEF_DEV) {
   })
   return { flight, context, shown, paths, player, frame }
 }
+
+/** Answers any property or call with more of itself, for collaborators a test does not look at. */
+const anything: unknown = new Proxy(function () {}, {
+  get: (_, key) => (key === Symbol.toPrimitive ? () => 0 : key === Symbol.iterator ? [][Symbol.iterator].bind([]) : anything),
+  apply: () => anything,
+})
+const lenient = <T extends object>(target: T): T => new Proxy(target, {
+  get: (t, key) => (key in t ? Reflect.get(t, key) : anything),
+})
+
+/** The session with everything unrelated to the brief stubbed, for driving whole session methods. */
+function wholeSession(scenario = CAS_BRIEF_DEV) {
+  const made = session(scenario)
+  const { flight } = made
+  Object.assign(made.player, { damage: defaultDamageState(), voluntaryEject: false })
+  Object.assign(made.player.state, { velocityNED: [0, 0, 0], attitudeQuat: [1, 0, 0, 0] })
+  for (const part of ['player', 'hud', 'audioManager', 'entityManager', 'cameraManager', 'sceneManager', 'desk', 'sortieStats', 'nav', 'inputManager']) {
+    flight[part] = lenient(flight[part])
+  }
+  Object.assign(flight, {
+    initMultiplayer: vi.fn(async () => null), multiplayerSpawnInput: () => null, announcePhase: vi.fn(),
+    openChecklist: vi.fn(), onVisibility: vi.fn(), loop: vi.fn(), multiplayerConfig: { mode: 'single' },
+    missionAccomplished: false, missionTracker: null, sessionDeaths: 0, onComplete: vi.fn(), paused: false,
+    pilotOutHandled: false, ejection: null, pauseMenu: null, respawnOverlay: null, matchEndScreen: null,
+    checklistPanel: null, completionTimer: null, respawnTimer: null, unsubscribeDisconnect: null, wreckFocus: null,
+    localDisplayName: () => 'Pilot', combatEvents: { emit: vi.fn() },
+  })
+  return { ...made, flight: lenient(flight) }
+}
+
+describe('a session with a tasking', () => {
+  beforeEach(() => {
+    vi.stubGlobal('document', { addEventListener: vi.fn(), removeEventListener: vi.fn(), getElementById: () => null })
+    vi.stubGlobal('window', { addEventListener: vi.fn(), removeEventListener: vi.fn() })
+    vi.stubGlobal('cancelAnimationFrame', vi.fn())
+  })
+  afterEach(() => vi.unstubAllGlobals())
+
+  it('starts the brief when the sortie starts', async () => {
+    const { flight } = wholeSession()
+    await flight.startInternal()
+    expect(flight.briefing.brief).toBe(DEV_TASKING)
+    expect(flight.nav.route).toHaveLength(2)
+  })
+
+  it.each(['aborted', 'killed', 'ejected'])('ends the tasking at the debrief when %s', async outcome => {
+    const { flight, context } = wholeSession()
+    flight.startBriefing()
+    await settle()
+    flight.finishMission(outcome)
+    expect(flight.onComplete).toHaveBeenCalled()
+    expect(flight.briefing.brief).toBeNull()
+    expect(flight.kneeboard).toBeNull()
+    expect(context.playing()).toEqual([])
+  })
+
+  it('keeps the tasking for a sortie the pilot can continue', () => {
+    const { flight } = wholeSession()
+    flight.startBriefing()
+    flight.finishMission('success')
+    expect(flight.onComplete).toHaveBeenCalledWith(expect.objectContaining({ canContinue: true }))
+    expect(flight.briefing.brief).toBe(DEV_TASKING)
+    expect(flight.kneeboard).not.toBeNull()
+  })
+
+  it('ends the tasking when the session is disposed', async () => {
+    const { flight, context } = wholeSession()
+    flight.startBriefing()
+    await settle()
+    flight.dispose()
+    expect(flight.briefing.brief).toBeNull()
+    expect(flight.kneeboard).toBeNull()
+    expect(context.playing()).toEqual([])
+  })
+
+  it('goes quiet when the pilot is out of the jet, and Say Again stays quiet', async () => {
+    const { flight, context, player } = wholeSession()
+    flight.startBriefing()
+    await settle()
+    expect(context.playing()).toHaveLength(1)
+
+    player.state.ejected = true
+    FlightSession.prototype['updatePilotOut'].call(flight, 1 / 60)
+    flight.briefing.sayAgain()
+    await settle()
+    expect(context.playing()).toEqual([])
+    expect(flight.briefing.brief).toBeNull()
+  })
+
+  it('marks the active steerpoint and hides the card under the map or out of the jet', () => {
+    const { flight } = wholeSession()
+    flight.startBriefing()
+    flight.desk.root = { hidden: true }
+    flight.showTasking(false)
+    expect(flight.kneeboard.setSuppressed).toHaveBeenLastCalledWith(false)
+    expect(flight.hud.setSteerpoint).toHaveBeenLastCalledWith({ north: 2000, east: 1500, label: 'IP Copper' })
+    flight.showTasking(true)
+    expect(flight.kneeboard.setSuppressed).toHaveBeenLastCalledWith(true)
+    flight.desk.root = { hidden: false }
+    flight.nav.route = [{ name: 'Direct', north: 1, east: 2 }]
+    flight.showTasking(false)
+    expect(flight.kneeboard.setSuppressed).toHaveBeenLastCalledWith(true)
+    expect(flight.hud.setSteerpoint).toHaveBeenLastCalledWith(null)
+  })
+})
 
 describe('the development tasking', () => {
   it('is offered in single player mission select', () => {

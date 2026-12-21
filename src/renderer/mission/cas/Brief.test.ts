@@ -137,3 +137,26 @@ describe('the development tasking in the world', () => {
     expect(Math.abs(getTerrainHeightAtNED([north, east, 0]) - elevationFt * 0.3048)).toBeLessThan(5)
   })
 })
+
+describe('values a future tasking could carry', () => {
+  const target = (change: Partial<CasBrief['target']>): CasBrief =>
+    ({ ...DEV_TASKING, target: { ...DEV_TASKING.target, ...change } })
+
+  it('speaks a count of ten or more and an elevation below sea level', () => {
+    expect(briefLines(target({ count: 12 }))[4]!.spoken).toContain('Target is one two trucks')
+    expect(briefLines(target({ elevationFt: -30 }))[3]!.spoken).toContain('Elevation minus three zero feet')
+  })
+
+  it('speaks friendlies ten kilometres or more away', () => {
+    const { north, east } = DEV_TASKING.target
+    const far: CasBrief = { ...DEV_TASKING, friendlies: { ...DEV_TASKING.friendlies, north: north - 12000, east } }
+    expect(briefLines(far)[7]!.spoken).toContain('one two thousand metres')
+  })
+
+  it('refuses values it has no words for', () => {
+    expect(() => briefLines(target({ count: Number.NaN }))).toThrow(/Cannot say/)
+    const { north, east } = DEV_TASKING.target
+    const onTop: CasBrief = { ...DEV_TASKING, friendlies: { ...DEV_TASKING.friendlies, north, east } }
+    expect(() => briefLines(onTop)).toThrow(/Cannot say/)
+  })
+})

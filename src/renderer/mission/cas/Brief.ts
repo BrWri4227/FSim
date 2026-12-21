@@ -120,15 +120,20 @@ function compass(deg: number): string {
 }
 
 function sayDigits(value: string): string {
-  return [...value].map(c => (c === '.' ? 'point' : DIGITS[Number(c)])).join(' ')
+  return [...value].map(c => {
+    const word = c === '.' ? 'point' : c === '-' ? 'minus' : DIGITS[Number(c)]
+    if (!word) throw new Error(`Cannot say "${value}" on the radio`)
+    return word
+  }).join(' ')
 }
 
-/** A whole number of hundreds below ten thousand, as said on the radio. */
+/** A whole number of hundreds, as said on the radio. */
 function sayHundreds(value: number): string {
+  if (!(value >= 100) || value % 100) throw new Error(`Cannot say ${value} in hundreds`)
   const thousands = Math.floor(value / 1000)
   const hundreds = (value % 1000) / 100
   return [
-    thousands ? `${DIGITS[thousands]} thousand` : '',
+    thousands ? `${sayDigits(String(thousands))} thousand` : '',
     hundreds ? `${DIGITS[hundreds]} hundred` : '',
   ].filter(Boolean).join(' ')
 }
@@ -181,7 +186,7 @@ export function briefLines(brief: CasBrief): BriefLine[] {
       `Elevation ${sayDigits(elevation)} feet`],
     ['Description', `${target.count} ${target.kind}`,
       `Target is ${target.count} ${target.kind}`,
-      `Target is ${DIGITS[target.count]} ${target.kind}`],
+      `Target is ${sayDigits(String(target.count))} ${target.kind}`],
     ['Location', mapGrid(target),
       `Grid ${mapGrid(target)}`,
       `Grid, ${GRID_SQUARE.spoken}, ${sayDigits(easting)}, ${sayDigits(northing)}`],

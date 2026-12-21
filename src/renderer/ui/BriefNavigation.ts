@@ -88,6 +88,23 @@ export function mapView(centre: MapPoint, metresPerPx: number, width: number, he
   }
 }
 
+/** How close to a point a click has to land to pick it. */
+const PICK_PX = 8
+
+/** The point a click at `at` picks: the nearest one within a few pixels, at any map scale. */
+export function nearestPoint<T extends MapPoint>(view: MapView, points: readonly T[], at: MapPoint): T | undefined {
+  let best: T | undefined
+  let bestM = PICK_PX * view.metresPerPx
+  for (const point of points) {
+    const metres = Math.hypot(point.north - at.north, point.east - at.east)
+    if (metres < bestM) {
+      best = point
+      bestM = metres
+    }
+  }
+  return best
+}
+
 /** A view that just fits `points`, leaving `padPx` around them for labels. */
 export function fitView(points: readonly MapPoint[], width: number, height: number, padPx: number): MapView {
   const norths = points.map(p => p.north)
