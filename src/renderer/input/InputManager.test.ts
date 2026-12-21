@@ -216,3 +216,16 @@ it('leaves Say Again to the keyboard: no controller button or stick triggers it'
   expect(input.getControls(DT).sayAgain).toBe(false)
   input.dispose()
 })
+
+it('reports the kneeboard key once per press, on F7, apart from Say Again', () => {
+  const input = harness(() => null)
+  expect(input.getControls(DT).kneeboardToggle).toBe(false)
+  input.handleKey('F7', true)
+  expect(input.getControls(DT)).toMatchObject({ kneeboardToggle: true, sayAgain: false })
+  input.handleKey('F7', true) // key repeat
+  expect(input.getControls(DT).kneeboardToggle).toBe(false)
+  input.handleKey('F7', false)
+  input.handleKey('F6', true)
+  expect(input.getControls(DT)).toMatchObject({ kneeboardToggle: false, sayAgain: true })
+  input.dispose()
+})

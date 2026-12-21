@@ -797,9 +797,10 @@ export const CAS_BRIEF_DEV: ScenarioDescriptor = {
   name: 'CAS Brief (Development)',
   description: 'Hear a JTAC 9-line for four parked trucks. No threats and no objectives.',
   briefing:
-    'Axe 21 reads you a nine-line as you fly north toward IP Copper. Say Again (F6 unless ' +
-    'you have remapped it) repeats it from line 1. You can manoeuvre and release weapons at ' +
-    'any time: the brief never waits for you and you never wait for it.',
+    'Axe 21 reads you a nine-line as you fly north toward IP Copper. Say Again (F6) repeats ' +
+    'it from line 1 and F7 opens the kneeboard card; both keys can be remapped. The Insert map ' +
+    'shows the tasking, and the IP and target are your steerpoints. You can manoeuvre and ' +
+    'release weapons at any time: the brief never waits for you and you never wait for it.',
   playerSpawn: {
     positionNED: BRIEF_DEV_SPAWN,
     velocityNED: [150, 0, 0],

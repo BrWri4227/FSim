@@ -55,3 +55,25 @@ it('keeps a custom keyboard that already used F6, and moves Say Again', () => {
   expect(settings.keys.sayAgain).not.toBe('F6')
   expect(new Set(Object.values(settings.keys)).size).toBe(Object.keys(defaults).length)
 })
+
+it('gives the kneeboard a key nothing else uses, the game or the session', () => {
+  expect(defaults.kneeboard).toBe('F7')
+  expect(validKey(defaults.kneeboard)).toBe(true)
+  expect(Object.values(defaults).filter(code => code === defaults.kneeboard)).toHaveLength(1)
+  expect(['Home', 'End', 'Insert', 'Enter', 'NumpadEnter', 'Tab', 'Escape', 'KeyI', 'KeyN',
+    'F1', 'F2', 'F11', 'F12']).not.toContain(defaults.kneeboard)
+})
+
+it('keeps a custom keyboard that already used F7, and moves the kneeboard', () => {
+  const settings = restore({ keys: { fireGun: 'F7', sayAgain: 'F6' } })
+  expect(settings.keys.fireGun).toBe('F7')
+  expect(settings.keys.sayAgain).toBe('F6')
+  expect(settings.keys.kneeboard).not.toBe('F7')
+  expect(new Set(Object.values(settings.keys)).size).toBe(Object.keys(defaults).length)
+})
+
+it('leaves the kneeboard on F7 when only Say Again has to move', () => {
+  const settings = restore({ keys: { fireGun: 'F6' } })
+  expect(settings.keys.kneeboard).toBe('F7')
+  expect(settings.keys.sayAgain).not.toBe('F6')
+})

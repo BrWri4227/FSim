@@ -10,6 +10,14 @@ vi.mock('../../scene/AircraftExplosion', async importOriginal => ({
   ...await importOriginal<typeof import('../../scene/AircraftExplosion')>(),
   stepAircraftExplosions: vi.fn(),
 }))
+// The card itself is covered by BriefKneeboard.test.ts; here only the session's use of it matters.
+vi.mock('../../ui/BriefKneeboard', () => ({
+  BriefKneeboard: class {
+    update = vi.fn()
+    toggle = vi.fn()
+    dispose = vi.fn()
+  },
+}))
 
 import { FlightSession } from '../../FlightSession'
 import { RadioVoice, radioCalls, type RadioOutcome, type RadioStart } from '../../audio/RadioVoice'
@@ -137,7 +145,10 @@ function session(scenario = CAS_BRIEF_DEV) {
     previousThrottle: null,
     player,
     combatRadio: { tick: vi.fn(), submit: vi.fn() },
-    hud: { setInboundPicture: vi.fn(), showCaption: vi.fn(), isRadarShootCueActive: () => false },
+    hud: {
+      setInboundPicture: vi.fn(), showCaption: vi.fn(), isRadarShootCueActive: () => false,
+      setSteerpoint: vi.fn(), setPracticeLines: vi.fn(),
+    },
     audioManager: { update: vi.fn(), play: vi.fn(), playThrottleClick: vi.fn() },
     entityManager: {
       commandWingmen: vi.fn(), getHostiles: () => [], getGroundTargets: () => [], update: vi.fn(),
@@ -147,6 +158,10 @@ function session(scenario = CAS_BRIEF_DEV) {
     cameraManager: { setLookBack: vi.fn(), setPadlockHeld: vi.fn(), togglePadlock: vi.fn() },
     sceneManager: { scene: { name: 'scene' } },
     nav: { route: [] },
+    taskingNav: null,
+    taskingPoints: [],
+    kneeboard: null,
+    desk: { setTasking: vi.fn() },
     localNetworkId: null,
     updatePilotOut: vi.fn(),
     updatePractice: vi.fn(),
@@ -203,12 +218,48 @@ describe('the development tasking', () => {
     const { flight, context } = session()
     flight.startBriefing()
     await settle()
-    flight.briefing.stop()
+    flight.endTasking()
     await settle()
 
     expect(context.playing()).toEqual([])
     expect(flight.practiceLines()).toEqual([])
     expect(flight.briefing.brief).toBeNull()
+  })
+
+  it('has the grid, the steerpoints and the map cues up before line 1 has finished', async () => {
+    const { flight, context } = session()
+    flight.startBriefing()
+    await settle()
+
+    expect(context.playing()).toHaveLength(1)
+    expect(flight.practiceLines()).toContain('TGT GRID FS 468 625')
+    expect(flight.practiceLines()).toContain('F7 KNEEBOARD   F6 SAY AGAIN')
+    expect(flight.nav.route.map((p: { name: string }) => p.name)).toEqual(['IP Copper', 'TGT'])
+    expect(flight.desk.setTasking.mock.lastCall[0]).toMatchObject({ grid: 'FS 468 625' })
+  })
+
+  it('opens the kneeboard from the controls', () => {
+    const { flight, frame } = session()
+    flight.startBriefing()
+    Object.assign(frame, { kneeboardToggle: true })
+    flight.tick(1 / 60)
+    expect(flight.kneeboard.toggle).toHaveBeenCalledTimes(1)
+  })
+
+  it('takes the cues, steerpoints and card away when the tasking ends', () => {
+    const { flight } = session()
+    flight.startBriefing()
+    const card = flight.kneeboard
+    const mine = { name: 'Direct', north: 1, east: 2 }
+    flight.nav.route.push(mine)
+    flight.endTasking()
+
+    expect(flight.nav.route).toEqual([mine])
+    expect(flight.desk.setTasking).toHaveBeenLastCalledWith(null)
+    expect(flight.hud.setSteerpoint).toHaveBeenLastCalledWith(null)
+    expect(card.dispose).toHaveBeenCalled()
+    expect(flight.kneeboard).toBeNull()
+    expect(flight.practiceLines()).toEqual([])
   })
 
   it('briefs nothing in a scenario without a tasking', () => {

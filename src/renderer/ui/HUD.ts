@@ -102,6 +102,8 @@ export class HUD {
   private static readonly KILL_FLASH_SEC = 1.4
   private killFeed: KillFeedEntry[] = []
   private missionStatus: MissionHudStatus | null = null
+  /** A tasking's active steerpoint, marked when the mission has no waypoint of its own. */
+  private steerpoint: MissionWaypoint | null = null
   /** Track-owned HUD state shared with the GlassHUD; set by FlightSession. */
   private trackSlots: HudTrackSlots = {}
   /** Phase-change banner: title, radio line, and seconds left on screen. */
@@ -230,6 +232,10 @@ export class HUD {
     this.stick.pitch = pitch
     this.stick.roll = roll
     this.stick.fine = fine
+  }
+
+  setSteerpoint(steerpoint: MissionWaypoint | null): void {
+    this.steerpoint = steerpoint
   }
 
   setPracticeLines(lines: string[]): void {
@@ -476,6 +482,7 @@ export class HUD {
       if (this.phaseBanner) {
         this.drawPhaseBanner(ctx, cx, edgePadY + headingBandH + Math.round(60 * uiScale), uiScale)
       }
+      this.drawSteerpoint(ctx, camera, W, H, uiScale)
       this.drawCaptions(ctx, cx, H * 0.56, uiScale)
       this.drawStickIndicator(ctx, edgePadX, H * 0.55, uiScale)
       this.drawPracticeLines(ctx, edgePadX, H * 0.22, uiScale)
@@ -779,6 +786,7 @@ export class HUD {
     if (this.phaseBanner) {
       this.drawPhaseBanner(ctx, cx, edgePadY + headingBandH + Math.round(60 * uiScale), uiScale)
     }
+    this.drawSteerpoint(ctx, camera, W, H, uiScale)
     this.drawCaptions(ctx, cx, H - Math.round(110 * uiScale), uiScale)
     this.drawPracticeLines(ctx, edgePadX, H * 0.22, uiScale)
 
@@ -905,6 +913,13 @@ export class HUD {
       }
     }
     ctx.restore()
+  }
+
+  private drawSteerpoint(
+    ctx: CanvasRenderingContext2D, camera: THREE.PerspectiveCamera | undefined, W: number, H: number, uiScale: number,
+  ): void {
+    if (!camera || !this.steerpoint || this.missionStatus?.waypoint) return
+    this.drawWaypointMarker(ctx, camera, this.steerpoint, W, H, uiScale)
   }
 
   /** Steering diamond over the next waypoint, at the pilot's own altitude. */

@@ -51,7 +51,11 @@ export function cruiseStart(p: Settings) {
   return { positionNED: [n, e, -h] as Vec3, velocityNED: [p.speed / 1.94384, 0, 0] as Vec3 }
 }
 
-export interface Point { name: string; north: number; east: number }
+export interface Point {
+  name: string; north: number; east: number
+  /** Stays the steerpoint after the jet passes over it. */
+  hold?: boolean
+}
 export const LAKE: Point = { name: 'Blue Lake', north: 14000, east: 17500 }
 export const BRIDGE = { ...LAKE, north: 14400, name: 'Lake Bridge' }
 export const DAM = { ...LAKE, north: 12500, name: 'South Dam' }
@@ -97,7 +101,7 @@ export class Navigator {
     }
     this.previousFuel = fuel
     const target = this.route[0]
-    if (target && Math.hypot(target.north - n, target.east - e) < 850) this.route.shift()
+    if (target && !target.hold && Math.hypot(target.north - n, target.east - e) < 850) this.route.shift()
     if (partner && formationData(s, partner).steady) this.seconds += dt
   }
 

@@ -4,7 +4,9 @@ import { BriefSequencer } from './mission/cas/BriefSequencer'
 import type { AISkill } from './types/mission'
 import { viewReplay } from './ui/ReplayViewer'
 import { FlightDesk } from './ui/FlightDesk'
-import { briefNavigation, targetHudLine, type BriefNavigation } from './ui/BriefNavigation'
+import { briefNavigation, briefSteerpoints, targetHudLine, unloadSteerpoints, type BriefNavigation } from './ui/BriefNavigation'
+import { BriefKneeboard } from './ui/BriefKneeboard'
+import type { Point } from './mission/Excursion'
 import { plan, cruiseStart, eventWind, Navigator, routes } from './mission/Excursion'
 import { DEFAULT_PREFLIGHT } from './data/preflight'
 import { computeTotalMass } from './physics/MassProperties'
@@ -83,7 +85,7 @@ import { PreflightChecklist } from './ui/PreflightChecklist'
 import { AirfieldLife, runwayOccupied } from './scene/AirfieldLife'
 import { FlightFeedback } from './camera/FlightFeedback'
 import { setAirTime } from './physics/TurbulenceNoise'
-import { preferences } from './input/PilotPreferences'
+import { keyLabel, preferences } from './input/PilotPreferences'
 import { getWeather, setWeather, type WeatherConfig } from './physics/WeatherState'
 import { gateRadius, gates, relayAltitude, type RelayStatus } from '../shared/network/Formation'
 
@@ -249,6 +251,9 @@ export class FlightSession {
   private briefing: BriefSequencer | null = null
   /** Where the active tasking is; the HUD and map view read it. */
   private taskingNav: BriefNavigation | null = null
+  /** The tasking's IP and target, as they were put on the route. */
+  private taskingPoints: Point[] = []
+  private kneeboard: BriefKneeboard | null = null
   private towerCalls = new Set<string>()
   /** Called once, after the first flight frame is drawn (loading screen hand-off). */
   onFirstFrame: (() => void) | null = null
@@ -734,12 +739,43 @@ export class FlightSession {
   private startBriefing(): void {
     const brief = this.scenario.brief
     if (!brief || this.disposed) return
+    this.endTasking()
     // The navigation cues are up from the start; only the spoken lines arrive in turn.
-    this.taskingNav = briefNavigation(brief)
-    this.desk.setTasking(this.taskingNav)
-    // Redraw the comms lines on the next tick, so the text arrives with the voice.
-    this.briefing = new BriefSequencer(this.radioVoice, () => { this.practiceClockSec = 0 })
-    this.briefing.start(brief)
+    const tasking = briefNavigation(brief)
+    this.taskingNav = tasking
+    this.loadSteerpoints()
+    this.desk.setTasking(tasking, () => this.loadSteerpoints())
+    const hint = `${keyLabel(preferences.keys.kneeboard)} close   ${keyLabel(preferences.keys.sayAgain)} say again`
+    const kneeboard = new BriefKneeboard(brief, hint)
+    this.kneeboard = kneeboard
+    const sequencer = new BriefSequencer(this.radioVoice, () => {
+      // Redraw the comms lines on the next tick, so the text arrives with the voice.
+      this.practiceClockSec = 0
+      kneeboard.update(sequencer)
+    })
+    this.briefing = sequencer
+    sequencer.start(brief)
+  }
+
+  private loadSteerpoints(): void {
+    if (!this.taskingNav) return
+    this.taskingPoints = briefSteerpoints(this.taskingNav)
+    this.nav.route = [...this.taskingPoints]
+  }
+
+  /** The tasking is over: silence the brief and take its cues off every view. */
+  private endTasking(): void {
+    this.briefing?.stop()
+    if (!this.taskingNav) return
+    this.taskingNav = null
+    unloadSteerpoints(this.nav, this.taskingPoints)
+    this.taskingPoints = []
+    this.desk.setTasking(null)
+    this.kneeboard?.dispose()
+    this.kneeboard = null
+    this.hud.setSteerpoint(null)
+    this.hud.setPracticeLines([])
+    this.practiceClockSec = 0
   }
 
   /**
@@ -1015,6 +1051,7 @@ export class FlightSession {
     if (controls.wingmanRTB)    this.entityManager.commandWingmen('RTB')
     if (controls.wingmanRejoin) this.entityManager.commandWingmen('REJOIN')
     if (controls.sayAgain) this.briefing?.sayAgain()
+    if (controls.kneeboardToggle) this.kneeboard?.toggle()
     // View aids. The target itself is resolved in render(), where the camera runs.
     this.updateAimingControls(controls)
     // [2] Explosion pools.
@@ -1374,7 +1411,10 @@ export class FlightSession {
     }
     if (this.requestIndex >= 0) lines.push('HOME  ' + REQUESTS[this.requestIndex] + '    END  Send')
     else if (this.simTimeSec < this.radioUntil) lines.push(this.radioText)
-    if (this.taskingNav) lines.push(targetHudLine(this.taskingNav))
+    if (this.taskingNav) {
+      lines.push(targetHudLine(this.taskingNav), `${keyLabel(preferences.keys.kneeboard)} KNEEBOARD   ` +
+        `${keyLabel(preferences.keys.sayAgain)} SAY AGAIN`)
+    }
     const briefLine = this.briefing?.onAir
     if (briefLine) lines.push(briefLine.text)
     if (s.gearDown) {
@@ -1654,6 +1694,7 @@ export class FlightSession {
             }
         : undefined
 
+    this.endTasking()
     this.onComplete({
       fromMatchEnd,
       kills: this.entityManager.killCount,
@@ -2144,6 +2185,10 @@ export class FlightSession {
     // Canvas HUD
     if (pilotOut || this.pauseMenu) this.desk.root.hidden = true
     this.desk.update(playerState)
+    this.kneeboard?.setSuppressed(pilotOut || !!this.pauseMenu || !this.desk.root.hidden)
+    const next = this.nav.route[0]
+    this.hud.setSteerpoint(next && this.taskingPoints.includes(next)
+      ? { north: next.north, east: next.east, label: next.name } : null)
     this.hud.setCinematic(this.desk.cinematic && !pilotOut)
     this.hud.render(this.sceneManager.camera, this.cameraManager.getMode())
 
@@ -2199,7 +2244,7 @@ export class FlightSession {
     cancelAnimationFrame(this.rafId)
     this.stopAwayTimer()
     this.audioManager.onCaption = undefined
-    this.briefing?.stop()
+    this.endTasking()
     this.checklistPanel?.dispose()
     this.checklistPanel = null
     setAirTime(null)

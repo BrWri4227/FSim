@@ -31,6 +31,9 @@ export class FlightDesk {
   rate = 1
   private view: MapView = THEATRE
   private tasking: BriefNavigation | null = null
+  private framed = false
+  private readonly frame = button('', () => this.setFramed(!this.framed))
+  private readonly reload = button('IP > TGT STEERPOINTS', () => {})
   constructor(id: string, private nav: Navigator, solo: boolean, switches: Record<string, () => void>) {
     this.camera = cameraProfile(id)
     this.root.hidden = true
@@ -45,7 +48,8 @@ export class FlightDesk {
       const north = Math.round(at.north), east = Math.round(at.east)
       this.nav.route = [places.find(p => Math.hypot(p.north - north, p.east - east) < 2700) ?? { name: 'Direct', north, east }]
     }
-    this.root.append(top, map, this.status, button('CLEAR', () => { nav.route = [] }))
+    this.frame.hidden = this.reload.hidden = true
+    this.root.append(top, map, this.status, button('CLEAR', () => { nav.route = [] }), this.frame, this.reload)
     for (const route of ['Coastal crossing', 'Mountain circuit'] as const) {
       this.root.append(button(route, () => { nav.route = [...routes[route]] }))
     }
@@ -86,10 +90,21 @@ export class FlightDesk {
 
   toggle(): void { this.root.hidden = !this.root.hidden }
 
-  /** Frame a tasking's brief on the map; null returns to the theatre. */
-  setTasking(tasking: BriefNavigation | null): void {
+  /**
+   * Draw a tasking's brief on the map, framed on it; null returns to the
+   * theatre. `loadSteerpoints` puts its IP and target back on the route.
+   */
+  setTasking(tasking: BriefNavigation | null, loadSteerpoints: () => void = () => {}): void {
     this.tasking = tasking
-    this.setView(tasking ? taskingView(tasking, 400, 420) : THEATRE)
+    this.reload.onclick = loadSteerpoints
+    this.frame.hidden = this.reload.hidden = !tasking
+    this.setFramed(!!tasking)
+  }
+
+  private setFramed(framed: boolean): void {
+    this.framed = framed && !!this.tasking
+    this.frame.textContent = this.framed ? 'SHOW THEATRE' : 'SHOW TASKING'
+    this.setView(this.framed ? taskingView(this.tasking!, 400, 420) : THEATRE)
   }
 
   private setView(view: MapView): void {
@@ -106,7 +121,7 @@ export class FlightDesk {
     ctx.strokeStyle = '#194238'
     ctx.beginPath()
     // Lines every 20 km on the theatre map, every kilometre on a tasking.
-    const stepM = view === THEATRE ? 20000 : 1000
+    const stepM = this.framed ? 1000 : 20000
     const corner = view.toWorld(0, view.height)
     for (let east = Math.ceil(corner.east / stepM) * stepM; ; east += stepM) {
       const { x: gx } = view.toScreen({ north: 0, east })
@@ -137,7 +152,7 @@ export class FlightDesk {
       ctx.fillRect(u - 2, v - 2, 5, 5)
       if (p.name !== 'Blue Lake') ctx.fillText(p.name, u + 5, v + (p.name === 'South Dam' ? 13 : -4))
     }
-    if (this.tasking) drawBriefMap(ctx, view, this.tasking)
+    if (this.tasking) drawBriefMap(ctx, view, this.tasking, this.framed)
     ctx.fillStyle = '#fff'
     ctx.fillRect(x - 3, y - 3, 6, 6)
     ctx.fillText('N ↑   ' + stepM / 1000 + ' km grid', 8, 15)

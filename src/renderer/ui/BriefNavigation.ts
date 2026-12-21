@@ -1,30 +1,66 @@
 /**
- * Where a tasking's brief is on the ground, as the HUD and the map view show it.
- * Every position and identifier here comes from the CasBrief.
+ * Where a tasking's brief is on the ground: the map cues, the steerpoints and
+ * the HUD reminder of Line 6. Every position and identifier here comes from the
+ * CasBrief.
  *
  * Axis convention, shared with Brief.ts and the simulator: a point is metres
  * from the airbase, `north` then `east` (NED x and y). On the map north is up
  * and east is right, so screen x grows with east and screen y grows as north
  * falls. Bearings are degrees clockwise from north.
  */
-import { briefLines, type CasBrief, type MapPoint } from '../mission/cas/Brief'
+import {
+  briefLines, restrictedBearings, type CasBrief, type MapPoint, type NamedPoint,
+} from '../mission/cas/Brief'
+import type { Navigator, Point } from '../mission/Excursion'
 
 export interface BriefNavigation {
   jtac: string
   /** Line 6 as briefed, for example "FS 468 625". */
   grid: string
+  ip: NamedPoint
+  /** The side of the IP-to-target line the brief offsets to. */
+  offset: 'left' | 'right'
   target: MapPoint & { radiusM: number }
+  friendlies: MapPoint & { radiusM: number }
+  egress: NamedPoint
+  /** No overflight: bearings from the target, clockwise. */
+  restricted: { fromDeg: number; toDeg: number; radiusM: number }
 }
 
 export function briefNavigation(brief: CasBrief): BriefNavigation {
   const grid = briefLines(brief).find(line => line.number === 6)!.value
   const { north, east, radiusM } = brief.target
-  return { jtac: brief.jtac, grid, target: { north, east, radiusM } }
+  return {
+    jtac: brief.jtac,
+    grid,
+    ip: { ...brief.ip },
+    offset: brief.offset,
+    target: { north, east, radiusM },
+    friendlies: { ...brief.friendlies },
+    egress: { ...brief.egress },
+    restricted: restrictedBearings(brief),
+  }
 }
 
 /** The HUD's standing reminder of where Line 6 is. */
 export function targetHudLine(nav: BriefNavigation): string {
   return `TGT GRID ${nav.grid}`
+}
+
+/**
+ * The IP, then the target. The navigator sequences past the IP as usual and
+ * holds the target, so it is still there after the first pass.
+ */
+export function briefSteerpoints(nav: BriefNavigation): Point[] {
+  return [
+    { name: `IP ${nav.ip.name}`, north: nav.ip.north, east: nav.ip.east },
+    { name: 'TGT', north: nav.target.north, east: nav.target.east, hold: true },
+  ]
+}
+
+/** Take a tasking's steerpoints off the route, leaving anything the pilot set. */
+export function unloadSteerpoints(navigator: Navigator, points: readonly Point[]): void {
+  navigator.route = navigator.route.filter(point => !points.includes(point))
 }
 
 export interface MapView {
@@ -62,28 +98,173 @@ export function fitView(points: readonly MapPoint[], width: number, height: numb
   return mapView({ north: (north + south) / 2, east: (east + west) / 2 }, scale, width, height)
 }
 
-/** The view that frames the whole tasking. */
-export function taskingView(nav: BriefNavigation, width: number, height: number): MapView {
-  const { north, east } = nav.target
-  const reach = 2000
-  return fitView([{ north: north - reach, east: east - reach }, { north: north + reach, east: east + reach }],
-    width, height, 34)
+/** Metres at `deg` from `from`. */
+function along(from: MapPoint, deg: number, metres: number): MapPoint {
+  const rad = (deg * Math.PI) / 180
+  return { north: from.north + Math.cos(rad) * metres, east: from.east + Math.sin(rad) * metres }
 }
 
-const TARGET = '#ff6a5a'
+function between(a: MapPoint, b: MapPoint, t: number): MapPoint {
+  return { north: a.north + (b.north - a.north) * t, east: a.east + (b.east - a.east) * t }
+}
 
-export function drawBriefMap(ctx: CanvasRenderingContext2D, view: MapView, nav: BriefNavigation): void {
-  const at = view.toScreen(nav.target)
-  const radius = Math.max(4, nav.target.radiusM / view.metresPerPx)
+/**
+ * The drawn egress is a curve bowed out to the offset side, so the way out does
+ * not lie on top of the ingress when both end at the IP. `control` bends it and
+ * `apex` is the point furthest out.
+ */
+function egressCurve(nav: BriefNavigation): { control: MapPoint; apex: MapPoint } {
+  const ingress = (Math.atan2(nav.target.east - nav.ip.east, nav.target.north - nav.ip.north) * 180) / Math.PI
+  const side = nav.offset === 'right' ? 90 : -90
+  const middle = between(nav.target, nav.egress, 0.5)
+  const bow = 0.45 * Math.hypot(nav.egress.north - nav.target.north, nav.egress.east - nav.target.east)
+  return { control: along(middle, ingress + side, bow), apex: along(middle, ingress + side, bow / 2) }
+}
+
+/** The view that frames the whole tasking. */
+export function taskingView(nav: BriefNavigation, width: number, height: number): MapView {
+  const { radiusM } = nav.restricted
+  const around = [0, 90, 180, 270].map(deg => along(nav.target, deg, radiusM))
+  return fitView([nav.ip, nav.egress, nav.friendlies, egressCurve(nav).apex, ...around], width, height, 34)
+}
+
+export const MAP_COLOURS = {
+  target: '#ff6a5a',
+  friendly: '#5ca8ff',
+  ingress: '#f9c761',
+  egress: '#82f8bc',
+  restricted: '#ff9f43',
+}
+
+const toCanvasAngle = (bearing: number): number => ((bearing - 90) * Math.PI) / 180
+
+/**
+ * IP, ingress and offset side, target area, friendly zone, egress and the
+ * restricted sector. `labels` is off where the view is too wide to read them,
+ * leaving one label on the target.
+ */
+export function drawBriefMap(
+  ctx: CanvasRenderingContext2D, view: MapView, nav: BriefNavigation, labels = true,
+): void {
+  const ip = view.toScreen(nav.ip)
+  const target = view.toScreen(nav.target)
+  const friendlies = view.toScreen(nav.friendlies)
+  const egress = view.toScreen(nav.egress)
+  const px = (metres: number): number => metres / view.metresPerPx
+  const label = (text: string, x: number, y: number, colour: string, align: CanvasTextAlign = 'left'): void => {
+    ctx.fillStyle = colour
+    ctx.textAlign = align
+    // A dark edge keeps a label readable where it crosses a line or a fill.
+    ctx.strokeStyle = '#04120f'
+    ctx.lineWidth = 3
+    ctx.strokeText(text, x, y)
+    ctx.fillText(text, x, y)
+  }
+  const line = (colour: string, width: number, dash: number[] = []): void => {
+    ctx.strokeStyle = colour
+    ctx.lineWidth = width
+    ctx.setLineDash(dash)
+  }
+  /** A filled arrow head at `tip`, pointing away from `from`. */
+  const arrow = (from: { x: number; y: number }, tip: { x: number; y: number }, colour: string): void => {
+    const angle = Math.atan2(tip.y - from.y, tip.x - from.x)
+    ctx.fillStyle = colour
+    ctx.beginPath()
+    ctx.moveTo(tip.x, tip.y)
+    ctx.lineTo(tip.x - 9 * Math.cos(angle - 0.45), tip.y - 9 * Math.sin(angle - 0.45))
+    ctx.lineTo(tip.x - 9 * Math.cos(angle + 0.45), tip.y - 9 * Math.sin(angle + 0.45))
+    ctx.closePath()
+    ctx.fill()
+  }
+
   ctx.save()
-  ctx.strokeStyle = ctx.fillStyle = TARGET
-  ctx.lineWidth = 1.5
-  ctx.beginPath()
-  ctx.arc(at.x, at.y, radius, 0, Math.PI * 2)
-  ctx.stroke()
   ctx.font = 'bold 11px monospace'
-  ctx.textAlign = 'left'
-  ctx.textBaseline = 'alphabetic'
-  ctx.fillText(`TGT ${nav.grid}`, at.x + radius + 4, at.y - 4)
+  ctx.textBaseline = 'middle'
+  ctx.lineJoin = 'round'
+
+  // Restricted sector, under everything else.
+  const { fromDeg, toDeg, radiusM } = nav.restricted
+  const reach = px(radiusM)
+  ctx.beginPath()
+  ctx.moveTo(target.x, target.y)
+  ctx.arc(target.x, target.y, reach, toCanvasAngle(fromDeg), toCanvasAngle(toDeg))
+  ctx.closePath()
+  ctx.fillStyle = 'rgba(255, 159, 67, 0.2)'
+  ctx.fill()
+  line(MAP_COLOURS.restricted, 1, [4, 3])
+  ctx.stroke()
+
+  // Egress: a dashed curve back out, on the offset side.
+  const { control } = egressCurve(nav)
+  const bend = view.toScreen(control)
+  line(MAP_COLOURS.egress, 1.5, [7, 5])
+  ctx.beginPath()
+  ctx.moveTo(target.x, target.y)
+  ctx.quadraticCurveTo(bend.x, bend.y, egress.x, egress.y)
+  ctx.stroke()
+  ctx.setLineDash([])
+  arrow(bend, egress, MAP_COLOURS.egress)
+
+  // Ingress: the IP-to-target line.
+  line(MAP_COLOURS.ingress, 2)
+  ctx.beginPath()
+  ctx.moveTo(ip.x, ip.y)
+  ctx.lineTo(target.x, target.y)
+  ctx.stroke()
+  arrow(ip, view.toScreen(between(nav.ip, nav.target, 0.62)), MAP_COLOURS.ingress)
+
+  // Offset side: a short arrow off the ingress line, towards that side.
+  const run = Math.hypot(target.x - ip.x, target.y - ip.y) || 1
+  const turn = nav.offset === 'right' ? 1 : -1
+  // On a y-down screen, the right of travel (dx, dy) is (-dy, dx).
+  const off = { x: (-(target.y - ip.y) / run) * turn, y: ((target.x - ip.x) / run) * turn }
+  const root = view.toScreen(between(nav.ip, nav.target, 0.3))
+  const tip = { x: root.x + off.x * 24, y: root.y + off.y * 24 }
+  line(MAP_COLOURS.ingress, 1.5)
+  ctx.beginPath()
+  ctx.moveTo(root.x, root.y)
+  ctx.lineTo(tip.x, tip.y)
+  ctx.stroke()
+  arrow(root, tip, MAP_COLOURS.ingress)
+
+  // Friendly zone.
+  const zone = Math.max(5, px(nav.friendlies.radiusM))
+  ctx.beginPath()
+  ctx.arc(friendlies.x, friendlies.y, zone, 0, Math.PI * 2)
+  ctx.fillStyle = 'rgba(92, 168, 255, 0.35)'
+  ctx.fill()
+  line(MAP_COLOURS.friendly, 1.5)
+  ctx.stroke()
+
+  // Target area.
+  const area = Math.max(5, px(nav.target.radiusM))
+  line(MAP_COLOURS.target, 2)
+  ctx.beginPath()
+  ctx.arc(target.x, target.y, area, 0, Math.PI * 2)
+  ctx.moveTo(target.x - 3, target.y)
+  ctx.lineTo(target.x + 3, target.y)
+  ctx.moveTo(target.x, target.y - 3)
+  ctx.lineTo(target.x, target.y + 3)
+  ctx.stroke()
+
+  // IP.
+  line(MAP_COLOURS.ingress, 2)
+  ctx.strokeRect(ip.x - 5, ip.y - 5, 10, 10)
+
+  label(`TGT ${nav.grid}`, target.x + area + 5, target.y - 7, MAP_COLOURS.target)
+  if (labels) {
+    label(`IP ${nav.ip.name}`, ip.x + 9, ip.y + 4, MAP_COLOURS.ingress)
+    if (nav.egress.name !== nav.ip.name) label(nav.egress.name, egress.x + 9, egress.y - 6, MAP_COLOURS.egress)
+    label('FRIENDLY', friendlies.x - zone - 5, friendlies.y, MAP_COLOURS.friendly, 'right')
+    const middle = view.toScreen(between(nav.ip, nav.target, 0.5))
+    label('INGRESS', middle.x - 8, middle.y + 6, MAP_COLOURS.ingress, 'right')
+    label(`OFFSET ${nav.offset.toUpperCase()}`, tip.x + 5, tip.y, MAP_COLOURS.ingress)
+    const out = view.toScreen(egressCurve(nav).apex)
+    label('EGRESS', out.x + 6, out.y, MAP_COLOURS.egress)
+    // Below the sector's far edge, clear of the friendly zone inside it.
+    const spread = (toDeg - fromDeg + 360) % 360
+    const rim = view.toScreen(along(nav.target, fromDeg + spread / 2, radiusM))
+    label('NO OVERFLY', rim.x, rim.y + 13, MAP_COLOURS.restricted, 'center')
+  }
   ctx.restore()
 }
