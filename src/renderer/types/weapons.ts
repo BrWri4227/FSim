@@ -131,4 +131,6 @@ export interface GunRoundState {
   active: boolean
   shooterEntityId: string
   spec: import('./aircraft').GunSpec
+  /** Armour-piercing (API) or high-explosive (HEI) round; HEI when unset. */
+  kind?: 'API' | 'HEI'
 }

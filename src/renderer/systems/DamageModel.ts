@@ -47,11 +47,13 @@ export function applyHit(
   severity: number,
   invincible = false,
   engineIndex?: number,
+  /** Share of an engine blast that reaches the other engine (widely separated nacelles: much less). */
+  neighbourBlast = ENGINE_BLAST_NEIGHBOUR,
 ): boolean {
   if (invincible) return false
 
   if (zone === 'ENGINE') {
-    hitEngine(dmg, engineIndex ?? pickEngine(dmg), severity)
+    hitEngine(dmg, engineIndex ?? pickEngine(dmg), severity, neighbourBlast)
   } else {
     dmg.zones[zone] = clamp(dmg.zones[zone] + severity, 0, 1)
   }
@@ -63,7 +65,7 @@ function pickEngine(dmg: DamageState): number {
   return dmg.engineCount >= 2 && Math.random() < 0.5 ? 1 : 0
 }
 
-function hitEngine(dmg: DamageState, index: number, severity: number): void {
+function hitEngine(dmg: DamageState, index: number, severity: number, neighbourBlast: number): void {
   const i = dmg.engineCount >= 2 ? clamp(Math.round(index), 0, 1) : 0
   const e = dmg.engines[i]!
   const before = e.damage
@@ -75,7 +77,7 @@ function hitEngine(dmg: DamageState, index: number, severity: number): void {
     dmg.zones.FUSELAGE = clamp(dmg.zones.FUSELAGE + ENGINE_BLAST_FUSELAGE * severity, 0, 1)
     if (dmg.engineCount >= 2) {
       const other = dmg.engines[1 - i]!
-      other.damage = clamp(other.damage + ENGINE_BLAST_NEIGHBOUR * severity, 0, 1)
+      other.damage = clamp(other.damage + neighbourBlast * severity, 0, 1)
       updateEngineFlags(other)
     }
   }

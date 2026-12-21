@@ -20,14 +20,14 @@ import type { HardpointDef } from '../../types/aircraft'
  */
 export const A10C_HARDPOINTS: HardpointDef[] = [
   { id: 'W1',   posBodyM: [-0.10,  7.00, 0.95], compatibleTypes: ['IR_MISSILE'],                       maxStoreKg: 150,  pylonM: 0.43 },
-  { id: 'W2',   posBodyM: [-0.10,  5.60, 0.95], compatibleTypes: ['AGM_MISSILE', 'BOMB', 'LGB'],       maxStoreKg: 600,  pylonM: 0.39 },
-  { id: 'W3',   posBodyM: [-0.10,  4.40, 0.95], compatibleTypes: ['AGM_MISSILE', 'BOMB', 'LGB'],       maxStoreKg: 1000, pylonM: 0.37 },
-  { id: 'W4',   posBodyM: [-0.10,  3.20, 0.95], compatibleTypes: ['AGM_MISSILE', 'BOMB', 'LGB'],       maxStoreKg: 1000, pylonM: 0.36 },
+  { id: 'W2',   posBodyM: [-0.10,  5.60, 0.95], compatibleTypes: ['AGM_MISSILE', 'BOMB', 'LGB', 'ROCKET_POD'], maxStoreKg: 600,  pylonM: 0.39 },
+  { id: 'W3',   posBodyM: [-0.10,  4.40, 0.95], compatibleTypes: ['AGM_MISSILE', 'BOMB', 'LGB', 'ROCKET_POD'], maxStoreKg: 1000, pylonM: 0.37 },
+  { id: 'W4',   posBodyM: [-0.10,  3.20, 0.95], compatibleTypes: ['AGM_MISSILE', 'BOMB', 'LGB', 'ROCKET_POD'], maxStoreKg: 1000, pylonM: 0.36 },
   { id: 'CL-L', posBodyM: [ 0.30, -0.80, 1.05], compatibleTypes: ['BOMB', 'LGB'],                      maxStoreKg: 900,  pylonM: 0.42 },
   { id: 'CL',   posBodyM: [ 0.30,  0.00, 1.10], compatibleTypes: ['BOMB', 'LGB'],                      maxStoreKg: 900,  pylonM: 0.34 },
   { id: 'CL-R', posBodyM: [ 0.30,  0.80, 1.05], compatibleTypes: ['BOMB', 'LGB'],                      maxStoreKg: 900,  pylonM: 0.42 },
-  { id: 'E4',   posBodyM: [-0.10, -3.20, 0.95], compatibleTypes: ['AGM_MISSILE', 'BOMB', 'LGB'],       maxStoreKg: 1000, pylonM: 0.36 },
-  { id: 'E3',   posBodyM: [-0.10, -4.40, 0.95], compatibleTypes: ['AGM_MISSILE', 'BOMB', 'LGB'],       maxStoreKg: 1000, pylonM: 0.37 },
-  { id: 'E2',   posBodyM: [-0.10, -5.60, 0.95], compatibleTypes: ['AGM_MISSILE', 'BOMB', 'LGB'],       maxStoreKg: 600,  pylonM: 0.39 },
+  { id: 'E4',   posBodyM: [-0.10, -3.20, 0.95], compatibleTypes: ['AGM_MISSILE', 'BOMB', 'LGB', 'ROCKET_POD'], maxStoreKg: 1000, pylonM: 0.36 },
+  { id: 'E3',   posBodyM: [-0.10, -4.40, 0.95], compatibleTypes: ['AGM_MISSILE', 'BOMB', 'LGB', 'ROCKET_POD'], maxStoreKg: 1000, pylonM: 0.37 },
+  { id: 'E2',   posBodyM: [-0.10, -5.60, 0.95], compatibleTypes: ['AGM_MISSILE', 'BOMB', 'LGB', 'ROCKET_POD'], maxStoreKg: 600,  pylonM: 0.39 },
   { id: 'E1',   posBodyM: [-0.10, -7.00, 0.95], compatibleTypes: ['IR_MISSILE'],                       maxStoreKg: 150,  pylonM: 0.43 },
 ]

@@ -26,7 +26,7 @@ Research: `.planning/research/` (STACK, FEATURES, ARCHITECTURE, PITFALLS; no SUM
 - [x] **HIT-05**: Aircraft take damage in 4–6 zones (e.g. wings, tail, engines, fuselage/cockpit) with fire/smoke and degraded control before death
 - [x] **HIT-06**: Subsystem damage has flight-model consequences: engine loss (asymmetric/zero thrust), fuel leak trail, control-surface loss, hydraulic degradation
 - [x] **HIT-07**: Hit and kill credit goes to the actual shooter (player, AI, AAA or SAM), never defaulting to the player
-- [ ] **HIT-08**: Gun rounds render through a pooled/instanced renderer that sustains GAU-8 rate of fire without frame stutter
+- [x] **HIT-08**: Gun rounds render through a pooled/instanced renderer that sustains GAU-8 rate of fire without frame stutter
 - [x] **HIT-09**: Dying in free flight or single-player leads to a working end/restart flow, never a frozen session
 - [x] **HIT-10**: Keyboard flight control keeps working when a gamepad is connected
 
@@ -67,21 +67,21 @@ Research: `.planning/research/` (STACK, FEATURES, ARCHITECTURE, PITFALLS; no SUM
 - [ ] **A10-01**: Player can fly an A-10C whose performance (speeds, stall, climb, sustained turn, roll, G limits by loadout) matches published figures within test tolerances
 - [ ] **A10-02**: A-10 has a procedural exterior model at real scale with animated gear and control surfaces
 - [ ] **A10-03**: A-10 has a modelled cockpit with the HUD and MFD pages the CAS loop needs (TGP, Maverick, stores/status, RWR)
-- [ ] **A10-04**: A-10 HUD shows gun cross, CCIP pipper, CCRP steering line and release cue, and TD box
+- [x] **A10-04**: A-10 HUD shows gun cross, CCIP pipper, CCRP steering line and release cue, and TD box
 - [ ] **A10-05**: A-10 uses RWR and countermeasures (flares/chaff)
-- [ ] **A10-06**: A-10 survives heavy damage: high armour/HP and controllable flight on one engine
-- [ ] **A10-07**: GAU-8 recoil acts on the A-10 flight model while firing
+- [x] **A10-06**: A-10 survives heavy damage: high armour/HP and controllable flight on one engine
+- [x] **A10-07**: GAU-8 recoil acts on the A-10 flight model while firing
 
 ### A-10 Weapons
 
-- [ ] **WPN-01**: GAU-8/A fires at published rate (~3,900 spm) with spin-up, 1,174 rounds, published muzzle velocity and dispersion, API/HEI mix
-- [ ] **WPN-02**: GAU-8 rounds damage ground targets as well as aircraft
+- [x] **WPN-01**: GAU-8/A fires at published rate (~3,900 spm) with spin-up, 1,174 rounds, published muzzle velocity and dispersion, API/HEI mix
+- [x] **WPN-02**: GAU-8 rounds damage ground targets as well as aircraft
 - [ ] **WPN-03**: Player can lock and launch AGM-65 Mavericks using a seeker view (TV/IR), slaved to the targeting pod or boresight
 - [ ] **WPN-04**: AGM-65E locks a laser spot whose code matches
-- [ ] **WPN-05**: Player can drop unguided bombs (Mk-82 class, cluster) using a CCIP cue with correct ballistics and fuze arming; bomb masses use published filled weights
-- [ ] **WPN-06**: Player can release bombs in CCRP on a designated point with steering and release cue
+- [x] **WPN-05**: Player can drop unguided bombs (Mk-82 class, cluster) using a CCIP cue with correct ballistics and fuze arming; bomb masses use published filled weights
+- [x] **WPN-06**: Player can release bombs in CCRP on a designated point with steering and release cue
 - [ ] **WPN-07**: Player can drop GBU-12 laser-guided bombs that guide onto a matching laser spot
-- [ ] **WPN-08**: Player can fire Hydra-70 rockets (HE and WP marking)
+- [x] **WPN-08**: Player can fire Hydra-70 rockets (HE and WP marking)
 - [ ] **WPN-09**: Player can drop JDAM-class GPS bombs onto 9-line coordinates
 - [ ] **WPN-10**: Targeting pod view lets the player designate, track and lase targets with a settable laser code
 - [ ] **WPN-11**: Pod and Maverick laser codes must match the JTAC code to lock; the code is prefilled from the 9-line
@@ -194,7 +194,7 @@ Which phases cover which requirements. Updated during roadmap creation.
 | HIT-05 | Phase 2 | Complete |
 | HIT-06 | Phase 2 | Complete |
 | HIT-07 | Phase 2 | Complete |
-| HIT-08 | Phase 9 | Pending |
+| HIT-08 | Phase 9 | Implemented (UAT pending) |
 | HIT-09 | Phase 2 | Complete |
 | HIT-10 | Phase 2 | Complete |
 | AI-01 | Phase 3 | Complete |
@@ -223,18 +223,18 @@ Which phases cover which requirements. Updated during roadmap creation.
 | A10-01 | Phase 6 | Pending |
 | A10-02 | Phase 6 | Pending |
 | A10-03 | Phase 6 | Pending |
-| A10-04 | Phase 9 | Pending |
+| A10-04 | Phase 9 | Implemented (UAT pending) |
 | A10-05 | Phase 6 | Pending |
-| A10-06 | Phase 9 | Pending |
-| A10-07 | Phase 9 | Pending |
-| WPN-01 | Phase 9 | Pending |
-| WPN-02 | Phase 9 | Pending |
+| A10-06 | Phase 9 | Implemented (UAT pending) |
+| A10-07 | Phase 9 | Implemented (UAT pending) |
+| WPN-01 | Phase 9 | Implemented (UAT pending) |
+| WPN-02 | Phase 9 | Implemented (UAT pending) |
 | WPN-03 | Phase 10 | Pending |
 | WPN-04 | Phase 10 | Pending |
-| WPN-05 | Phase 9 | Pending |
-| WPN-06 | Phase 9 | Pending |
+| WPN-05 | Phase 9 | Implemented (UAT pending) |
+| WPN-06 | Phase 9 | Implemented (UAT pending) |
 | WPN-07 | Phase 10 | Pending |
-| WPN-08 | Phase 9 | Pending |
+| WPN-08 | Phase 9 | Implemented (UAT pending) |
 | WPN-09 | Phase 10 | Pending |
 | WPN-10 | Phase 10 | Pending |
 | WPN-11 | Phase 10 | Pending |

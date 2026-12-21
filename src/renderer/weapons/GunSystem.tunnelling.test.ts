@@ -18,11 +18,10 @@ const ALT_M = -5000
 /**
  * GunSystem keeps its rounds private. Tests place one round with a known
  * position and velocity so the geometry is exact, instead of reconstructing
- * where fire() put it. The two arrays are kept parallel, as update() expects.
+ * where fire() put it.
  */
 interface GunInternals {
   rounds: GunRoundState[]
-  roundMeshes: THREE.Mesh[]
 }
 
 function placeRound(gun: GunSystem, scene: THREE.Scene, pos: Vec3, vel: Vec3): GunRoundState {
@@ -36,9 +35,7 @@ function placeRound(gun: GunSystem, scene: THREE.Scene, pos: Vec3, vel: Vec3): G
   }
   const internals = gun as unknown as GunInternals
   internals.rounds.push(round)
-  const mesh = new THREE.Mesh()
-  scene.add(mesh)
-  internals.roundMeshes.push(mesh)
+  void scene
   return round
 }
 

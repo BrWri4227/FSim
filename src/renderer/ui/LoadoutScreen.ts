@@ -43,6 +43,9 @@ const WEAPON_OPTIONS: Record<string, { label: string; count: number }> = {
   'agm65':   { label: 'AGM-65 Maverick',    count: 1 },
   'mk82':    { label: 'Mk-82 (500 lb)',     count: 1 },
   'gbu12':   { label: 'GBU-12 Paveway II',  count: 1 },
+  'cbu87':   { label: 'CBU-87 CEM',         count: 1 },
+  'hydra70_he': { label: 'LAU-131 Hydra-70 HE', count: 7 },
+  'hydra70_wp': { label: 'LAU-131 Hydra-70 WP', count: 7 },
   'none':    { label: '(Empty)',             count: 0 }
 }
 
@@ -736,7 +739,7 @@ export class LoadoutScreen {
               category: wSpec.category,
               massKg: wSpec.massKg,
               dragPenalty: wSpec.dragPenalty,
-              remainingRounds: 1
+              remainingRounds: wSpec.rounds
             }
           })
         // This screen is the single-player path; LAN launches come from the lobby.

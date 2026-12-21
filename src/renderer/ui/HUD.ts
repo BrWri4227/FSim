@@ -51,6 +51,7 @@ export interface MissionHudStatus {
   /** Next waypoint to steer to, drawn in the world as a diamond. */
   waypoint: MissionWaypoint | null
 }
+import { computeAttackCues } from './HUDElements/AttackCues'
 import { quatRotateVec, v3len } from '../utils/MathUtils'
 import {
   computeLARInfo,
@@ -746,6 +747,7 @@ export class HUD {
 
     // The gunsight does not need a radar lock.
     if (camera) this.drawGunFunnel(ctx, camera, W, H)
+    if (camera) this.drawAttackCues(ctx, camera, W, H)
     if (camera) this.drawSituationalMarkers(ctx, camera, W, H)
     if (camera) this.drawTGPMarker(ctx, camera, W, H)
 
@@ -1128,6 +1130,101 @@ export class HUD {
     ctx.font = 'bold 10px monospace'
     ctx.textAlign = 'left'
     ctx.fillText('NOSE', p.x + 10, p.y - 8)
+    ctx.restore()
+  }
+
+  /**
+   * Air-to-ground symbology (A10-04): gun cross and gun CCIP on the A-10,
+   * bomb and rocket CCIP pippers, the CCRP steering line and release cue,
+   * and the TD box on the designated point.
+   */
+  private drawAttackCues(ctx: CanvasRenderingContext2D, camera: THREE.PerspectiveCamera, W: number, H: number): void {
+    const isHog = this.player.spec.id === 'a10c'
+    if (!isHog && !this.player.getSelectedGroundStore()) return
+    const cues = computeAttackCues(this.player, getTerrainHeightAtNED)
+    const proj = (p: readonly [number, number, number]) => this.projectNEDToScreen(camera, p, W, H)
+    ctx.save()
+    ctx.strokeStyle = '#00ff88'
+    ctx.fillStyle = '#00ff88'
+    ctx.lineWidth = 1.5
+    ctx.font = 'bold 11px monospace'
+    ctx.textAlign = 'left'
+
+    if (isHog && cues.gunCrossNED) {
+      const g = proj(cues.gunCrossNED)
+      if (g) {
+        ctx.beginPath()
+        ctx.moveTo(g.x - 9, g.y); ctx.lineTo(g.x + 9, g.y)
+        ctx.moveTo(g.x, g.y - 9); ctx.lineTo(g.x, g.y + 9)
+        ctx.stroke()
+      }
+    }
+    if (cues.gunImpact) {
+      const p = proj(cues.gunImpact.impactNED)
+      if (p) {
+        // Pipper with a range arc that unwinds as range closes (full circle = max range).
+        const maxR = this.player.spec.gunSpec?.maxRangeM ?? 4000
+        ctx.beginPath(); ctx.arc(p.x, p.y, 14, 0, Math.PI * 2); ctx.stroke()
+        ctx.beginPath(); ctx.arc(p.x, p.y, 2, 0, Math.PI * 2); ctx.fill()
+        ctx.lineWidth = 3
+        ctx.beginPath()
+        ctx.arc(p.x, p.y, 18, -Math.PI / 2, -Math.PI / 2 + Math.PI * 2 * Math.min(1, cues.gunImpact.rangeM / maxR))
+        ctx.stroke()
+        ctx.lineWidth = 1.5
+        ctx.fillText(`${(cues.gunImpact.rangeM / 1000).toFixed(1)}`, p.x + 22, p.y + 4)
+      }
+    }
+    const fpm = this.player.state.velocityNED
+    const s = this.player.state.positionNED
+    const fpmScreen = proj([s[0] + fpm[0] * 10, s[1] + fpm[1] * 10, s[2] + fpm[2] * 10])
+    if (cues.bombImpact && !cues.ccrp) {
+      const p = proj(cues.bombImpact.impactNED)
+      if (p) {
+        // Bomb fall line from the flight path marker down to the pipper.
+        if (fpmScreen) {
+          ctx.setLineDash([4, 4])
+          ctx.beginPath(); ctx.moveTo(fpmScreen.x, fpmScreen.y); ctx.lineTo(p.x, p.y); ctx.stroke()
+          ctx.setLineDash([])
+        }
+        ctx.beginPath(); ctx.arc(p.x, p.y, 10, 0, Math.PI * 2); ctx.stroke()
+        ctx.beginPath(); ctx.arc(p.x, p.y, 2, 0, Math.PI * 2); ctx.fill()
+        ctx.fillText(`${cues.bombImpact.timeOfFallSec.toFixed(1)}s`, p.x + 14, p.y + 4)
+        if (!cues.bombImpact.armed) {
+          ctx.fillStyle = '#ffcc33'
+          ctx.fillText('UNARMED', p.x + 14, p.y + 18)
+          ctx.fillStyle = '#00ff88'
+        }
+      } else {
+        ctx.fillText('CCIP OFF SCALE', W / 2 + 40, H * 0.75)
+      }
+    }
+    if (cues.rocketImpact) {
+      const p = proj(cues.rocketImpact.impactNED)
+      if (p) {
+        ctx.beginPath(); ctx.rect(p.x - 8, p.y - 8, 16, 16); ctx.stroke()
+        ctx.beginPath(); ctx.arc(p.x, p.y, 2, 0, Math.PI * 2); ctx.fill()
+        ctx.fillText(`${(cues.rocketImpact.rangeM / 1000).toFixed(1)}`, p.x + 12, p.y + 4)
+      }
+    }
+    if (cues.designatedNED) {
+      const t = proj(cues.designatedNED)
+      if (t) {
+        ctx.strokeRect(t.x - 9, t.y - 9, 18, 18)
+        ctx.fillText('TD', t.x + 12, t.y - 8)
+      }
+    }
+    if (cues.ccrp && fpmScreen) {
+      // Steering line through the azimuth steering point, release cue sliding
+      // down toward the flight path marker as release nears.
+      const brg = cues.ccrp.steerBearingRad
+      const steerPt = proj([s[0] + Math.cos(brg) * 3000, s[1] + Math.sin(brg) * 3000, s[2]])
+      const x = steerPt ? steerPt.x : fpmScreen.x + Math.sign(cues.ccrp.crossTrackM) * W * 0.3
+      ctx.beginPath(); ctx.moveTo(x, H * 0.15); ctx.lineTo(x, H * 0.85); ctx.stroke()
+      const tRel = cues.ccrp.timeToReleaseSec
+      const cueY = fpmScreen.y - Math.min(1, tRel / 10) * H * 0.3
+      ctx.beginPath(); ctx.moveTo(x - 14, cueY); ctx.lineTo(x + 14, cueY); ctx.stroke()
+      ctx.fillText(cues.ccrp.consented ? `REL ${tRel.toFixed(1)}s` : `CCRP ${tRel.toFixed(1)}s`, x + 18, cueY + 4)
+    }
     ctx.restore()
   }
 

@@ -1,5 +1,5 @@
 import { preferences } from '../input/PilotPreferences'
-import { clamp, v3len, v3sub } from '../utils/MathUtils'
+import { clamp, quatRotateVec, v3len, v3sub } from '../utils/MathUtils'
 import * as THREE from 'three'
 import { Aircraft } from './Aircraft'
 import { PLAYER_EXTERNAL_LAYER } from '../camera/CameraLayers'
@@ -14,6 +14,11 @@ import { irSeekerTarget } from '../weapons/SeekerCue'
 import { MissileSystem } from '../weapons/MissileSystem'
 import { BombSystem } from '../weapons/BombSystem'
 import { releaseAirToGround as releaseGroundStore } from '../weapons/AirToGroundRelease'
+import { RocketSystem } from '../weapons/RocketSystem'
+import { ROCKET_SPECS } from '../data/weapons/rockets'
+import { BOMB_SPECS } from '../data/weapons/bombs'
+import { ccrpSolution } from '../weapons/BombBallistics'
+import type { Vec3 } from '../types/common'
 import type { GroundTarget } from './GroundTarget'
 import { Radar } from '../avionics/Radar'
 import { RWR } from '../avionics/RWR'
@@ -41,6 +46,13 @@ function terrainElevation(north: number, east: number): number {
   return getTerrainHeightAtNED([north, east, 0])
 }
 
+/** How long a CCRP release consent stays armed (s). */
+export const CCRP_CONSENT_SEC = 45
+/** The release is abandoned once the target is this far behind the impact point (m). */
+const CCRP_OVERFLY_M = 150
+/** Largest cross-track miss the automatic release accepts (m). */
+const CCRP_MAX_CROSS_TRACK_M = 40
+
 export class PlayerAircraft extends Aircraft {
 
   readonly gun: GunSystem
@@ -48,6 +60,16 @@ export class PlayerAircraft extends Aircraft {
   readonly aimingPicture = new AimingPicture(this.gunSight)
   readonly missiles: MissileSystem
   readonly bombs: BombSystem
+  /** Unguided rockets in flight and their WP marks. */
+  readonly rockets: RocketSystem
+  /**
+   * CCRP release consent: the pilot pressed release on a designated target
+   * with an unguided bomb selected; the bomb comes off automatically when the
+   * solution says so. Cancelled by pressing again, by overflying the target or
+   * after `CCRP_CONSENT_SEC`.
+   */
+  ccrpPending: { hardpointId: string; untilSec: number } | null = null
+  private simTimeSec = 0
   readonly radar: Radar
   readonly rwr: RWR
   readonly cmds: CMDS
@@ -135,6 +157,7 @@ export class PlayerAircraft extends Aircraft {
     this.gun = new GunSystem(spec.gunSpec, scene, this.mesh)
     this.missiles = new MissileSystem(scene)
     this.bombs = new BombSystem(scene)
+    this.rockets = new RocketSystem(scene)
     const radarSys = new Radar(spec)
     this.radar = radarSys
     this.rwr = new RWR()
@@ -306,7 +329,8 @@ export class PlayerAircraft extends Aircraft {
       this.weaponInhibitRemainSec = Math.max(0, this.weaponInhibitRemainSec - dt)
 
     if (controls.fireGun && !this.weaponsSafe) this.gun.fire(this.state, this.spec)
-    this.gun.update(dt, enemies)
+    this.gun.update(dt, enemies, groundTargets)
+    this.applyGunRecoil(dt)
 
     if (controls.fireMissile) this.fireMissile(enemies, groundTargets)
 
@@ -314,6 +338,9 @@ export class PlayerAircraft extends Aircraft {
     // the STT lock, or each firm TWS track.
     this.missiles.update(dt, this.state, enemies, undefined, id => this.radar.getDatalinkTrack(id), groundTargets)
     this.bombs.update(dt, groundTargets)
+    this.rockets.update(dt, groundTargets)
+    this.simTimeSec += dt
+    this.stepCcrp()
 
     // Targeting pod controls
     if (controls.tgpToggle) this.targetingPod.toggle()
@@ -391,6 +418,7 @@ export class PlayerAircraft extends Aircraft {
     this.gun.setCombatEventSink(sink, shooterId)
     this.missiles.setCombatEventSink(sink)
     this.bombs.setCombatEventSink(sink, shooterId)
+    this.rockets.setCombatEventSink(sink, shooterId)
   }
 
   setOnMissileRadarStateChange(cb: ((missileId: string, mode: MissileState['guidanceMode']) => void) | null): void {
@@ -401,6 +429,100 @@ export class PlayerAircraft extends Aircraft {
     this.onGPWSEvent = cb
   }
 
+  /**
+   * Gun recoil on the airframe (A10-07): the momentum the rounds carry away,
+   * as a deceleration along the nose. The GAU-8's ~45 kN is over half the
+   * A-10's thrust, so a long burst bleeds airspeed.
+   */
+  private applyGunRecoil(dt: number): void {
+    const f = this.gun.recoilForceN
+    if (f <= 0 || this.state.onGround) return
+    const mass = Math.max(1, this.state.totalMassKg)
+    const fwd = quatRotateVec(this.state.attitudeQuat, [1, 0, 0])
+    const dv = (f / mass) * dt
+    const v = this.state.velocityNED
+    this.state.velocityNED = [v[0] - fwd[0] * dv, v[1] - fwd[1] * dv, v[2] - fwd[2] * dv]
+    // The integrator's state vector carries NED velocity in slots 3-5.
+    const sv = this.state.sv
+    if (sv && sv.length >= 6) {
+      sv[3] = this.state.velocityNED[0]
+      sv[4] = this.state.velocityNED[1]
+      sv[5] = this.state.velocityNED[2]
+    }
+  }
+
+  /** The selected air-to-ground store, if any (for the HUD's CCIP/CCRP cues). */
+  getSelectedGroundStore(): LoadedStore | null {
+    const store = this.getSelectedMissileStore()
+    if (!store) return null
+    const c = store.category
+    return c === 'BOMB' || c === 'LGB' || c === 'AGM_MISSILE' || c === 'ROCKET_POD' ? store : null
+  }
+
+  /** Body-frame position of a store's station (for release-point predictions). */
+  stationBodyM(store: LoadedStore): [number, number, number] | undefined {
+    return this.hardpointBody(store)
+  }
+
+  /** The designated point a CCRP release aims at: the targeting pod's, when it has one. */
+  ccrpTarget(): Vec3 | null {
+    const pod = this.targetingPod.state
+    return pod.active && pod.designatedNED ? pod.designatedNED : null
+  }
+
+  /** Fire one rocket from a pod: the pod stays on the pylon, a round lighter. */
+  private fireRocket(store: LoadedStore): LaunchRefusal | null {
+    const spec = ROCKET_SPECS[store.weaponId]
+    if (!spec) return LAUNCH_REFUSAL.WRONG_MODE
+    const hp = this.hardpointBody(store) ?? [0, 0, 0]
+    const off = quatRotateVec(this.state.attitudeQuat, hp)
+    const p = this.state.positionNED
+    const nose = quatRotateVec(this.state.attitudeQuat, [1, 0, 0])
+    this.rockets.fire(spec, [p[0] + off[0], p[1] + off[1], p[2] + off[2]], this.state.velocityNED, nose)
+    store.remainingRounds--
+    store.massKg = Math.max(spec.podEmptyMassKg, store.massKg - spec.massKg)
+    return null
+  }
+
+  /**
+   * CCRP: pressing release on a designated target arms the automatic release
+   * (or cancels it if already armed). The bomb comes off in stepCcrp.
+   */
+  private consentCcrp(store: LoadedStore): LaunchRefusal | null {
+    if (this.ccrpPending) {
+      this.ccrpPending = null
+      return null
+    }
+    this.ccrpPending = { hardpointId: store.hardpointId, untilSec: this.simTimeSec + CCRP_CONSENT_SEC }
+    return null
+  }
+
+  /** Release the consented CCRP bomb when the predicted impact reaches the target. */
+  private stepCcrp(): void {
+    const pending = this.ccrpPending
+    if (!pending) return
+    const store = this.state.loadedStores.find(s => s.hardpointId === pending.hardpointId && s.remainingRounds > 0)
+    const target = this.ccrpTarget()
+    const spec = store ? BOMB_SPECS[store.weaponId] : undefined
+    if (!store || !target || !spec || this.simTimeSec > pending.untilSec || this.weaponsSafe) {
+      this.ccrpPending = null
+      return
+    }
+    const off = quatRotateVec(this.state.attitudeQuat, this.hardpointBody(store) ?? [0, 0, 0])
+    const p = this.state.positionNED
+    const sol = ccrpSolution(spec, [p[0] + off[0], p[1] + off[1], p[2] + off[2]], this.state.velocityNED, target, getTerrainHeightAtNED)
+    if (!sol) return
+    // Overflown: the target is already well behind the impact point.
+    if (sol.alongTrackM < -CCRP_OVERFLY_M) {
+      this.ccrpPending = null
+      return
+    }
+    if (sol.alongTrackM <= 0 && Math.abs(sol.crossTrackM) <= CCRP_MAX_CROSS_TRACK_M) {
+      this.ccrpPending = null
+      this.releaseAirToGround(store, [])
+    }
+  }
+
   /** Resolve one release edge and publish one advisory if it is refused. */
   private fireMissile(enemies: Aircraft[], groundTargets: GroundTarget[] = []): void {
     const store = this.getSelectedMissileStore()
@@ -408,7 +530,11 @@ export class PlayerAircraft extends Aircraft {
     let refusal: LaunchRefusal | null
     if (this.weaponsSafe) refusal = LAUNCH_REFUSAL.WRONG_MODE
     else if (!store) refusal = available ? LAUNCH_REFUSAL.WRONG_MODE : LAUNCH_REFUSAL.NO_STORES
-    else if (store.category === 'BOMB' || store.category === 'LGB' || store.category === 'AGM_MISSILE') {
+    else if (store.category === 'ROCKET_POD') {
+      refusal = this.fireRocket(store)
+    } else if (store.category === 'BOMB' && this.ccrpTarget()) {
+      refusal = this.consentCcrp(store)
+    } else if (store.category === 'BOMB' || store.category === 'LGB' || store.category === 'AGM_MISSILE') {
       refusal = this.releaseAirToGround(store, groundTargets)
     } else {
       refusal = this.launchAirToAir(store, enemies)
@@ -507,7 +633,8 @@ export class PlayerAircraft extends Aircraft {
     for (const store of this.state.loadedStores) {
       if (store.remainingRounds <= 0) continue
       if (store.category === 'IR_MISSILE' || store.category === 'ARH_MISSILE') air.add(store.weaponId)
-      else if (store.category === 'AGM_MISSILE' || store.category === 'BOMB' || store.category === 'LGB') ground.add(store.weaponId)
+      else if (store.category === 'AGM_MISSILE' || store.category === 'BOMB' || store.category === 'LGB' ||
+        store.category === 'ROCKET_POD') ground.add(store.weaponId)
     }
     const gun = this.spec.gunSpec ? ['gun'] : []
     if (this.radar.state.mode === 'GMTI' && ground.size > 0) return [...ground]
@@ -736,6 +863,8 @@ export class PlayerAircraft extends Aircraft {
     this.radar.unlockSTT()
     this.missiles.clear()
     this.bombs.clear()
+    this.rockets.clear()
+    this.ccrpPending = null
     this.selectedWeaponId = null
     this.state.onGround = false
     this.state.gearDown = false
@@ -763,6 +892,7 @@ export class PlayerAircraft extends Aircraft {
     this.gun.dispose()
     this.missiles.dispose()
     this.bombs.dispose()
+    this.rockets.dispose()
     super.dispose()
   }
 }

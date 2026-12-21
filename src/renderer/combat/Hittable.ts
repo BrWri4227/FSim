@@ -53,17 +53,19 @@ const GROUND_TARGET_CLASS: Readonly<Record<GroundCategory, TargetClass>> = Objec
 /**
  * A ground unit as a point target: zero velocity (every ground check today
  * tests position only) and the 0 m point volume, so each weapon applies its
- * own fuze or blast radius. Position and destroyed state are read live.
+ * own fuze or blast radius. Gun rounds pass `radiusM`, the vehicle's own size,
+ * since a round has no fuze. Position and destroyed state are read live.
  */
-export function hittableFromGround(gt: GroundTarget): Hittable {
+export function hittableFromGround(gt: GroundTarget, radiusM?: number): Hittable {
   const velocityNED: Vec3 = [0, 0, 0]
+  const volume: HitVolume = radiusM === undefined ? GROUND_POINT_VOLUME : { shape: 'SPHERE', radiusM }
   return {
     entityId: gt.entityId,
     kind: 'GROUND',
     targetClass: GROUND_TARGET_CLASS[gt.spec.category],
     get positionNED() { return gt.state.positionNED },
     velocityNED,
-    volume: GROUND_POINT_VOLUME,
+    volume,
     isDestroyed: () => gt.state.destroyed,
   }
 }

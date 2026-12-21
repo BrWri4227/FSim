@@ -1,0 +1,211 @@
+import type * as THREE from 'three'
+import type { Vec3 } from '../types/common'
+import type { GroundTarget } from '../entities/GroundTarget'
+import type { RocketSpec } from '../data/weapons/rockets'
+import type { CombatEventSink } from '../combat/CombatEvents'
+import { blastTargets } from '../combat/HitResolver'
+import { hittableFromGround } from '../combat/Hittable'
+import { defaultRng, type Rng } from '../combat/rng'
+import { getTerrainHeightAtNED } from '../scene/TerrainHeight'
+import { ExplosionManager, impactSurface } from '../scene/ExplosionEffect'
+import { RoundRenderer } from '../scene/RoundRenderer'
+import { getTrailFields, layMissileSmoke, PathEmitter } from '../scene/TrailSmoke'
+import { nedToThree } from '../utils/MathUtils'
+import { rocketLaunchVelocity, stepRocket } from './RocketBallistics'
+
+/**
+ * Unguided rockets in flight (WPN-08): Hydra-70 HE and WP.
+ *
+ * Each rocket burns its motor for about a second, trailing smoke, then
+ * coasts ballistically. On the ground an HE rocket does blast damage with
+ * falloff (ROCKET kind in the damage table); a WP rocket barely hurts anything
+ * but leaves a tall white plume that stands for about a minute as a mark.
+ * Bodies are drawn through a pooled renderer.
+ */
+interface Rocket {
+  spec: RocketSpec
+  p: Vec3
+  v: Vec3
+  ageSec: number
+  trail: PathEmitter
+}
+
+interface Mark {
+  p: Vec3
+  ageSec: number
+  owed: number
+}
+
+/** How long a white-phosphorus mark keeps smoking (s). */
+export const WP_MARK_SEC = 60
+
+export class RocketSystem {
+  private readonly rockets: Rocket[] = []
+  private readonly marks: Mark[] = []
+  private readonly explosions: ExplosionManager
+  private readonly renderer: RoundRenderer
+  private eventSink: CombatEventSink | null = null
+  private shooterId = ''
+  private rng: Rng = defaultRng
+
+  constructor(private readonly scene: THREE.Scene) {
+    this.explosions = new ExplosionManager(scene)
+    this.renderer = new RoundRenderer(scene, { capacity: 64, color: 0xffe0a0, radiusM: 0.09 })
+  }
+
+  setCombatEventSink(sink: CombatEventSink | null, shooterId: string): void {
+    this.eventSink = sink
+    this.shooterId = shooterId
+  }
+
+  setRng(rng: Rng): void {
+    this.rng = rng
+  }
+
+  /** Fire one rocket from `launchNED` along the nose direction `noseDir` (unit, NED). */
+  fire(spec: RocketSpec, launchNED: Vec3, aircraftVel: Vec3, noseDir: Vec3): void {
+    const s = spec.dispersionMrad / 1000
+    const g = (): number => {
+      const a = Math.max(1e-9, this.rng())
+      return Math.sqrt(-2 * Math.log(a)) * Math.cos(2 * Math.PI * this.rng())
+    }
+    // Spread across the nose: two axes perpendicular to it.
+    let u: Vec3 = [-noseDir[1], noseDir[0], 0]
+    const ul = Math.hypot(u[0], u[1]) || 1
+    u = [u[0] / ul, u[1] / ul, 0]
+    const w: Vec3 = [
+      noseDir[1] * u[2] - noseDir[2] * u[1],
+      noseDir[2] * u[0] - noseDir[0] * u[2],
+      noseDir[0] * u[1] - noseDir[1] * u[0],
+    ]
+    const eu = g() * s
+    const ew = g() * s
+    const d: Vec3 = [noseDir[0] + u[0] * eu + w[0] * ew, noseDir[1] + u[1] * eu + w[1] * ew, noseDir[2] + u[2] * eu + w[2] * ew]
+    const dl = Math.hypot(d[0], d[1], d[2])
+    const dir: Vec3 = [d[0] / dl, d[1] / dl, d[2] / dl]
+    this.rockets.push({
+      spec,
+      p: [launchNED[0], launchNED[1], launchNED[2]],
+      v: rocketLaunchVelocity(aircraftVel, dir),
+      ageSec: 0,
+      trail: new PathEmitter(),
+    })
+    this.eventSink?.({
+      kind: 'RELEASE',
+      shooterId: this.shooterId,
+      weaponId: spec.id,
+      weaponClass: 'ROCKET',
+      shooterState: {
+        positionNED: [launchNED[0], launchNED[1], launchNED[2]],
+        velocityNED: [aircraftVel[0], aircraftVel[1], aircraftVel[2]],
+      },
+    })
+  }
+
+  getRockets(): ReadonlyArray<{ p: Vec3; v: Vec3; spec: RocketSpec; ageSec: number }> {
+    return this.rockets
+  }
+
+  getMarks(): ReadonlyArray<{ p: Vec3; ageSec: number }> {
+    return this.marks
+  }
+
+  update(dt: number, groundTargets: readonly GroundTarget[]): void {
+    const trails = getTrailFields(this.scene)
+    const hittables = this.rockets.length > 0 ? groundTargets.map(gt => hittableFromGround(gt)) : []
+    for (let i = this.rockets.length - 1; i >= 0; i--) {
+      const r = this.rockets[i]!
+      const n = stepRocket(r.spec, r.p, r.v, r.ageSec, dt)
+      r.ageSec += dt
+      if (r.ageSec < r.spec.burnSec + 0.3) {
+        layMissileSmoke(trails, r.trail, n.p[1], -n.p[2], -n.p[0], 0, 0, 0)
+      }
+      r.p = n.p
+      r.v = n.v
+      const ground = getTerrainHeightAtNED(r.p)
+      const onGround = -r.p[2] <= ground
+      if (!onGround && r.ageSec < 25) continue
+      this.rockets.splice(i, 1)
+      if (!onGround) continue
+      const at: Vec3 = [r.p[0], r.p[1], -ground]
+      if (r.ageSec >= r.spec.armingSec) {
+        for (const { target, distanceM } of blastTargets(at, r.spec.lethalRadiusM, hittables, { horizontal: true })) {
+          const gt = groundTargets[hittables.indexOf(target)]
+          if (!gt) continue
+          const dealt = gt.applyDamage(r.spec.damageAtCenter * (1 - distanceM / r.spec.lethalRadiusM), 'ROCKET')
+          this.eventSink?.({
+            kind: 'HIT',
+            shooterId: this.shooterId,
+            targetId: gt.entityId,
+            targetKind: 'GROUND',
+            weaponId: r.spec.id,
+            weaponClass: 'ROCKET',
+            damage: dealt,
+            impactNED: at,
+          })
+        }
+      }
+      this.eventSink?.({ kind: 'IMPACT', shooterId: this.shooterId, weaponId: r.spec.id, weaponClass: 'ROCKET', impactNED: at })
+      const pos = nedToThree(at)
+      if (r.spec.marking) this.marks.push({ p: at, ageSec: 0, owed: 0 })
+      else this.explosions.spawn(pos, 'missile', impactSurface(at[0], at[1]))
+    }
+
+    this.stepMarks(dt)
+
+    this.renderer.begin()
+    for (const r of this.rockets) this.renderer.push(r.p, r.v, 1.4)
+    this.renderer.end()
+  }
+
+  /** White phosphorus: a burst of brilliant white, then a dense column that drifts and thins. */
+  private stepMarks(dt: number): void {
+    if (this.marks.length === 0) return
+    const f = getTrailFields(this.scene)
+    for (let i = this.marks.length - 1; i >= 0; i--) {
+      const m = this.marks[i]!
+      const first = m.ageSec === 0
+      m.ageSec += dt
+      if (m.ageSec > WP_MARK_SEC) {
+        this.marks.splice(i, 1)
+        continue
+      }
+      if (f.frozen) continue
+      const x = m.p[1], y = -m.p[2], z = -m.p[0]
+      if (first) {
+        for (let k = 0; k < 40; k++) {
+          const a = Math.random() * Math.PI * 2
+          const up = 8 + Math.random() * 20
+          f.smoke.spawn({
+            x, y: y + 1, z,
+            vx: Math.cos(a) * (6 + Math.random() * 14), vy: up, vz: Math.sin(a) * (6 + Math.random() * 14),
+            life: 6 + Math.random() * 6, fadeIn: 0.05, size0: 2, size1: 12,
+            r: 0.97, g: 0.97, b: 0.95, alpha: 0.95, drag: 1.2, rise: 0.5,
+          })
+        }
+      }
+      const k = 1 - m.ageSec / WP_MARK_SEC
+      m.owed += dt * 10 * Math.max(0.2, k)
+      while (m.owed >= 1) {
+        m.owed -= 1
+        f.smoke.spawn({
+          x: x + (Math.random() - 0.5) * 4, y: y + 1 + Math.random() * 2, z: z + (Math.random() - 0.5) * 4,
+          vx: (Math.random() - 0.5) * 1.5, vy: 4 + Math.random() * 4, vz: (Math.random() - 0.5) * 1.5,
+          life: 14 + Math.random() * 8, fadeIn: 0.3, size0: 4, size1: 30 + Math.random() * 20,
+          r: 0.95, g: 0.95, b: 0.93, alpha: 0.8, drag: 0.2, rise: 1.5,
+        })
+      }
+    }
+  }
+
+  clear(): void {
+    this.rockets.length = 0
+    this.marks.length = 0
+  }
+
+  dispose(): void {
+    this.clear()
+    this.renderer.dispose()
+    this.explosions.dispose()
+  }
+}

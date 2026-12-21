@@ -1,6 +1,7 @@
 import type { AircraftSpec } from '../../types/aircraft'
 import { buildAeroTables, type AeroShape } from './dragModel'
 import { A10C_HARDPOINTS } from '../hardpoints/a10c_hardpoints'
+import { GAU8 } from '../weapons/gau8'
 
 /**
  * A-10C Thunderbolt II.
@@ -137,9 +138,13 @@ export const A10C: AircraftSpec = {
     { massKg: DESIGN_GROSS_KG, positiveG: DESIGN_G },
     loadLimit(16000), loadLimit(18000), loadLimit(20000), loadLimit(23000),
   ],
-  // The GAU-8/A and the A-10's air-to-air gun role arrive with the weapons
-  // phases; until then the free-flight jet carries no cannon.
-  gunSpec: null,
+  // GAU-8/A Avenger in the nose, firing from the bottom barrel on the centreline.
+  gunSpec: GAU8,
+  // Titanium cockpit tub, redundant manual-reversion flight controls,
+  // self-sealing foam-filled tanks, engines in separate nacelles (A10-06).
+  damageResilience: 2.2,
+  separatedEngines: true,
+  gunMuzzleBodyM: [7.3, 0, 0.45],
   // ESTIMATE: very large engines, hot exhaust masked by the tail, but the
   // fan-bypass flow runs cool. Low IR signature for a jet of its size.
   // About 330 kt true, a comfortable cruise (cruise speed 300 kn is PUBLISHED;

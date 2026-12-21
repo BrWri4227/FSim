@@ -14,8 +14,9 @@ it('preserves roster defaults and accepts an aircraft-specific volume', () => {
   for (const spec of AIRCRAFT_ROSTER) {
     // The A-10C is the one airframe that sets any of these: its engines are a
     // high-bypass turbofan, which the thrust lapse reads, and it declares that it
-    // has no search radar, which the menus and mission text read. The rest stay unset.
-    const expected = spec.id === 'a10c' ? ['engineClass', 'sensors'] : []
+    // has no search radar, which the menus and mission text read; since Phase 9
+    // it also sets its armoured-airframe resilience. The rest stay unset.
+    const expected = spec.id === 'a10c' ? ['engineClass', 'sensors', 'damageResilience'] : []
     for (const key of ['sensors', 'fbw', 'engineClass', 'hitVolume', 'damageResilience']) {
       if (expected.includes(key)) expect(spec).toHaveProperty(key)
       else expect(spec).not.toHaveProperty(key)

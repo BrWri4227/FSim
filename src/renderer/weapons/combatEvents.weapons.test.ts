@@ -22,6 +22,9 @@ import { F16C } from '../data/aircraft/f16c'
 import { T90 } from '../data/groundTargets/catalog'
 import { groundDamageMultiplier, type GroundDamageKind } from '../combat/DamageTable'
 
+/** An Mk-82 whose fuze is armed at release: these drops reach the ground in under a second. */
+const ARMED_MK82 = { ...MK82, armingSec: 0 }
+
 /** The legacy raw damage after the T-90's heavy armour, capped at its hp. */
 const armoured = (raw: number, kind: GroundDamageKind): number =>
   Math.min(T90.hpMax, raw * groundDamageMultiplier(kind, 'HEAVY'))
@@ -222,7 +225,7 @@ describe('bomb proximity and splash', () => {
     const { events, sink } = recorder()
     const bombs = new BombSystem(new THREE.Scene())
     bombs.setCombatEventSink(sink, 'player')
-    bombs.drop(MK82, [10, 20, -1500], [220, 0, 0], LEVEL)
+    bombs.drop(ARMED_MK82, [10, 20, -1500], [220, 0, 0], LEVEL)
     expect(events).toEqual([{
       kind: 'RELEASE',
       shooterId: 'player',
@@ -239,7 +242,7 @@ describe('bomb proximity and splash', () => {
     const { events, sink } = recorder()
     const bombs = new BombSystem(scene)
     bombs.setCombatEventSink(sink, 'player')
-    bombs.drop(MK82, [tp[0] - 5, tp[1], tp[2] - 20], [300, 0, 0], LEVEL)
+    bombs.drop(ARMED_MK82, [tp[0] - 5, tp[1], tp[2] - 20], [300, 0, 0], LEVEL)
     const bomb = bombs.getBombs()[0]!
     events.length = 0
 
@@ -271,7 +274,7 @@ describe('bomb proximity and splash', () => {
     const { events, sink } = recorder()
     const bombs = new BombSystem(scene)
     if (withSink) bombs.setCombatEventSink(sink, 'player')
-    bombs.drop(MK82, [3000, 0, ground - 0.2], [0, 0, 30], LEVEL)
+    bombs.drop(ARMED_MK82, [3000, 0, ground - 0.2], [0, 0, 30], LEVEL)
     const bomb = bombs.getBombs()[0]!
     events.length = 0
     bombs.update(DT, [a, b])
