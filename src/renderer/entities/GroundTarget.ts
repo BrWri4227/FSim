@@ -1,5 +1,6 @@
 import * as THREE from 'three'
-import type { GroundTargetSpec, GroundTargetState } from '../types/groundTarget'
+import { armourOf, type ArmourClass, type GroundTargetSpec, type GroundTargetState, type GroundTeam } from '../types/groundTarget'
+import { armouredDamage, type GroundDamageKind } from '../combat/DamageTable'
 import { nedToThree } from '../utils/MathUtils'
 import { SPAWN_FIRE_DELAY_SEC } from '../mission/spawnRules'
 import { getTerrainHeightAtNED } from '../scene/TerrainHeight'
@@ -15,7 +16,14 @@ export class GroundTarget {
   readonly type = 'GROUND' as const
   readonly entityId: string
   readonly spec: GroundTargetSpec
+  readonly armour: ArmourClass
+  /** Side the unit fights for; RED units engage the player, BLUE ones do not. */
+  team: GroundTeam = 'RED'
+  /** Scenario group (a layered-defence cluster, a column), for briefs and BDA. */
+  groupId: string | null = null
   state: GroundTargetState
+  /** SAM missiles left in the launcher (Infinity when the spec sets none). */
+  samRoundsRemaining: number
   mesh: THREE.Group
   private scene: THREE.Scene
   private healthBarSprite: THREE.Sprite | null = null
@@ -32,10 +40,13 @@ export class GroundTarget {
   private radarDish: THREE.Object3D | null = null   // SAM rotating dish
   private turret:    THREE.Object3D | null = null   // ARMOR turret + barrel group
   private radarRotSpeed = 1.2 + Math.random() * 0.6  // rad/s, slightly randomised
+  private meshDetached = false
 
   constructor(spec: GroundTargetSpec, scene: THREE.Scene, positionNED: [number, number, number], headingDeg = 0, entityId?: string) {
     this.entityId = entityId ?? `ground_${++_gtCounter}`
     this.spec = spec
+    this.armour = armourOf(spec)
+    this.samRoundsRemaining = spec.samRounds ?? Infinity
     this.scene = scene
     this.state = {
       // Ground units sit on the terrain whatever altitude the spawner passed
@@ -60,10 +71,17 @@ export class GroundTarget {
     return model.group
   }
 
-  applyDamage(amount: number): void {
-    if (this.state.destroyed || this.state.invincible) return
-    this.state.hp = Math.max(0, this.state.hp - amount)
+  /**
+   * Take damage. With a damage kind the amount is scaled by the weapon-vs-armour
+   * table (combat/DamageTable); without one it is applied as given. Returns the
+   * hp actually removed.
+   */
+  applyDamage(amount: number, kind?: GroundDamageKind): number {
+    if (this.state.destroyed || this.state.invincible) return 0
+    const dealt = Math.min(this.state.hp, Math.max(0, armouredDamage(amount, kind, this.armour)))
+    this.state.hp -= dealt
     if (this.state.hp <= 0) this.state.destroyed = true
+    return dealt
   }
 
   /** Simple integration: ships drift along heading, statics do nothing. */
@@ -100,6 +118,7 @@ export class GroundTarget {
   }
 
   updateMesh(): void {
+    if (this.meshDetached) return
     if (this.state.destroyed) {
       this.mesh.visible = false
       return
@@ -109,22 +128,50 @@ export class GroundTarget {
     this.mesh.rotation.y = -this.state.headingDeg * (Math.PI / 180)
   }
 
-  /** True if SAM ready to fire (called by EntityManager when GMTI/SAM logic lands). */
+  /** True for any unit that launches SAMs (a SAM site or a MANPADS team). */
+  get isSamLauncher(): boolean {
+    return this.spec.samMissileId !== undefined || this.spec.category === 'SAM_SITE'
+  }
+
+  /** True if the launcher is reloaded, alive and has a round left. */
   samReadyToFire(): boolean {
     return (
-      this.spec.category === 'SAM_SITE' &&
+      this.isSamLauncher &&
       !this.state.destroyed &&
+      this.samRoundsRemaining > 0 &&
       this.samCooldownRemainingSec <= 0
     )
   }
 
+  /** True for a live gun unit once its spawn hold-fire delay has run out. */
+  gunReadyToFire(): boolean {
+    return this.spec.aaa !== undefined && !this.state.destroyed && this.samCooldownRemainingSec <= 0
+  }
+
   triggerSamCooldown(): void {
     this.samCooldownRemainingSec = this.spec.samReloadSec ?? 8
+    this.samRoundsRemaining = Math.max(0, this.samRoundsRemaining - 1)
+  }
+
+  /**
+   * Hand the model over to a wreck (scene/GroundWrecks): the unit stops being
+   * an entity, its mesh stays in the scene. After this, dispose() leaves the
+   * mesh alone.
+   */
+  detachWreckMesh(): THREE.Group {
+    const mesh = this.mesh
+    this.meshDetached = true
+    this.radarDish = null
+    this.turret = null
+    // updateMesh hid it when it was destroyed; the wreck shows it again.
+    mesh.visible = true
+    return mesh
   }
 
   dispose(): void {
-    this.scene.remove(this.mesh)
     if (this.healthBarSprite) this.scene.remove(this.healthBarSprite)
+    if (this.meshDetached) return
+    this.scene.remove(this.mesh)
     this.mesh.traverse(o => {
       if ((o as THREE.Mesh).geometry) (o as THREE.Mesh).geometry.dispose()
       const m = (o as THREE.Mesh).material

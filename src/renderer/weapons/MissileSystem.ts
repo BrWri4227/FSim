@@ -13,6 +13,8 @@ import { computeLethality, hitZoneFromMissileApproach } from './Warhead'
 import { v3add, v3scale, v3norm, v3sub, v3dist, nedToThree, v3len, v3dot, quatRotateVec } from '../utils/MathUtils'
 import type { MissileSpec } from '../types/weapons'
 import { MISSILE_SPECS, LAUNCHER_DATALINK_MISSILES } from '../data/weapons/catalog'
+import { SAM_MISSILE_SPECS } from '../data/weapons/samMissiles'
+import { missileGroundDamageKind } from '../combat/DamageTable'
 import { ExplosionManager, impactSurface } from '../scene/ExplosionEffect'
 import { ThrusterEffect } from '../scene/ThrusterEffect'
 import { getTrailFields, layDetonationCloud, layMissileSmoke, PathEmitter, trailObjects, type TrailFields } from '../scene/TrailSmoke'
@@ -220,7 +222,7 @@ export class MissileSystem {
     initialTargetVel?: [number,number,number],
     hardpointPosBody?: [number,number,number]
   ): void {
-    const spec = MISSILE_SPECS[weaponId] as MissileSpec | undefined
+    const spec = (MISSILE_SPECS[weaponId] ?? SAM_MISSILE_SPECS[weaponId]) as MissileSpec | undefined
     if (!spec) return
 
     // Initial velocity: shooter velocity + muzzle impulse along body axis
@@ -651,8 +653,8 @@ export class MissileSystem {
         if (hitGT) {
           const lethality = computeLethality(missDistanceM, m.spec.lethalRadiusM)
           const damage = (m.spec.lethalRadiusM * 4) * Math.max(0.3, lethality)
-          hitGT.applyDamage(damage)
-          this.emitGroundHit(m, hitGT.entityId, damage)
+          const dealt = hitGT.applyDamage(damage, missileGroundDamageKind(m.spec.category))
+          this.emitGroundHit(m, hitGT.entityId, dealt)
           this.emitImpact(m)
           this.explode(i, m)
           continue
@@ -669,8 +671,8 @@ export class MissileSystem {
           if (!gt) continue
           const falloff = 1 - dHoriz / m.spec.lethalRadiusM
           const damage = m.spec.lethalRadiusM * 4 * falloff
-          gt.applyDamage(damage)
-          this.emitGroundHit(m, gt.entityId, damage)
+          const dealt = gt.applyDamage(damage, missileGroundDamageKind(m.spec.category))
+          this.emitGroundHit(m, gt.entityId, dealt)
         }
         this.emitImpact(m)
         this.explode(i, m)

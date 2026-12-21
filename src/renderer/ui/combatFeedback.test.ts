@@ -38,7 +38,6 @@ const CLOCK_T = 42.5
 
 interface GunInternals {
   rounds: GunRoundState[]
-  roundMeshes: THREE.Mesh[]
 }
 
 /** Put one round with exact geometry into the gun's private arrays (test only). */
@@ -54,7 +53,6 @@ function placeRound(gun: GunSystem, scene: THREE.Scene, shooterId = 'player'): v
   })
   const mesh = new THREE.Mesh()
   scene.add(mesh)
-  internals.roundMeshes.push(mesh)
 }
 
 function bandit(): PlayerAircraft {

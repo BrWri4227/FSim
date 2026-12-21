@@ -20,6 +20,14 @@ import { GroundTarget } from '../entities/GroundTarget'
 import { PlayerAircraft } from '../entities/PlayerAircraft'
 import { F16C } from '../data/aircraft/f16c'
 import { T90 } from '../data/groundTargets/catalog'
+import { groundDamageMultiplier, type GroundDamageKind } from '../combat/DamageTable'
+
+/** An Mk-82 whose fuze is armed at release: these drops reach the ground in under a second. */
+const ARMED_MK82 = { ...MK82, armingSec: 0 }
+
+/** The legacy raw damage after the T-90's heavy armour, capped at its hp. */
+const armoured = (raw: number, kind: GroundDamageKind): number =>
+  Math.min(T90.hpMax, raw * groundDamageMultiplier(kind, 'HEAVY'))
 import { AGM65 } from '../data/weapons/agm65'
 import { getTerrainHeightAtNED } from '../scene/TerrainHeight'
 import type { CombatEventDraft } from '../combat/CombatEvents'
@@ -65,7 +73,7 @@ function agm(scene: THREE.Scene, sink: ((e: CombatEventDraft) => void) | null) {
 }
 
 describe('missile ground fuze', () => {
-  it('an AGM fuze hit on a ground unit is one GROUND HIT with the legacy damage', () => {
+  it('an AGM fuze hit on a ground unit is one GROUND HIT with the legacy damage after armour', () => {
     const scene = new THREE.Scene()
     const gt = new GroundTarget(T90, scene, [3000, 0, 0], 0, 'tank_1')
     const tp = gt.state.positionNED
@@ -91,9 +99,9 @@ describe('missile ground fuze', () => {
       weaponClass: 'MISSILE',
     })
     const hit = events[0]!
-    expect(hit.kind === 'HIT' ? hit.damage : NaN).toBe(legacyDamage)
+    expect(hit.kind === 'HIT' ? hit.damage : NaN).toBeCloseTo(armoured(legacyDamage, 'AGM'), 9)
     expect(hit.kind === 'HIT' ? hit.zone : 'x').toBeUndefined()
-    expect(gt.state.hp).toBe(Math.max(0, T90.hpMax - legacyDamage))
+    expect(gt.state.hp).toBeCloseTo(T90.hpMax - armoured(legacyDamage, 'AGM'), 9)
   })
 
   it('a missile never fuses on its own launcher', () => {
@@ -133,23 +141,23 @@ describe('missile terrain splash', () => {
     return { events, a, b, m, ms }
   }
 
-  it('two tanks in the splash give two GROUND HITs then one IMPACT, with the legacy falloff', () => {
+  it('two tanks in the splash give two GROUND HITs then one IMPACT, with the legacy falloff after armour', () => {
     const { events, a, b, m, ms } = splash(true)
     expect(ms.getMissiles()).toHaveLength(0)
     expect(kinds(events)).toEqual(['HIT', 'HIT', 'IMPACT'])
 
     const R = AGM65.lethalRadiusM
     const legacy = (gt: GroundTarget) => R * 4 * (1 - horiz(m.positionNED, gt.state.positionNED) / R)
-    const dA = legacy(a)
-    const dB = legacy(b)
+    const dA = armoured(legacy(a), 'AGM')
+    const dB = armoured(legacy(b), 'AGM')
     expect(dA).toBeGreaterThan(0)
     expect(dB).toBeGreaterThan(0)
     expect(events[0]).toMatchObject({ kind: 'HIT', targetId: 'tank_a', targetKind: 'GROUND', weaponClass: 'MISSILE' })
     expect(events[1]).toMatchObject({ kind: 'HIT', targetId: 'tank_b', targetKind: 'GROUND', weaponClass: 'MISSILE' })
-    expect(events[0]!.kind === 'HIT' ? events[0]!.damage : NaN).toBe(dA)
-    expect(events[1]!.kind === 'HIT' ? events[1]!.damage : NaN).toBe(dB)
-    expect(a.state.hp).toBe(T90.hpMax - dA)
-    expect(b.state.hp).toBe(T90.hpMax - dB)
+    expect(events[0]!.kind === 'HIT' ? events[0]!.damage : NaN).toBeCloseTo(dA, 9)
+    expect(events[1]!.kind === 'HIT' ? events[1]!.damage : NaN).toBeCloseTo(dB, 9)
+    expect(a.state.hp).toBeCloseTo(T90.hpMax - dA, 9)
+    expect(b.state.hp).toBeCloseTo(T90.hpMax - dB, 9)
     expect(events[2]).toMatchObject({
       kind: 'IMPACT',
       shooterId: 'shooter',
@@ -217,7 +225,7 @@ describe('bomb proximity and splash', () => {
     const { events, sink } = recorder()
     const bombs = new BombSystem(new THREE.Scene())
     bombs.setCombatEventSink(sink, 'player')
-    bombs.drop(MK82, [10, 20, -1500], [220, 0, 0], LEVEL)
+    bombs.drop(ARMED_MK82, [10, 20, -1500], [220, 0, 0], LEVEL)
     expect(events).toEqual([{
       kind: 'RELEASE',
       shooterId: 'player',
@@ -227,14 +235,14 @@ describe('bomb proximity and splash', () => {
     }])
   })
 
-  it('a bomb passing within its lethal radius of a tank is one GROUND HIT with the legacy damage', () => {
+  it('a bomb passing within its lethal radius of a tank is one GROUND HIT with the legacy damage after armour', () => {
     const scene = new THREE.Scene()
     const gt = new GroundTarget(T90, scene, [3000, 0, 0], 0, 'tank_1')
     const tp = gt.state.positionNED
     const { events, sink } = recorder()
     const bombs = new BombSystem(scene)
     bombs.setCombatEventSink(sink, 'player')
-    bombs.drop(MK82, [tp[0] - 5, tp[1], tp[2] - 20], [300, 0, 0], LEVEL)
+    bombs.drop(ARMED_MK82, [tp[0] - 5, tp[1], tp[2] - 20], [300, 0, 0], LEVEL)
     const bomb = bombs.getBombs()[0]!
     events.length = 0
 
@@ -246,8 +254,8 @@ describe('bomb proximity and splash', () => {
     expect(events[0]).toMatchObject({
       kind: 'HIT', shooterId: 'player', targetId: 'tank_1', targetKind: 'GROUND', weaponId: 'mk82', weaponClass: 'BOMB',
     })
-    expect(events[0]!.kind === 'HIT' ? events[0]!.damage : NaN).toBe(legacyDamage)
-    expect(gt.state.hp).toBe(Math.max(0, T90.hpMax - legacyDamage))
+    expect(events[0]!.kind === 'HIT' ? events[0]!.damage : NaN).toBeCloseTo(armoured(legacyDamage, 'BOMB'), 9)
+    expect(gt.state.hp).toBeCloseTo(T90.hpMax - armoured(legacyDamage, 'BOMB'), 9)
   })
 
   /**
@@ -266,14 +274,14 @@ describe('bomb proximity and splash', () => {
     const { events, sink } = recorder()
     const bombs = new BombSystem(scene)
     if (withSink) bombs.setCombatEventSink(sink, 'player')
-    bombs.drop(MK82, [3000, 0, ground - 0.2], [0, 0, 30], LEVEL)
+    bombs.drop(ARMED_MK82, [3000, 0, ground - 0.2], [0, 0, 30], LEVEL)
     const bomb = bombs.getBombs()[0]!
     events.length = 0
     bombs.update(DT, [a, b])
     return { events, a, b, bomb, bombs }
   }
 
-  it('a terrain splash gives a HIT per damaged unit, then one IMPACT, with the 0.85 splash factor', () => {
+  it('a terrain splash gives a HIT per damaged unit, then one IMPACT, with the 0.85 splash factor after armour', () => {
     const { events, a, b, bomb, bombs } = bombSplash(true)
     expect(bombs.getBombs()).toHaveLength(0)
     expect(kinds(events)).toEqual(['HIT', 'HIT', 'IMPACT'])
@@ -281,14 +289,14 @@ describe('bomb proximity and splash', () => {
     const R = MK82.lethalRadiusM
     const legacy = (gt: GroundTarget) =>
       MK82.damageAtCenter * (1 - horiz(bomb.positionNED, gt.state.positionNED) / R) * 0.85
-    const dA = legacy(a)
-    const dB = legacy(b)
+    const dA = armoured(legacy(a), 'BOMB')
+    const dB = armoured(legacy(b), 'BOMB')
     expect(events[0]).toMatchObject({ kind: 'HIT', targetId: 'unit_a', weaponClass: 'BOMB' })
     expect(events[1]).toMatchObject({ kind: 'HIT', targetId: 'unit_b', weaponClass: 'BOMB' })
-    expect(events[0]!.kind === 'HIT' ? events[0]!.damage : NaN).toBe(dA)
-    expect(events[1]!.kind === 'HIT' ? events[1]!.damage : NaN).toBe(dB)
-    expect(a.state.hp).toBe(Math.max(0, T90.hpMax - dA))
-    expect(b.state.hp).toBe(Math.max(0, T90.hpMax - dB))
+    expect(events[0]!.kind === 'HIT' ? events[0]!.damage : NaN).toBeCloseTo(dA, 9)
+    expect(events[1]!.kind === 'HIT' ? events[1]!.damage : NaN).toBeCloseTo(dB, 9)
+    expect(a.state.hp).toBeCloseTo(T90.hpMax - dA, 9)
+    expect(b.state.hp).toBeCloseTo(T90.hpMax - dB, 9)
     expect(events[2]).toMatchObject({
       kind: 'IMPACT', shooterId: 'player', weaponId: 'mk82', weaponClass: 'BOMB', impactNED: bomb.positionNED,
     })

@@ -61,7 +61,6 @@ const destroyedOf = (events: CombatEvent[]) =>
 
 interface GunInternals {
   rounds: GunRoundState[]
-  roundMeshes: THREE.Mesh[]
 }
 
 /** One round, 8 m short of `target` on a straight line through it (sure hit in one tick). */
@@ -77,7 +76,6 @@ function placeRound(gun: GunSystem, scene: THREE.Scene, at: Vec3, shooterId: str
   })
   const mesh = new THREE.Mesh()
   scene.add(mesh)
-  internals.roundMeshes.push(mesh)
 }
 
 function netState(pos: Vec3): NetPlayerState {

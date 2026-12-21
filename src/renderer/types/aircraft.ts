@@ -73,6 +73,7 @@ export type WeaponCategory =
   | 'AGM_MISSILE'   // air-to-ground IR/optically guided (e.g. AGM-65)
   | 'LGB'           // laser-guided bomb (e.g. GBU-12)
   | 'BOMB'          // unguided bomb (e.g. Mk-82)
+  | 'ROCKET_POD'    // unguided rocket launcher (e.g. LAU-131 with Hydra-70)
   | 'GUN_POD'
   | 'FUEL_TANK'
   | 'EMPTY'
@@ -103,6 +104,16 @@ export interface GunSpec {
   rateOfFireRPM: number
   totalRounds: number
   maxRangeM: number
+  /** Seconds from trigger to full rate (the barrels spin up); fires slower until then. */
+  spinUpSec?: number
+  /** Round-to-round dispersion (mrad, 1 sigma). Default 0 (perfectly concentric). */
+  dispersionMrad?: number
+  /** Recoil force on the airframe at the full rate (N), along body -x. */
+  recoilN?: number
+  /** Armour-piercing rounds per high-explosive round in the belt (combat mix). 0 = all HE. */
+  apiPerHei?: number
+  /** Damage-model severity one round does to an aircraft zone. Default by calibre. */
+  airSeverity?: number
 }
 
 export interface AircraftSensorSuite {
@@ -126,6 +137,8 @@ export interface AircraftSpec {
   hitVolume?: HitVolume
   /** Track 2 resilience multiplier for Track 1 damage tuning (1 = baseline). */
   damageResilience?: number
+  /** Engines in separate nacelles: one engine's blast barely touches the other. */
+  separatedEngines?: boolean
   id: string
   displayName: string
   nation: 'USA' | 'RUS'

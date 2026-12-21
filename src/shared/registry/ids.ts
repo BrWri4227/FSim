@@ -29,7 +29,10 @@ export function isAircraftId(v: unknown): v is AircraftId {
 }
 
 /** Ground unit ids, matching the `GROUND_TARGET_SPECS` keys. */
-export const GROUND_TARGET_IDS = ['sa10', 't90', 'frigate', 'shelter'] as const
+export const GROUND_TARGET_IDS = [
+  'sa10', 't90', 'frigate', 'shelter',
+  'sa8', 'sa15', 'sa13', 'manpads', 'zsu234', 'zu232', 'bmp2', 'ural',
+] as const
 
 export type GroundTargetId = typeof GROUND_TARGET_IDS[number]
 
@@ -39,7 +42,8 @@ export type GroundTargetId = typeof GROUND_TARGET_IDS[number]
  */
 export const WEAPON_IDS = [
   'aim9x', 'aim120b', 'aim260', 'r73', 'r77', 'agm65', 'aim9m',
-  'mk82', 'gbu12',
+  'mk82', 'gbu12', 'cbu87',
+  'hydra70_he', 'hydra70_wp',
 ] as const
 
 export type WeaponId = typeof WEAPON_IDS[number]

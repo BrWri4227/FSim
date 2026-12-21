@@ -40,8 +40,9 @@ describe('impact presentation', () => {
   })
 
   it('draws no muzzle on an aircraft that carries no cannon', () => {
+    // Every roster jet now carries a gun (the A-10C got its GAU-8 in Phase 9).
     const gunless = AIRCRAFT_ROSTER.filter(spec => !spec.gunSpec)
-    expect(gunless.map(spec => spec.id)).toEqual(['a10c'])
+    expect(gunless.map(spec => spec.id)).toEqual([])
     for (const spec of gunless) {
       expect(createPlaceholderAircraftMesh(spec.id, spec.nation).getObjectByName('cannon-muzzle')).toBeUndefined()
     }

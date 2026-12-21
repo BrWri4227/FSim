@@ -259,7 +259,9 @@ function spawnGroundTargets(
     if (!spec) continue
     const spawnPos = offsetToWorld(origin, basis, { ...gt.offsetM, up: 0 })
     const headingDeg = gt.headingDeg ?? Math.atan2(basis.uE, basis.uN) * RAD2DEG
-    entityManager.spawnGroundTarget(spec, spawnPos, headingDeg, groundUnitId(scenarioId, groupKey, index))
+    const unit = entityManager.spawnGroundTarget(spec, spawnPos, headingDeg, groundUnitId(scenarioId, groupKey, index))
+    unit.team = gt.team ?? 'RED'
+    unit.groupId = gt.group ?? null
   }
 }
 

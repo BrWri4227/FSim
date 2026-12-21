@@ -24,6 +24,7 @@ import { PlayerAircraft } from '../../entities/PlayerAircraft'
 import { applyPlayerSpawn } from '../../mission/ScenarioSpawner'
 import { FREE_FLIGHT } from '../../mission/scenarios'
 import { getLoadoutStore } from '../weapons/groundStores'
+import { ROCKET_SPECS } from '../weapons/rockets'
 import { neutralControls } from '../../input/neutralControls'
 import type { LoadedStore } from '../../types/weapons'
 import { sustainedTurnTableIds } from './turnPerformance'
@@ -122,8 +123,8 @@ describe('ground unit and store registries', () => {
     expect(new Set<string>(GROUND_TARGET_IDS)).toEqual(new Set(Object.keys(GROUND_TARGET_SPECS)))
   })
 
-  it('WEAPON_IDS matches the MISSILE_SPECS and BOMB_SPECS keys', () => {
-    const catalogKeys = new Set([...Object.keys(MISSILE_SPECS), ...Object.keys(BOMB_SPECS)])
+  it('WEAPON_IDS matches the MISSILE_SPECS, BOMB_SPECS and ROCKET_SPECS keys', () => {
+    const catalogKeys = new Set([...Object.keys(MISSILE_SPECS), ...Object.keys(BOMB_SPECS), ...Object.keys(ROCKET_SPECS)])
     expect(new Set<string>(WEAPON_IDS)).toEqual(catalogKeys)
   })
 })

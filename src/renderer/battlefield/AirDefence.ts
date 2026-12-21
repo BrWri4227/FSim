@@ -1,95 +1,524 @@
 /**
- * Ground air defence: the session system that owns surface-to-air engagement.
+ * Ground air defence: the session system that owns surface-to-air engagement
+ * (GRND-04 to GRND-07).
  *
- * Each tick it walks the ground sites, lets every SAM site that can see the
- * player light up the RWR and, when in range and reloaded, put one round in
- * the air; then it steps those rounds and pushes the emitters onto the
- * player's RWR. Phase 7 adds AAA and line-of-sight shoot-back here, so that
- * work stays out of EntityManager.update.
+ * Each tick it walks the ground units. A unit engages only RED-on-player, only
+ * while it has terrain line of sight to the aircraft (cached a few times a
+ * second, staggered per site), and only after it has held a track for its
+ * reaction time:
  *
- * EntityManager still owns the SAM MissileSystem (its bus wiring, decoy
- * callback and threat collection) and the ground-unit lifecycle: it despawns
- * destroyed sites and steps the survivors before calling tick.
+ * - SAM launchers (radar sites, IR sites and MANPADS teams) check their range
+ *   and altitude envelope, keep one round in the air, and reload. Radar sites
+ *   light up the RWR while they track and spike it while they guide; IR sites
+ *   are silent. A radar site guides its rounds only while it can see the
+ *   target, so dropping behind a ridge cuts the guidance.
+ * - AAA leads the target with a ballistic solution, fires bursts with a
+ *   per-burst aim error and per-round spread that grow with range and target
+ *   crossing rate, and pauses between bursts. Its rounds are real ballistic
+ *   projectiles with tracers and an airburst at self-destruct.
+ *
+ * EntityManager still owns the SAM MissileSystem (bus wiring, decoys, threat
+ * collection) and the ground-unit lifecycle; it calls tick() once per update
+ * and updateMeshes() once per frame.
  */
+import type * as THREE from 'three'
 import type { MissileSystem } from '../weapons/MissileSystem'
 import type { GroundTarget } from '../entities/GroundTarget'
 import type { PlayerAircraft } from '../entities/PlayerAircraft'
 import type { Aircraft } from '../entities/Aircraft'
 import type { AircraftState } from '../types/aircraft'
+import type { AAASpec } from '../types/groundTarget'
+import type { Vec3 } from '../types/common'
+import type { CombatEventSink } from '../combat/CombatEvents'
+import { defaultRng, type Rng } from '../combat/rng'
+import { sweepRound } from '../combat/HitResolver'
+import { hittableFromAircraft } from '../combat/Hittable'
+import { dragCoefficient, stepProjectile } from '../physics/Ballistics'
+import { quatConjugate, quatFromEulerZYX, quatRotateVec } from '../utils/MathUtils'
+import { getTerrainHeightAtNED } from '../scene/TerrainHeight'
+import { gunHitZoneFromBodyOffset } from '../weapons/GunSystem'
+import { reportNearMiss } from '../weapons/NearMiss'
+import { RoundRenderer } from '../scene/RoundRenderer'
+import { getTrailFields } from '../scene/TrailSmoke'
+import { hasTerrainLOS, LosCache, type HeightAt } from './TerrainLOS'
+
+const G0 = 9.80665
+/** Sensor and muzzle height above the unit's ground position (m). */
+const SENSOR_HEIGHT_M = 3
+/** An aircraft below this height above the terrain is on the ground: not engaged. */
+const MIN_TARGET_AGL_M = 3
+/** A lost track decays this many seconds per second, so a brief mask does not reset it. */
+const TRACK_DECAY_PER_SEC = 2
+/** Drawn length of an AAA tracer streak (m). */
+const TRACER_LENGTH_M = 14
 
 /** A SAM radar the player's RWR hears this tick. */
 type SamEmitter = { entityId: string; positionNED: [number, number, number]; engaging: boolean }
 
+interface AaaRound {
+  positionNED: Vec3
+  velocityNED: Vec3
+  ageSec: number
+  tracer: boolean
+  shooterId: string
+  weaponId: string
+  spec: AAASpec
+  dragK: number
+}
+
+interface AaaState {
+  burstLeft: number
+  pauseSec: number
+  fireTimer: number
+  roundsLeft: number
+  roundsFired: number
+  /** Per-burst aim error, as offsets (rad) along the two axes across the line of fire. */
+  biasU: number
+  biasV: number
+}
+
+interface SiteState {
+  los: LosCache
+  /** Seconds of continuous track (decays when the track is lost). */
+  trackSec: number
+  aaa: AaaState | null
+}
+
+export interface AirDefenceOptions {
+  /** Scene for tracers and airbursts; omitted in headless tests. */
+  scene?: THREE.Scene
+  /** Random source for aim error and bursts (seed it for reproducible tests). */
+  rng?: Rng
+  /** Terrain height lookup (defaults to the game terrain). */
+  heightAt?: HeightAt
+  /** Where AAA hits on the player are published (read each time, so a late-bound bus works). */
+  eventSink?: () => CombatEventSink | null
+}
+
+/** One aiming solution: unit direction to fire along, slant range and time of flight. */
+export interface AaaSolution {
+  dir: Vec3
+  rangeM: number
+  tofSec: number
+}
+
+/**
+ * Lead a constant-velocity target with a drag-and-gravity round: iterate the
+ * time of flight against the drag-slowed average speed, aim at the predicted
+ * point, and raise the aim by the gravity drop over that time.
+ */
+export function solveAaaLead(
+  muzzleNED: Vec3, targetNED: Vec3, targetVelNED: Vec3, muzzleVelocityMS: number, dragK: number,
+): AaaSolution {
+  let aim: Vec3 = [targetNED[0], targetNED[1], targetNED[2]]
+  let tof = 0
+  let range = 0
+  for (let i = 0; i < 4; i++) {
+    range = Math.hypot(aim[0] - muzzleNED[0], aim[1] - muzzleNED[1], aim[2] - muzzleNED[2])
+    // v(s) = v0·e^(−k s)  ⇒  t(R) = (e^(kR) − 1) / (k v0)
+    tof = dragK > 1e-9 ? (Math.exp(dragK * range) - 1) / (dragK * muzzleVelocityMS) : range / muzzleVelocityMS
+    aim = [
+      targetNED[0] + targetVelNED[0] * tof,
+      targetNED[1] + targetVelNED[1] * tof,
+      targetNED[2] + targetVelNED[2] * tof,
+    ]
+  }
+  // First guess: raise the aim by a little more than ½gt² (the round slows down).
+  let offset: Vec3 = [0, 0, -0.55 * G0 * tof * tof]
+  let dir = unit([aim[0] - muzzleNED[0] + offset[0], aim[1] - muzzleNED[1] + offset[1], aim[2] - muzzleNED[2] + offset[2]])
+  // Then fly the round in coarse steps and correct the aim by where it actually
+  // passes the predicted point (two passes are plenty).
+  for (let pass = 0; pass < 2; pass++) {
+    const miss = coarseMiss(muzzleNED, dir, muzzleVelocityMS, dragK, aim, range)
+    if (!miss) break
+    offset = [offset[0] - miss.err[0], offset[1] - miss.err[1], offset[2] - miss.err[2]]
+    tof = miss.tof
+    dir = unit([aim[0] - muzzleNED[0] + offset[0], aim[1] - muzzleNED[1] + offset[1], aim[2] - muzzleNED[2] + offset[2]])
+  }
+  return { dir, rangeM: range, tofSec: tof }
+}
+
+function unit(v: Vec3): Vec3 {
+  const l = Math.hypot(v[0], v[1], v[2]) || 1
+  return [v[0] / l, v[1] / l, v[2] / l]
+}
+
+/** Where a round fired along `dir` is, relative to `aim`, when it has travelled `range` downrange. */
+function coarseMiss(
+  muzzle: Vec3, dir: Vec3, v0: number, dragK: number, aim: Vec3, range: number,
+): { err: Vec3; tof: number } | null {
+  const los = unit([aim[0] - muzzle[0], aim[1] - muzzle[1], aim[2] - muzzle[2]])
+  let p: Vec3 = [muzzle[0], muzzle[1], muzzle[2]]
+  let v: Vec3 = [dir[0] * v0, dir[1] * v0, dir[2] * v0]
+  const h = 0.02
+  for (let t = 0; t < 12; t += h) {
+    const n = stepProjectile(p, v, dragK, h)
+    const along = (n.positionNED[0] - muzzle[0]) * los[0] + (n.positionNED[1] - muzzle[1]) * los[1] + (n.positionNED[2] - muzzle[2]) * los[2]
+    if (along >= range) {
+      const prevAlong = (p[0] - muzzle[0]) * los[0] + (p[1] - muzzle[1]) * los[1] + (p[2] - muzzle[2]) * los[2]
+      const f = (range - prevAlong) / Math.max(1e-6, along - prevAlong)
+      const x: Vec3 = [p[0] + (n.positionNED[0] - p[0]) * f, p[1] + (n.positionNED[1] - p[1]) * f, p[2] + (n.positionNED[2] - p[2]) * f]
+      return { err: [x[0] - aim[0], x[1] - aim[1], x[2] - aim[2]], tof: t + h * f }
+    }
+    p = n.positionNED
+    v = n.velocityNED
+  }
+  return null
+}
+
+/** Two unit vectors across a direction of fire. */
+function crossAxes(dir: Vec3): [Vec3, Vec3] {
+  // Horizontal axis to the right of the line of fire, then the one perpendicular to both.
+  let u: Vec3 = [-dir[1], dir[0], 0]
+  const ul = Math.hypot(u[0], u[1])
+  u = ul > 1e-6 ? [u[0] / ul, u[1] / ul, 0] : [0, 1, 0]
+  const v: Vec3 = [
+    dir[1] * u[2] - dir[2] * u[1],
+    dir[2] * u[0] - dir[0] * u[2],
+    dir[0] * u[1] - dir[1] * u[0],
+  ]
+  return [u, v]
+}
+
+/** Standard normal sample (Box–Muller) from a uniform source. */
+function gauss(rng: Rng): number {
+  const a = Math.max(1e-9, rng())
+  const b = rng()
+  return Math.sqrt(-2 * Math.log(a)) * Math.cos(2 * Math.PI * b)
+}
+
+const lerpRange = (rng: Rng, r: readonly [number, number]): number => r[0] + rng() * (r[1] - r[0])
+
 export class AirDefence {
-  constructor(private readonly samMissiles: MissileSystem) {}
+  private readonly sites = new Map<string, SiteState>()
+  private readonly rounds: AaaRound[] = []
+  private readonly nearMissed = new WeakSet<AaaRound>()
+  private readonly rng: Rng
+  private readonly heightAt: HeightAt
+  private readonly eventSink: () => CombatEventSink | null
+  private readonly scene: THREE.Scene | null
+  private tracers: RoundRenderer | null = null
+  private siteCounter = 0
+
+  constructor(private readonly samMissiles: MissileSystem, opts: AirDefenceOptions = {}) {
+    this.rng = opts.rng ?? defaultRng
+    this.heightAt = opts.heightAt ?? getTerrainHeightAtNED
+    this.eventSink = opts.eventSink ?? (() => null)
+    this.scene = opts.scene ?? null
+  }
+
+  /** AAA rounds in flight (for tests and debug overlays). */
+  getRounds(): readonly AaaRound[] {
+    return this.rounds
+  }
+
+  /** The current track time a site holds on the player (0 when it has none). */
+  getTrackSec(entityId: string): number {
+    return this.sites.get(entityId)?.trackSec ?? 0
+  }
+
+  private siteState(gt: GroundTarget): SiteState {
+    let s = this.sites.get(gt.entityId)
+    if (!s) {
+      // Golden-ratio phases spread the LOS refreshes evenly across sites.
+      const phase = (this.siteCounter++ * 0.618034) % 1
+      s = { los: new LosCache(0.2, phase), trackSec: 0, aaa: null }
+      s.los.invalidate()
+      if (gt.spec.aaa) {
+        s.aaa = {
+          burstLeft: 0, pauseSec: 0, fireTimer: 0,
+          roundsLeft: gt.spec.aaa.magazine, roundsFired: 0, biasU: 0, biasV: 0,
+        }
+      }
+      this.sites.set(gt.entityId, s)
+    }
+    return s
+  }
 
   /**
-   * Engage the player from every SAM site, step the SAM rounds, then push the
-   * emitters onto the RWR. Sites are walked in reverse list order; destroyed
-   * sites are skipped (the caller despawns them).
+   * Engage the player from every hostile site, step SAM and AAA rounds, then
+   * push the emitters onto the RWR. Sites are walked in reverse list order;
+   * destroyed sites are skipped (the caller despawns them).
    */
   tick(dt: number, player: PlayerAircraft, groundTargets: readonly GroundTarget[]): void {
     const samEmitters: SamEmitter[] = []
+    let radarSiteSees = false
+    const target = player.state
+    const targetAGL = -target.positionNED[2] - this.heightAt(target.positionNED)
+    const airborne = targetAGL > MIN_TARGET_AGL_M && !target.onGround
+
     for (let i = groundTargets.length - 1; i >= 0; i--) {
       const gt = groundTargets[i]!
       if (gt.state.destroyed) continue
+      const samCapable = gt.isSamLauncher
+      const aaa = gt.spec.aaa
+      if (!samCapable && !aaa) continue
+      if (gt.team !== 'RED') continue
+      const site = this.siteState(gt)
 
-      if (gt.spec.category === 'SAM_SITE') {
-        const dx = player.state.positionNED[0] - gt.state.positionNED[0]
-        const dy = player.state.positionNED[1] - gt.state.positionNED[1]
-        const dz = player.state.positionNED[2] - gt.state.positionNED[2]
-        const dist = Math.hypot(dx, dy, dz)
-        const detectR = gt.spec.samDetectionRangeM ?? 50000
+      const sensor: Vec3 = [gt.state.positionNED[0], gt.state.positionNED[1], gt.state.positionNED[2] - SENSOR_HEIGHT_M]
+      const dx = target.positionNED[0] - sensor[0]
+      const dy = target.positionNED[1] - sensor[1]
+      const dz = target.positionNED[2] - sensor[2]
+      const dist = Math.hypot(dx, dy, dz)
+      const heightAboveSite = -dz
+      const detectR = samCapable
+        ? (gt.spec.samDetectionRangeM ?? 50000)
+        : aaa!.detectionRangeM
+      const inDetect = airborne && dist <= detectR
+      const sees = inDetect && site.los.step(dt, () => hasTerrainLOS(sensor, target.positionNED, this.heightAt))
+      if (sees) site.trackSec += dt
+      else site.trackSec = Math.max(0, site.trackSec - TRACK_DECAY_PER_SEC * dt)
+
+      if (samCapable) {
+        const radar = (gt.spec.samGuidance ?? 'RADAR') === 'RADAR'
+        const ownRoundAirborne = this.samMissiles
+          .getMissiles()
+          .some(m => m.active && m.shooterEntityId === gt.entityId)
         const engageR = gt.spec.samEngagementRangeM ?? 40000
-        if (dist <= detectR) {
-          // Same discipline the BVR brain follows: one round in the air at a
-          // time. A site that re-fires on its reload timer regardless stacks
-          // missiles on a target that is still defending the last one.
-          const alreadyAirborne = this.samMissiles
-            .getMissiles()
-            .some(m => m.active && m.shooterEntityId === gt.entityId)
-          const engaging = dist <= engageR && gt.samReadyToFire() && !alreadyAirborne
+        const inEnvelope = dist <= engageR &&
+          dist >= (gt.spec.samMinRangeM ?? 0) &&
+          targetAGL >= (gt.spec.samMinAltM ?? 0) &&
+          heightAboveSite <= (gt.spec.samMaxAltM ?? Infinity)
+        // Same discipline the BVR brain follows: one round in the air at a
+        // time. A site that re-fires on its reload timer regardless stacks
+        // missiles on a target that is still defending the last one.
+        const launch = sees && inEnvelope && site.trackSec >= (gt.spec.samReactionSec ?? 0) &&
+          gt.samReadyToFire() && !ownRoundAirborne
+        if (launch) this.launchSam(gt, player)
+        if (radar && sees) {
+          radarSiteSees = true
           samEmitters.push({
             entityId: gt.entityId,
             positionNED: [...gt.state.positionNED] as [number, number, number],
-            engaging,
+            engaging: launch,
           })
-          if (engaging) {
-            // Build a synthetic shooter state — body +x rotated to world -z (straight up)
-            // so the launch impulse and the missile mesh both align with the climb-out.
-            // Quaternion: rotate +π/2 about +Y → (cos(π/4), 0, sin(π/4), 0).
-            const samMissileId = gt.spec.samMissileId ?? 'r77'
-            const halfAng = Math.PI / 4
-            const upQuat: [number, number, number, number] = [Math.cos(halfAng), 0, Math.sin(halfAng), 0]
-            const synthState = {
-              positionNED: [gt.state.positionNED[0], gt.state.positionNED[1], gt.state.positionNED[2] - 6] as [number, number, number],
-              velocityNED: [0, 0, 0] as [number, number, number],   // launch impulse adds 120 m/s along +x_body = up
-              attitudeQuat: upQuat,
-            } as unknown as AircraftState
-            this.samMissiles.launch(
-              samMissileId, synthState, 'player', gt.entityId,
-              [...player.state.positionNED] as [number, number, number],
-              [...player.state.velocityNED] as [number, number, number],
-            )
-            gt.triggerSamCooldown()
-          }
         }
+      }
+
+      if (aaa && site.aaa) {
+        const radarTrack = aaa.radarDirected && targetAGL >= (aaa.radarMinAltM ?? 0)
+        const canFire = sees && dist <= aaa.maxEngageRangeM && heightAboveSite <= aaa.maxAltitudeM &&
+          site.trackSec >= aaa.reactionSec && gt.gunReadyToFire()
+        this.stepGun(dt, gt, site.aaa, aaa, canFire, sensor, player, radarTrack)
       }
     }
 
-    // Step SAM missiles forward against the player. A site whose radar can
-    // see the player feeds its rounds midcourse updates, as a fighter does.
-    const samTracking = samEmitters.length > 0
+    // Step SAM missiles forward against the player. Only a radar site that
+    // can still see the player feeds its rounds midcourse updates: drop
+    // behind a ridge and the command guidance goes blind.
     this.samMissiles.update(
       dt, player.state, [], player as unknown as Aircraft,
-      samTracking ? id => (id === player.entityId ? player.state : undefined) : undefined,
+      radarSiteSees ? id => (id === player.entityId ? player.state : undefined) : undefined,
       groundTargets as GroundTarget[],
     )
 
+    this.stepRounds(dt, player)
+
     // Push SAM emitters onto player RWR
     if (samEmitters.length > 0) player.rwr.addSAMEmitterThreats(samEmitters, player.state)
+
+    // Forget sites that are gone.
+    if (this.sites.size > groundTargets.length) {
+      const live = new Set(groundTargets.map(g => g.entityId))
+      for (const id of this.sites.keys()) if (!live.has(id)) this.sites.delete(id)
+    }
   }
 
-  /** Nothing to release: the SAM MissileSystem belongs to EntityManager. */
-  dispose(): void {}
+  private launchSam(gt: GroundTarget, player: PlayerAircraft): void {
+    const samMissileId = gt.spec.samMissileId ?? 'r77'
+    const p = gt.state.positionNED
+    let attitude: [number, number, number, number]
+    if (gt.spec.samVerticalLaunch) {
+      // Body +x straight up: rotate +π/2 about +Y.
+      const halfAng = Math.PI / 4
+      attitude = [Math.cos(halfAng), 0, Math.sin(halfAng), 0]
+    } else {
+      // Rail launch toward the target, at least 15° above the horizon.
+      const t = player.state.positionNED
+      const az = Math.atan2(t[1] - p[1], t[0] - p[0])
+      const el = Math.max(15 * Math.PI / 180, Math.atan2(-(t[2] - p[2]), Math.hypot(t[0] - p[0], t[1] - p[1])))
+      attitude = quatFromEulerZYX(az, el, 0) as [number, number, number, number]
+    }
+    const synthState = {
+      positionNED: [p[0], p[1], p[2] - 6] as [number, number, number],
+      velocityNED: [0, 0, 0] as [number, number, number],   // launch impulse adds speed along +x_body
+      attitudeQuat: attitude,
+    } as unknown as AircraftState
+    this.samMissiles.launch(
+      samMissileId, synthState, 'player', gt.entityId,
+      [...player.state.positionNED] as [number, number, number],
+      [...player.state.velocityNED] as [number, number, number],
+    )
+    gt.triggerSamCooldown()
+  }
+
+  private stepGun(
+    dt: number, gt: GroundTarget, s: AaaState, aaa: AAASpec, canFire: boolean,
+    muzzle: Vec3, player: PlayerAircraft, radarTrack: boolean,
+  ): void {
+    if (s.pauseSec > 0) s.pauseSec = Math.max(0, s.pauseSec - dt)
+    if (!canFire || s.roundsLeft <= 0) {
+      // Track lost or out of reach: the burst ends; the bolt does not bank time.
+      s.burstLeft = 0
+      s.fireTimer = Math.max(0, s.fireTimer - dt)
+      return
+    }
+    if (s.pauseSec > 0) return
+
+    const dragK = dragCoefficient(aaa)
+    const t = player.state
+    const sol = solveAaaLead(muzzle, t.positionNED, t.velocityNED, aaa.muzzleVelocityMS, dragK)
+
+    if (s.burstLeft <= 0) {
+      // New burst: new aim error. It grows past the effective range and with
+      // the target's crossing rate, and is worse without radar fire control.
+      const rel: Vec3 = [t.positionNED[0] - muzzle[0], t.positionNED[1] - muzzle[1], t.positionNED[2] - muzzle[2]]
+      const r = Math.max(1, Math.hypot(rel[0], rel[1], rel[2]))
+      const radial = (t.velocityNED[0] * rel[0] + t.velocityNED[1] * rel[1] + t.velocityNED[2] * rel[2]) / r
+      const speed = Math.hypot(t.velocityNED[0], t.velocityNED[1], t.velocityNED[2])
+      const crossing = Math.sqrt(Math.max(0, speed * speed - radial * radial))
+      const angRateMrad = (crossing / r) * 1000
+      const optical = !radarTrack
+      const rangeFactor = 0.6 + 0.4 * (sol.rangeM / aaa.effectiveRangeM) ** 2
+      const sigmaMrad = (aaa.aimErrorMrad * rangeFactor + angRateMrad * (optical ? 0.05 : 0.02)) * (optical ? 1.6 : 1)
+      s.biasU = gauss(this.rng) * sigmaMrad / 1000
+      s.biasV = gauss(this.rng) * sigmaMrad / 1000
+      s.burstLeft = Math.round(lerpRange(this.rng, aaa.burstRounds))
+    }
+
+    const [u, v] = crossAxes(sol.dir)
+    const spreadMrad = aaa.dispersionMrad * (1 + Math.max(0, (sol.rangeM - aaa.effectiveRangeM) / aaa.effectiveRangeM))
+    const interval = 60 / aaa.rateOfFireRPM
+    s.fireTimer -= dt
+    while (s.fireTimer <= 1e-9 && s.burstLeft > 0 && s.roundsLeft > 0) {
+      const lag = Math.min(dt, Math.max(0, -s.fireTimer))
+      const eu = s.biasU + gauss(this.rng) * spreadMrad / 1000
+      const ev = s.biasV + gauss(this.rng) * spreadMrad / 1000
+      const d: Vec3 = [
+        sol.dir[0] + u[0] * eu + v[0] * ev,
+        sol.dir[1] + u[1] * eu + v[1] * ev,
+        sol.dir[2] + u[2] * eu + v[2] * ev,
+      ]
+      const dl = Math.hypot(d[0], d[1], d[2])
+      const vel: Vec3 = [d[0] / dl * aaa.muzzleVelocityMS, d[1] / dl * aaa.muzzleVelocityMS, d[2] / dl * aaa.muzzleVelocityMS]
+      this.rounds.push({
+        positionNED: [muzzle[0] + vel[0] * lag, muzzle[1] + vel[1] * lag, muzzle[2] + vel[2] * lag],
+        velocityNED: vel,
+        ageSec: lag,
+        tracer: s.roundsFired % aaa.tracerEvery === 0,
+        shooterId: gt.entityId,
+        weaponId: gt.spec.id,
+        spec: aaa,
+        dragK,
+      })
+      s.roundsFired++
+      s.roundsLeft--
+      s.burstLeft--
+      s.fireTimer += interval
+    }
+    if (s.fireTimer < 0) s.fireTimer = 0
+    if (s.burstLeft <= 0) s.pauseSec = lerpRange(this.rng, aaa.burstPauseSec)
+    this.muzzleFlash(muzzle)
+  }
+
+  private stepRounds(dt: number, player: PlayerAircraft): void {
+    if (this.rounds.length === 0) return
+    const playerHit = hittableFromAircraft(player as unknown as Aircraft)
+    const playerAlive = !playerHit.isDestroyed()
+    for (let i = this.rounds.length - 1; i >= 0; i--) {
+      const r = this.rounds[i]!
+      const prev = r.positionNED
+      const next = stepProjectile(r.positionNED, r.velocityNED, r.dragK, dt)
+      r.positionNED = next.positionNED
+      r.velocityNED = next.velocityNED
+      r.ageSec += dt
+
+      if (playerAlive) {
+        const contact = sweepRound(prev, r.positionNED, playerHit, dt)
+        if (contact) {
+          const c = contact.targetNED
+          const p = contact.impactNED
+          const off: Vec3 = [p[0] - c[0], p[1] - c[1], p[2] - c[2]]
+          const zone = gunHitZoneFromBodyOffset(quatRotateVec(quatConjugate(player.state.attitudeQuat), off))
+          player.applyIncomingHit(zone, r.spec.roundSeverity)
+          this.eventSink()?.({
+            kind: 'HIT',
+            shooterId: r.shooterId,
+            targetId: player.entityId,
+            targetKind: 'AIR',
+            weaponId: r.weaponId,
+            weaponClass: 'AAA',
+            zone,
+            damage: r.spec.roundSeverity,
+            impactNED: p,
+          })
+          this.rounds.splice(i, 1)
+          continue
+        }
+        if (!this.nearMissed.has(r) && reportNearMiss('round', prev, r.positionNED, r.ageSec)) this.nearMissed.add(r)
+      }
+
+      if (r.ageSec >= r.spec.selfDestructSec) {
+        this.airburst(r.positionNED)
+        this.rounds.splice(i, 1)
+        continue
+      }
+      if (-r.positionNED[2] <= this.heightAt(r.positionNED)) {
+        this.rounds.splice(i, 1)
+      }
+    }
+  }
+
+  /** Small dark flak puff where a round self-destructs. */
+  private airburst(p: Vec3): void {
+    if (!this.scene) return
+    const f = getTrailFields(this.scene)
+    if (f.frozen || Math.random() > 0.35) return
+    const shade = 0.08 + Math.random() * 0.06
+    f.smoke.spawn({
+      x: p[1], y: -p[2], z: -p[0],
+      vx: 0, vy: 0.5, vz: 0,
+      life: 3 + Math.random() * 2, fadeIn: 0.05,
+      size0: 2, size1: 9,
+      r: shade, g: shade, b: shade, alpha: 0.75,
+      drag: 1, rise: 0.3,
+    })
+    f.fire.spawn({
+      x: p[1], y: -p[2], z: -p[0], vx: 0, vy: 0, vz: 0,
+      life: 0.08, fadeIn: 0.01, size0: 3, size1: 1,
+      r: 1, g: 0.7, b: 0.3, alpha: 0.9, drag: 0, rise: 0,
+    })
+  }
+
+  private muzzleFlash(p: Vec3): void {
+    if (!this.scene) return
+    const f = getTrailFields(this.scene)
+    if (f.frozen) return
+    f.fire.spawn({
+      x: p[1], y: -p[2], z: -p[0], vx: 0, vy: 0, vz: 0,
+      life: 0.06, fadeIn: 0.01, size0: 3.5, size1: 1.5,
+      r: 1, g: 0.75, b: 0.35, alpha: 0.9, drag: 0, rise: 0,
+    })
+  }
+
+  /** Redraw the tracers: one instanced draw for every AAA round in the air. */
+  updateMeshes(): void {
+    if (!this.scene) return
+    if (!this.tracers) {
+      if (this.rounds.length === 0) return
+      this.tracers = new RoundRenderer(this.scene, { capacity: 1024, color: 0xffa040, radiusM: 0.18 })
+    }
+    const tr = this.tracers
+    tr.begin()
+    for (const r of this.rounds) if (r.tracer) tr.push(r.positionNED, r.velocityNED, TRACER_LENGTH_M)
+    tr.end()
+  }
+
+  dispose(): void {
+    this.rounds.length = 0
+    this.sites.clear()
+    this.tracers?.dispose()
+    this.tracers = null
+  }
 }

@@ -1,6 +1,7 @@
 import type { AircraftSpec } from '../types/aircraft'
 import type { MissionPhase, ScenarioDescriptor } from '../types/mission'
 import { hasOnboardRadar } from '../data/aircraft/capabilities'
+import { column, layeredDefence } from './airDefenceTemplates'
 
 /**
  * How far ahead a hostile fighter spawns in a PvE scenario.
@@ -566,6 +567,63 @@ export const IRON_HAND: ScenarioDescriptor = chainedMission({
   multiplayer: 'none',
 })
 
+/**
+ * Phase 7 battlefield demo: an armoured column and its supply trucks under a
+ * layered air defence, with a second cluster covering the egress. Built for
+ * the A-10C but flyable in any jet with air-to-ground stores.
+ */
+export const VALLEY_SHIELD: ScenarioDescriptor = chainedMission({
+  id: 'valley_shield',
+  name: 'Valley Shield',
+  description: 'Fly low through a layered air defence and break up an armoured column.',
+  briefing:
+    'An armoured column is halted in a valley 18 km north, with its supply trucks behind it. ' +
+    'An SA-8 and a pair of Shilka guns cover the column; MANPADS teams sit on the approaches; ' +
+    'an SA-15 covers the high ground to the east. Stay low and use the ridges: the guns and ' +
+    'the SAMs need to see you to shoot. Kill the air defences you have to, then at least ' +
+    'five vehicles in the column. Flares for the shoulder-launched missiles, chaff for the ' +
+    'SA-8 and SA-15. Bring Mavericks and bombs.',
+  playerSpawn: { positionNED: [0, 0, -2500], velocityNED: [170, 0, 0] },
+  wingmen: [],
+  phases: [
+    {
+      id: 'ingress',
+      name: 'Ingress',
+      message: 'Shield, proceed north to the IP, ten kilometres. Expect guns and shoulder-launched missiles past the IP.',
+      objectives: [{
+        id: 'vs_ip', description: 'Fly to the IP', type: 'reach_waypoint',
+        waypoint: { north: 10000, east: 0, label: 'IP' },
+      }],
+    },
+    {
+      id: 'attack',
+      name: 'Attack',
+      message: 'Column in sight of the observers, eight kilometres north of the IP. Cleared to engage.',
+      anchor: 'world',
+      groundTargets: [
+        ...column({ forward: 18000, right: -200 }, 180, ['t90', 't90', 'bmp2', 't90', 'bmp2', 'bmp2'], 'column', 45),
+        ...column({ forward: 18500, right: 150 }, 180, ['ural', 'ural', 'ural', 'ural'], 'supply', 30),
+        ...layeredDefence({ forward: 17200, right: 0 }, { group: 'shield_south', sam: 'sa8', facingDeg: 180 }),
+        ...layeredDefence({ forward: 19500, right: 3500 }, { group: 'shield_east', sam: 'sa15', aaa: 1, towedAaa: 0, manpads: 1, facingDeg: 225 }),
+      ],
+      objectives: [
+        { id: 'vs_column', description: 'Destroy 5 vehicles', type: 'destroy_ground', targetCount: 5 },
+      ],
+      delaySec: 2,
+    },
+    {
+      id: 'egress',
+      name: 'Egress',
+      message: 'Good effect. Egress south, stay low, and return to base.',
+      objectives: [{ id: 'vs_rtb', description: 'Return to base', type: 'reach_waypoint', waypoint: BASE_WAYPOINT }],
+    },
+  ],
+  loseConditions: ['player_killed', 'player_ejected'],
+  timeOfDay: 'DAY',
+  weather: 'CLEAR',
+  multiplayer: 'none',
+})
+
 export const BARRIER_CAP: ScenarioDescriptor = chainedMission({
   id: 'barrier_cap',
   name: 'Barrier CAP',
@@ -726,6 +784,7 @@ export const SCENARIO_CATALOG: ScenarioDescriptor[] = [
   STRIKE_PACKAGE,
   DEEP_STRIKE,
   IRON_HAND,
+  VALLEY_SHIELD,
   SEA_LANE,
   BASE_DEFENSE,
   BARRIER_CAP,

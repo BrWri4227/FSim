@@ -54,7 +54,6 @@ function pointTarget(pos: Vec3, volume: HitVolume = { shape: 'SPHERE', radiusM: 
 
 interface GunInternals {
   rounds: GunRoundState[]
-  roundMeshes: THREE.Mesh[]
 }
 
 function placeRound(gun: GunSystem, scene: THREE.Scene, pos: Vec3, vel: Vec3): void {
@@ -69,7 +68,6 @@ function placeRound(gun: GunSystem, scene: THREE.Scene, pos: Vec3, vel: Vec3): v
   })
   const mesh = new THREE.Mesh()
   scene.add(mesh)
-  internals.roundMeshes.push(mesh)
 }
 
 function aircraftAt(id: string, pos: Vec3): PlayerAircraft {
