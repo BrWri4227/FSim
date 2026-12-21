@@ -44,6 +44,10 @@ The missions, marks, damage reports, friendly-kill failure and damaged-friendly 
 - **D-18:** The debrief shows a pass-by-pass timeline. Each pass lists its weapons, mistakes and damage report, with a VIEW button that opens the replay at that moment, like the damage inspection section.
 - **D-19:** A failed mission is graded F and still shows the full debrief. Collateral covers damaged friendlies, danger-close impacts and wrong-target hits.
 
+### Mission data (decided 2026-12-21, after research)
+- **D-20:** Each CAS task gets two parked neutral trucks, 300 to 600 m from the briefed targets, so the wrong-target call can happen in play. They are not targets, threats or friendlies.
+- **D-21:** The requested weapons are: Open Field, Maverick or gun; Timber Edge laser task, laser-guided bomb or Maverick; Timber Edge WP re-task, gun or bomb; Depot Ridge, any bomb. The JTAC's remarks must name them.
+
 ### Claude's Discretion
 - How long a lock must hold before a warning, and the danger-close distance.
 - What counts as running in on the target, and hysteresis on every limit.
