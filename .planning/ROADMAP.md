@@ -357,7 +357,14 @@ Plans:
   3. The JTAC's corrections come from actual impacts ("From hits, north one hundred").
   4. Radio traffic is queued with priority and debounce. There is one call per deviation per pass, calls escalate on repeats, and abort or check-fire preempts everything else.
   5. The debrief screen shows targets destroyed, deviations, BDA history and weapons used. It scores restriction compliance, ordnance economy and collateral damage.
-**Plans**: TBD
+**Plans**: 0/6 plans executed across six waves, one after another. Start after Phases 8, 10 and 11 land. The first task checks that what they landed is what this phase needs.
+
+- [ ] 12-01-PLAN.md — Wave 1 — Wrong-ordnance call and the first debrief pass row
+- [ ] 12-02-PLAN.md — Wave 2 — Heading, altitude and restricted-area calls
+- [ ] 12-03-PLAN.md — Wave 3 — Check-fire priority, combined calls and aborts
+- [ ] 12-04-PLAN.md — Wave 4 — Parked trucks, wrong-target calls and danger close
+- [ ] 12-05-PLAN.md — Wave 5 — Corrections from hits and the pass timeline
+- [ ] 12-06-PLAN.md — Wave 6 — Grade, best grade and packaged acceptance
 **UI hint**: yes
 
 ### Phase 13: Multiplayer Integration
@@ -409,5 +416,5 @@ Phase 1 first (serial). Then Track 1 (2 → 3 → 4 → 5) and Track 2 (6 → 7 
 | 9. A-10 Gun, Bombs & Rockets | 0/TBD | Not started | - |
 | 10. Targeting Pod & Precision Weapons | 0/6 | Planned | - |
 | 11. CAS Missions | 0/9 | Planned | - |
-| 12. JTAC Callouts & CAS Debrief | 0/TBD | Not started | - |
+| 12. JTAC Callouts & CAS Debrief | 0/6 | Planned | - |
 | 13. Multiplayer Integration | 0/TBD | Not started | - |
