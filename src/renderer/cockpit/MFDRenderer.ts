@@ -14,6 +14,7 @@ import { drawStoresPage } from './MFDPages/StoresPage'
 import { drawDataLinkPage } from './MFDPages/DataLinkPage'
 import { drawFLIRPage } from './MFDPages/FLIRPage'
 import { drawMaverickPage } from './MFDPages/MaverickPage'
+import type { MaverickSeeker } from '../weapons/MaverickSeeker'
 import { drawUnavailablePage } from './MFDPages/UnavailablePage'
 import type { PodImage } from '../scene/PodCamera'
 
@@ -98,6 +99,7 @@ export class MFDRenderer {
   private readonly countermeasureCounts: boolean
   private pageIdx: number
   private flirImage: PodImage | null = null
+  private maverickImage: PodImage | null = null
   /** Page open on the other MFD, for dimming its tab. Set by the controller. */
   private opposite: MFDPage | null = null
   private noticeText: string | null = null
@@ -124,6 +126,7 @@ export class MFDRenderer {
   }
 
   setFlirImage(image: PodImage | null): void { this.flirImage = image }
+  setMaverickImage(image: PodImage | null): void { this.maverickImage = image }
 
   /** The page on the face right now. */
   get page(): MFDPage { return this.pages[this.pageIdx]! }
@@ -168,6 +171,7 @@ export class MFDRenderer {
     cmdsStatus: { program: string; mode: string } | null = null,
     equipment: MFDEquipment | null = null,
     timeSec = performance.now() / 1000,
+    maverick: MaverickSeeker | null = null,
   ): void {
     const page = this.page
     const top = this.tabs ? TAB_H : 0
@@ -215,7 +219,7 @@ export class MFDRenderer {
         }
         break
       case 'MAVERICK':
-        drawMaverickPage(this.ctx, w, h, stores, selectedWeapon, pod)
+        drawMaverickPage(this.ctx, w, h, stores, maverick, this.maverickImage)
         break
     }
 

@@ -1,9 +1,9 @@
 ---
 phase: "10"
 slug: "targeting-pod-precision-weapons"
-status: draft
-nyquist_compliant: false
-wave_0_complete: false
+status: validated
+nyquist_compliant: true
+wave_0_complete: true
 created: "2026-12-21"
 ---
 
@@ -28,8 +28,25 @@ Both tasks in each row share the suite. Run the first named regression for the t
 | 10-05 | WPN-12 | `npx vitest run src/renderer/weapons/a10Weapons.test.ts src/renderer/data/weapons/racks.test.ts src/renderer/data/weapons/groundStores.test.ts src/renderer/scene/hardpointFit.test.ts` | Compare a partially depleted station before and after reload and inspect model clearance and no-pod feedback. |
 | 10-06 | WPN-12 | `npx vitest run src/renderer/data/hardpoints/presets.test.ts src/renderer/ui/LoadoutScreen.test.ts` | Preview two presets, close without applying, reopen, apply one and confirm the flight inventory matches. |
 
+## Executed checks
+
+- The Phase 8 briefing fixtures and Phase 9 weapons fixtures are present. Every test file in the per-task map resolved and ran.
+- The focused audit passed all 332 tests across the 15 listed Vitest files on 2026-12-22. It covered all six rows in the per-task map.
+- Final CI at `fa9c44b` passed typecheck, lint, and 1,915 tests across 161 files, with one existing skip. The production build passed. See [10-VERIFICATION.md](10-VERIFICATION.md).
+
+## Simulator acceptance
+
+| Plan | Status | Evidence and remaining checks |
+|---|---|---|
+| 10-01 | Pending | Check drag, release, zoom and recenter in flight. Confirm input returns to ordinary mouse-look and stick behavior, then check Electron key handling and physical gamepad timing. |
+| 10-02 | Pending | Check control labels, briefing replay after editing the code, fresh-task prefill, and kneeboard readability. |
+| 10-03 | Pending | Compare the game cues and fixture outcomes in cockpit and external views. Check HUD readability in bright and dark scenes. |
+| 10-04 | Partial | In dusk Free Flight, the D and H presentations appeared on the left, the right RWR stayed visible, and the prior left page returned. The full three-variant fixture and bright/dark readability checks remain pending. |
+| 10-05 | Partial | The Air-to-air preset showed four game rounds and `NO POD FITTED` in flight. Inspect live model clearance and compare an in-flight partially depleted rack before and after reload. Automated fit and inventory tests passed. |
+| 10-06 | Observed | The browser showed all four role presets. Previewing Bombs and Tank killer and closing preview retained Mixed CAS. Applying Air-to-air cleared the differences, the flight showed the expected total, and returning to loadout preserved the station counts. Automated regression also covers disposing and reopening the menu with an unapplied preview. |
+
 ## Sign-off
 
-- [ ] Every task has passing regression evidence.
+- [x] Every task has passing regression evidence.
 - [ ] All six manual scenarios observed, with display checks in bright and dark scenes.
-- [ ] CI and build pass. Record failures and pending checks in the phase verification report.
+- [x] CI and build pass.

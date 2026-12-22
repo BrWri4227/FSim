@@ -19,6 +19,7 @@ import { A10CCockpit, A10C_MFD_SIZE_M, BEZEL_KEYS } from '../aircraftmodels/a10c
 import { NO_MAVERICK_LOADED, NO_POD_FITTED, nextPage, unavailableMessage, type MFDPage } from './MFDRenderer'
 import type { AircraftSpec } from '../types/aircraft'
 import type { LoadedStore } from '../types/weapons'
+import { stationStore } from '../data/weapons/stationLoadout'
 
 // ── Recording canvas ─────────────────────────────────────────────────────────
 
@@ -101,12 +102,10 @@ function buildRig(spec: AircraftSpec): Rig {
   }
 }
 
-/** The A-10C with its pod taken off, for the NO POD FITTED message. */
-const PODLESS_A10C: AircraftSpec = { ...A10C, sensors: { radar: false } }
-
-const sortie = (spec: AircraftSpec = A10C, stores: LoadedStore[] = []): Rig => {
+const sortie = (spec: AircraftSpec = A10C, stores: LoadedStore[] = [], fitPod = true): Rig => {
   const rig = buildRig(spec)
-  rig.player.state.loadedStores = stores
+  const pod = fitPod ? stationStore(spec, 'W2', 'targeting_pod').store : null
+  rig.player.state.loadedStores = pod ? [...stores, pod] : stores
   rig.frame()
   return rig
 }
@@ -298,8 +297,30 @@ describe('A-10C displays', () => {
   })
 
   describe('equipment', () => {
+    it('temporarily replaces the left page while cycling Maverick variants', () => {
+      const rig = sortie(A10C, [
+        { ...MAVERICK_STORE, weaponId: 'agm65d' },
+        { ...MAVERICK_STORE, hardpointId: 'E2', weaponId: 'agm65h' },
+      ])
+      rig.cockpit.pressBezelKey('left', 'T3')
+      expect(rig.cockpit.getMFDPages()).toEqual({ left: 'FLIR', right: 'EW' })
+      rig.player.cycleWeapon()
+      rig.frame()
+      expect(rig.cockpit.getMFDPages()).toEqual({ left: 'MAVERICK', right: 'EW' })
+      expect(rig.textOf('left')).toContain('IR · BORESIGHT')
+      rig.player.cycleWeapon()
+      rig.frame()
+      expect(rig.textOf('left')).toContain('TV · BORESIGHT')
+      rig.player.cycleWeapon()
+      rig.frame()
+      expect(rig.cockpit.getMFDPages()).toEqual({ left: 'FLIR', right: 'EW' })
+      rig.player.cycleWeapon()
+      rig.frame()
+      expect(rig.cockpit.getMFDPages()).toEqual({ left: 'MAVERICK', right: 'EW' })
+    })
+
     it('shows NO POD FITTED on a jet with no pod, and the page stays selectable', () => {
-      const rig = sortie(PODLESS_A10C)
+      const rig = sortie(A10C, [], false)
       rig.cockpit.pickBezel(rig.rayAt('left', 'T3'))
       rig.frame()
       expect(rig.cockpit.getMFDPages().left).toBe('FLIR')

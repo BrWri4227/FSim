@@ -11,18 +11,58 @@
  */
 import type { AircraftSpec, WeaponCategory } from '../../types/aircraft'
 import { getFuelTankSpec } from '../weapons/fuelTanks'
-import { getLoadoutStore } from '../weapons/groundStores'
+import { A10_POD_ID, getLoadoutStore } from '../weapons/groundStores'
+import { encodeStationSelection } from '../weapons/stationLoadout'
 
-export type LoadoutPreset = 'DOGFIGHT' | 'BALANCED' | 'BVR'
+type FighterPreset = 'DOGFIGHT' | 'BALANCED' | 'BVR'
+type CASPreset = 'TANK_KILLER' | 'BOMBS' | 'MIXED_CAS' | 'AIR_TO_AIR'
+export type LoadoutPreset = FighterPreset | CASPreset
 
-export const LOADOUT_PRESETS: ReadonlyArray<{ id: LoadoutPreset; label: string; hint: string }> = [
+interface PresetDefinition {
+  id: LoadoutPreset
+  label: string
+  hint: string
+}
+
+export const LOADOUT_PRESETS: readonly PresetDefinition[] = [
   { id: 'DOGFIGHT', label: 'DOGFIGHT', hint: 'Short-range IR, stations left empty. Lightest — best acceleration and turn.' },
   { id: 'BALANCED', label: 'BALANCED', hint: 'Full rack, mixed IR and radar. No strong preference.' },
   { id: 'BVR',      label: 'BVR',      hint: 'Full rack, radar-heavy. Reaches furthest, costs you in the merge.' },
 ]
 
+const CAS_PRESETS: readonly PresetDefinition[] = [
+  { id: 'TANK_KILLER', label: 'Tank killer', hint: 'Mavericks, targeting pod, and internal gun.' },
+  { id: 'BOMBS', label: 'Bombs', hint: 'Unguided and guided bombs with the targeting pod.' },
+  { id: 'MIXED_CAS', label: 'Mixed CAS', hint: 'Mavericks, bombs, marking rockets, and the targeting pod.' },
+  { id: 'AIR_TO_AIR', label: 'Air-to-air', hint: 'Short-range missiles and the internal gun.' },
+]
+
+export const LOADOUT_PRESET_IDS = [...LOADOUT_PRESETS, ...CAS_PRESETS].map(preset => preset.id)
+
+const CAS_LOADOUTS: Record<CASPreset, Record<string, string>> = {
+  TANK_KILLER: { W2: A10_POD_ID, W3: encodeStationSelection('agm65d', 3), E3: encodeStationSelection('agm65h', 3) },
+  BOMBS: {
+    W2: A10_POD_ID, W3: encodeStationSelection('mk82', 3), E3: encodeStationSelection('mk82', 3),
+    'CL-L': 'gbu12', CL: 'gbu38', 'CL-R': 'gbu12',
+  },
+  MIXED_CAS: {
+    W2: A10_POD_ID, W3: 'agm65d', E3: 'agm65e', W4: 'mk82', E4: 'hydra70_wp',
+    'CL-L': 'gbu12', 'CL-R': 'gbu38',
+  },
+  AIR_TO_AIR: { W1: encodeStationSelection('aim9x', 2), E1: encodeStationSelection('aim9x', 2) },
+}
+
+export function presetsFor(spec: AircraftSpec): readonly PresetDefinition[] {
+  return spec.id === 'a10c' ? CAS_PRESETS : LOADOUT_PRESETS
+}
+
+export function presetForAircraft(spec: AircraftSpec, preset?: LoadoutPreset): LoadoutPreset {
+  if (preset && presetsFor(spec).some(option => option.id === preset)) return preset
+  return spec.id === 'a10c' ? 'MIXED_CAS' : 'BALANCED'
+}
+
 /** Fraction of the flexible stations that go to radar missiles. Rest go to IR. */
-const RADAR_SHARE: Record<LoadoutPreset, number> = {
+const RADAR_SHARE: Record<FighterPreset, number> = {
   DOGFIGHT: 0,
   BALANCED: 0.5,
   BVR: 1,
@@ -42,7 +82,7 @@ const RADAR_SHARE: Record<LoadoutPreset, number> = {
  * The cap of two also gives the Dogfight preset the thing its name promises —
  * you cannot bring a full BVR rack to a mode built around the merge.
  */
-const MAX_RADAR_MISSILES: Record<LoadoutPreset, number> = {
+const MAX_RADAR_MISSILES: Record<FighterPreset, number> = {
   DOGFIGHT: 2,
   BALANCED: Infinity,
   BVR: Infinity,
@@ -72,6 +112,11 @@ function accepts(types: WeaponCategory[], category: WeaponCategory): boolean {
  * missiles it does not intend to use.
  */
 export function buildPreset(spec: AircraftSpec, preset: LoadoutPreset): Record<string, string> {
+  const resolved = presetForAircraft(spec, preset)
+  if (resolved === 'TANK_KILLER' || resolved === 'BOMBS' || resolved === 'MIXED_CAS' || resolved === 'AIR_TO_AIR') {
+    const selection = CAS_LOADOUTS[resolved]
+    return Object.fromEntries(spec.hardpoints.map(hp => [hp.id, selection[hp.id] ?? 'none']))
+  }
   const { ir, radar } = weaponsFor(spec)
   const out: Record<string, string> = {}
   const flexible: string[] = []
@@ -95,9 +140,9 @@ export function buildPreset(spec: AircraftSpec, preset: LoadoutPreset): Record<s
 
   // Flexible stations first, since those are the ones the preset is really
   // choosing between; radar-only bays then take whatever cap is left.
-  const budget = MAX_RADAR_MISSILES[preset]
+  const budget = MAX_RADAR_MISSILES[resolved]
   let radarUsed = 0
-  const flexRadarWanted = Math.round(flexible.length * RADAR_SHARE[preset])
+  const flexRadarWanted = Math.round(flexible.length * RADAR_SHARE[resolved])
   flexible.forEach((hpId, i) => {
     if (i < flexRadarWanted && radarUsed < budget) {
       out[hpId] = radar
@@ -116,6 +161,13 @@ export function buildPreset(spec: AircraftSpec, preset: LoadoutPreset): Record<s
   }
 
   return out
+}
+
+export function comparePresetStation(equipped: string, preview: string): 'Added' | 'Removed' | 'Replaced' | null {
+  if (equipped === preview) return null
+  if (equipped === 'none') return 'Added'
+  if (preview === 'none') return 'Removed'
+  return 'Replaced'
 }
 
 export interface StoresSummary {

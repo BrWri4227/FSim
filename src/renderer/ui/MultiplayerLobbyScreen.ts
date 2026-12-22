@@ -1,5 +1,6 @@
 import { pilotText } from './pilotText'
 import type { AircraftSpec } from '../types/aircraft'
+import type { LoadedStore } from '../types/weapons'
 import type { ScenarioDescriptor } from '../types/mission'
 import type { MultiplayerConfig, Team } from '../network/MultiplayerTypes'
 import type { LanSession } from '../types/globals'
@@ -14,14 +15,15 @@ import { JoinRejectedError, MultiplayerClient } from '../network/MultiplayerClie
 import { describeProbe, probeServer, type ProbeResult } from '../network/probeServer'
 import { MULTIPLAYER_ROSTER, getAircraftById } from '../data/aircraft/catalog'
 import { deriveAircraftIdentity } from '../data/aircraft/identity'
-import { LOADOUT_PRESETS, buildPreset, summariseStores, type LoadoutPreset } from '../data/hardpoints/presets'
+import { buildPreset, presetForAircraft, presetsFor, type LoadoutPreset } from '../data/hardpoints/presets'
+import { buildStationLoadout } from '../data/weapons/stationLoadout'
 import { loadSettings, saveSettings, MAX_SAVED_SERVERS, type SavedServer } from '../persistence'
 import { MAX_CALLSIGN_LENGTH, sanitizeCallsign } from '../../shared/network/validation'
 import { MULTIPLAYER_SCENARIOS, getMultiplayerScenario } from '../mission/scenarios'
 
 export interface LobbyLaunchArgs {
   spec: AircraftSpec
-  preset: LoadoutPreset
+  stores: LoadedStore[]
   team: Team
   config: MultiplayerConfig
   client: MultiplayerClient
@@ -120,7 +122,7 @@ export class MultiplayerLobbyScreen {
   ) {
     const saved = loadSettings()
     this.spec = MULTIPLAYER_ROSTER.find(spec => spec.id === saved.lastAircraftId) ?? MULTIPLAYER_ROSTER[0]!
-    this.preset = saved.lastLoadoutPreset
+    this.preset = presetForAircraft(this.spec, saved.lastLoadoutPreset)
     this.team = saved.lastTeam
     this.callsign = saved.callsign
     // Concurrent sessions on one box are separate processes on separate ports,
@@ -835,6 +837,7 @@ export class MultiplayerLobbyScreen {
         `<div style="font-size:9px;color:#aaffcc;letter-spacing:1px;margin-top:2px">${deriveAircraftIdentity(spec).role.toUpperCase()}</div>`
       card.onclick = () => {
         this.spec = spec
+        this.preset = presetForAircraft(spec, this.preset)
         saveSettings({ lastAircraftId: spec.id })
         client.updateProfile({ aircraftId: spec.id })
         this.render()
@@ -845,7 +848,8 @@ export class MultiplayerLobbyScreen {
 
     const presetRow = document.createElement('div')
     presetRow.style.cssText = 'display:flex;gap:8px;flex-wrap:wrap;align-items:center'
-    for (const preset of LOADOUT_PRESETS) {
+    const presets = presetsFor(this.spec)
+    for (const preset of presets) {
       presetRow.appendChild(this.toggleButton(preset.label, this.preset === preset.id, '#00ff88', () => {
         this.preset = preset.id
         saveSettings({ lastLoadoutPreset: preset.id })
@@ -854,11 +858,12 @@ export class MultiplayerLobbyScreen {
     }
     box.appendChild(presetRow)
 
-    const summary = summariseStores(buildPreset(this.spec, this.preset))
+    const summary = buildStationLoadout(this.spec, buildPreset(this.spec, this.preset))
     const summaryEl = document.createElement('div')
+    const limit = summary.maxMassKg === null ? '' : ` of ${Math.round(summary.maxMassKg)} kg`
     summaryEl.textContent =
-      `${summary.count} stores   ${Math.round(summary.massKg)} kg   ` +
-      (LOADOUT_PRESETS.find(p => p.id === this.preset)?.hint ?? '')
+      `${summary.stores.length} stores   ${Math.round(summary.massKg)} kg${limit}   ` +
+      (presets.find(p => p.id === this.preset)?.hint ?? '')
     summaryEl.style.cssText = 'font-size:10px;color:#88bb88;margin-top:6px'
     box.appendChild(summaryEl)
 
@@ -1053,7 +1058,14 @@ export class MultiplayerLobbyScreen {
       launch.textContent = 'WAITING FOR RELAY START'
       launch.style.opacity = '0.5'
     }
+    const loadout = buildStationLoadout(this.spec, buildPreset(this.spec, this.preset))
+    if (loadout.errors.length > 0) {
+      launch.disabled = true
+      launch.title = loadout.errors.join(' · ')
+      status.textContent = loadout.errors.join(' · ')
+    }
     launch.onclick = () => {
+      if (launch.disabled) return
       const scenario = this.selectedScenario(client)
       // Co-op: join the host's side, or the host's bandits ignore this pilot
       // and the server refuses this pilot's hits on them as friendly fire.
@@ -1074,7 +1086,7 @@ export class MultiplayerLobbyScreen {
       this.preserveClientOnDispose = true
       this.cb.onLaunch({
         spec: this.spec,
-        preset: this.preset,
+        stores: loadout.stores,
         team: this.team,
         scenario,
         config: {

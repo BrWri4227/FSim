@@ -531,6 +531,7 @@ export class FlightSession {
     this.player = new PlayerAircraft(
       spec, stores, this.sceneManager.scene, this.autoRudder, this.glocEnabled, options.preflight,
     )
+    this.player.maverickNight = options.timeOfDay === 'NIGHT'
     this.player.aimingPicture.mode = loadSettings().sightMode
     const [bodyMat, finMat] = this.player.missiles.getWarmupMaterials()
     warmupMissileVisuals(
@@ -2270,9 +2271,18 @@ export class FlightSession {
     this.entityManager.updateMeshes(playerState.positionNED, this.frameDt)
 
     // In-cockpit 3D HUD / MFD pages
+    const maverick = this.player.getMaverickSeeker()
+    const cameraMaverick = cockpitView ? maverick : null
+    const sensorImage = this.podCamera.render(
+      this.sceneManager.renderer, this.sceneManager.scene, this.player, this.entityManager.getGroundTargets(), cameraMaverick,
+    )
+    const flir = cameraMaverick ? null : sensorImage
+    this.hud.setFlirImage(flir)
+    this.cockpit.setFlirImage(flir)
+    this.cockpit.setMaverickImage(cameraMaverick ? sensorImage : null)
     this.cockpit.setCinematic(this.desk.cinematic)
     this.cockpit.update(this.player, this.entityManager, this.awacs.picture, cockpitView,
-      this.simTimeSec, this.sceneManager.sunDir, this.sceneManager.sunlightIntensity)
+      this.simTimeSec, this.sceneManager.sunDir, this.sceneManager.sunlightIntensity, maverick)
 
     // Countermeasure visual effects: ours, local AI, other players and the host's AI
     // Frozen while paused: render() still runs then, but frameDt is stale.
@@ -2293,13 +2303,6 @@ export class FlightSession {
     // Keep sky centred on camera and shadow frustum centred on player
     this.sceneManager.updateSky(this.sceneManager.camera)
     this.sceneManager.updateSunFollow(this.sceneManager.camera.position)
-
-    // Targeting pod camera: rendered before the main pass, shown on the FLIR pages.
-    const flir = this.podCamera.render(
-      this.sceneManager.renderer, this.sceneManager.scene, this.player, this.entityManager.getGroundTargets(),
-    )
-    this.hud.setFlirImage(flir)
-    this.cockpit.setFlirImage(flir)
 
     // G-effect post processing — greyout / blackout / redout from the G-LOC model
     const gloc = this.player.gloc.state

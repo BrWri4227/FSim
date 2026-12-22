@@ -106,6 +106,10 @@ export function computeAttackCues(player: PlayerAircraft, heightAt: HeightAt): A
     status: [],
   }
   const store = player.getSelectedGroundStore()
+  if (store?.category === 'AGM_MISSILE') {
+    const seeker = player.getMaverickSeeker()
+    if (seeker) cues.status.push({ text: seeker.text, amber: seeker.refusal !== null })
+  }
   const laser = laserStatus(player, store?.weaponId)
   if (laser) cues.status.push(laser)
   if (!store) {

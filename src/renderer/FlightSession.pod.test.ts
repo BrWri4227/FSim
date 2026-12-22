@@ -15,6 +15,7 @@ import { InputManager } from './input/InputManager'
 import { preferences } from './input/PilotPreferences'
 import { PlayerAircraft } from './entities/PlayerAircraft'
 import { A10C } from './data/aircraft/a10c'
+import { stationStore } from './data/weapons/stationLoadout'
 import { HUD } from './ui/HUD'
 import { EntityManager } from './entities/EntityManager'
 
@@ -25,7 +26,7 @@ const PICTURE = { x: 700, y: 50, size: 180 }
 
 function harness() {
   const scene = new THREE.Scene()
-  const player = new PlayerAircraft(A10C, [], scene, true, false)
+  const player = new PlayerAircraft(A10C, [stationStore(A10C, 'W2', 'targeting_pod').store!], scene, true, false)
   player.targetingPod.toggle()
   const inputManager = new InputManager()
   const hud = {
@@ -215,7 +216,7 @@ describe('where the HUD draws the pod picture', () => {
     vi.stubGlobal('window', { addEventListener: vi.fn(), removeEventListener: vi.fn(), devicePixelRatio: 1 })
     try {
       const scene = new THREE.Scene()
-      const player = new PlayerAircraft(A10C, [], scene, true, false)
+      const player = new PlayerAircraft(A10C, [stationStore(A10C, 'W2', 'targeting_pod').store!], scene, true, false)
       const canvas = { width: 1600, height: 900, style: {}, getContext: () => sink } as unknown as HTMLCanvasElement
       const hud = new HUD(canvas, player, new EntityManager(scene, player))
       hud.resize(1600, 900)

@@ -17,6 +17,7 @@ import { seekSpot } from './laserGuidance'
 import { Marks } from '../battlefield/Marks'
 import { GBU12 } from '../data/weapons/bombs'
 import { A10C } from '../data/aircraft/a10c'
+import { stationStore } from '../data/weapons/stationLoadout'
 import { T90 } from '../data/groundTargets/catalog'
 import { getLoadoutStore } from '../data/weapons/groundStores'
 import { GroundTarget } from '../entities/GroundTarget'
@@ -151,7 +152,7 @@ function store(hardpointId: string, weaponId: string): LoadedStore {
 
 /** An A-10 with one GBU-12 selected, flown level at 1500 m and 160 m/s through its real update. */
 function jet() {
-  const player = new PlayerAircraft(A10C, [store('W3', 'gbu12')], new THREE.Scene(), true, false)
+  const player = new PlayerAircraft(A10C, [store('W3', 'gbu12'), stationStore(A10C, 'W2', 'targeting_pod').store!], new THREE.Scene(), true, false)
   player.cycleWeapon()
   player.weaponsSafe = false
   const events: CombatEvent[] = []

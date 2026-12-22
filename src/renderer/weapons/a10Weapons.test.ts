@@ -36,6 +36,7 @@ import { getTerrainHeightAtNED } from '../scene/TerrainHeight'
 import { neutralControls } from '../input/neutralControls'
 import { applyHit } from '../systems/DamageModel'
 import { getLoadoutStore } from '../data/weapons/groundStores'
+import { buildStationLoadout } from '../data/weapons/stationLoadout'
 import type { AircraftState } from '../types/aircraft'
 import type { Vec3 } from '../types/common'
 import type { LoadedStore } from '../types/weapons'
@@ -419,6 +420,58 @@ function attackRun(stores: LoadedStore[], brief = true) {
 const flat = (a: Vec3, b: Vec3): number => Math.hypot(a[0] - b[0], a[1] - b[1])
 
 describe('guided stores on the A-10', () => {
+  it('ignores pod input when the virtual aircraft has no pod fitted', () => {
+    const a = hog()
+    expect(a.state.loadedStores).toEqual([])
+    a.update(DT, neutralControls({ tgpToggle: true, podControlToggle: true }), [])
+    expect(a.targetingPod.state.active).toBe(false)
+    expect(a.targetingPod.state.controlMode).toBe(false)
+  })
+
+  it('builds one record per station and cycles the mixed A-10 game load', () => {
+    const { errors, stores, massKg } = buildStationLoadout(A10C, {
+      W1: 'aim9x', W2: 'targeting_pod', W3: 'agm65d', W4: 'hydra70_he', CL: 'mk82', E3: 'gbu12',
+    })
+    expect(errors).toEqual([])
+    expect(new Set(stores.map(s => s.hardpointId)).size).toBe(6)
+    expect(massKg).toBe(stores.reduce((sum, s) => sum + s.massKg, 0))
+    const a = hog(stores)
+    const offered: string[] = []
+    for (let i = 0; i < 6; i++) { offered.push(a.getSelectedWeaponName()); a.cycleWeapon() }
+    expect(offered).toEqual(['AIM9X', 'GUN', 'AGM65D', 'HYDRA70_HE', 'MK82', 'GBU12'])
+    a.update(DT, neutralControls({ tgpToggle: true }), [])
+    expect(a.targetingPod.state.active).toBe(true)
+  })
+
+  it('spends a rack one round at a time, reloads it and removes a jettisoned pod', () => {
+    const { stores } = buildStationLoadout(A10C, { W3: 'mk82*3', W2: 'targeting_pod' })
+    const rack = stores.find(s => s.hardpointId === 'W3')!
+    const a = hog(stores)
+    a.weaponsSafe = false
+    a.cycleWeapon()
+    a.update(DT, neutralControls({ fireMissile: true, tgpToggle: true }), [])
+    const spent = a.state.loadedStores.find(s => s.hardpointId === 'W3')!
+    expect(a.bombs.getBombs()).toHaveLength(1)
+    expect(spent.remainingRounds).toBe(2)
+    expect(spent.massKg).toBeCloseTo(rack.massKg - MK82.massKg)
+    expect(a.targetingPod.state.active).toBe(true)
+    expect(a.jettisonStores(s => s.category === 'TGP_POD')).toBe(1)
+    a.update(DT, neutralControls(), [])
+    expect(a.targetingPod.state.active).toBe(false)
+    a.reloadWeapons()
+    expect(spent.remainingRounds).toBe(3)
+    expect(spent.massKg).toBeCloseTo(rack.massKg)
+  })
+
+  it('keeps radar-fighter air and ground mode selection separate', () => {
+    const { stores, errors } = buildStationLoadout(F16C, { W1: 'aim9x', W2: 'mk82' })
+    expect(errors).toEqual([])
+    const player = new PlayerAircraft(F16C, stores, new THREE.Scene(), true, false)
+    expect(player.getSelectedWeaponName()).toBe('AIM9X')
+    player.radar.state.mode = 'GMTI'
+    expect(player.getSelectedWeaponName()).toBe('MK82')
+  })
+
   it('steps to its bombs with AIM-9s still on the rails (it has no radar)', () => {
     const a = hog([store('W1', 'aim9x'), store('W3', 'gbu12'), store('E3', 'mk82'), store('E1', 'aim9x')])
     const offered: string[] = []
@@ -468,7 +521,7 @@ describe('guided stores on the A-10', () => {
   })
 
   it('a pod designation overrides the 9-line, and both HUDs say POD', () => {
-    const run = attackRun([store('W3', 'gbu38')])
+    const run = attackRun([store('W3', 'gbu38'), store('W2', 'targeting_pod')])
     const other = run.unit('alt', nearTarget(300))
     run.player.targetingPod.toggle()
     expect(run.player.targetingPod.lockEntity('alt', run.targets)).toBe(true)
@@ -482,7 +535,7 @@ describe('guided stores on the A-10', () => {
   })
 
   it('fixes the point at release: moving the pod afterwards does not move the bomb', () => {
-    const run = attackRun([store('W3', 'gbu38')])
+    const run = attackRun([store('W3', 'gbu38'), store('W2', 'targeting_pod')])
     run.unit('first', nearTarget(300))
     run.unit('second', nearTarget(300, 400))
     run.player.targetingPod.toggle()

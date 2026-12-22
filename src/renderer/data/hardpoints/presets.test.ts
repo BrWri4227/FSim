@@ -1,9 +1,39 @@
 import { describe, expect, it } from 'vitest'
-import { buildPreset, summariseStores, LOADOUT_PRESETS, type LoadoutPreset } from './presets'
+import { buildPreset, comparePresetStation, presetsFor, summariseStores, LOADOUT_PRESETS, type LoadoutPreset } from './presets'
 import { AIRCRAFT_ROSTER, getAircraftById } from '../aircraft/catalog'
 import { MISSILE_SPECS } from '../weapons/catalog'
+import { buildStationLoadout } from '../weapons/stationLoadout'
+import { A10_POD_ID } from '../weapons/groundStores'
 
 const PRESET_IDS = LOADOUT_PRESETS.map(p => p.id)
+const FIGHTERS = AIRCRAFT_ROSTER.filter(spec => spec.id !== 'a10c')
+
+describe('A-10 role presets', () => {
+  it('provides four complete, distinct, game-valid station selections', () => {
+    const spec = getAircraftById('a10c')!
+    const ids = presetsFor(spec).map(preset => preset.id)
+    expect(ids).toEqual(['TANK_KILLER', 'BOMBS', 'MIXED_CAS', 'AIR_TO_AIR'])
+    const selections = ids.map(id => buildPreset(spec, id))
+    expect(new Set(selections.map(selection => JSON.stringify(selection))).size).toBe(4)
+    for (const selection of selections) {
+      expect(Object.keys(selection)).toEqual(spec.hardpoints.map(station => station.id))
+      expect(buildStationLoadout(spec, selection).errors).toEqual([])
+    }
+    expect(selections.slice(0, 3).every(selection => Object.values(selection).includes(A10_POD_ID))).toBe(true)
+    expect(Object.values(selections[3]!).filter(id => id !== 'none')).toEqual(['aim9x*2', 'aim9x*2'])
+    expect(presetsFor(getAircraftById('f16c')!).map(preset => preset.id)).toEqual(['DOGFIGHT', 'BALANCED', 'BVR'])
+  })
+})
+
+describe('comparePresetStation', () => {
+  it('reports station changes relative to the equipped loadout', () => {
+    expect(comparePresetStation('none', 'aim9x')).toBe('Added')
+    expect(comparePresetStation('aim9x', 'none')).toBe('Removed')
+    expect(comparePresetStation('aim9x', 'aim120b')).toBe('Replaced')
+    expect(comparePresetStation('aim9x', 'aim9x')).toBeNull()
+    expect(comparePresetStation('none', 'none')).toBeNull()
+  })
+})
 
 /** Weapons each nation is allowed to carry in these presets. */
 const NATION_WEAPONS: Record<'USA' | 'RUS', string[]> = {
@@ -13,7 +43,7 @@ const NATION_WEAPONS: Record<'USA' | 'RUS', string[]> = {
 
 describe('buildPreset', () => {
   it('fills every station on every airframe for every preset', () => {
-    for (const spec of AIRCRAFT_ROSTER) {
+    for (const spec of FIGHTERS) {
       for (const preset of PRESET_IDS) {
         const selection = buildPreset(spec, preset)
         for (const hp of spec.hardpoints) {
@@ -24,7 +54,7 @@ describe('buildPreset', () => {
   })
 
   it('never puts a weapon on a station that cannot carry it', () => {
-    for (const spec of AIRCRAFT_ROSTER) {
+    for (const spec of FIGHTERS) {
       for (const preset of PRESET_IDS) {
         for (const [hpId, weaponId] of Object.entries(buildPreset(spec, preset))) {
           if (weaponId === 'none') continue
@@ -40,7 +70,7 @@ describe('buildPreset', () => {
   })
 
   it('only loads weapons of the aircraft nation', () => {
-    for (const spec of AIRCRAFT_ROSTER) {
+    for (const spec of FIGHTERS) {
       const allowed = NATION_WEAPONS[spec.nation]
       for (const preset of PRESET_IDS) {
         for (const weaponId of Object.values(buildPreset(spec, preset))) {
@@ -52,7 +82,7 @@ describe('buildPreset', () => {
   })
 
   it('leaves bomb and fuel-only stations empty', () => {
-    for (const spec of AIRCRAFT_ROSTER) {
+    for (const spec of FIGHTERS) {
       const selection = buildPreset(spec, 'BALANCED')
       for (const hp of spec.hardpoints) {
         const airToAir =
@@ -82,15 +112,14 @@ describe('buildPreset', () => {
     }
   })
 
-  it('gives an airframe with no radar-missile station the same load in every preset', () => {
+  it('resolves legacy fighter preset ids to Mixed CAS for the A-10', () => {
     const a10 = getAircraftById('a10c')!
-    expect(a10.hardpoints.some(hp => hp.compatibleTypes.includes('ARH_MISSILE'))).toBe(false)
-    expect(buildPreset(a10, 'BVR')).toEqual(buildPreset(a10, 'DOGFIGHT'))
-    expect(buildPreset(a10, 'BALANCED')).toEqual(buildPreset(a10, 'DOGFIGHT'))
+    expect(buildPreset(a10, 'BVR')).toEqual(buildPreset(a10, 'MIXED_CAS'))
+    expect(buildPreset(a10, 'BALANCED')).toEqual(buildPreset(a10, 'MIXED_CAS'))
   })
 
   it('caps the dogfight load at two radar missiles', () => {
-    for (const spec of AIRCRAFT_ROSTER) {
+    for (const spec of FIGHTERS) {
       const radarId = spec.nation === 'RUS' ? 'r77' : 'aim120b'
       const carried = Object.values(buildPreset(spec, 'DOGFIGHT')).filter(w => w === radarId).length
       expect(carried, spec.id).toBeLessThanOrEqual(2)
@@ -98,7 +127,7 @@ describe('buildPreset', () => {
   })
 
   it('fills every air-to-air station on the full-rack presets', () => {
-    for (const spec of AIRCRAFT_ROSTER) {
+    for (const spec of FIGHTERS) {
       for (const preset of ['BALANCED', 'BVR'] as const) {
         const selection = buildPreset(spec, preset)
         for (const hp of spec.hardpoints) {

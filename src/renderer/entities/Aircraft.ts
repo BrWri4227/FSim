@@ -12,7 +12,8 @@ import { stepRK4, computeDerivedState, computeActualThrustN, updateEngineDynamic
 import { computeFlapAero } from '../physics/FlapModel'
 import { computeMassProperties, computeTotalMass, computeStoreDrag } from '../physics/MassProperties'
 import { getTerrainHeightAtNED } from '../scene/Terrain'
-import { createPlaceholderAircraftMesh, buildDistantAircraftMesh, buildStoreMesh, createNozzlePoints, applyDamageTint, setGearAnimT, setFlapsVisible } from '../scene/PlaceholderMeshes'
+import { createPlaceholderAircraftMesh, buildDistantAircraftMesh, buildStoreMesh, disposeStoreMesh, createNozzlePoints, applyDamageTint, setGearAnimT, setFlapsVisible, setStoreMeshRounds } from '../scene/PlaceholderMeshes'
+import { detachStore, isStoreAttached } from '../data/weapons/racks'
 import { getContactHull, groundContact, type ContactHull } from '../scene/ContactHull'
 import { nosewheelYawRate } from '../physics/NosewheelSteering'
 import { createControlSurfaceRig, updateControlSurfaceRig, type ControlSurfaceCommand, type ControlSurfaceRig } from '../scene/ControlSurfaces'
@@ -274,9 +275,18 @@ export class Aircraft {
    * Swap the whole loadout and its rail meshes. Used for peers, whose stores
    * arrive over the network after the aircraft already exists.
    */
-  protected replaceStores(stores: LoadedStore[]): void {
-    for (const mesh of this.storeMeshes.values()) this.mesh.remove(mesh)
-    this.storeMeshes.clear()
+  protected replaceStores(stores: LoadedStore[], disposeRemoved = false): void {
+    const previous = new Map(this.state.loadedStores.map(store => [store.hardpointId, store]))
+    const next = new Map(stores.map(store => [store.hardpointId, store]))
+    for (const [station, mesh] of this.storeMeshes) {
+      const before = previous.get(station)
+      const after = next.get(station)
+      if (before && after && before.weaponId === after.weaponId && before.category === after.category &&
+          before.mount?.capacity === after.mount?.capacity) continue
+      this.mesh.remove(mesh)
+      if (disposeRemoved) disposeStoreMesh(mesh)
+      this.storeMeshes.delete(station)
+    }
     this.state.loadedStores = stores
     this.attachStoreMeshes(stores)
   }
@@ -284,10 +294,18 @@ export class Aircraft {
   private attachStoreMeshes(stores: LoadedStore[]): void {
     for (const store of stores) {
       if (store.category === 'EMPTY') continue
+      const existing = this.storeMeshes.get(store.hardpointId)
+      if (existing) {
+        existing.visible = isStoreAttached(store)
+        setStoreMeshRounds(existing, store.remainingRounds)
+        continue
+      }
       const hp = this.spec.hardpoints.find(h => h.id === store.hardpointId)
       if (!hp) continue
-      const storeMesh = buildStoreMesh(store.category, hp.pylonM, store.weaponId)
+      const storeMesh = buildStoreMesh(store.category, hp.pylonM, store.weaponId, store.mount?.capacity)
       if (!storeMesh) continue
+      storeMesh.visible = isStoreAttached(store)
+      setStoreMeshRounds(storeMesh, store.remainingRounds)
       // Convert NED body frame (forward, right, down) to group local (x=fwd, y=up, z=right)
       const [nx, ny, nz] = hp.posBodyM
       storeMesh.position.set(nx, -nz, ny)
@@ -609,8 +627,7 @@ export class Aircraft {
 
   /** Let the matching stores go, interlocks aside (see {@link jettisonStores}). */
   private releaseStores(only?: (store: LoadedStore) => boolean): number {
-    const live = this.state.loadedStores.filter(s =>
-      s.remainingRounds > 0 && s.category !== 'EMPTY' && (!only || only(s)))
+    const live = this.state.loadedStores.filter(s => isStoreAttached(s) && (!only || only(s)))
     if (live.length === 0) return 0
 
     const pos = nedToThree(this.state.positionNED)
@@ -621,8 +638,9 @@ export class Aircraft {
     _down.set(0, -1, 0).applyQuaternion(quat)
     _right.set(1, 0, 0).applyQuaternion(quat)
     for (const store of live) {
-      store.remainingRounds = 0
       const storeMesh = this.storeMeshes.get(store.hardpointId)
+      if (storeMesh) setStoreMeshRounds(storeMesh, store.remainingRounds)
+      detachStore(store)
       if (!storeMesh) continue
       _p.copy(storeMesh.position).multiply(this.mesh.scale).applyQuaternion(_meshQ).add(pos)
       _storeQ.copy(_meshQ).multiply(storeMesh.quaternion)
@@ -651,7 +669,7 @@ export class Aircraft {
       const y = hp.posBodyM[1]
       return (wingLeftLost && y < -minY) || (wingRightLost && y > minY)
     }
-    if (!this.state.loadedStores.some(s => s.remainingRounds > 0 && s.category !== 'EMPTY' && onLostWing(s))) return
+    if (!this.state.loadedStores.some(s => isStoreAttached(s) && onLostWing(s))) return
     this.releaseStores(onLostWing)
   }
 
@@ -965,15 +983,12 @@ export class Aircraft {
 
     if (!useLOD) updateControlSurfaceRig(this.controlSurfaceRig, this.surfaceCommand(dt), dt)
 
-    // Show/hide store meshes as weapons are expended. Fired stores stay in
-    // loadedStores with remainingRounds 0 (the weapons page still lists them),
-    // so keying purely on hardpoint id left every missile hanging on the rail
-    // after launch.
-    const activeHardpoints = new Set(
-      this.state.loadedStores.filter(s => s.remainingRounds > 0).map(s => s.hardpointId)
-    )
-    for (const [id, mesh] of this.storeMeshes) {
-      mesh.visible = activeHardpoints.has(id)
+    // Keep attached adapters and empty pods, and hide each fired round.
+    for (const store of this.state.loadedStores) {
+      const mesh = this.storeMeshes.get(store.hardpointId)
+      if (!mesh) continue
+      mesh.visible = isStoreAttached(store)
+      setStoreMeshRounds(mesh, store.remainingRounds)
     }
   }
 
@@ -1170,6 +1185,8 @@ export class Aircraft {
     for (const thruster of this.thrusterEffects) thruster.dispose()
     this.vaporCone.dispose()
     this.jettisoned.dispose()
+    for (const mesh of this.storeMeshes.values()) disposeStoreMesh(mesh)
+    this.storeMeshes.clear()
     // Trails live in the shared scene fields and fade out on their own.
     this.scene.remove(this.mesh)
     this.scene.remove(this.lodMesh)

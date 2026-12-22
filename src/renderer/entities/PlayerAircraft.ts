@@ -13,7 +13,9 @@ import { GunSight } from '../weapons/GunSight'
 import { irSeekerTarget } from '../weapons/SeekerCue'
 import { MissileSystem } from '../weapons/MissileSystem'
 import { BombSystem } from '../weapons/BombSystem'
-import { releaseAirToGround as releaseGroundStore } from '../weapons/AirToGroundRelease'
+import { acquireBoresightGroundTarget, releaseAirToGround as releaseGroundStore } from '../weapons/AirToGroundRelease'
+import { resolveMaverickSeeker, type MaverickSeeker } from '../weapons/MaverickSeeker'
+import { maverickMode } from '../data/weapons/agm65'
 import { RocketSystem } from '../weapons/RocketSystem'
 import { ROCKET_SPECS } from '../data/weapons/rockets'
 import { BOMB_SPECS } from '../data/weapons/bombs'
@@ -31,6 +33,9 @@ import { TargetingPod, type PodSight } from '../avionics/TargetingPod'
 import { podMountFor, type PodMount } from '../battlefield/podMask'
 import { Marks, POD_LASER_SOURCE } from '../battlefield/Marks'
 import { hasOnboardRadar } from '../data/aircraft/capabilities'
+import { hasTargetingPod } from '../data/weapons/groundStores'
+import { isStoreAttached, reloadStore, spendStoreRound } from '../data/weapons/racks'
+import { stationStore } from '../data/weapons/stationLoadout'
 import { GLOCModel } from '../physics/GLOCModel'
 import { Autopilot } from '../avionics/Autopilot'
 import { getTerrainHeightAtNED } from '../scene/TerrainHeight'
@@ -117,6 +122,8 @@ export class PlayerAircraft extends Aircraft {
 
   /** Selected weapon id, `'gun'`, or null before the first resolve. */
   private selectedWeaponId: string | null = null
+  maverickNight = false
+  private maverickMarkers: readonly GroundTarget[] = []
   /**
    * Seconds remaining on the "launch refused" advisory. Set when the trigger is
    * pulled but the weapon cannot be released, so the HUD can say why instead of
@@ -187,8 +194,8 @@ export class PlayerAircraft extends Aircraft {
     this.targetingPod = new TargetingPod()
     this.podMount = podMountFor(spec.id)
 
-    // Auto-load default loadout if stores empty
-    if (stores.length === 0) this.applyDefaultLoadout()
+    // A clean A-10 is a valid user loadout. Preserve the legacy fighter fallback.
+    if (stores.length === 0 && spec.id !== 'a10c') this.applyDefaultLoadout()
     this.enableFirstPersonAirframe()
   }
 
@@ -359,6 +366,7 @@ export class PlayerAircraft extends Aircraft {
 
     // Before any weapon looks: the pod's designation and laser spot are this tick's.
     this.updateTargetingPod(dt, controls, groundTargets)
+    this.maverickMarkers = groundTargets
 
     if (controls.fireMissile) this.fireMissile(enemies, groundTargets)
 
@@ -511,8 +519,7 @@ export class PlayerAircraft extends Aircraft {
     const p = this.state.positionNED
     const nose = quatRotateVec(this.state.attitudeQuat, [1, 0, 0])
     this.rockets.fire(spec, [p[0] + off[0], p[1] + off[1], p[2] + off[2]], this.state.velocityNED, nose)
-    store.remainingRounds--
-    store.massKg = Math.max(spec.podEmptyMassKg, store.massKg - spec.massKg)
+    spendStoreRound(store)
     return null
   }
 
@@ -593,13 +600,14 @@ export class PlayerAircraft extends Aircraft {
       missiles: this.missiles,
       shooterId: 'player',
       aimPointNED: this.attackPoint(store)?.pointNED ?? null,
+      maverick: store.category === 'AGM_MISSILE' ? this.getMaverickSeeker() : null,
     })
     if (result.kind === 'REFUSED') {
       // A missile with nothing in its cone still reads NO LOCK.
       return result.reason === LAUNCH_REFUSAL.NO_GROUND_TARGET ? LAUNCH_REFUSAL.NO_LOCK : result.reason
     }
     if (result.kind !== 'RELEASED') return LAUNCH_REFUSAL.WRONG_MODE
-    store.remainingRounds = 0
+    spendStoreRound(store)
     return null
   }
 
@@ -630,7 +638,7 @@ export class PlayerAircraft extends Aircraft {
     const tgtPos = target.state.positionNED as [number,number,number]
     const tgtVel = target.state.velocityNED as [number,number,number]
     this.missiles.launch(store.weaponId, this.state, target.entityId, 'player', tgtPos, tgtVel, this.hardpointBody(store))
-    store.remainingRounds = 0
+    spendStoreRound(store)
     return null
   }
 
@@ -718,6 +726,24 @@ export class PlayerAircraft extends Aircraft {
     return this.resolveSelectedWeaponId()?.toUpperCase() ?? 'NONE'
   }
 
+  getMaverickSeeker(): MaverickSeeker | null {
+    if (this.spec.id !== 'a10c' || this.state.ejected) return null
+    const weaponId = this.resolveSelectedWeaponId()
+    if (!weaponId || !maverickMode(weaponId)) return null
+    const { active, track, masked, laserCode } = this.targetingPod.state
+    const liveTrack = active && track?.kind === 'VEHICLE' && !masked
+      ? this.maverickMarkers.find(g => g.entityId === track.entityId && !g.state.destroyed) ?? null
+      : null
+    const usePodView = active && track !== null
+    const boresight = usePodView
+      ? null
+      : acquireBoresightGroundTarget(this.state, this.maverickMarkers)
+    return resolveMaverickSeeker({
+      weaponId, night: this.maverickNight, boresight, podTrack: liveTrack, usePodView, code: laserCode,
+      matchesMark: target => this.marks.hasCodeAt(laserCode, target.state.positionNED),
+    })
+  }
+
   cycleWeapon(step: 1 | -1 = 1): void {
     const ids = this.getSelectableWeaponIds()
     const current = this.resolveSelectedWeaponId()
@@ -793,7 +819,7 @@ export class PlayerAircraft extends Aircraft {
   }
 
   reloadWeapons(): void {
-    for (const store of this.state.loadedStores) store.remainingRounds = 1
+    for (const store of this.state.loadedStores) reloadStore(store)
     refillExternalTanks(this.state.loadedStores)
     this.gun.refill()
     this.cmds.reloadCountermeasures()
@@ -802,37 +828,20 @@ export class PlayerAircraft extends Aircraft {
 
   /** Debug helper: append AGM-65 ×2 and Mk-82 ×4 to the loadout on A/G-capable hardpoints. */
   loadAirToGroundStores(): void {
-    const agmSpec = getMissileSpec('agm65')
-    const agmHps = this.spec.hardpoints.filter(h => h.compatibleTypes.includes('AGM_MISSILE'))
-    let agmCount = 0
-    for (const hp of agmHps) {
-      if (agmCount >= 2 || !agmSpec) break
-      if (this.state.loadedStores.some(s => s.hardpointId === hp.id && s.remainingRounds > 0)) continue
-      this.state.loadedStores.push({
-        hardpointId: hp.id,
-        weaponId: 'agm65',
-        category: 'AGM_MISSILE',
-        massKg: agmSpec.massKg,
-        dragPenalty: getStoreDragPenalty(agmSpec),
-        remainingRounds: 1,
-      })
-      agmCount++
+    const stores = new Map(this.state.loadedStores.map(store => [store.hardpointId, store]))
+    for (const [weaponId, maximum] of [['agm65', 2], ['mk82', 4]] as const) {
+      let count = 0
+      for (const hp of this.spec.hardpoints) {
+        if (count >= maximum) break
+        const current = stores.get(hp.id)
+        if (current && isStoreAttached(current)) continue
+        const { store } = stationStore(this.spec, hp.id, weaponId)
+        if (!store) continue
+        stores.set(hp.id, store)
+        count++
+      }
     }
-    const bombHps = this.spec.hardpoints.filter(h => h.compatibleTypes.includes('BOMB'))
-    let bombCount = 0
-    for (const hp of bombHps) {
-      if (bombCount >= 4) break
-      if (this.state.loadedStores.some(s => s.hardpointId === hp.id && s.remainingRounds > 0)) continue
-      this.state.loadedStores.push({
-        hardpointId: hp.id,
-        weaponId: 'mk82',
-        category: 'BOMB',
-        massKg: 227,
-        dragPenalty: 0.0025,
-        remainingRounds: 1,
-      })
-      bombCount++
-    }
+    this.replaceStores([...stores.values()])
   }
 
   /** The world as the targeting pod sees it from this aircraft. */
@@ -847,6 +856,14 @@ export class PlayerAircraft extends Aircraft {
   private updateTargetingPod(dt: number, controls: ControlInputs, groundTargets: GroundTarget[]): void {
     const sight = () => this.podSight(groundTargets)
     const pod = this.targetingPod
+    if (this.spec.id === 'a10c' && !hasTargetingPod(this.spec, this.state.loadedStores)) {
+      if (pod.state.active) pod.toggle()
+      this.withdrawLaser()
+      if (controls.tgpToggle || controls.podControlToggle || controls.tgpLock || controls.tgpSnap || controls.laserToggle) {
+        pod.say('NO POD FITTED')
+      }
+      return
+    }
     if (controls.tgpToggle) pod.toggle()
     if (controls.podControlToggle && !pod.setControlMode(!pod.state.controlMode)) {
       pod.say(`TGP OFF · ${keyLabel(preferences.keys.tgpToggle)} POWERS IT`)
@@ -957,6 +974,7 @@ export class PlayerAircraft extends Aircraft {
     this.rockets.clear()
     this.ccrpPending = null
     this.selectedWeaponId = null
+    this.maverickMarkers = []
     this.state.onGround = false
     this.state.gearDown = false
     this.state.gearPosition = 0

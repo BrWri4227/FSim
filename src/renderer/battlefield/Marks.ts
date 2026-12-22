@@ -56,6 +56,14 @@ export class Marks {
 
   clear(): void { this.spots.clear() }
 
+  /** Whether a virtual marker at this point carries the requested code. */
+  hasCodeAt(code: number, pointNED: Vec3): boolean {
+    for (const mark of this.spots.values()) {
+      if (mark.code === code && mark.positionNED.every((value, i) => value === pointNED[i])) return true
+    }
+    return false
+  }
+
   /** The spot on the asked code that is in view, nearest the axis; null when there is none. */
   visibleLaser(q: LaserQuery): LaserMark | null {
     return this.nearest(q, code => code === q.code)

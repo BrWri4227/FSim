@@ -7,11 +7,23 @@ export interface LoadedStore {
   category: WeaponCategory
   massKg: number
   dragPenalty: number    // additive CD increment
-  remainingRounds: number  // 1 for missiles and tanks, N for guns; 0 once fired or dropped
+  remainingRounds: number
+  /** Game rack or launcher retained on the station after the rounds are spent. */
+  mount?: StoreMount
+  /** The empty mount is removed only by jettison or loss of its station. */
+  jettisoned?: boolean
   /** Drop tanks only: fuel left in the tank, kg. Included in `massKg`. */
   fuelKg?: number
   /** Drop tanks only: fuel when full, kg. */
   fuelCapacityKg?: number
+}
+
+export interface StoreMount {
+  readonly capacity: number
+  readonly emptyMassKg: number
+  readonly emptyDrag: number
+  readonly roundMassKg: number
+  readonly roundDrag: number
 }
 
 export interface IRSeekerSpec {

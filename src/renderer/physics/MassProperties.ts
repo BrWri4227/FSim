@@ -1,6 +1,7 @@
 import type { AircraftSpec } from '../types/aircraft'
 import type { LoadedStore } from '../types/weapons'
 import type { Vec3 } from '../types/common'
+import { isStoreAttached } from '../data/weapons/racks'
 
 export interface InertiaMatrix {
   Ixx: number; Iyy: number; Izz: number; Ixz: number
@@ -16,7 +17,7 @@ export interface MassProperties extends InertiaMatrix {
 const FUEL_CG_BODY: Vec3 = [0.35, 0, 0.22]
 
 export function computeTotalMass(spec: AircraftSpec, fuelKg: number, stores: LoadedStore[]): number {
-  const storeMass = stores.reduce((sum, s) => sum + s.massKg * (s.remainingRounds > 0 ? 1 : 0), 0)
+  const storeMass = stores.reduce((sum, s) => sum + (isStoreAttached(s) ? s.massKg : 0), 0)
   return spec.mass.emptyMassKg + Math.max(0, fuelKg) + storeMass
 }
 
@@ -27,7 +28,7 @@ export function computeMassProperties(
 ): MassProperties {
   const emptyMass = spec.mass.emptyMassKg
   const fuelMass = Math.max(0, fuelKg)
-  const activeStores = stores.filter(s => s.remainingRounds > 0)
+  const activeStores = stores.filter(isStoreAttached)
 
   let massKg = emptyMass + fuelMass
   let mx = 0
@@ -86,5 +87,5 @@ export function computeMassProperties(
 }
 
 export function computeStoreDrag(stores: LoadedStore[]): number {
-  return stores.reduce((sum, s) => sum + (s.remainingRounds > 0 ? s.dragPenalty : 0), 0)
+  return stores.reduce((sum, s) => sum + (isStoreAttached(s) ? s.dragPenalty : 0), 0)
 }

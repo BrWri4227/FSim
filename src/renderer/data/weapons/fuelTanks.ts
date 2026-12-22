@@ -30,7 +30,7 @@ export const FUEL_TANK_SPECS: Record<string, FuelTankSpec> = {
 }
 
 export function getFuelTankSpec(id: string): FuelTankSpec | undefined {
-  return FUEL_TANK_SPECS[id]
+  return Object.hasOwn(FUEL_TANK_SPECS, id) ? FUEL_TANK_SPECS[id] : undefined
 }
 
 export function isFuelTank(id: string): boolean {

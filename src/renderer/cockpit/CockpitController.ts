@@ -8,11 +8,13 @@ import type { EntityManager } from '../entities/EntityManager'
 import type { AircraftSpec } from '../types/aircraft'
 import type { DataLinkContact } from '../types/radar'
 import type { LoadedStore } from '../types/weapons'
+import { hasTargetingPod } from '../data/weapons/groundStores'
 import { createPlaceholderCockpit } from './PlaceholderCockpits'
 import { GlassHUD } from './GlassHUD'
 import type { HudTrackSlots } from '../ui/hudSlots'
 import { MFDRenderer, DEFAULT_MFD_PAGES, PAGE_LABEL, nextPage, type MFDPage, type MFDEquipment } from './MFDRenderer'
 import { maverickRounds } from './MFDPages/MaverickPage'
+import type { MaverickSeeker } from '../weapons/MaverickSeeker'
 import { FLIR_CODE_KEYS } from './MFDPages/FLIRPage'
 import { RWRDisplay, RWR_COUNTS_MESH, RWR_SCOPE_MESH } from './RWRDisplay'
 import type { PodImage } from '../scene/PodCamera'
@@ -77,7 +79,7 @@ const MFD_POLICIES: Record<string, MFDPolicy> = {
     exclusive: true,
     tabs: true,
     countermeasureCounts: true,
-    equipment: (spec, stores) => ({ pod: spec.sensors?.targetingPod === true, maverick: maverickRounds(stores) > 0 }),
+    equipment: (spec, stores) => ({ pod: hasTargetingPod(spec, stores), maverick: maverickRounds(stores) > 0 }),
   },
 }
 
@@ -110,6 +112,7 @@ export class CockpitController {
   /** Null when the cockpit layout exposes no bindable MFD face (guarded everywhere). */
   private mfdLeft: MFDRenderer | null = null
   private mfdRight: MFDRenderer | null = null
+  private maverickPreviousPage: MFDPage | null = null
   private mfdFaces: Partial<Record<MFDSide, THREE.Mesh>> = {}
   /** The pod whose picture the FLIR pages show, for the Help key. */
   private pod: TargetingPod | null = null
@@ -219,6 +222,28 @@ export class CockpitController {
     this.mfdRight?.setFlirImage(image)
   }
 
+  setMaverickImage(image: PodImage | null): void {
+    this.mfdLeft?.setMaverickImage(image)
+    this.mfdRight?.setMaverickImage(image)
+  }
+
+  syncMaverickPage(seeker: MaverickSeeker | null): void {
+    const left = this.mfdLeft
+    if (!left?.pageList.includes('MAVERICK')) return
+    if (seeker) {
+      if (!this.maverickPreviousPage) this.maverickPreviousPage = left.page
+      if (this.mfdRight?.page === 'MAVERICK') {
+        const safePage = this.mfdRight.pageList.find(page => page === 'EW' && page !== this.maverickPreviousPage)
+          ?? this.mfdRight.pageList.find(page => page !== 'MAVERICK' && page !== this.maverickPreviousPage)
+        if (safePage) this.mfdRight.setPage(safePage)
+      }
+      left.setPage('MAVERICK')
+    } else if (this.maverickPreviousPage) {
+      left.setPage(this.maverickPreviousPage)
+      this.maverickPreviousPage = null
+    }
+  }
+
   /** F1 / the left face's NEXT key. */
   cycleLeftMFD(): void { this.cycleMFD('left', 1) }
   /** F2 / the right face's NEXT key. */
@@ -247,18 +272,23 @@ export class CockpitController {
   private cycleMFD(side: MFDSide, step: 1 | -1): void {
     const face = this.face(side)
     if (!face) return
+    if (side === 'left' && this.maverickPreviousPage) return
     const opposite = this.oppositePage(side)
     if (opposite && nextPage(face.pageList, face.page, step, null) === opposite) {
       face.flash(`${PAGE_LABEL[opposite]} OPEN ON ${side === 'left' ? 'R' : 'L'} MFD`)
     }
-    if (step === 1) face.cycleForward(opposite)
-    else face.cycleBackward(opposite)
+    const pages = side === 'right' && this.maverickPreviousPage
+      ? face.pageList.filter(page => page !== this.maverickPreviousPage)
+      : face.pageList
+    face.setPage(nextPage(pages, face.page, step, opposite))
   }
 
   /** Go straight to a page. Refused (with a notice) when the other face has it open. */
   private selectMFDPage(side: MFDSide, page: MFDPage): boolean {
     const face = this.face(side)
     if (!face || !face.pageList.includes(page)) return false
+    if (side === 'left' && this.maverickPreviousPage) return false
+    if (side === 'right' && page === this.maverickPreviousPage) return false
     if (page === this.oppositePage(side)) {
       face.flash(`${PAGE_LABEL[page]} OPEN ON ${side === 'left' ? 'R' : 'L'} MFD`)
       return false
@@ -283,12 +313,12 @@ export class CockpitController {
 
   /** True when either face is showing the pod picture. */
   showsPodPage(): boolean {
-    return this.mfdLeft?.page === 'FLIR' || this.mfdRight?.page === 'FLIR'
+    return Boolean(this.pod) && (this.mfdLeft?.page === 'FLIR' || this.mfdRight?.page === 'FLIR')
   }
 
   /** True when the ray meets a face that is showing the pod picture. */
   pickPodImage(raycaster: THREE.Raycaster): boolean {
-    if (!this.cockpitGroup.visible) return false
+    if (!this.cockpitGroup.visible || !this.pod) return false
     this.cockpitGroup.updateMatrixWorld(true)
     return (['left', 'right'] as const).some(side => {
       const mesh = this.mfdFaces[side]
@@ -336,8 +366,10 @@ export class CockpitController {
     seconds = 0,
     sun?: THREE.Vector3,
     intensity = 0,
+    maverick = player.getMaverickSeeker(),
   ): void {
-    this.pod = player.targetingPod
+    this.pod = player.spec.id === 'a10c' && !hasTargetingPod(player.spec, player.state.loadedStores) ? null : player.targetingPod
+    this.syncMaverickPage(maverick)
     this.cockpitGroup.visible = this.visible && cockpitViewActive
     this.setFloodLit(this.cockpitGroup.visible)
     if (!this.cockpitGroup.visible) return
@@ -377,7 +409,7 @@ export class CockpitController {
       player.cmds.flareCount, player.cmds.chaffCount,
       dataLink, player.targetingPod.state, entityManager.getGroundTargets(),
       entityManager.getHostiles(),
-      cmdsStatus, equipment, rwrTime,
+      cmdsStatus, equipment, rwrTime, maverick,
     )
     this.mfdRight?.update(
       state, player.radar.state, player.rwr.state,
@@ -385,7 +417,7 @@ export class CockpitController {
       player.cmds.flareCount, player.cmds.chaffCount,
       dataLink, player.targetingPod.state, entityManager.getGroundTargets(),
       entityManager.getHostiles(),
-      cmdsStatus, equipment, rwrTime,
+      cmdsStatus, equipment, rwrTime, maverick,
     )
   }
 

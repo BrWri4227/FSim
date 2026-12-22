@@ -6,7 +6,7 @@ import { FlightSession, type LobbyRestoreBundle, type FlightOptions } from './Fl
 import { DebriefScreen } from './ui/DebriefScreen'
 import type { MultiplayerConfig } from './network/MultiplayerTypes'
 import type { MultiplayerClient } from './network/MultiplayerClient'
-import type { AircraftSpec, WeaponCategory } from './types/aircraft'
+import type { AircraftSpec } from './types/aircraft'
 import type { LoadedStore } from './types/weapons'
 import type { FlightResult, ScenarioDescriptor } from './types/mission'
 import { DEFAULT_SCENARIO, FREE_FLIGHT, LEARN, scenarioForAircraft } from './mission/scenarios'
@@ -14,26 +14,6 @@ import { loadSettings, recordBest, recordSortie, type BestResult } from './persi
 import { LoadingScreen } from './ui/LoadingScreen'
 import { AIRCRAFT_ROSTER, getAircraftById } from './data/aircraft/catalog'
 import { EMPTY_SORTIE_STATS } from './mission/SortieStats'
-import { buildPreset, type LoadoutPreset } from './data/hardpoints/presets'
-import { MISSILE_SPECS, getStoreDragPenalty } from './data/weapons/catalog'
-
-/** Turn a preset into the loaded stores the flight session expects. */
-function storesForPreset(spec: AircraftSpec, preset: LoadoutPreset): LoadedStore[] {
-  const out: LoadedStore[] = []
-  for (const [hardpointId, weaponId] of Object.entries(buildPreset(spec, preset))) {
-    const missile = MISSILE_SPECS[weaponId]
-    if (!missile) continue
-    out.push({
-      hardpointId,
-      weaponId,
-      category: missile.category as WeaponCategory,
-      massKg: missile.massKg,
-      dragPenalty: getStoreDragPenalty(missile),
-      remainingRounds: 1,
-    })
-  }
-  return out
-}
 
 /**
  * Flight options for a multiplayer sortie. Time of day and weather come from
@@ -163,7 +143,7 @@ export class App {
           this.selectedScenario = args.scenario
           this.enterFlight({
             spec: args.spec,
-            stores: storesForPreset(args.spec, args.preset),
+            stores: args.stores,
             multiplayer: args.config,
             client: args.client,
             options: flightOptionsFromSettings(args.scenario),
