@@ -1,4 +1,4 @@
-import { preferences } from '../input/PilotPreferences'
+import { keyLabel, preferences } from '../input/PilotPreferences'
 import { clamp, quatRotateVec, v3len, v3sub } from '../utils/MathUtils'
 import * as THREE from 'three'
 import { Aircraft } from './Aircraft'
@@ -210,6 +210,11 @@ export class PlayerAircraft extends Aircraft {
         fuelDumpToggle: false,
         gLimiterToggle: false,
         jettisonStores: false,
+        podControlToggle: false,
+        podSlewX: 0,
+        podSlewY: 0,
+        podZoomStep: 0,
+        podRecenter: false,
       }
     }
 
@@ -342,21 +347,7 @@ export class PlayerAircraft extends Aircraft {
     this.simTimeSec += dt
     this.stepCcrp()
 
-    // Targeting pod controls
-    if (controls.tgpToggle) this.targetingPod.toggle()
-    if (controls.tgpLock) {
-      if (this.targetingPod.state.lockedEntityId) {
-        // Already locked: the boresight is on that target, so re-picking "closest
-        // to boresight" would only ever re-select it. Step to the next one instead.
-        this.targetingPod.cycleTarget(this.state.positionNED, groundTargets)
-      } else {
-        // Wide cone for keyboard ergonomics — pilot doesn't need pixel-perfect aim
-        this.targetingPod.lockClosest(this.state.positionNED, this.state.attitudeQuat, groundTargets, 90)
-      }
-    }
-    if (controls.tgpUnlock) this.targetingPod.unlock()
-    this.slavePodToRadar(groundTargets)
-    this.targetingPod.update(this.state.positionNED, this.state.attitudeQuat, groundTargets)
+    this.updateTargetingPod(dt, controls, groundTargets)
     this.emitMissileRadarModeTransitions()
 
     // Cycle missile
@@ -699,6 +690,7 @@ export class PlayerAircraft extends Aircraft {
     this.autopilot.disconnect()
     this.autoTrimEnabled = false
     this.state.fuelDumping = false
+    this.targetingPod.setControlMode(false)
   }
 
   /** The empty jet after the pilot has gone: hands off, drifting into a descending roll. */
@@ -793,6 +785,33 @@ export class PlayerAircraft extends Aircraft {
       })
       bombCount++
     }
+  }
+
+  /** This tick's targeting pod controls, then its tracking. */
+  private updateTargetingPod(dt: number, controls: ControlInputs, groundTargets: GroundTarget[]): void {
+    const pod = this.targetingPod
+    if (controls.tgpToggle) pod.toggle()
+    if (controls.podControlToggle && !pod.setControlMode(!pod.state.controlMode)) {
+      pod.say(`TGP OFF · ${keyLabel(preferences.keys.tgpToggle)} POWERS IT`)
+    }
+    if (controls.podHelpToggle) pod.toggleHelp()
+    if (controls.podRecenter) pod.recenter()
+    if (controls.podZoomStep) pod.zoom(controls.podZoomStep)
+    const slewX = controls.podSlewX ?? 0, slewY = controls.podSlewY ?? 0
+    if (pod.state.controlMode && (slewX || slewY)) pod.slew(slewX, slewY, dt, this.state.attitudeQuat)
+    if (controls.tgpLock) {
+      if (pod.state.lockedEntityId) {
+        // Already locked: the boresight is on that target, so re-picking "closest
+        // to boresight" would only ever re-select it. Step to the next one instead.
+        pod.cycleTarget(this.state.positionNED, groundTargets)
+      } else {
+        // Wide cone for keyboard ergonomics — pilot doesn't need pixel-perfect aim
+        pod.lockClosest(this.state.positionNED, this.state.attitudeQuat, groundTargets, 90)
+      }
+    }
+    if (controls.tgpUnlock) pod.unlock()
+    this.slavePodToRadar(groundTargets)
+    pod.update(this.state.positionNED, this.state.attitudeQuat, groundTargets)
   }
 
   /**

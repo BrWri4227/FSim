@@ -1,6 +1,6 @@
 import type { Vec3 } from '../types/common'
 import type { GroundTarget } from '../entities/GroundTarget'
-import { quatRotateVec, RAD2DEG } from '../utils/MathUtils'
+import { quatRotateVec, v3norm, RAD2DEG } from '../utils/MathUtils'
 
 export interface TargetingPodState {
   /** Pod power state. */
@@ -15,11 +15,24 @@ export interface TargetingPodState {
   designatedNED: Vec3 | null
   /** True if the pod has a stable track on the locked target. */
   tracking: boolean
+  /** TGP control mode: the mouse and right stick slew the pod. */
+  controlMode: boolean
+  /** Index into {@link POD_ZOOM_FOV_DEG}. */
+  zoomIndex: number
+  /** Control hints shown on the pod picture. */
+  helpVisible: boolean
 }
 
+/** The fixed zoom levels, as picture field of view in degrees. */
+export const POD_ZOOM_FOV_DEG = [12, 6, 3, 1.5] as const
+
+type Quat = [number, number, number, number]
+
 const MAX_AZ_DEG = 150     // ±150° from nose
+const MIN_EL_DEG = -10     // a little above the aircraft's own level
 const MAX_EL_DEG = 90      // 0..-90° below horizon (we store positive depression)
-const SLEW_RATE_DEG_S = 60 // pod gimbal slew rate while operator is slewing
+/** Past this depression the azimuth limit no longer bites: the pod looks over the top. */
+const NADIR_CONE_DEG = 75
 
 export class TargetingPod {
   state: TargetingPodState = {
@@ -29,7 +42,19 @@ export class TargetingPod {
     lockedEntityId: null,
     designatedNED: null,
     tracking: false,
+    controlMode: false,
+    zoomIndex: 0,
+    helpVisible: false,
   }
+
+  /** Line of sight held in the world (NED) once slewed; null while fixed to the body. */
+  private holdDirNED: Vec3 | null = null
+  /** A track was dropped: hold the current line of sight from the next update. */
+  private holdPending = false
+  private caption: string | null = null
+
+  /** Picture field of view at the current zoom, degrees. */
+  get fovDeg(): number { return POD_ZOOM_FOV_DEG[this.state.zoomIndex]! }
 
   toggle(): void {
     this.state.active = !this.state.active
@@ -37,14 +62,84 @@ export class TargetingPod {
       this.state.lockedEntityId = null
       this.state.designatedNED = null
       this.state.tracking = false
+      this.state.controlMode = false
+      this.holdDirNED = null
+      this.holdPending = false
     }
   }
 
-  /** Slew gimbal — values in [-1, 1]. */
-  slew(dx: number, dy: number, dt: number): void {
-    if (!this.state.active || this.state.lockedEntityId) return
-    this.state.gimbalAzDeg = clampAz(this.state.gimbalAzDeg + dx * SLEW_RATE_DEG_S * dt)
-    this.state.gimbalElDeg = clampEl(this.state.gimbalElDeg + dy * SLEW_RATE_DEG_S * dt)
+  /** Enter or leave control mode. Refused while the pod is off. */
+  setControlMode(on: boolean): boolean {
+    if (on && !this.state.active) return false
+    this.state.controlMode = on
+    return true
+  }
+
+  /** Step the zoom: + in, - out, one fixed level per step. */
+  zoom(steps: number): void {
+    this.state.zoomIndex = Math.max(0, Math.min(POD_ZOOM_FOV_DEG.length - 1, this.state.zoomIndex + steps))
+  }
+
+  toggleHelp(): void { this.state.helpVisible = !this.state.helpVisible }
+
+  /** Face forward along the aircraft's boresight again. Zoom is kept. */
+  recenter(): void {
+    if (!this.state.active) return
+    this.unlock()
+    this.holdDirNED = null
+    this.holdPending = false
+    this.state.gimbalAzDeg = 0
+    this.state.gimbalElDeg = 0
+  }
+
+  /** Leave a one-line message for the pilot. */
+  say(text: string): void { this.caption = text }
+
+  /** The pending message, once. */
+  takeCaption(): string | null {
+    const text = this.caption
+    this.caption = null
+    return text
+  }
+
+  /**
+   * Pan from stick deflection (-1..1, + right and down): full deflection
+   * crosses one field of view a second.
+   */
+  slew(dx: number, dy: number, dt: number, attitude: Quat): void {
+    const rate = this.fovDeg * dt
+    this.slewBy(dx * rate, dy * rate, attitude)
+  }
+
+  /**
+   * Move the picture by these angles, + right and down as seen on screen. The
+   * line of sight is then held in the world, so banking does not swing it.
+   * Slewing lets go of a track.
+   */
+  slewBy(rightDeg: number, downDeg: number, attitude: Quat): void {
+    if (!this.state.active || (rightDeg === 0 && downDeg === 0)) return
+    this.unlock()
+    const los = quatRotateVec(attitude, bodyVecFromGimbal(this.state.gimbalAzDeg, this.state.gimbalElDeg))
+    // The picture's own axes, level with the world except looking almost straight down.
+    const upRef: Vec3 = Math.abs(los[2]) > 0.98 ? quatRotateVec(attitude, [1, 0, 0]) : [0, 0, -1]
+    const right = v3norm(cross(los, upRef))
+    const up = cross(right, los)
+    const r = Math.tan(rightDeg * Math.PI / 180)
+    const d = Math.tan(downDeg * Math.PI / 180)
+    const wanted = v3norm([
+      los[0] + right[0] * r - up[0] * d,
+      los[1] + right[1] * r - up[1] * d,
+      los[2] + right[2] * r - up[2] * d,
+    ])
+    // Stop at the gimbal limits rather than slewing into them.
+    const angles = gimbalAngles(wanted, attitude)
+    const reach = clampGimbal(angles.az, angles.el)
+    this.state.gimbalAzDeg = reach.az
+    this.state.gimbalElDeg = reach.el
+    this.holdDirNED = reach.az === angles.az && reach.el === angles.el
+      ? wanted
+      : quatRotateVec(attitude, bodyVecFromGimbal(reach.az, reach.el))
+    this.holdPending = false
   }
 
   /**
@@ -137,6 +232,7 @@ export class TargetingPod {
   }
 
   unlock(): void {
+    if (this.state.lockedEntityId || this.state.designatedNED) this.holdPending = true
     this.state.lockedEntityId = null
     this.state.designatedNED = null
     this.state.tracking = false
@@ -148,7 +244,13 @@ export class TargetingPod {
     ownAttitudeQuat: [number, number, number, number],
     groundTargets: GroundTarget[],
   ): void {
-    if (!this.state.active || !this.state.lockedEntityId) return
+    if (!this.state.active) return
+    if (!this.state.lockedEntityId) {
+      this.holdLineOfSight(ownAttitudeQuat)
+      return
+    }
+    this.holdDirNED = null
+    this.holdPending = false
     const tgt = groundTargets.find(g => g.entityId === this.state.lockedEntityId)
     if (!tgt || tgt.state.destroyed) {
       this.unlock()
@@ -167,6 +269,38 @@ export class TargetingPod {
     this.state.designatedNED = [...tgt.state.positionNED] as Vec3
     this.state.tracking = true
   }
+
+  /** Untracked: keep the gimbal on the held world direction, if there is one. */
+  private holdLineOfSight(attitude: Quat): void {
+    if (this.holdPending) {
+      this.holdDirNED = quatRotateVec(attitude, bodyVecFromGimbal(this.state.gimbalAzDeg, this.state.gimbalElDeg))
+      this.holdPending = false
+    }
+    if (!this.holdDirNED) return
+    const angles = gimbalAngles(this.holdDirNED, attitude)
+    const reach = clampGimbal(angles.az, angles.el)
+    this.state.gimbalAzDeg = reach.az
+    this.state.gimbalElDeg = reach.el
+  }
+}
+
+function cross(a: Vec3, b: Vec3): Vec3 {
+  return [a[1] * b[2] - a[2] * b[1], a[2] * b[0] - a[0] * b[2], a[0] * b[1] - a[1] * b[0]]
+}
+
+/** Body-frame gimbal angles that point along a world direction. */
+function gimbalAngles(dirNED: Vec3, attitude: Quat): { az: number; el: number } {
+  const body = quatRotateVec([attitude[0], -attitude[1], -attitude[2], -attitude[3]], dirNED)
+  return {
+    az: Math.atan2(body[1], body[0]) * RAD2DEG,
+    el: Math.atan2(body[2], Math.hypot(body[0], body[1])) * RAD2DEG,
+  }
+}
+
+/** The nearest angles the gimbal can reach. */
+function clampGimbal(az: number, el: number): { az: number; el: number } {
+  const reachEl = clampEl(el)
+  return { az: reachEl >= NADIR_CONE_DEG ? az : clampAz(az), el: reachEl }
 }
 
 function clampAz(a: number): number {
@@ -174,7 +308,7 @@ function clampAz(a: number): number {
 }
 
 function clampEl(e: number): number {
-  return Math.max(-10, Math.min(MAX_EL_DEG, e))
+  return Math.max(MIN_EL_DEG, Math.min(MAX_EL_DEG, e))
 }
 
 /** Convert pod gimbal angles to a unit body-frame vector pointing at the look-at point. */

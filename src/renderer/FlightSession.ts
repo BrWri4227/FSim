@@ -85,6 +85,7 @@ import { AirfieldLife, runwayOccupied } from './scene/AirfieldLife'
 import { FlightFeedback } from './camera/FlightFeedback'
 import { setAirTime } from './physics/TurbulenceNoise'
 import { keyLabel, preferences } from './input/PilotPreferences'
+import { podDragDegrees, wheelNotches } from './input/podPointer'
 import { getWeather, setWeather, type WeatherConfig } from './physics/WeatherState'
 import { gateRadius, gates, relayAltitude, type RelayStatus } from '../shared/network/Formation'
 
@@ -258,22 +259,99 @@ export class FlightSession {
   private feedback = new FlightFeedback()
   private previousThrottle: number | null = null
   private wheelPixels = 0
-  /** Left click on a bezel key of the cockpit MFDs (right button is the freelook drag). */
-  private onCockpitClick = (event: MouseEvent): void => {
-    if (event.button !== 0 || this.paused || this.pauseMenu || this.player.state.ejected) return
+
+  // ── TGP control mode ───────────────────────────────────────────────────────
+  /** What the inputs and cameras were last told. */
+  private podControlOn = false
+  /** A mouse drag of the pod picture in progress. */
+  private podDrag: { x: number; y: number; button: number } | null = null
+  private podWheelPx = 0
+
+  /**
+   * Left click on a bezel key of the cockpit MFDs (right button is the freelook
+   * drag). In TGP control mode either button drags the pod picture.
+   */
+  private onCockpitClick(event: MouseEvent): void {
+    if ((event.button !== 0 && event.button !== 2) || this.paused || this.pauseMenu || this.player.state.ejected) return
     const rect = (event.currentTarget as HTMLElement).getBoundingClientRect()
     this.bezelRay.setFromCamera(new THREE.Vector2(
       ((event.clientX - rect.left) / rect.width) * 2 - 1,
       -((event.clientY - rect.top) / rect.height) * 2 + 1,
     ), this.sceneManager.camera)
-    this.cockpit.pickBezel(this.bezelRay)
+    // A bezel key wins over a drag of the picture behind it.
+    if (event.button === 0 && this.cockpit.pickBezel(this.bezelRay)) return
+    if (!this.podControlOn || !this.isOverPodImage(event.clientX - rect.left, event.clientY - rect.top)) return
+    event.preventDefault()
+    this.podDrag = { x: event.clientX, y: event.clientY, button: event.button }
   }
 
-  private onThrottleWheel = (event: WheelEvent): void => {
-    if (!preferences.wheelThrottle || this.pauseMenu || this.paused || this.player.state.ejected ||
+  /** Canvas pixels `x`, `y` (and the bezel ray through them) are on a pod picture. */
+  private isOverPodImage(x: number, y: number): boolean {
+    const box = this.hud.podImageRect()
+    if (box && x >= box.x && x <= box.x + box.size && y >= box.y && y <= box.y + box.size) return true
+    return this.cockpit.pickPodImage(this.bezelRay)
+  }
+
+  private onPodMouseMove(event: MouseEvent): void {
+    const drag = this.podDrag
+    if (!drag) return
+    // No button held: it was released where the window could not see it.
+    if (!this.podControlOn || this.paused || event.buttons === 0) {
+      this.podDrag = null
+      return
+    }
+    const pod = this.player.targetingPod
+    const { rightDeg, downDeg } = podDragDegrees(event.clientX - drag.x, event.clientY - drag.y, pod.fovDeg)
+    drag.x = event.clientX
+    drag.y = event.clientY
+    if (!this.player.gloc.state.incapacitated) pod.slewBy(rightDeg, downDeg, this.player.state.attitudeQuat)
+  }
+
+  private onPodMouseUp(event: MouseEvent): void {
+    if (this.podDrag?.button === event.button) this.podDrag = null
+  }
+
+  private onPodBlur(): void { this.exitPodControl() }
+
+  /**
+   * Tell the inputs and cameras when TGP control mode starts or ends. It never
+   * survives ejection or the pause menu.
+   */
+  private syncPodControl(): void {
+    const pod = this.player?.targetingPod
+    if (!pod) return
+    if (this.pauseMenu || this.player.state.ejected) pod.setControlMode(false)
+    const on = pod.state.active === true && pod.state.controlMode === true
+    if (on === (this.podControlOn === true)) return
+    this.podControlOn = on
+    this.inputManager.setPodMode(on)
+    this.cameraManager.setPodControl(on)
+    this.podDrag = null
+    this.podWheelPx = 0
+    if (!on) return
+    const hidden = this.cameraManager.getMode() === 'COCKPIT' && !this.cockpit.showsPodPage()
+    this.hud.showCaption(hidden ? 'TGP CONTROL · F1 FOR THE FLIR PAGE' : 'TGP CONTROL', 1)
+  }
+
+  private exitPodControl(): void {
+    this.player?.targetingPod?.setControlMode(false)
+    this.syncPodControl()
+  }
+
+  private onThrottleWheel(event: WheelEvent): void {
+    if (this.pauseMenu || this.paused || this.player.state.ejected ||
         !this.desk.root.hidden || event.ctrlKey || !event.deltaY) return
+    const podZoom = this.podControlOn === true
+    if (!podZoom && !preferences.wheelThrottle) return
     event.preventDefault()
     event.stopPropagation()
+    if (podZoom) {
+      // In TGP control the wheel is the zoom, never the throttle.
+      const { steps, carryPx } = wheelNotches(event.deltaY, event.deltaMode, this.podWheelPx || 0)
+      this.podWheelPx = carryPx
+      if (steps) this.player.targetingPod.zoom(steps)
+      return
+    }
     const scale = event.deltaMode === 1 ? 100 / 3 : event.deltaMode === 2 ? 100 : 1
     this.wheelPixels -= event.deltaY * scale
     const steps = Math.trunc(this.wheelPixels / 100)
@@ -348,6 +426,11 @@ export class FlightSession {
   ) {
     this.loop = this.loop.bind(this)
     this.onVisibility = this.onVisibility.bind(this)
+    this.onCockpitClick = this.onCockpitClick.bind(this)
+    this.onThrottleWheel = this.onThrottleWheel.bind(this)
+    this.onPodMouseMove = this.onPodMouseMove.bind(this)
+    this.onPodMouseUp = this.onPodMouseUp.bind(this)
+    this.onPodBlur = this.onPodBlur.bind(this)
     this.onComplete = onComplete
     this.onRestart = onRestart
     this.onMultiplayerFailed = onMultiplayerFailed
@@ -398,6 +481,9 @@ export class FlightSession {
     this.cameraManager.profile = this.desk.camera
     threeCanvas.addEventListener('wheel', this.onThrottleWheel, { passive: false })
     threeCanvas.addEventListener('mousedown', this.onCockpitClick)
+    window.addEventListener('mousemove', this.onPodMouseMove)
+    window.addEventListener('mouseup', this.onPodMouseUp)
+    window.addEventListener('blur', this.onPodBlur)
     this.inputManager = new InputManager({ invertPitch: options.invertPitch })
     this.audioManager = new AudioManager()
     this.audioManager.setMasterVolume(options.masterVolume)
@@ -645,6 +731,7 @@ export class FlightSession {
       this.resumeFromPause()
       return
     }
+    this.exitPodControl()
     const isSingle = this.multiplayerConfig.mode === 'single'
     this.checklistPanel?.setVisible(false)
     this.paused = isSingle
@@ -935,6 +1022,7 @@ export class FlightSession {
     }
     const away = document.hidden || !document.hasFocus()
     if (away === (this.awayTimer !== null)) return
+    if (away) this.exitPodControl()
     this.inputManager.releaseAllKeys()
     this.audioManager.setPaused(away)
     if (away) {
@@ -1080,6 +1168,9 @@ export class FlightSession {
     this.player.autopilot.navTarget = this.nav.route[0] ?? null
     this.player.update(dt, controls, this.entityManager.getHostiles(), this.localNetworkId ?? undefined, this.entityManager.getGroundTargets())
     this.player.stepJettisoned(dt)
+    this.syncPodControl()
+    const podNote = this.player.targetingPod?.takeCaption?.()
+    if (typeof podNote === 'string') this.hud.showCaption(podNote, 1)
     this.updatePilotOut(dt)
     this.updatePractice(dt, controls)
     // Autothrottle drives the lever, so it is where the pilot finds it on disconnect.
@@ -1665,6 +1756,7 @@ export class FlightSession {
 
   private finishMission(outcome: MissionOutcome, fromMatchEnd = false): void {
     if (this.disposed) return
+    this.exitPodControl()
     // Flying on after completing the mission does not undo it.
     if (this.missionAccomplished) outcome = 'success'
     const canContinue =
@@ -2086,6 +2178,7 @@ export class FlightSession {
     if (this.matchEndScreen || !this.multiplayer) return
     // Nobody gets a post-buzzer kill.
     this.player.weaponsSafe = true
+    this.exitPodControl()
 
     const spec = this.player.spec
     const stats = this.sortieStats.finalize({
@@ -2259,6 +2352,7 @@ export class FlightSession {
     cancelAnimationFrame(this.rafId)
     this.stopAwayTimer()
     this.audioManager.onCaption = undefined
+    this.exitPodControl()
     this.endTasking()
     this.checklistPanel?.dispose()
     this.checklistPanel = null
@@ -2286,6 +2380,9 @@ export class FlightSession {
     setNearMissListener(null)
     document.getElementById('three-canvas')?.removeEventListener('wheel', this.onThrottleWheel)
     document.getElementById('three-canvas')?.removeEventListener('mousedown', this.onCockpitClick)
+    window.removeEventListener('mousemove', this.onPodMouseMove)
+    window.removeEventListener('mouseup', this.onPodMouseUp)
+    window.removeEventListener('blur', this.onPodBlur)
     this.inputManager.dispose()
     this.combatFeedback.dispose()
     this.player.setCombatEventBus(null, LOCAL_PLAYER_SOURCE_ID)

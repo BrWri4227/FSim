@@ -1,19 +1,11 @@
 import * as THREE from 'three'
 import type { GroundTarget } from '../entities/GroundTarget'
 import type { PlayerAircraft } from '../entities/PlayerAircraft'
-import { bodyVecFromGimbal } from '../avionics/TargetingPod'
+import { bodyVecFromGimbal, POD_ZOOM_FOV_DEG } from '../avionics/TargetingPod'
 import { quatRotateVec } from '../utils/MathUtils'
 
 /** Pixel size of the pod image; FLIR pages scale it to fit. */
 const SIZE = 256
-/** Field of view with nothing locked. */
-const WIDE_FOV_DEG = 12
-/** With a lock, the target's bounding size times this spans the picture. */
-const LOCK_FRAME_SCALE = 2.2
-/** Never zoom in tighter than this much ground across the picture. */
-const MIN_FRAME_M = 18
-const MIN_FOV_DEG = 0.1
-const MAX_FOV_DEG = 24
 /** Infrared cuts through haze better than the eye: thin the fog for the pod pass. */
 const FOG_SCALE = 0.25
 /** Mean grey the auto-gain aims for, 0..1. */
@@ -33,17 +25,17 @@ export interface PodImage {
  * one has come back from the GPU, so the pod never stalls the main frame.
  */
 export class PodCamera {
-  private readonly camera = new THREE.PerspectiveCamera(WIDE_FOV_DEG, 1, 8, 80000)
+  private readonly camera = new THREE.PerspectiveCamera(POD_ZOOM_FOV_DEG[0], 1, 8, 80000)
   private readonly target = new THREE.WebGLRenderTarget(SIZE, SIZE, { depthBuffer: true })
   private readonly pixels = new Uint8Array(SIZE * SIZE * 4)
   private readonly canvas: HTMLCanvasElement
   private readonly ctx: CanvasRenderingContext2D
   private readonly imageData: ImageData
   private readonly heatMaterials = new WeakMap<GroundTarget, THREE.MeshStandardMaterial[]>()
-  private readonly sizes = new WeakMap<GroundTarget, { span: number; height: number }>()
+  private readonly heights = new WeakMap<GroundTarget, number>()
   private readPending = false
   private hasFrame = false
-  private fovDeg = WIDE_FOV_DEG
+  private fovDeg: number = POD_ZOOM_FOV_DEG[0]
 
   constructor() {
     this.target.texture.colorSpace = THREE.SRGBColorSpace
@@ -101,7 +93,7 @@ export class PodCamera {
       // The pod tracks the target's ground point; centre the picture on the
       // middle of its model instead so the track box frames it.
       const t = locked.state.positionNED
-      const aimNED: [number, number, number] = [t[0], t[1], t[2] - this.sizeOf(locked).height / 2]
+      const aimNED: [number, number, number] = [t[0], t[1], t[2] - this.heightOf(locked) / 2]
       dir.set(aimNED[1] - posNED[1], -(aimNED[2] - posNED[2]), -(aimNED[0] - posNED[0])).normalize()
     }
     // Roll-stabilised: keep world-up as up, unless looking almost straight down,
@@ -114,14 +106,8 @@ export class PodCamera {
     }
     this.camera.lookAt(this.camera.position.clone().add(dir))
 
-    let fov = WIDE_FOV_DEG
-    if (locked) {
-      const t = locked.state.positionNED
-      const range = Math.hypot(t[0] - posNED[0], t[1] - posNED[1], t[2] - posNED[2])
-      const frameM = Math.max(MIN_FRAME_M, this.sizeOf(locked).span * LOCK_FRAME_SCALE)
-      fov = 2 * Math.atan(frameM / 2 / Math.max(range, 1)) * (180 / Math.PI)
-    }
-    this.fovDeg = Math.max(MIN_FOV_DEG, Math.min(MAX_FOV_DEG, fov))
+    // The pilot's zoom level: a lock does not reframe the picture.
+    this.fovDeg = player.targetingPod.fovDeg
     this.camera.fov = this.fovDeg
     this.camera.updateProjectionMatrix()
   }
@@ -156,18 +142,15 @@ export class PodCamera {
     for (const m of heated) m.emissive.setScalar(0)
   }
 
-  /** Largest horizontal extent and height of a target's model, metres. */
-  private sizeOf(gt: GroundTarget): { span: number; height: number } {
-    let size = this.sizes.get(gt)
-    if (size === undefined) {
+  /** Height of a target's model, metres. */
+  private heightOf(gt: GroundTarget): number {
+    let height = this.heights.get(gt)
+    if (height === undefined) {
       const box = new THREE.Box3().setFromObject(gt.mesh)
-      size = {
-        span: Math.max(box.max.x - box.min.x, box.max.z - box.min.z),
-        height: Math.max(0, box.max.y - gt.mesh.position.y),
-      }
-      this.sizes.set(gt, size)
+      height = Math.max(0, box.max.y - gt.mesh.position.y)
+      this.heights.set(gt, height)
     }
-    return size
+    return height
   }
 
   private materialsOf(gt: GroundTarget): THREE.MeshStandardMaterial[] {

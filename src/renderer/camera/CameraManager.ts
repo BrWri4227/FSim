@@ -22,6 +22,8 @@ export class CameraManager {
   private mode: CameraMode = 'COCKPIT'
   private cockpit: CockpitCamera
   private external: ExternalCamera
+  /** The targeting pod has the mouse: neither view looks around with it. */
+  private podControl = false
   private padlockToggled = false
   private padlockHeld = false
   private readonly ejection = new EjectionCamera()
@@ -39,8 +41,14 @@ export class CameraManager {
   }
 
   private applyActiveCamera(): void {
-    this.cockpit.setActive(this.mode === 'COCKPIT' && !this.override)
-    this.external.setActive(this.mode === 'EXTERNAL' && !this.override)
+    this.cockpit.setActive(this.mode === 'COCKPIT' && !this.override && !this.podControl)
+    this.external.setActive(this.mode === 'EXTERNAL' && !this.override && !this.podControl)
+  }
+
+  /** Mouse look and chase zoom pause while TGP control mode is on. */
+  setPodControl(on: boolean): void {
+    this.podControl = on
+    this.applyActiveCamera()
   }
 
   /**

@@ -2,6 +2,7 @@ import type { TargetingPodState } from '../../avionics/TargetingPod'
 import type { GroundTarget } from '../../entities/GroundTarget'
 import { quatRotateVec } from '../../utils/MathUtils'
 import type { PodImage } from '../../scene/PodCamera'
+import { keyLabel, preferences, type Action } from '../../input/PilotPreferences'
 
 /**
  * Stylized FLIR / TGP page. Renders a greyscale "camera" view based on the pod's
@@ -99,11 +100,8 @@ export function drawFLIRPage(
   ctx.lineTo(w / 2, h / 2 + 12)
   ctx.stroke()
 
-  // Header
   ctx.font = '10px monospace'
   ctx.fillStyle = '#00ff44'
-  ctx.textAlign = 'left'
-  ctx.fillText('FLIR', 4, 12)
   ctx.textAlign = 'right'
   ctx.fillText(`AZ ${pod.gimbalAzDeg.toFixed(0).padStart(4, ' ')}°`, w - 4, 12)
   ctx.fillText(`EL -${pod.gimbalElDeg.toFixed(0).padStart(2, ' ')}°`, w - 4, 24)
@@ -114,6 +112,44 @@ export function drawFLIRPage(
     ctx.fillStyle = '#00ff44'
     ctx.fillText('LOCK', w / 2, h - 6)
   }
+  drawPodLabels(ctx, w, h, pod)
+}
+
+/**
+ * View name and zoom level together upper left, white on a dark backing sized
+ * to them; the Help label by its key lower right; and the control hints when
+ * the pilot has asked for them.
+ */
+function drawPodLabels(ctx: CanvasRenderingContext2D, w: number, h: number, pod: TargetingPodState): void {
+  ctx.textAlign = 'left'
+  ctx.font = 'bold 11px monospace'
+  const view = `FLIR WHOT  ${2 ** pod.zoomIndex}X${pod.controlMode ? '  CTL' : ''}`
+  backed(ctx, view, 6, 14)
+
+  // Level with the lower right bezel key (R1), which works it on a cockpit display.
+  ctx.font = '10px monospace'
+  backed(ctx, 'HELP', w - ctx.measureText('HELP').width - 6, Math.round(h * 0.89))
+
+  if (!pod.helpVisible) return
+  const key = (action: Action) => keyLabel(preferences.keys[action])
+  const hints = [
+    `${key('podControl')}  TGP CONTROL`,
+    'DRAG / R STICK  SLEW',
+    `${key('podZoomIn')} / ${key('podZoomOut')}  ZOOM`,
+    `${key('podRecenter')}  RECENTER`,
+    `${key('tgpLock')}  LOCK   ${key('tgpUnlock')}  UNLOCK`,
+    `${key('podHelp')}  HIDE HELP`,
+  ]
+  ctx.font = '10px monospace'
+  hints.forEach((line, i) => backed(ctx, line, 6, 36 + i * 15))
+}
+
+/** White text on a translucent dark backing sized to it. */
+function backed(ctx: CanvasRenderingContext2D, text: string, x: number, y: number): void {
+  ctx.fillStyle = 'rgba(0, 0, 0, 0.55)'
+  ctx.fillRect(x - 4, y - 12, ctx.measureText(text).width + 8, 16)
+  ctx.fillStyle = '#ffffff'
+  ctx.fillText(text, x, y)
 }
 
 /** The pod's rendered camera picture with its symbology on top. */
@@ -140,9 +176,6 @@ function drawCameraView(ctx: CanvasRenderingContext2D, w: number, h: number, pod
 
   ctx.font = '10px monospace'
   ctx.fillStyle = sym
-  ctx.textAlign = 'left'
-  ctx.fillText('FLIR WHOT', 4, 12)
-  ctx.fillText(image.fovDeg < 3 ? 'NARO' : 'WIDE', 4, 24)
   ctx.textAlign = 'right'
   ctx.fillText(`AZ ${pod.gimbalAzDeg.toFixed(0).padStart(4, ' ')}°`, w - 4, 12)
   ctx.fillText(`EL -${pod.gimbalElDeg.toFixed(0).padStart(2, ' ')}°`, w - 4, 24)
@@ -150,6 +183,7 @@ function drawCameraView(ctx: CanvasRenderingContext2D, w: number, h: number, pod
     ctx.textAlign = 'center'
     ctx.fillText('LOCK', w / 2, h - 6)
   }
+  drawPodLabels(ctx, w, h, pod)
 }
 
 function wrapDeg(d: number): number {

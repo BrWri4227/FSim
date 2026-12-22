@@ -249,6 +249,18 @@ export interface ControlInputs {
   tgpLock: boolean
   /** TGP release lock (one-shot edge). */
   tgpUnlock: boolean
+  /** Enter or leave TGP control mode (one-shot edge). */
+  podControlToggle?: boolean
+  /** Right-stick slew in TGP control mode: -1..1, + looks right. */
+  podSlewX?: number
+  /** Right-stick slew in TGP control mode: -1..1, + looks down. */
+  podSlewY?: number
+  /** TGP zoom steps this tick, + zooms in. */
+  podZoomStep?: number
+  /** Face the pod forward again (one-shot edge). */
+  podRecenter?: boolean
+  /** Show or hide the TGP control hints (one-shot edge). */
+  podHelpToggle?: boolean
   /** Wingman radio commands (one-shot edges). */
   wingmanEngage: boolean
   wingmanCover: boolean

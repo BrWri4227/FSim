@@ -4,6 +4,7 @@
  * pod control mode. Built with the prototype harness of FlightSession.test: no
  * WebGL, only stubs for the members these paths touch.
  */
+import { readFileSync } from 'node:fs'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import * as THREE from 'three'
 
@@ -225,5 +226,15 @@ describe('where the HUD draws the pod picture', () => {
     } finally {
       vi.unstubAllGlobals()
     }
+  })
+})
+
+describe('the page around the game canvas', () => {
+  // The bezel clicks, the drag and the wheel all listen on the 3D canvas, which
+  // the screen overlay covers edge to edge.
+  it('lets the mouse through the screen overlay to the game, but not through its screens', () => {
+    const page = readFileSync(new URL('./index.html', import.meta.url), 'utf8')
+    expect(page).toMatch(/#ui-overlay\s*\{[^}]*pointer-events:\s*none/)
+    expect(page).toMatch(/#ui-overlay\s*>\s*\*\s*\{[^}]*pointer-events:\s*auto/)
   })
 })

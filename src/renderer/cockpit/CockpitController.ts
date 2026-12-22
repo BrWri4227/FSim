@@ -15,6 +15,7 @@ import { MFDRenderer, DEFAULT_MFD_PAGES, PAGE_LABEL, nextPage, type MFDPage, typ
 import { maverickRounds } from './MFDPages/MaverickPage'
 import { RWRDisplay, RWR_COUNTS_MESH, RWR_SCOPE_MESH } from './RWRDisplay'
 import type { PodImage } from '../scene/PodCamera'
+import type { TargetingPod } from '../avionics/TargetingPod'
 import { nedToThree, nedQuatToThree } from '../utils/MathUtils'
 import { COCKPIT_VIEW_LAYER } from '../camera/CameraLayers'
 import { F15CCockpit } from '../aircraftmodels/f15c/F15CCockpit'
@@ -108,6 +109,9 @@ export class CockpitController {
   /** Null when the cockpit layout exposes no bindable MFD face (guarded everywhere). */
   private mfdLeft: MFDRenderer | null = null
   private mfdRight: MFDRenderer | null = null
+  private mfdFaces: Partial<Record<MFDSide, THREE.Mesh>> = {}
+  /** The pod whose picture the FLIR pages show, for the Help key. */
+  private pod: TargetingPod | null = null
   /** The always-on RWR scope and counts; null when the cockpit has no such faces. */
   private rwrDisplay: RWRDisplay | null = null
   private readonly mfdPolicy: MFDPolicy
@@ -154,6 +158,7 @@ export class CockpitController {
     const faceOptions = { pages: policy.pages, tabs: policy.tabs, countermeasureCounts: policy.countermeasureCounts }
     if (lMfd) this.mfdLeft = new MFDRenderer(policy.left, lMfd, faceOptions)
     if (rMfd) this.mfdRight = new MFDRenderer(policy.right, rMfd, faceOptions)
+    this.mfdFaces = { left: lMfd, right: rMfd }
     this.cockpitGroup.traverse(obj => { if (obj.userData.osb) this.bezelPads.push(obj) })
     // The dedicated RWR is bound by name and is not an MFD page: it never changes with them.
     const rwrScope = this.cockpitGroup.getObjectByName(RWR_SCOPE_MESH) as THREE.Mesh | undefined
@@ -275,6 +280,21 @@ export class CockpitController {
     return { mfd, key: osb, changed: this.pressBezelKey(mfd, osb) }
   }
 
+  /** True when either face is showing the pod picture. */
+  showsPodPage(): boolean {
+    return this.mfdLeft?.page === 'FLIR' || this.mfdRight?.page === 'FLIR'
+  }
+
+  /** True when the ray meets a face that is showing the pod picture. */
+  pickPodImage(raycaster: THREE.Raycaster): boolean {
+    if (!this.cockpitGroup.visible) return false
+    this.cockpitGroup.updateMatrixWorld(true)
+    return (['left', 'right'] as const).some(side => {
+      const mesh = this.mfdFaces[side]
+      return mesh !== undefined && this.face(side)?.page === 'FLIR' && raycaster.intersectObject(mesh, false).length > 0
+    })
+  }
+
   /** Press key `osb` (T1..T5, B1..B5, L1..L5, R1..R5) on a face. */
   pressBezelKey(side: MFDSide, osb: string): boolean {
     const face = this.face(side)
@@ -286,6 +306,7 @@ export class CockpitController {
       if (page) this.selectMFDPage(side, page)
     } else if (osb === 'B1') this.cycleMFD(side, -1)
     else if (osb === 'B5') this.cycleMFD(side, 1)
+    else if (osb === 'R1' && face.page === 'FLIR') this.pod?.toggleHelp()
     return face.page !== before
   }
 
@@ -314,6 +335,7 @@ export class CockpitController {
     sun?: THREE.Vector3,
     intensity = 0,
   ): void {
+    this.pod = player.targetingPod
     this.cockpitGroup.visible = this.visible && cockpitViewActive
     this.setFloodLit(this.cockpitGroup.visible)
     if (!this.cockpitGroup.visible) return

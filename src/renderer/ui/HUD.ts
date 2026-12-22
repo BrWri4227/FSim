@@ -148,6 +148,13 @@ export class HUD {
     this.flirImage = image
   }
 
+  /** Where the pod picture was last drawn, in CSS pixels, for mouse drags on it. */
+  private podRect: { x: number; y: number; size: number } | null = null
+
+  podImageRect(): { x: number; y: number; size: number } | null {
+    return this.canvas.style.visibility === 'hidden' ? null : this.podRect
+  }
+
   constructor(canvas: HTMLCanvasElement, player: PlayerAircraft, entityManager: EntityManager) {
     this.canvas = canvas
     HUD_GREEN = plan.tint === 'Cyan' ? '#5ffaff' : plan.tint === 'Amber' ? '#ffc052' : '#00ff44'
@@ -377,6 +384,7 @@ export class HUD {
     }
     this.forceRedraw = false
     this.lastDrawMs = nowMs
+    this.podRect = null
 
     const { canvas: c, ctx, player } = this
     const state = player.state
@@ -623,6 +631,8 @@ export class HUD {
       ctx.clip()
       drawFLIRPage(ctx, flirSize, flirSize, player.targetingPod.state, state.positionNED, this.entityManager.getGroundTargets(), state.attitudeQuat, this.flirImage)
       ctx.restore()
+      const css = this.pixelScale / Math.min(window.devicePixelRatio || 1, 2)
+      this.podRect = { x: flirX * css, y: flirY * css, size: flirSize * css }
     }
 
     // ── Bottom-center status strip (gear / flaps / brakes) ──────────────────

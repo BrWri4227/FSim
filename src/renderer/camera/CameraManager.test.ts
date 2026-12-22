@@ -33,6 +33,7 @@ it('composes hold and toggle and clears both camera targets on release', () => {
 
 it('takes the mouse off both views while the pod has it, and gives it back', () => {
   vi.stubGlobal('window', new EventTarget())
+  vi.stubGlobal('document', { getElementById: () => null })
   const cockpit = vi.spyOn(CockpitCamera.prototype, 'setActive')
   const external = vi.spyOn(ExternalCamera.prototype, 'setActive')
   const camera = new CameraManager(new THREE.PerspectiveCamera())
