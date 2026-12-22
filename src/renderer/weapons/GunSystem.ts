@@ -81,6 +81,8 @@ export class GunSystem {
   private fireTimer = 0
   /** Set by fire() for this tick; update() turns it into however many rounds are due. */
   private trigger: { state: AircraftState; spec: import('../types/aircraft').AircraftSpec } | null = null
+  /** True from a burst's first round until an update() with no trigger. */
+  private burstActive = false
   /** Every round of this gun drawn in one instanced mesh (HIT-08). */
   private readonly renderer: RoundRenderer
   /** 0..1: how far the barrels are up to speed. */
@@ -92,7 +94,7 @@ export class GunSystem {
   private readonly nearMissed = new WeakSet<GunRoundState>()
   private scene: THREE.Scene
   private onTargetHit: ((target: Aircraft, zone: DamageZone, severity: number) => void) | null = null
-  /** HIT sink and canonical owner for new rounds. */
+  /** RELEASE, HIT and IMPACT sink, and canonical owner for new rounds. */
   private eventSink: CombatEventSink | null = null
   private shooterId = ''
 
@@ -157,6 +159,11 @@ export class GunSystem {
     return this.remainingRounds
   }
 
+  /** Rounds still in the air. */
+  get activeRoundCount(): number {
+    return this.rounds.length
+  }
+
   /** 0..1 barrel spin (1 = full rate). */
   get spinFraction(): number {
     return this.spin
@@ -167,7 +174,8 @@ export class GunSystem {
   }
 
   /**
-   * Set the owner for newly released rounds and the sink for hit reporting.
+   * Set the owner for newly released rounds and the sink for burst, hit and
+   * ground-impact reporting.
    */
   setCombatEventSink(sink: CombatEventSink | null, shooterId: string): void {
     this.eventSink = sink
@@ -218,6 +226,21 @@ export class GunSystem {
     this.remainingRounds--
   }
 
+  /** One RELEASE per burst, carrying a copy of the shooter's state. */
+  private reportBurstStart(state: AircraftState): void {
+    this.burstActive = true
+    this.eventSink?.({
+      kind: 'RELEASE',
+      shooterId: this.shooterId,
+      weaponId: this.spec!.id,
+      weaponClass: 'GUN',
+      shooterState: {
+        positionNED: [...state.positionNED],
+        velocityNED: [...state.velocityNED],
+      },
+    })
+  }
+
   update(dt: number, enemies: Aircraft[], groundTargets: readonly GroundTarget[] = []): void {
     this.recoilThisTickN = 0
     const spinUp = this.spec?.spinUpSec ?? 0
@@ -233,6 +256,7 @@ export class GunSystem {
         // further along its path it already is.
         const lagSec = Math.min(dt, Math.max(0, -this.fireTimer))
         this.spawnRound(this.trigger.state, this.trigger.spec, lagSec)
+        if (!this.burstActive) this.reportBurstStart(this.trigger.state)
         this.fireTimer += interval
         fired++
       }
@@ -249,6 +273,7 @@ export class GunSystem {
       this.trigger = null
     } else {
       // Released: let the bolt cycle finish, but never bank time for a burst.
+      this.burstActive = false
       if (this.fireTimer > 0) this.fireTimer = Math.max(0, this.fireTimer - dt)
       this.spin = spinUp > 0 ? Math.max(0, this.spin - dt / (spinUp * 2)) : 0
     }
@@ -264,6 +289,8 @@ export class GunSystem {
     const grounds: Hittable[] = this.rounds.length > 0
       ? groundTargets.map(gt => hittableFromGround(gt, groundGunHitRadiusM(gt)))
       : []
+    // Ground contacts on one tick share its timing: one IMPACT per shooter covers them.
+    const impactReported = new Set<string>()
 
     for (let i = this.rounds.length - 1; i >= 0; i--) {
       const round = this.rounds[i]!
@@ -344,6 +371,16 @@ export class GunSystem {
         if (-down <= height) {
           this.impacts.spawn(new THREE.Vector3(e, height, -n), 'cannon', impactSurface(n, e))
           round.active = false
+          if (!impactReported.has(round.shooterEntityId)) {
+            impactReported.add(round.shooterEntityId)
+            this.eventSink?.({
+              kind: 'IMPACT',
+              shooterId: round.shooterEntityId,
+              weaponId: round.spec.id,
+              weaponClass: 'GUN',
+              impactNED: [n, e, -height],
+            })
+          }
         }
       }
 
@@ -357,7 +394,10 @@ export class GunSystem {
   }
 
   getRoundsRemaining(): number { return this.remainingRounds }
-  refill(): void { this.remainingRounds = this.spec?.totalRounds ?? 0 }
+  refill(): void {
+    this.remainingRounds = this.spec?.totalRounds ?? 0
+    this.burstActive = false
+  }
 
   dispose(): void {
     this.renderer.dispose()
