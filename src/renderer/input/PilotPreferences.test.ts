@@ -77,3 +77,36 @@ it('leaves the kneeboard on F7 when only Say Again has to move', () => {
   expect(settings.keys.kneeboard).toBe('F7')
   expect(settings.keys.sayAgain).not.toBe('F6')
 })
+
+it('gives each pod control a free key of its own', () => {
+  expect(defaults).toMatchObject({
+    podControl: 'F8', podRecenter: 'F10', podZoomIn: 'PageUp', podZoomOut: 'PageDown', podHelp: 'ArrowDown',
+  })
+  expect(Object.values(defaults).every(validKey)).toBe(true)
+  expect(new Set(Object.values(defaults)).size).toBe(Object.keys(defaults).length)
+  // F9 is left for the laser.
+  expect(Object.values(defaults)).not.toContain('F9')
+})
+
+it('keeps a saved keyboard that already uses the pod keys, and moves the pod actions', () => {
+  const saved: Record<string, string> = {
+    fireGun: 'F8', gear: 'F10', flaps: 'PageUp', brake: 'PageDown', lookBack: 'ArrowDown', sayAgain: 'F6', kneeboard: 'F7',
+  }
+  const settings = restore({ keys: saved })
+  expect(settings.keys).toMatchObject(saved)
+  for (const action of ['podControl', 'podRecenter', 'podZoomIn', 'podZoomOut', 'podHelp'] as const) {
+    expect(Object.values(saved)).not.toContain(settings.keys[action])
+    expect(validKey(settings.keys[action])).toBe(true)
+  }
+  expect(new Set(Object.values(settings.keys)).size).toBe(Object.keys(defaults).length)
+})
+
+it('keeps a full saved profile that moved Say Again onto a pod key', () => {
+  // What PilotOptions persisted before the pod keys existed: every action it had.
+  const before = Object.fromEntries(Object.entries(defaults).filter(([action]) => !action.startsWith('pod') && action !== 'tgpSnap'))
+  const saved = { ...before, fireGun: 'F6', sayAgain: 'F8' }
+  const settings = restore({ keys: saved })
+  expect(settings.keys).toMatchObject(saved)
+  expect(settings.keys.podControl).not.toBe('F8')
+  expect(new Set(Object.values(settings.keys)).size).toBe(Object.keys(defaults).length)
+})
