@@ -443,7 +443,7 @@ Plans:
 
 ## Progress
 
-At main commit d96afa7, 8 of 13 phases (62%) are implemented and merged. Checked phases indicate merged implementation. Simulator acceptance is tracked separately. Dates refer to implementation completion. Phases 7 and 9 each have a single phase summary and no numbered plans, so they are excluded from the 39/61 plan count.
+At main commit d96afa7, 8 of 13 phases (62%) are implemented and merged. Checked phases indicate merged implementation. Simulator acceptance is tracked separately. Dates refer to implementation completion. Phases 7 and 9 each have a single phase summary and no numbered plans, so they are excluded from the 39/72 plan count.
 
 **Execution Order:**
 Phase 1 first (serial). Then Track 1 (2 → 3 → 4 → 5) and Track 2 (6 → 7 → 8 → 9 → 10 → 11 → 12) run in parallel, within the dependencies above. Phase 13 runs last.
@@ -462,4 +462,4 @@ Phase 1 first (serial). Then Track 1 (2 → 3 → 4 → 5) and Track 2 (6 → 7 
 | 10. Targeting Pod & Precision Weapons | 0/6 | Planned | - |
 | 11. CAS Missions | 0/9 | Planned | - |
 | 12. JTAC Callouts & CAS Debrief | 0/17 | Planned | - |
-| 13. Multiplayer Integration | 0/TBD | Not started | - |
+| 13. Multiplayer Integration | 0/TBD | Context gathered | - |
