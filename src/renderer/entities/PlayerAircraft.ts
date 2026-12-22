@@ -26,7 +26,8 @@ import { CMDS, flarePairSpawns } from '../avionics/CMDS'
 import { CMDSProgrammer } from '../avionics/CMDSProgrammer'
 import { HMS } from '../avionics/HMS'
 import { GPWS } from '../avionics/GPWS'
-import { TargetingPod } from '../avionics/TargetingPod'
+import { TargetingPod, type PodSight } from '../avionics/TargetingPod'
+import { podMountFor, type PodMount } from '../battlefield/podMask'
 import { hasOnboardRadar } from '../data/aircraft/capabilities'
 import { GLOCModel } from '../physics/GLOCModel'
 import { Autopilot } from '../avionics/Autopilot'
@@ -78,6 +79,10 @@ export class PlayerAircraft extends Aircraft {
   readonly hms: HMS
   readonly gpws: GPWS
   readonly targetingPod: TargetingPod
+  /** Where the pod hangs, for its view and what of the airframe blocks it. */
+  readonly podMount: PodMount
+  /** The briefed 9-line target on the ground, for the pod's snap key. */
+  podCueNED: Vec3 | null = null
   private lastRadarLockId: string | null = null
   private lastRadarSelectedId: string | null = null
   /** Physiological G-LOC model — time-dose oxygen debt, AGSM, incapacitation. */
@@ -168,6 +173,7 @@ export class PlayerAircraft extends Aircraft {
     this.hms = new HMS()
     this.gpws = new GPWS()
     this.targetingPod = new TargetingPod()
+    this.podMount = podMountFor(spec.id)
 
     // Auto-load default loadout if stores empty
     if (stores.length === 0) this.applyDefaultLoadout()
@@ -215,6 +221,7 @@ export class PlayerAircraft extends Aircraft {
         podSlewY: 0,
         podZoomStep: 0,
         podRecenter: false,
+        tgpSnap: false,
       }
     }
 
@@ -787,8 +794,17 @@ export class PlayerAircraft extends Aircraft {
     }
   }
 
+  /** The world as the targeting pod sees it from this aircraft. */
+  podSight(groundTargets: readonly GroundTarget[]): PodSight {
+    return {
+      ownNED: this.state.positionNED, attitude: this.state.attitudeQuat, targets: groundTargets,
+      mount: this.podMount, cueNED: this.podCueNED,
+    }
+  }
+
   /** This tick's targeting pod controls, then its tracking. */
   private updateTargetingPod(dt: number, controls: ControlInputs, groundTargets: GroundTarget[]): void {
+    const sight = () => this.podSight(groundTargets)
     const pod = this.targetingPod
     if (controls.tgpToggle) pod.toggle()
     if (controls.podControlToggle && !pod.setControlMode(!pod.state.controlMode)) {
@@ -799,19 +815,11 @@ export class PlayerAircraft extends Aircraft {
     if (controls.podZoomStep) pod.zoom(controls.podZoomStep)
     const slewX = controls.podSlewX ?? 0, slewY = controls.podSlewY ?? 0
     if (pod.state.controlMode && (slewX || slewY)) pod.slew(slewX, slewY, dt, this.state.attitudeQuat)
-    if (controls.tgpLock) {
-      if (pod.state.lockedEntityId) {
-        // Already locked: the boresight is on that target, so re-picking "closest
-        // to boresight" would only ever re-select it. Step to the next one instead.
-        pod.cycleTarget(this.state.positionNED, groundTargets)
-      } else {
-        // Wide cone for keyboard ergonomics — pilot doesn't need pixel-perfect aim
-        pod.lockClosest(this.state.positionNED, this.state.attitudeQuat, groundTargets, 90)
-      }
-    }
+    if (controls.tgpSnap) pod.snap(sight())
+    if (controls.tgpLock) pod.toggleLock(sight())
     if (controls.tgpUnlock) pod.unlock()
     this.slavePodToRadar(groundTargets)
-    pod.update(this.state.positionNED, this.state.attitudeQuat, groundTargets)
+    pod.update(this.state.positionNED, this.state.attitudeQuat, groundTargets, { dt, mount: this.podMount })
   }
 
   /**

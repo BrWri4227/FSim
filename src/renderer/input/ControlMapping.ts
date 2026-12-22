@@ -39,6 +39,8 @@ export interface KeyBindings {
   tgpToggle:  string
   tgpLock:    string
   tgpUnlock:  string
+  /** Snap the pod to the 9-line, then the next visible target. */
+  tgpSnap:    string
   /** Toggle TGP control mode: the mouse and right stick slew the pod. */
   podControl: string
   podRecenter: string
@@ -118,6 +120,7 @@ export const DEFAULT_BINDINGS: KeyBindings = {
   podZoomIn:    'PageUp',
   podZoomOut:   'PageDown',
   podHelp:      'ArrowDown',
+  tgpSnap:      'ArrowUp',
   wingmanEngage: 'Digit1',
   wingmanCover:  'Digit2',
   wingmanRTB:    'Digit3',
@@ -172,6 +175,7 @@ export interface GamepadBindings {
   /** D-pad buttons the pod takes over in TGP control mode. */
   podZoomIn: number
   podZoomOut: number
+  tgpSnap: number
   cameraToggle: number
   pause: number
 }
@@ -193,6 +197,7 @@ export const DEFAULT_GAMEPAD_BINDINGS: GamepadBindings = {
   tgpLock:         PAD.R3,
   podZoomIn:       PAD.DPAD_UP,
   podZoomOut:      PAD.DPAD_DOWN,
+  tgpSnap:         PAD.DPAD_LEFT,
   cameraToggle:    PAD.VIEW,
   pause:           PAD.MENU,
 }

@@ -38,6 +38,7 @@ export function neutralControls(overrides: Partial<ControlInputs> = {}): Control
     tgpToggle: false,
     tgpLock: false,
     tgpUnlock: false,
+    tgpSnap: false,
     podControlToggle: false,
     podSlewX: 0,
     podSlewY: 0,

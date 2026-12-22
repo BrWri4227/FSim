@@ -85,6 +85,7 @@ import { AirfieldLife, runwayOccupied } from './scene/AirfieldLife'
 import { FlightFeedback } from './camera/FlightFeedback'
 import { setAirTime } from './physics/TurbulenceNoise'
 import { keyLabel, preferences } from './input/PilotPreferences'
+import { getTerrainHeightAtNED } from './scene/TerrainHeight'
 import { podDragDegrees, wheelNotches } from './input/podPointer'
 import { getWeather, setWeather, type WeatherConfig } from './physics/WeatherState'
 import { gateRadius, gates, relayAltitude, type RelayStatus } from '../shared/network/Formation'
@@ -836,6 +837,10 @@ export class FlightSession {
     // The navigation cues are up from the start; only the spoken lines arrive in turn.
     const tasking = briefNavigation(brief)
     this.taskingNav = tasking
+    if (this.player) {
+      const { north, east } = tasking.target
+      this.player.podCueNED = [north, east, -getTerrainHeightAtNED([north, east, 0])]
+    }
     this.taskingPoints = briefSteerpoints(tasking)
     this.loadSteerpoints()
     this.desk.setTasking(tasking, this.taskingPoints, () => this.loadSteerpoints())
@@ -869,6 +874,7 @@ export class FlightSession {
     this.briefing?.stop()
     if (!this.taskingNav) return
     this.taskingNav = null
+    if (this.player) this.player.podCueNED = null
     unloadSteerpoints(this.nav, this.taskingPoints)
     this.taskingPoints = []
     this.desk.setTasking(null)

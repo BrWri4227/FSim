@@ -80,6 +80,8 @@ export class InputManager {
   private tgpTogglePrev = false
   private tgpLockPrev = false
   private tgpUnlockPrev = false
+  private tgpSnapPrev = false
+  private padSnapPrev = false
   private podControlPrev = false
   private podRecenterPrev = false
   private podHelpPrev = false
@@ -203,7 +205,7 @@ export class InputManager {
 
   private podKeys(): string[] {
     const k = preferences.keys
-    return [k.podControl, k.podRecenter, k.podZoomIn, k.podZoomOut, k.podHelp]
+    return [k.tgpSnap, k.podControl, k.podRecenter, k.podZoomIn, k.podZoomOut, k.podHelp]
   }
 
   /** Test seam: feed a key event without a DOM. */
@@ -366,6 +368,11 @@ export class InputManager {
     const tgpLockEdge = (tgpLock && !this.tgpLockPrev) ||
       (this.lockPressInPodMode ? lockGesture === 'TAP' : padLockPress)
 
+    const tgpSnap = this.keys.has(preferences.keys.tgpSnap)
+    const padSnap = this.padDown(gb.tgpSnap)
+    const tgpSnapEdge = (tgpSnap && !this.tgpSnapPrev) || (this.podMode && padSnap && !this.padSnapPrev)
+    this.tgpSnapPrev = tgpSnap
+    this.padSnapPrev = padSnap
     const podControl = this.keys.has(preferences.keys.podControl)
     const podRecenter = this.keys.has(preferences.keys.podRecenter)
     const podHelp = this.keys.has(preferences.keys.podHelp)
@@ -500,6 +507,7 @@ export class InputManager {
       tgpToggle: tgpToggleEdge,
       tgpLock: tgpLockEdge,
       tgpUnlock: tgpUnlockEdge,
+      tgpSnap: tgpSnapEdge,
       podControlToggle: podControlEdge,
       podSlewX,
       podSlewY,

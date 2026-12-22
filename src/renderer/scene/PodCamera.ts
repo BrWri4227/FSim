@@ -1,8 +1,10 @@
 import * as THREE from 'three'
 import type { GroundTarget } from '../entities/GroundTarget'
 import type { PlayerAircraft } from '../entities/PlayerAircraft'
-import { bodyVecFromGimbal, POD_ZOOM_FOV_DEG } from '../avionics/TargetingPod'
-import { quatRotateVec } from '../utils/MathUtils'
+import { bodyVecFromGimbal, podEyeNED, POD_ZOOM_FOV_DEG, type TargetingPod } from '../avionics/TargetingPod'
+import type { PodMount } from '../battlefield/podMask'
+import type { Vec3 } from '../types/common'
+import { quatRotateVec, v3norm } from '../utils/MathUtils'
 
 /** Pixel size of the pod image; FLIR pages scale it to fit. */
 const SIZE = 256
@@ -24,6 +26,40 @@ export interface PodImage {
  * The readback is asynchronous: a new frame is only rendered once the previous
  * one has come back from the GPU, so the pod never stalls the main frame.
  */
+/** Where the pod looks from and along, and how wide. */
+export interface PodView {
+  eyeNED: Vec3
+  dirNED: Vec3
+  fovDeg: number
+}
+
+/**
+ * The pod's view of the world. A tracked vehicle is centred on the middle of
+ * its model so the track box frames it; a hidden one is never followed: the
+ * view stays on where it was last seen. Blocked by the airframe or the gimbal
+ * stops, the view is just the gimbal direction.
+ */
+export function podView(
+  ownNED: Vec3,
+  attitude: [number, number, number, number],
+  pod: TargetingPod,
+  groundTargets: readonly GroundTarget[],
+  mount: PodMount = { eyeBody: [0, 0, 0], boxes: [] },
+  heightOf: (gt: GroundTarget) => number = () => 0,
+): PodView {
+  const { track, maskReason, gimbalAzDeg, gimbalElDeg } = pod.state
+  const eyeNED = podEyeNED(ownNED, attitude, mount)
+  let dirNED = quatRotateVec(attitude, bodyVecFromGimbal(gimbalAzDeg, gimbalElDeg))
+  if (track && (maskReason === null || maskReason === 'TERRAIN')) {
+    const seen = maskReason === null && track.kind === 'VEHICLE'
+      ? groundTargets.find(g => g.entityId === track.entityId) : undefined
+    const p = track.pointNED
+    const aim: Vec3 = [p[0], p[1], p[2] - (seen ? heightOf(seen) / 2 : 0)]
+    dirNED = v3norm([aim[0] - eyeNED[0], aim[1] - eyeNED[1], aim[2] - eyeNED[2]])
+  }
+  return { eyeNED, dirNED, fovDeg: pod.fovDeg }
+}
+
 export class PodCamera {
   private readonly camera = new THREE.PerspectiveCamera(POD_ZOOM_FOV_DEG[0], 1, 8, 80000)
   private readonly target = new THREE.WebGLRenderTarget(SIZE, SIZE, { depthBuffer: true })
@@ -76,26 +112,13 @@ export class PodCamera {
   }
 
   private aim(player: PlayerAircraft, groundTargets: readonly GroundTarget[]): void {
-    const s = player.state
-    const pod = player.targetingPod.state
-    const q = s.attitudeQuat
-    // The pod hangs under the fuselage.
-    const podNED = quatRotateVec(q, [0, 0, 2.5])
-    const p = s.positionNED
-    const posNED: [number, number, number] = [p[0] + podNED[0], p[1] + podNED[1], p[2] + podNED[2]]
-    const dirNED = quatRotateVec(q, bodyVecFromGimbal(pod.gimbalAzDeg, pod.gimbalElDeg))
+    const q = player.state.attitudeQuat
+    const view = podView(
+      player.state.positionNED, q, player.targetingPod, groundTargets, player.podMount, gt => this.heightOf(gt))
 
     // Three: x = east, y = up, z = -north.
-    this.camera.position.set(posNED[1], -posNED[2], -posNED[0])
-    const locked = pod.lockedEntityId ? groundTargets.find(g => g.entityId === pod.lockedEntityId) : undefined
-    const dir = new THREE.Vector3(dirNED[1], -dirNED[2], -dirNED[0]).normalize()
-    if (locked) {
-      // The pod tracks the target's ground point; centre the picture on the
-      // middle of its model instead so the track box frames it.
-      const t = locked.state.positionNED
-      const aimNED: [number, number, number] = [t[0], t[1], t[2] - this.heightOf(locked) / 2]
-      dir.set(aimNED[1] - posNED[1], -(aimNED[2] - posNED[2]), -(aimNED[0] - posNED[0])).normalize()
-    }
+    this.camera.position.set(view.eyeNED[1], -view.eyeNED[2], -view.eyeNED[0])
+    const dir = new THREE.Vector3(view.dirNED[1], -view.dirNED[2], -view.dirNED[0]).normalize()
     // Roll-stabilised: keep world-up as up, unless looking almost straight down,
     // where up is the aircraft's nose instead.
     if (Math.abs(dir.y) > 0.98) {
@@ -107,7 +130,7 @@ export class PodCamera {
     this.camera.lookAt(this.camera.position.clone().add(dir))
 
     // The pilot's zoom level: a lock does not reframe the picture.
-    this.fovDeg = player.targetingPod.fovDeg
+    this.fovDeg = view.fovDeg
     this.camera.fov = this.fovDeg
     this.camera.updateProjectionMatrix()
   }

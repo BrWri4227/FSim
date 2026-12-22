@@ -36,7 +36,7 @@ export function restore(raw: unknown): Preferences {
   // collision left unresolved drops all of the saved keys.
   const occupied = new Set(actions.filter(action => x.keys?.[action] !== undefined).map(action => keys[action]))
   for (const action of ['sightMode', 'padlockHold', 'visualTargetCycle', 'sayAgain', 'kneeboard',
-    'podControl', 'podRecenter', 'podZoomIn', 'podZoomOut', 'podHelp'] as const) {
+    'podControl', 'podRecenter', 'podZoomIn', 'podZoomOut', 'podHelp', 'tgpSnap'] as const) {
     if (x.keys?.[action] !== undefined || !occupied.has(keys[action])) continue
     const free = ['F6', 'F7', 'F8', 'F9', 'F10', 'PageUp', 'PageDown', 'ArrowUp', 'ArrowDown', 'ArrowLeft', 'ArrowRight',
       'NumpadAdd', 'NumpadSubtract', 'NumpadMultiply', 'NumpadDivide', ...Object.values(defaults)].find(code =>
@@ -80,7 +80,7 @@ const actionLabels: Partial<Record<Action, string>> = {
   sayAgain: 'Say again (9-line)', kneeboard: 'Kneeboard (9-line)',
   lookBack: 'Look back (hold)', tgpToggle: 'TGP power', tgpLock: 'TGP lock', tgpUnlock: 'TGP unlock',
   podControl: 'TGP control mode', podRecenter: 'TGP recenter', podZoomIn: 'TGP zoom in', podZoomOut: 'TGP zoom out',
-  podHelp: 'TGP control hints',
+  podHelp: 'TGP control hints', tgpSnap: 'TGP snap to target',
   radarAirGround: 'Air / ground', radarSelectNext: 'Next track', radarLockTarget: 'Lock target',
   countermeasuresBoth: 'Both', cycleMissile: 'Next weapon', cyclePrevWeapon: 'Previous weapon',
 }
