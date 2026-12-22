@@ -1,14 +1,18 @@
 # Phase 13: Multiplayer Integration - Context
 
 **Gathered:** 2026-12-21
-**Status:** Ready for planning (execution waits for Phases 4, 5 and 12)
+**Status:** Ready for planning (split on 2026-12-21; can run now, Phases 4 and 5 are merged)
 
 <domain>
 ## Phase Boundary
 
-Everything this milestone adds works in LAN multiplayer under one protocol version bump (2 to 3): the A-10 in the lobby, its weapons, team-owned ground units, AAA and SAMs, ground-kill credit, respawn, and co-op CAS with a shared JTAC. Requirements: MP-01 to MP-09. This phase owns every wire file.
+The shared battlefield of this milestone works in LAN multiplayer under one protocol version bump (2 to 3): the A-10 in the lobby, batched hits, team-owned ground units, AAA and SAMs, ground-kill credit, respawn and host handover. Requirements: MP-01, MP-03 to MP-08.
 
-Not in scope: a human JTAC role (MP-V2-01), moving ground forces, and syncing individual tracer rounds.
+**Split (user decision, 2026-12-21):** this phase was too large. Visible remote weapons and co-op CAS (MP-02, MP-09, D-05 to D-12, D-16) moved to Phase 13.1. Decision numbers are unchanged. Hit batching starts here and MP-02 completes in 13.1.
+
+**Release (user decision, 2026-12-21):** 13 and 13.1 are released together, so there is still one protocol bump (2 to 3), made here. This phase may be merged and tested, but not published on its own. 13.1 adds its messages under version 3.
+
+Not in scope: everything moved to Phase 13.1, a human JTAC role (MP-V2-01), moving ground forces, and syncing individual tracer rounds.
 
 </domain>
 
@@ -21,33 +25,16 @@ Not in scope: a human JTAC role (MP-V2-01), moving ground forces, and syncing in
 - **D-03:** Destroyed units stay destroyed, as wrecks, for the whole match. If one side loses every ground unit, the other side wins at once. The score limit and time limit also still end the match.
 - **D-04:** The two ground forces are mirrored, same units on both sides, each near its own side's start line. Attackers must cross to the enemy side, and a team's own AAA and SAMs cover it at home.
 
-### Co-op CAS teamwork
-- **D-05:** The team gets one shared 9-line and one shared target set. Pilots choose freely who attacks what. The JTAC does not assign targets.
-- **D-06:** Calls about a mistake (wrong target, heading, altitude, wrong ordnance, abort) are heard and shown only by the pilot at fault. The brief, marks, check-fire and damage reports go to the whole team.
-- **D-07:** Each pilot's pass gets its own damage report, starting with that pilot's callsign in text, and gives the team's remaining targets. The solo pass rules (Phase 11 D-16 to D-19) apply per pilot.
-- **D-08:** The first pilot to head in from the IP triggers the mark. There is one mark, in the same place for the whole team. It is renewed when it has faded and any pilot heads in.
-
-### Co-op CAS ending and respawn
-- **D-09:** The mission result ends the match for everyone at the same moment, decided through the server: success when all briefed targets are destroyed, failure when a friendly unit is destroyed (the solo rules). Reaching the lobby time limit counts as a failure.
-- **D-10:** Respawns are unlimited, with the existing 5-second wait and full reload. Each lost jet is counted in the debrief and lowers the team grade.
-- **D-11:** A co-op CAS respawn is in the air near the IP, outside the air defences' range, even when the pilot first started on the runway.
-- **D-12:** The debrief shows one shared A to F team grade, the same for every pilot, and below it the viewer's own passes, mistakes and kills. Other pilots' mistakes are not shown.
-
 ### Host leaving mid-match
 - **D-13:** When the host disconnects from a dedicated server, the next player's game takes over the battlefield from the last known state: the same wrecks, unit damage, remaining targets and mission progress. AI aircraft still vanish as today. — **Reversibility:** costly — the server must hold ground and mission state, not only relay it, and the late-join snapshot depends on the same state.
 - **D-14:** When the host goes back to the lobby but stays connected, the battlefield is handed to a pilot who is still flying. The original host keeps the lobby controls (rules, start, rematch). — **Reversibility:** costly — it splits today's single host role into a room owner and a simulation owner across the server, client and session checks.
 - **D-15:** On a handover everyone sees a short notice ("Host left. Battlefield handed over."). AAA and SAMs hold fire for a few seconds, and rounds and missiles they had already fired disappear.
-- **D-16:** When an in-game host quits, the server goes with them and the session ends. The others see "The host ended the session" and then the normal debrief up to that point, marked incomplete and ungraded.
 
 ### Claude's Discretion
 - Exact point values, unit types, counts and positions in the ground war, its default score and time limits, and its name. Default: air defences near a start line must not reach the enemy's spawn area.
 - Free-for-all with ground units. Default: the ground war is team-only.
 - Hits on your own side's ground units in the ground war. Default: refused by the server, like friendly fire between players. Co-op CAS must still accept them, because D-09 depends on it.
-- A pilot joining late in co-op CAS gets the current tasking on the kneeboard and map without the voice brief replaying. Say Again replays only for the pilot who pressed it.
-- Whether target counts grow with team size. Default: the solo missions unchanged.
-- How much a lost jet lowers the grade, the ordnance par for a team, and per-pilot air or runway start. Co-op results do not count as personal bests by default.
 - Which existing scenarios offer the A-10 in the lobby (MP-01 only requires that it can be selected), and which CAS missions are offered. Default: all three.
-- When two pilots use the same laser code, a weapon follows only its own pilot's laser or the JTAC's spot by default.
 - How gun bursts, impacts and effects are grouped, message formats and rates, and who takes over if several pilots are flying.
 
 </decisions>

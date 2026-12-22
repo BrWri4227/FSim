@@ -11,7 +11,7 @@ This milestone has two parts. It makes the core 1v1 guns dogfight against the AI
 | Shared (serial) | 1 | 7 | One session, before the split |
 | Track 1: Dogfighting | 2, 3, 4, 5 | 32 | Session A |
 | Track 2: A-10 + CAS + JTAC | 6, 7, 8, 9, 10, 11, 12 | 51 | Session B |
-| Shared (last) | 13 | 9 | One session, after both tracks |
+| Shared (last) | 13, 13.1 | 9 | 13 after Track 1; 13.1 after both tracks |
 
 **Default schedule (dependencies allow this order):**
 
@@ -24,13 +24,13 @@ Phase 1 (serial)
    └── Session B: 6 ──► 7 ──► 8 ────┴──► 9 ──► 10 ──► 11 ──► 12
                                           ▲
                               Phase 2 must be merged first
-Then: Phase 13 (needs 4, 5, 12)
+Then: Phase 13 (needs 4, 5) ──► Phase 13.1 (needs 10, 11, 12, 13)
 ```
 
 **Cross-track dependencies (the only places the tracks wait on each other):**
 - **Phase 9 waits on Phase 2.** This is the hard dependency. A-10 weapons that hit ground targets (GAU-8 vs ground, bombs, rockets) use Phase 2's hit-registration and damage work in GunSystem, MissileSystem and the hit resolver.
 - **Phase 5 waits on Phase 8, for FDBK-08 only.** Wingman and AWACS voice reuses Track 2's offline TTS pipeline. The rest of Phase 5 can start without it, so FDBK-08 can be the last plan in that phase.
-- **Phase 13 waits on both tracks.**
+- **Phase 13.1 waits on both tracks and Phase 13.** Phase 13 needs only Track 1, which is merged.
 
 Phases 6–8 are merged. Both cross-track dependencies for Phases 5 and 9 are satisfied.
 
@@ -40,7 +40,7 @@ After Phase 1 lands, each file has one owning track for non-trivial edits:
 
 - **Track 1 owns:** `weapons/GunSystem.ts`, `weapons/MissileSystem.ts`, `weapons/Warhead.ts`, `systems/DamageModel.ts`, `types/damage.ts`, `ai/**`, `persistence/Settings.ts`, `weapons/AimingPicture.ts`, and `ui/combatFeedback.ts`
 - **Track 2 owns:** `weapons/BombSystem.ts`, `weapons/AGMGuidance.ts`, `weapons/AirToGroundRelease.ts`, `weapons/CcipSolver.ts`, `weapons/RoundRenderer.ts`, `battlefield/**`, `mission/cas/**`, `entities/GroundTarget.ts`, the ground-target types and catalog, `cockpit/MFDRenderer.ts`, `data/aircraft/catalog.ts`, `tools/tts/`, and `audio/RadioVoice.ts`
-- **Phase 13 owns:** `shared/network/MultiplayerTypes.ts`, `validation.ts`, `serialization.ts`, `server/GameServer.ts`, `network/MultiplayerClient.ts`, and the only `PROTOCOL_VERSION` bump (2 → 3). No earlier phase edits wire files.
+- **Phases 13 and 13.1 own:** `shared/network/MultiplayerTypes.ts`, `validation.ts`, `serialization.ts`, `server/GameServer.ts`, `network/MultiplayerClient.ts`, and the only `PROTOCOL_VERSION` bump (2 → 3, made in 13). No earlier phase edits wire files.
 - **Append-only shared hot spots:** `ui/HUD.ts` and `cockpit/GlassHUD.ts` (one draw line per new `HUDElements/*` file), the `AudioEvent` union, and the ordered session-systems block in `FlightSession.ts`
 - **Split by function:** in `EntityManager.ts`, Track 1 edits the AI loop and spawns, and Track 2 edits the ground methods. In `ScenarioSpawner.ts`, Track 1 edits `spawnEnemies` and Track 2 edits `spawnGroundTargets`. In `PlayerAircraft.ts`, Track 1 edits `launchAirToAir` and Track 2 edits `releaseAirToGround`.
 
@@ -64,7 +64,8 @@ Decimal phases appear between their surrounding integers in numeric order. Phase
 - [ ] **Phase 10: Targeting Pod & Precision Weapons** - [Track 2] Pod designate/track/lase, Maverick seeker lock, laser-code matching, GBU-12, JDAM, full 11-station loadout
 - [ ] **Phase 11: CAS Missions** - [Track 2] Three authored CAS missions with briefing, air or runway start, JTAC marks, BDA, win/fail rules, in-flight re-task
 - [ ] **Phase 12: JTAC Callouts & CAS Debrief** - [Track 2] Wrong-target, restriction and ordnance callouts, impact corrections, prioritised radio queue, scored debrief
-- [ ] **Phase 13: Multiplayer Integration** - [Shared, last] A-10 in the lobby, new weapons and ground units replicated with server validation, AAA/SAM authority, respawn, co-op CAS, one protocol bump
+- [ ] **Phase 13: Multiplayer Integration** - [Shared] A-10 in the lobby, Ground War with server-held ground units, AAA/SAM authority, host handover, respawn, one protocol bump
+- [ ] **Phase 13.1: Multiplayer Weapons and Co-op CAS** - [Shared, last] Other players' weapons visible, team CAS missions with a shared JTAC, team debrief (INSERTED, split from 13)
 
 ## Phase Details
 
@@ -411,17 +412,32 @@ Plans:
 **UI hint**: yes
 
 ### Phase 13: Multiplayer Integration
-**Goal**: Everything this milestone adds works in LAN multiplayer under one protocol version bump: the A-10, its weapons, ground battlefields, air defences and co-op CAS. This phase owns every wire file.
+**Goal**: Players share one battlefield in LAN multiplayer under one protocol version bump: the A-10 in the lobby, a Ground War match with server-held ground units, air defences that threaten both sides, and a match that survives the host leaving.
 **Mode:** mvp
-**Track**: Shared, last. Runs after both tracks land.
-**Depends on**: Phase 4, Phase 5, Phase 12
-**Requirements**: MP-01, MP-02, MP-03, MP-04, MP-05, MP-06, MP-07, MP-08, MP-09
+**Track**: Shared. Needs nothing from Phases 10 to 12, but shares `FlightSession.ts` with Track 2, so do not execute both at once in one checkout.
+**Depends on**: Phase 4, Phase 5
+**Requirements**: MP-01, MP-03, MP-04, MP-05, MP-06, MP-07, MP-08
+**Release rule**: Not published on its own. Released together with Phase 13.1, so players see one protocol change (2 → 3).
 **Success Criteria** (what must be TRUE):
   1. Players can select the A-10 in the multiplayer lobby. A client on the old protocol version is refused at join instead of desyncing.
-  2. Fire, impacts and damage from the GAU-8, bombs, rockets and Mavericks replicate to all players. Hits are aggregated per burst or tick, so sustained gun fire stays under the server rate limit. The server accepts lethal missile hits.
-  3. Ground units exist in matches, owned by teams, and the server validates their hits and state. A late joiner sees the current state, including wrecks. AAA and SAMs engage players on the opposing team under a single authority.
+  2. The server accepts lethal missile hits. Hits are sent in batches, so sustained gun fire stays under the server rate limit.
+  3. Ground units exist in a Ground War match, owned by teams, and the server validates their hits and state. A late joiner sees the current state, including wrecks. AAA and SAMs engage players on the opposing team under a single authority.
   4. Ground kills are credited to the right player in scores and the kill feed. Players respawn into the shared match after death.
-  5. A team can fly co-op CAS with a shared JTAC 9-line, marks, callouts and BDA.
+  5. When the host leaves or returns to the lobby, another flying player's game takes over the same battlefield after a short notice.
+**Plans**: TBD
+
+### Phase 13.1: Multiplayer Weapons and Co-op CAS (INSERTED)
+**Goal**: Players see each other's weapons, and a team can fly the CAS missions together with one shared JTAC and one team debrief.
+**Mode:** mvp
+**Track**: Shared, last. Split from Phase 13 on 2026-12-21 because the phase was too large.
+**Depends on**: Phase 10, Phase 11, Phase 12, Phase 13
+**Requirements**: MP-02, MP-09
+**Release rule**: Released together with Phase 13. New messages stay under protocol version 3.
+**Success Criteria** (what must be TRUE):
+  1. Fire, impacts and damage from the GAU-8, bombs, rockets and Mavericks are visible to every player, within the server rate limit.
+  2. A team can fly each CAS mission with a shared JTAC 9-line, mark, team callouts and BDA. Mistake calls stay private to the pilot at fault.
+  3. The mission ends for everyone at once with one team grade and each pilot's own part. A lost pilot respawns in the air near the IP.
+  4. If an in-game host quits, the others still get a debrief, marked incomplete.
 **Plans**: TBD
 
 ## Research Flags
@@ -443,10 +459,10 @@ Plans:
 
 ## Progress
 
-Through PR #88, 9 of 13 phases (69%) are implemented and merged. Checked phases indicate merged implementation. Simulator acceptance is tracked separately. Dates refer to implementation completion. Phases 7 and 9 each have a single phase summary and no numbered plans, so they are excluded from the 40/72 plan count.
+Through PR #88, 9 of 14 phases (64%) are implemented and merged. Checked phases indicate merged implementation. Simulator acceptance is tracked separately. Dates refer to implementation completion. Phases 7 and 9 each have a single phase summary and no numbered plans, so they are excluded from the 40/72 plan count.
 
 **Execution Order:**
-Phase 1 first (serial). Then Track 1 (2 → 3 → 4 → 5) and Track 2 (6 → 7 → 8 → 9 → 10 → 11 → 12) run in parallel, within the dependencies above. Phase 13 runs last.
+Phase 1 first (serial). Then Track 1 (2 → 3 → 4 → 5) and Track 2 (6 → 7 → 8 → 9 → 10 → 11 → 12) run in parallel, within the dependencies above. Phase 13 can run any time after Phases 4 and 5. Phase 13.1 runs last.
 
 | Phase | Plans Complete | Status | Completed |
 |-------|----------------|--------|-----------|
@@ -463,3 +479,4 @@ Phase 1 first (serial). Then Track 1 (2 → 3 → 4 → 5) and Track 2 (6 → 7 
 | 11. CAS Missions | 0/9 | Planned | - |
 | 12. JTAC Callouts & CAS Debrief | 0/17 | Planned | - |
 | 13. Multiplayer Integration | 0/TBD | Context gathered | - |
+| 13.1. Multiplayer Weapons and Co-op CAS | 0/TBD | Context gathered | - |

@@ -4,16 +4,16 @@ current_phase: 10
 current_phase_name: Targeting Pod & Precision Weapons
 status: planned
 stopped_at: Phase 13 context gathered
-last_updated: "2026-12-22T04:00:19.593Z"
+last_updated: "2026-12-22T04:47:47.316Z"
 last_activity: 2026-12-22
 last_activity_desc: Verified 17 Phase 12 plans and recorded Phase 13 context
-state_head: bf9fef5ffa9283fe52c40ae90a34bb6c89de0ebc
+state_head: 2a2b8160a8fcd9dfcd6113de9da55c59efe047d7
 progress:
-  total_phases: 13
+  total_phases: 14
   completed_phases: 9
-  total_plans: 72
+  total_plans: 88
   completed_plans: 40
-  percent: 56
+  percent: 45
 ---
 
 # Project State
@@ -32,7 +32,7 @@ Plan: 0 of 6 executed
 Status: Ready. Phase 5 merged in #88 and awaits listening and live acceptance.
 Last activity: 2026-12-22 — Verified Phase 12 plans and recorded Phase 13 context.
 
-Progress: [█████░░░░░] 56% of numbered plans (40/72). 9 of 13 phases implemented and merged (69%).
+Progress: [█████░░░░░] 45% of numbered plans (40/72). 9 of 13 phases implemented and merged (69%).
 
 **Track positions**
 - Track 1 / Session A (Dogfighting) — Verify packaged radio calls in a sortie.
@@ -140,6 +140,10 @@ Complete the outstanding simulator checks listed above.
 
 - Phase 11 depends on Phase 10. Phases 7 and 8 are merged.
 - [Phase 6]: No public A-10 drag polar or CLmax; tune against the envelope test (research/STACK.md gaps)
+
+### Roadmap Evolution
+
+- Phase 13.1 inserted after Phase 13: Split from Phase 13 for size: visible weapons and co-op CAS. Released together with Phase 13.
 
 ## Deferred Items
 
