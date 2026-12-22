@@ -20,6 +20,7 @@ import type { MissileSystem } from './MissileSystem'
 import { BOMB_SPECS } from '../data/weapons/bombs'
 import { LAUNCH_REFUSAL, type LaunchRefusal } from '../combat/CombatEvents'
 import { quatRotateVec } from '../utils/MathUtils'
+import type { MaverickSeeker } from './MaverickSeeker'
 
 /** Air-to-ground missile target cone: cos 30 degrees off the nose. */
 const AGM_TARGET_MIN_DOT = 0.866
@@ -80,6 +81,14 @@ export interface AirToGroundReleaseArgs {
   shooterId: string
   /** Where a GPS bomb is to go: the pod's designation or the 9-line target. */
   aimPointNED?: Vec3 | null
+  maverick?: MaverickSeeker | null
+}
+
+/** Find the forward marker with the pre-existing game acquisition rule. */
+export function acquireBoresightGroundTarget(
+  state: AircraftState, groundTargets: readonly GroundTarget[],
+): GroundTarget | null {
+  return pickGroundTargetInCone(state, groundTargets, AGM_TARGET_MIN_DOT, AGM_MAX_RANGE_M)
 }
 
 /**
@@ -95,7 +104,7 @@ export interface AirToGroundReleaseArgs {
  * - Any other category is NONE.
  */
 export function releaseAirToGround(args: AirToGroundReleaseArgs): AirToGroundReleaseResult {
-  const { store, state, hardpointBodyM, groundTargets, bombs, missiles, shooterId, aimPointNED } = args
+  const { store, state, hardpointBodyM, groundTargets, bombs, missiles, shooterId, aimPointNED, maverick } = args
 
   if (store.category === 'BOMB' || store.category === 'LGB') {
     const bombSpec = BOMB_SPECS[store.weaponId]
@@ -108,7 +117,8 @@ export function releaseAirToGround(args: AirToGroundReleaseArgs): AirToGroundRel
   }
 
   if (store.category === 'AGM_MISSILE') {
-    const best = pickGroundTargetInCone(state, groundTargets, AGM_TARGET_MIN_DOT, AGM_MAX_RANGE_M)
+    if (maverick?.refusal) return { kind: 'REFUSED', reason: maverick.refusal }
+    const best = maverick ? maverick.target : acquireBoresightGroundTarget(state, groundTargets)
     if (!best) return { kind: 'REFUSED', reason: LAUNCH_REFUSAL.NO_GROUND_TARGET }
     missiles.launch(
       store.weaponId,

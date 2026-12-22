@@ -5,6 +5,7 @@ import { bodyVecFromGimbal, podEyeNED, POD_ZOOM_FOV_DEG, type TargetingPod } fro
 import type { PodMount } from '../battlefield/podMask'
 import type { Vec3 } from '../types/common'
 import { quatRotateVec, v3norm } from '../utils/MathUtils'
+import type { MaverickSeeker } from '../weapons/MaverickSeeker'
 
 /** Pixel size of the pod image; FLIR pages scale it to fit. */
 const SIZE = 256
@@ -72,6 +73,9 @@ export class PodCamera {
   private readPending = false
   private hasFrame = false
   private fovDeg: number = POD_ZOOM_FOV_DEG[0]
+  private viewKey: string | null = null
+  private viewGeneration = 0
+  private disposed = false
 
   constructor() {
     this.target.texture.colorSpace = THREE.SRGBColorSpace
@@ -90,19 +94,26 @@ export class PodCamera {
     scene: THREE.Scene,
     player: PlayerAircraft,
     groundTargets: readonly GroundTarget[],
+    maverick: MaverickSeeker | null = null,
   ): PodImage | null {
-    const pod = player.targetingPod.state
-    if (!pod.active) {
+    if (this.disposed) return null
+    const key = maverick?.weaponId ?? (player.targetingPod.state.active ? 'FLIR' : null)
+    if (key !== this.viewKey) {
+      this.viewKey = key
+      this.viewGeneration++
       this.hasFrame = false
-      return null
     }
+    if (!key) return null
     if (!this.readPending) {
-      this.aim(player, groundTargets)
-      this.drawScene(renderer, scene, groundTargets)
+      const generation = this.viewGeneration
+      this.aim(player, groundTargets, maverick)
+      this.drawScene(renderer, scene, maverick && maverick.mode !== 'IR' ? [] : groundTargets)
       this.readPending = true
       renderer.readRenderTargetPixelsAsync(this.target, 0, 0, SIZE, SIZE, this.pixels)
         .then(() => {
-          this.toWhiteHot()
+          if (this.disposed || generation !== this.viewGeneration) return
+          if (maverick && maverick.mode !== 'IR') this.toCameraColor()
+          else this.toWhiteHot()
           this.hasFrame = true
         })
         .catch(() => { /* context lost mid-read: just try again next frame */ })
@@ -111,10 +122,13 @@ export class PodCamera {
     return this.hasFrame ? { canvas: this.canvas, fovDeg: this.fovDeg } : null
   }
 
-  private aim(player: PlayerAircraft, groundTargets: readonly GroundTarget[]): void {
+  private aim(player: PlayerAircraft, groundTargets: readonly GroundTarget[], maverick: MaverickSeeker | null): void {
     const q = player.state.attitudeQuat
-    const view = podView(
-      player.state.positionNED, q, player.targetingPod, groundTargets, player.podMount, gt => this.heightOf(gt))
+    const position = player.state.positionNED
+    const view = maverick?.source === 'BORESIGHT'
+      ? { eyeNED: position, dirNED: quatRotateVec(q, [1, 0, 0]), fovDeg: POD_ZOOM_FOV_DEG[0] }
+      : podView(position, q, player.targetingPod, groundTargets, player.podMount, gt => this.heightOf(gt))
+    if (maverick) view.fovDeg = POD_ZOOM_FOV_DEG[0]
 
     // Three: x = east, y = up, z = -north.
     this.camera.position.set(view.eyeNED[1], -view.eyeNED[2], -view.eyeNED[0])
@@ -216,7 +230,16 @@ export class PodCamera {
     this.ctx.putImageData(this.imageData, 0, 0)
   }
 
+  private toCameraColor(): void {
+    for (let y = 0; y < SIZE; y++) {
+      const row = (SIZE - 1 - y) * SIZE * 4
+      this.imageData.data.set(this.pixels.subarray(row, row + SIZE * 4), y * SIZE * 4)
+    }
+    this.ctx.putImageData(this.imageData, 0, 0)
+  }
+
   dispose(): void {
+    this.disposed = true
     this.target.dispose()
   }
 }

@@ -13,7 +13,9 @@ import { GunSight } from '../weapons/GunSight'
 import { irSeekerTarget } from '../weapons/SeekerCue'
 import { MissileSystem } from '../weapons/MissileSystem'
 import { BombSystem } from '../weapons/BombSystem'
-import { releaseAirToGround as releaseGroundStore } from '../weapons/AirToGroundRelease'
+import { acquireBoresightGroundTarget, releaseAirToGround as releaseGroundStore } from '../weapons/AirToGroundRelease'
+import { resolveMaverickSeeker, type MaverickSeeker } from '../weapons/MaverickSeeker'
+import { maverickMode } from '../data/weapons/agm65'
 import { RocketSystem } from '../weapons/RocketSystem'
 import { ROCKET_SPECS } from '../data/weapons/rockets'
 import { BOMB_SPECS } from '../data/weapons/bombs'
@@ -117,6 +119,8 @@ export class PlayerAircraft extends Aircraft {
 
   /** Selected weapon id, `'gun'`, or null before the first resolve. */
   private selectedWeaponId: string | null = null
+  maverickNight = false
+  private maverickMarkers: readonly GroundTarget[] = []
   /**
    * Seconds remaining on the "launch refused" advisory. Set when the trigger is
    * pulled but the weapon cannot be released, so the HUD can say why instead of
@@ -359,6 +363,7 @@ export class PlayerAircraft extends Aircraft {
 
     // Before any weapon looks: the pod's designation and laser spot are this tick's.
     this.updateTargetingPod(dt, controls, groundTargets)
+    this.maverickMarkers = groundTargets
 
     if (controls.fireMissile) this.fireMissile(enemies, groundTargets)
 
@@ -593,6 +598,7 @@ export class PlayerAircraft extends Aircraft {
       missiles: this.missiles,
       shooterId: 'player',
       aimPointNED: this.attackPoint(store)?.pointNED ?? null,
+      maverick: this.getMaverickSeeker(),
     })
     if (result.kind === 'REFUSED') {
       // A missile with nothing in its cone still reads NO LOCK.
@@ -716,6 +722,23 @@ export class PlayerAircraft extends Aircraft {
 
   getSelectedWeaponName(): string {
     return this.resolveSelectedWeaponId()?.toUpperCase() ?? 'NONE'
+  }
+
+  getMaverickSeeker(): MaverickSeeker | null {
+    if (this.spec.id !== 'a10c' || this.state.ejected) return null
+    const weaponId = this.resolveSelectedWeaponId()
+    if (!weaponId || !maverickMode(weaponId)) return null
+    const { active, track, masked, laserCode } = this.targetingPod.state
+    const liveTrack = active && track?.kind === 'VEHICLE' && !masked
+      ? this.maverickMarkers.find(g => g.entityId === track.entityId && !g.state.destroyed) ?? null
+      : null
+    const boresight = active && track
+      ? null
+      : acquireBoresightGroundTarget(this.state, this.maverickMarkers)
+    return resolveMaverickSeeker({
+      weaponId, night: this.maverickNight, boresight, podTrack: liveTrack, code: laserCode,
+      matchesMark: target => this.marks.hasCodeAt(laserCode, target.state.positionNED),
+    })
   }
 
   cycleWeapon(step: 1 | -1 = 1): void {
@@ -957,6 +980,7 @@ export class PlayerAircraft extends Aircraft {
     this.rockets.clear()
     this.ccrpPending = null
     this.selectedWeaponId = null
+    this.maverickMarkers = []
     this.state.onGround = false
     this.state.gearDown = false
     this.state.gearPosition = 0

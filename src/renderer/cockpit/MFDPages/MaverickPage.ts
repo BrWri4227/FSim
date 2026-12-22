@@ -1,48 +1,49 @@
 import type { LoadedStore } from '../../types/weapons'
-import type { TargetingPodState } from '../../avionics/TargetingPod'
-
-/** Weapon id of the Maverick in the store catalog. */
-export const MAVERICK_WEAPON_ID = 'agm65'
+import { maverickMode } from '../../data/weapons/agm65'
+import { getMissileSpec } from '../../data/weapons/catalog'
+import type { PodImage } from '../../scene/PodCamera'
+import type { MaverickSeeker } from '../../weapons/MaverickSeeker'
 
 /** Rounds of Maverick still on the rails. */
 export function maverickRounds(stores: readonly LoadedStore[]): number {
   let rounds = 0
-  for (const s of stores) if (s.weaponId === MAVERICK_WEAPON_ID) rounds += s.remainingRounds
+  for (const s of stores) if (maverickMode(s.weaponId)) rounds += s.remainingRounds
   return rounds
 }
 
 /**
- * Maverick page: rounds remaining, whether the missile is the selected weapon,
- * and whether the pod is holding a ground target. Drawn only when at least one
- * Maverick is loaded (the renderer shows NO MAVERICK LOADED otherwise).
+ * Game camera and readiness for the selected store, with a symbology-only
+ * picture while the asynchronous camera frame is unavailable.
  */
 export function drawMaverickPage(
   ctx: CanvasRenderingContext2D,
   w: number,
   h: number,
   stores: readonly LoadedStore[],
-  selectedWeapon: string,
-  pod: TargetingPodState | null,
+  seeker: MaverickSeeker | null,
+  image: PodImage | null,
 ): void {
   const rounds = maverickRounds(stores)
-  const selected = selectedWeapon.toLowerCase() === MAVERICK_WEAPON_ID
   ctx.fillStyle = '#001108'
   ctx.fillRect(0, 0, w, h)
+  if (seeker && image && seeker.refusal !== 'NEEDS_DAYLIGHT') ctx.drawImage(image.canvas, 0, 0, w, h)
+  ctx.fillStyle = 'rgba(0, 0, 0, 0.75)'
+  ctx.fillRect(0, 0, w, 29)
+  ctx.fillRect(0, h - 25, w, 25)
   ctx.font = '11px monospace'
-  ctx.fillStyle = '#44ff88'
+  ctx.fillStyle = '#ffffff'
   ctx.textAlign = 'left'
-  ctx.fillText('AGM-65 MAVERICK', 4, 14)
+  ctx.fillText((seeker ? getMissileSpec(seeker.weaponId)?.displayName ?? seeker.weaponId : 'AGM-65 Maverick').toUpperCase(), 4, 12)
+  if (seeker) ctx.fillText(`${seeker.mode} · ${seeker.source}`, 4, 25)
+  ctx.textAlign = 'right'
+  ctx.fillText(`RDY ${rounds}`, w - 5, 25)
 
-  ctx.font = 'bold 28px monospace'
+  if (seeker) {
+    ctx.strokeStyle = seeker.refusal ? '#ffb000' : '#00ff44'
+    ctx.strokeRect(w / 2 - 12, h / 2 - 12, 24, 24)
+  }
   ctx.textAlign = 'center'
-  ctx.fillText(`RDY ${rounds}`, w / 2, h / 2 - 8)
-
-  ctx.font = '12px monospace'
-  ctx.fillStyle = selected ? '#ffffff' : '#44ff88'
-  ctx.fillText(selected ? 'SELECTED' : 'NOT SELECTED', w / 2, h / 2 + 14)
-
-  const tracking = pod !== null && pod.active && pod.lockedEntityId !== null
-  ctx.fillStyle = tracking ? '#00ff44' : '#ffb000'
-  ctx.fillText(tracking ? 'TGT LOCKED' : 'NO TARGET', w / 2, h / 2 + 32)
+  ctx.fillStyle = seeker && !seeker.refusal ? '#00ff44' : '#ffb000'
+  ctx.fillText(seeker?.text ?? 'NOT SELECTED', w / 2, h - 8)
   ctx.textAlign = 'left'
 }

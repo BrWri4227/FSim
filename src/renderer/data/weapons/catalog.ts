@@ -4,7 +4,7 @@ import { AIM120B } from './aim120b'
 import { AIM260 } from './aim260'
 import { R73 } from './r73'
 import { R77 } from './r77'
-import { AGM65 } from './agm65'
+import { AGM65, AGM65D, AGM65E, AGM65H } from './agm65'
 
 export const MISSILE_SPECS: Record<string, MissileSpec> = {
   aim9x: AIM9X,
@@ -13,6 +13,9 @@ export const MISSILE_SPECS: Record<string, MissileSpec> = {
   r73: R73,
   r77: R77,
   agm65: AGM65,
+  agm65d: AGM65D,
+  agm65h: AGM65H,
+  agm65e: AGM65E,
   // Backward compatibility for stale stores that still reference AIM-9M.
   aim9m: AIM9X,
 }

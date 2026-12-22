@@ -29,6 +29,8 @@ export const LAUNCH_REFUSAL = {
   NO_GROUND_TARGET: 'NO_GROUND_TARGET',
   /** A GPS bomb with neither a pod designation nor a 9-line target. */
   NO_TARGET_POINT: 'NO_TARGET_POINT',
+  NEEDS_DAYLIGHT: 'NEEDS_DAYLIGHT',
+  NO_SPOT: 'NO_SPOT',
 } as const
 
 export type LaunchRefusal = typeof LAUNCH_REFUSAL[keyof typeof LAUNCH_REFUSAL]
