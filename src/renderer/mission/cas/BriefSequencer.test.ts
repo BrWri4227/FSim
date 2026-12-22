@@ -24,6 +24,7 @@ import { FlightSession } from '../../FlightSession'
 import { RadioVoice, radioCalls, type RadioOutcome, type RadioStart } from '../../audio/RadioVoice'
 import { defaultDamageState } from '../../types/damage'
 import { neutralControls } from '../../input/neutralControls'
+import { getTerrainHeightAtNED } from '../../scene/TerrainHeight'
 import { CAS_BRIEF_DEV, FREE_FLIGHT, SOLO_SCENARIOS } from '../scenarios'
 import { DEV_TASKING, briefLines } from './Brief'
 import { BriefSequencer, MAX_REFUSALS, type BriefRadio } from './BriefSequencer'
@@ -368,6 +369,15 @@ describe('the development tasking', () => {
     expect(card.dispose).toHaveBeenCalled()
     expect(flight.kneeboard).toBeNull()
     expect(flight.practiceLines()).toEqual([])
+  })
+
+  it('gives the targeting pod the 9-line point on the ground, and takes it back', () => {
+    const { flight } = session()
+    flight.startBriefing()
+    const { north, east } = DEV_TASKING.target
+    expect(flight.player.podCueNED).toEqual([north, east, -getTerrainHeightAtNED([north, east, 0])])
+    flight.endTasking()
+    expect(flight.player.podCueNED).toBeNull()
   })
 
   it('briefs nothing in a scenario without a tasking', () => {
