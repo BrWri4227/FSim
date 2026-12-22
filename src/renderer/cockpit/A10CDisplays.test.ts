@@ -298,6 +298,28 @@ describe('A-10C displays', () => {
   })
 
   describe('equipment', () => {
+    it('temporarily replaces the left page while cycling Maverick variants', () => {
+      const rig = sortie(A10C, [
+        { ...MAVERICK_STORE, weaponId: 'agm65d' },
+        { ...MAVERICK_STORE, hardpointId: 'E2', weaponId: 'agm65h' },
+      ])
+      rig.cockpit.pressBezelKey('left', 'T3')
+      expect(rig.cockpit.getMFDPages()).toEqual({ left: 'FLIR', right: 'EW' })
+      rig.player.cycleWeapon()
+      rig.frame()
+      expect(rig.cockpit.getMFDPages()).toEqual({ left: 'MAVERICK', right: 'EW' })
+      expect(rig.textOf('left')).toContain('IR · BORESIGHT')
+      rig.player.cycleWeapon()
+      rig.frame()
+      expect(rig.textOf('left')).toContain('TV · BORESIGHT')
+      rig.player.cycleWeapon()
+      rig.frame()
+      expect(rig.cockpit.getMFDPages()).toEqual({ left: 'FLIR', right: 'EW' })
+      rig.player.cycleWeapon()
+      rig.frame()
+      expect(rig.cockpit.getMFDPages()).toEqual({ left: 'MAVERICK', right: 'EW' })
+    })
+
     it('shows NO POD FITTED on a jet with no pod, and the page stays selectable', () => {
       const rig = sortie(PODLESS_A10C)
       rig.cockpit.pickBezel(rig.rayAt('left', 'T3'))
