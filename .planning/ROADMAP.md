@@ -207,7 +207,7 @@ Plans:
   3. A kill is confirmed by a splash call, a kill-feed entry and an explosion. The explosion and its audio play at correct real-time speed.
   4. Incoming fire is readable in single-player and multiplayer: RWR, missile warning, inbound-missile HUD markers and visible enemy tracers. Multiplayer uses existing wire messages. Any new wire content goes to Phase 13.
   5. Replays mark hit points and aim error over time. Wingmen and AWACS speak generated voice calls ("Splash one", "Bandit, nose") from the offline voice pipeline.
-**Plans**: 4/5 plans executed
+**Plans**: 5/5 plans executed (listening and live acceptance pending)
 **Wave 1**
 - [x] 05-01-PLAN.md — Visual hit confirmation and impact effects
 
@@ -221,7 +221,7 @@ Plans:
 - [x] 05-04-PLAN.md — Replay aim-error trace and recorded impacts
 
 **Wave 5** *(blocked on Wave 4 completion)*
-- [ ] 05-05-PLAN.md — Generated wingman and AWACS voice after Phase 8
+- [x] 05-05-PLAN.md — Generated wingman and AWACS voice after Phase 8
 **UI hint**: yes
 
 ### Phase 6: A-10 Airframe & Cockpit
@@ -409,7 +409,7 @@ Phase 1 first (serial). Then Track 1 (2 → 3 → 4 → 5) and Track 2 (6 → 7 
 | 2. Hits That Register | 5/5 | Complete - Human verification pending | 2026-12-17 |
 | 3. Dogfight AI & Difficulty Tiers | 4/4 | Complete - Human verification pending | 2026-12-17 |
 | 4. Aiming Aids | 5/5 | Human verification pending | - |
-| 5. Combat Feedback | 4/5 | Awaiting Phase 8 voice assets | - |
+| 5. Combat Feedback | 5/5 | Human verification pending | - |
 | 6. A-10 Airframe & Cockpit | 5/8 | In Progress | - |
 | 7. Ground Battlefield & Air Defences | 0/TBD | Not started | - |
 | 8. JTAC 9-Line Brief & Radio Voice | 3/3 | Complete    | 2026-12-21 |

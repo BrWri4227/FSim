@@ -48,6 +48,8 @@ export interface RadioStart {
   text: string
   /** False when the line is text only. */
   audible: boolean
+  /** How long the call holds the channel. */
+  durationSec: number
 }
 
 export interface RadioVoiceDeps {
@@ -90,6 +92,8 @@ export const radioCalls = {
       text: `${callsign}: ${call}`,
       clips: [WINGMAN_CLIPS[call]],
       priority: loss ? 'urgent' : 'routine',
+      // A shot call is only news while the shot is; a kill or a loss stays true.
+      ...(call === 'Fox 2' || call === 'Guns' ? { maxAgeSec: KEYED_MAX_AGE_SEC } : {}),
     }
   },
 
@@ -117,6 +121,8 @@ export const radioCalls = {
       text: 'AWACS: Incoming missile',
       clips: ['awacs.incoming_missile'],
       priority: 'urgent',
+      // One waiting warning covers a whole salvo.
+      key: 'awacs-missile',
     }
   },
 }
@@ -298,7 +304,7 @@ export class RadioVoice {
     }
     active.started = true
     const { speaker, text, onStart } = active.entry.request
-    const start: RadioStart = { speaker, text, audible }
+    const start: RadioStart = { speaker, text, audible, durationSec: at - context.currentTime }
     // A broken listener must not wedge the channel.
     for (const listener of [this.deps.present, onStart]) {
       try {

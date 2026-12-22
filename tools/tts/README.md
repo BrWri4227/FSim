@@ -67,6 +67,7 @@ npm run build && npm run dist:win
 node scripts/verify-radio-package.cjs release/win-unpacked
 node tools/radio-smoke/run.cjs            # drives the packaged game, prints evidence
 node tools/radio-smoke/brief.cjs          # flies the development 9-line, muted, and checks its order
+node tools/radio-smoke/combat.cjs         # flies CAP with Wingman, muted, and checks the combat calls
 tools/radio-smoke/listen.cmd              # same game with buttons, for listening
 ```
 

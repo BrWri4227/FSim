@@ -2,8 +2,8 @@
 // Flies the development tasking in the packaged game and records the 9-line:
 // the nine lines in order, an urgent call over one of them, "say again" and the
 // end of the session. Menus and keys are driven as a player would drive them; the
-// urgent call is handed to the session's radio, because no game event voices one
-// yet. The game is muted: the sound itself needs a person to listen to it.
+// urgent call is handed to the session's radio so it lands on a chosen line. The
+// game is muted: the sound itself needs a person to listen to it.
 //
 //   node tools/radio-smoke/brief.cjs
 //   --out <file>          also write the evidence JSON

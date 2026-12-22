@@ -13,7 +13,7 @@ const BROADCAST_HZ   = 0.5   // every 2 seconds
 
 /**
  * BRA callout payload — emitted when AWACS detects a new hostile contact relative
- * to the player. Audio system synthesizes "Bandit, BRA <bearing> for <range>, angels <alt>".
+ * to the player. The radio voices it (radioCalls.awacsContact).
  */
 export interface AWACSBRACallout {
   bearingDeg: number       // magnetic bearing from player to bandit, 0..359
@@ -57,6 +57,7 @@ export class AWACS {
 
     const contacts: DataLinkContact[] = []
     const liveIds = new Set<string>()
+    const callouts: AWACSBRACallout[] = []
     for (const ac of allAircraft) {
       if (ac.entityId === playerEntityId) continue
       const dist = v3dist(this.positionNED, ac.state.positionNED)
@@ -99,7 +100,7 @@ export class AWACS {
         const rvy = ac.state.velocityNED[1]
         const rvz = ac.state.velocityNED[2]
         const closingMS = (dx * rvx + dy * rvy + dz * rvz) * losInv
-        this.onBRACallout({
+        callouts.push({
           bearingDeg: Math.round(bearingDeg),
           rangeNm: Math.round(rangeM / 1852),
           angelsKft: Math.round(banditAltM * 3.281 / 1000),
@@ -108,6 +109,10 @@ export class AWACS {
         this.calledOutIds.add(ac.entityId)
       }
     }
+
+    // The radio keeps only the newest waiting contact call, so the nearest goes last.
+    callouts.sort((a, b) => b.rangeNm - a.rangeNm)
+    for (const callout of callouts) this.onBRACallout?.(callout)
 
     // Forget contacts that have left coverage so a re-detected bandit triggers a new callout.
     for (const id of this.calledOutIds) {

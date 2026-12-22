@@ -133,7 +133,7 @@ None yet.
 ### Blockers/Concerns
 
 - [Phase 1]: All ten plans verified on the phase branch. Both tracks await merge to main (D-02).
-- [Cross-track]: Phase 9 hard-waits on Phase 2. Phase 8 is complete, so Phase 5's last plan (05-05, FDBK-08) and Phase 10 no longer wait on it once its branch is merged.
+- [Cross-track]: Phase 9 hard-waits on Phase 2. Phase 8 is complete, and merged, so Phase 10 no longer waits on it. Phase 5's last plan (05-05) is implemented; FDBK-08 and FDBK-03 await a listening check.
 - [Balance]: Track 2 is about 1.6x Track 1 (51 vs 32 requirements). Session A can take floater Phase 7 or 8 if it finishes early.
 - [Phase 6]: No public A-10 drag polar or CLmax; tune against the envelope test (research/STACK.md gaps)
 
