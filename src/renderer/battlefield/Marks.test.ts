@@ -22,11 +22,11 @@ import { drawFLIRPage } from '../cockpit/MFDPages/FLIRPage'
 import { neutralControls } from '../input/neutralControls'
 import { DEV_TASKING, type CasBrief } from '../mission/cas/Brief'
 import { CAS_BRIEF_DEV, FREE_FLIGHT } from '../mission/scenarios'
-import type { ScenarioDefinition } from '../types/mission'
+import type { ScenarioDescriptor } from '../types/mission'
 
 /** A tasking with a code that is neither the default nor the shipped one. */
 const OTHER: CasBrief = { ...DEV_TASKING, laserCode: 1234 }
-const tasked = (brief: CasBrief): ScenarioDefinition => ({ ...CAS_BRIEF_DEV, brief })
+const tasked = (brief: CasBrief): ScenarioDescriptor => ({ ...CAS_BRIEF_DEV, brief })
 
 /** A 2D context that accepts any drawing and keeps each text with its colour. */
 function recorder() {
@@ -55,7 +55,7 @@ function page(player: PlayerAircraft) {
 }
 const words = (player: PlayerAircraft): string[] => page(player).map(t => t.text)
 
-function session(scenario: ScenarioDefinition = CAS_BRIEF_DEV) {
+function session(scenario: ScenarioDescriptor = CAS_BRIEF_DEV) {
   const player = new PlayerAircraft(A10C, [], new THREE.Scene(), true, false)
   player.targetingPod.toggle()
   const flight = Object.assign(Object.create(FlightSession.prototype), {

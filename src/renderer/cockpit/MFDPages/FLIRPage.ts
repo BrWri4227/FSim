@@ -70,6 +70,14 @@ function drawSymbology(ctx: CanvasRenderingContext2D, w: number, h: number, pod:
     ctx.fillText(status, w / 2, h - 6)
   }
   drawPodLabels(ctx, w, h, pod)
+  drawLaser(ctx, h, pod)
+}
+
+/** The laser code, lower left. */
+function drawLaser(ctx: CanvasRenderingContext2D, h: number, pod: TargetingPodState): void {
+  ctx.textAlign = 'left'
+  ctx.font = 'bold 11px monospace'
+  backed(ctx, `LSR ${pod.laserCode}`, 6, h - 22)
 }
 
 /**

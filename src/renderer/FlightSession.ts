@@ -840,6 +840,8 @@ export class FlightSession {
     if (this.player) {
       const { north, east } = tasking.target
       this.player.podCueNED = [north, east, -getTerrainHeightAtNED([north, east, 0])]
+      // Once per tasking: a say again must not undo the pilot's own setting.
+      this.player.targetingPod?.loadCode(brief.laserCode)
     }
     this.taskingPoints = briefSteerpoints(tasking)
     this.loadSteerpoints()
@@ -874,7 +876,10 @@ export class FlightSession {
     this.briefing?.stop()
     if (!this.taskingNav) return
     this.taskingNav = null
-    if (this.player) this.player.podCueNED = null
+    if (this.player) {
+      this.player.podCueNED = null
+      this.player.targetingPod?.loadCode(null)
+    }
     unloadSteerpoints(this.nav, this.taskingPoints)
     this.taskingPoints = []
     this.desk.setTasking(null)

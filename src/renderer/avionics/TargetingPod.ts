@@ -5,6 +5,7 @@ import { bodyBlocks, type PodMount } from '../battlefield/podMask'
 import { raycastTerrain } from '../battlefield/raycastTerrain'
 import { hasTerrainLOS, LosCache, type HeightAt } from '../battlefield/TerrainLOS'
 import { getTerrainHeightAtNED } from '../scene/TerrainHeight'
+import { DEFAULT_LASER_CODE } from '../battlefield/Marks'
 
 export interface TargetingPodState {
   /** Pod power state. */
@@ -30,6 +31,8 @@ export interface TargetingPodState {
   zoomIndex: number
   /** Control hints shown on the pod picture. */
   helpVisible: boolean
+  /** The laser code, preset from the 9-line and stepped by the pilot. Every laser weapon follows it. */
+  laserCode: number
 }
 
 /** The fixed zoom levels, as picture field of view in degrees. */
@@ -90,6 +93,7 @@ export class TargetingPod {
     controlMode: false,
     zoomIndex: 0,
     helpVisible: false,
+    laserCode: DEFAULT_LASER_CODE,
     track: null,
     masked: false,
     maskReason: null,
@@ -130,6 +134,12 @@ export class TargetingPod {
   }
 
   toggleHelp(): void { this.state.helpVisible = !this.state.helpVisible }
+
+  /**
+   * A tasking begins or ends: preset its code, or the default without one.
+   * Called once per tasking, so the pilot's own setting stands until the next.
+   */
+  loadCode(code: number | null): void { this.state.laserCode = code ?? DEFAULT_LASER_CODE }
 
   /** Face forward along the aircraft's boresight again. Zoom is kept. */
   recenter(): void {

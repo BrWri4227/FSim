@@ -35,6 +35,11 @@ export interface CasBrief {
   /** Lines 4 to 6. `radiusM` is the target area drawn on the map. */
   target: MapPoint & { elevationFt: number; count: number; kind: string; radiusM: number }
   mark: BriefMark
+  /**
+   * The code the JTAC's laser and the pod work on. On the kneeboard card and
+   * preset into the pod; it has no line of its own and no clip.
+   */
+  laserCode: number
   /** Line 8. `radiusM` is the friendly zone drawn on the map. */
   friendlies: MapPoint & { radiusM: number }
   /** Line 9: where to go after the attack. */
@@ -71,6 +76,7 @@ export const DEV_TASKING: CasBrief = {
   offset: 'right',
   target: { north: 12500, east: -3200, elevationFt: 430, count: 4, kind: 'trucks', radiusM: 200 },
   mark: 'none',
+  laserCode: 1511,
   friendlies: { north: 11864, east: -3836, radiusM: 150 },
   egress: { name: 'Copper', north: 2000, east: 1500 },
   finalAttackHeadingDeg: { from: 300, to: 10 },
