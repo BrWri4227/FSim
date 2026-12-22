@@ -32,7 +32,7 @@ Then: Phase 13 (needs 4, 5, 12)
 - **Phase 5 waits on Phase 8, for FDBK-08 only.** Wingman and AWACS voice reuses Track 2's offline TTS pipeline. The rest of Phase 5 can start without it, so FDBK-08 can be the last plan in that phase.
 - **Phase 13 waits on both tracks.**
 
-**Floaters:** Phases 6, 7 and 8 each depend only on Phase 1, so Session B can do them in any order. Track 2 is about 1.6x the size of Track 1. If Session A finishes early, it can take Phase 7 or Phase 8 off Track 2's critical path, provided Session B has not started it.
+Phases 6–8 are merged. Both cross-track dependencies for Phases 5 and 9 are satisfied.
 
 ## Track Ownership Rules (from research/ARCHITECTURE.md conflict map)
 
@@ -55,9 +55,9 @@ Decimal phases appear between their surrounding integers in numeric order. Phase
 - [x] **Phase 1: Foundations & Track Seams** - [Shared, serial] Green CI baseline, id registry, per-class envelope tests, one hit resolver, one combat event stream, deterministic ground ids (completed 2026-12-17)
 - [x] **Phase 2: Hits That Register** - [Track 1] Swept gun hits, closest-approach missile fuzing, believable zone and subsystem damage, correct kill credit, death/restart and keyboard fixes (completed 2026-12-17)
 - [x] **Phase 3: Dogfight AI & Difficulty Tiers** - [Track 1] Committed WVR turning fight, pursuit and gun discipline, defensive reactions, Rookie–Ace tiers, wingman WVR calls (completed 2026-12-17)
-- [ ] **Phase 4: Aiming Aids** - [Track 1] Correct pipper everywhere, EEGS funnel, range cue, TD box and off-screen arrow, auto-acquire, padlock, launch-refusal reasons
+- [x] **Phase 4: Aiming Aids** - [Track 1] Correct pipper everywhere, EEGS funnel, range cue, TD box and off-screen arrow, auto-acquire, padlock, launch-refusal reasons
 - [ ] **Phase 5: Combat Feedback** - [Track 1] Hit markers, damage cues, kill confirmation, real-time explosions, incoming-fire cues, impact effects, replay hit marks, generated wingman voice
-- [ ] **Phase 6: A-10 Airframe & Cockpit** - [Track 2] Flyable A-10C matched to published figures, exterior model, CAS cockpit, RWR/CMS, selectable in existing scenarios
+- [x] **Phase 6: A-10 Airframe & Cockpit** - [Track 2] Flyable A-10C matched to published figures, exterior model, CAS cockpit, RWR/CMS, selectable in existing scenarios
 - [x] **Phase 7: Ground Battlefield & Air Defences** - [Track 2] Static armour, trucks, AAA and SAMs from scenario data, with a weapon-vs-armour damage table, wrecks, line-of-sight-limited shoot-back
 - [x] **Phase 8: JTAC 9-Line Brief & Radio Voice** - [Track 2] One 9-line data model rendered as voice clips, line-by-line comms text, kneeboard card, map overlay and steerpoints (completed 2026-12-21)
 - [x] **Phase 9: A-10 Gun, Bombs & Rockets** - [Track 2] GAU-8 with pooled rendering and recoil, CCIP/CCRP bombing, Hydra rockets, A-10 HUD, A-10 survivability
@@ -85,27 +85,27 @@ Plans:
 **Wave 1**
 - [x] 01-01-PLAN.md — S0 (PR 1): verified green baseline re-run after the D-04 rebase, plus a named repro or already-fixed test for each of the six CONCERNS combat bugs
 
-**Wave 2** *(blocked on Wave 1 completion)*
+**Wave 2**
 - [x] 01-02-PLAN.md — S1 (PR 2): shared aircraft id registry, network validation on it, and a roster-completeness test that names the missing table
 - [x] 01-03-PLAN.md — S2 (PR 2): per-class envelope descriptors read by the performance-envelope and turn-rate tests, pinned to the legacy values
 
-**Wave 3** *(blocked on Wave 2 completion)*
+**Wave 3**
 - [x] 01-04-PLAN.md — S3 (PR 3): combat/ contracts (Hittable, HitVolume, HitResolver.sweepRound, CombatEvents, bus) proven by the gun tracer running resolver, then HIT event, then combatFeedback, plus bus and gun edge tests
 
-**Wave 4** *(blocked on Wave 3 completion)*
+**Wave 4**
 - [x] 01-05-PLAN.md — S3 (PR 3): missile fuze delegated to HitResolver.proximityFuse, point and blast checks, ground adapter, render-free boundary test, and the rng seam
 
-**Wave 5** *(blocked on Wave 4 completion)*
+**Wave 5**
 - [x] 01-06-PLAN.md — S3 (PR 3): missiles, bombs, AI and SAM weapons on the resolver and bus, plus DESTROYED/RELEASE/IMPACT and one credit subscriber
 
-**Wave 6** *(blocked on Wave 5 completion)*
+**Wave 6**
 - [x] 01-07-PLAN.md — S4 (PR 3): ordered session-systems block with a tick-order test, and the HUD/GlassHUD state slots
 - [x] 01-09-PLAN.md — S5 (PR 3): SAM loop moved to battlefield/AirDefence.ts and the AGM branch to weapons/AGMGuidance.ts
 
-**Wave 7** *(blocked on Wave 6 completion)*
+**Wave 7**
 - [x] 01-08-PLAN.md — S5 (PR 3): LAUNCH_REFUSED events, the fireMissile split into AirToGroundRelease, and BOMB_SPECS moved to data/weapons/bombs.ts
 
-**Wave 8** *(blocked on Wave 7 completion)*
+**Wave 8**
 - [x] 01-10-PLAN.md — S6 (PR 4): deterministic ground-unit ids and the additive optional types
 
 ### Phase 2: Hits That Register
@@ -120,22 +120,22 @@ Plans:
   3. A damaged fighter shows damage by zone (wings, tail, engines, fuselage/cockpit), with fire or smoke, and flies worse before it dies. Engine loss gives asymmetric or zero thrust, a fuel leak leaves a trail, and lost control surfaces or hydraulics degrade handling.
   4. Hits and kills are credited to whoever actually fired: the player, an AI wingman, a bandit, AAA or a SAM. Credit never defaults to the player.
   5. After dying in free flight or a single-player mission, the player reaches a working end/restart flow. With a gamepad connected, keyboard flight control still works.
-**Plans:** 5/5 plans complete implemented, human verification pending
+**Plans:** 5/5 plans complete (UAT passed)
 
 Plans:
 **Wave 1**
 - [x] 02-01-PLAN.md — Moving-target gun contacts
 
-**Wave 2** *(blocked on Wave 1 completion)*
+**Wave 2**
 - [x] 02-02-PLAN.md — Closest-approach missile contacts
 
-**Wave 3** *(blocked on Wave 2 completion)*
+**Wave 3**
 - [x] 02-03-PLAN.md — Aircraft damage and flight effects
 
-**Wave 4** *(blocked on Wave 3 completion)*
+**Wave 4**
 - [x] 02-04-PLAN.md — Shooter attribution
 
-**Wave 5** *(blocked on Wave 4 completion)*
+**Wave 5**
 - [x] 02-05-PLAN.md — Sortie restart and mixed controls
 
 ### Phase 3: Dogfight AI & Difficulty Tiers
@@ -150,19 +150,19 @@ Plans:
   3. The AI flies the same flight model, control laws and G limiter as the player. A test shows it never exceeds the airframe's sustained turn rate.
   4. The player can choose Rookie, Regular, Veteran or Ace from the Settings and mission select screens, and the choice persists across launches. Higher tiers fight better (reaction, aim, energy management, aggression) without any change to airframe performance, HP or hit chance.
   5. Wingmen sort and engage bandits inside visual range and make WVR radio calls ("Fox 2", "Guns", "Splash one").
-**Plans:** 4/4 plans complete implemented, human verification pending
+**Plans:** 4/4 plans complete (UAT passed)
 
 Plans:
 **Wave 1**
 - [x] 03-01-PLAN.md — Committed visual-range engagement
 
-**Wave 2** *(blocked on Wave 1 completion)*
+**Wave 2**
 - [x] 03-02-PLAN.md — Burst discipline and threat reactions
 
-**Wave 3** *(blocked on Wave 2 completion)*
+**Wave 3**
 - [x] 03-03-PLAN.md — Difficulty across settings and mission launch
 
-**Wave 4** *(blocked on Wave 3 completion)*
+**Wave 4**
 - [x] 03-04-PLAN.md — Wingman sorting, engagement and radio
 **UI hint**: yes
 
@@ -178,20 +178,20 @@ Plans:
   3. In dogfight mode, the nearest bandit in the boresight cone locks automatically, without manual lock cycling.
   4. The player can padlock the camera on a target (toggle or hold) and cycle targets. Padlock breaks automatically when the target is lost.
   5. Every refused weapon launch tells the player why: NO LOCK, OUT OF RANGE, NO STORES or WRONG MODE.
-**Plans**: 0/5 plans executed
+**Plans**: 5/5 plans executed (UAT pending)
 **Wave 1**
 - [x] 04-01-PLAN.md — Shared ballistic sight and cockpit cues
 
-**Wave 2** *(blocked on Wave 1 completion)*
+**Wave 2**
 - [x] 04-02-PLAN.md — Chase sight and off-screen cues
 
-**Wave 3** *(blocked on Wave 2 completion)*
+**Wave 3**
 - [x] 04-03-PLAN.md — Saved sight mode and rebindable controls
 
-**Wave 4** *(blocked on Wave 3 completion)*
+**Wave 4**
 - [x] 04-04-PLAN.md — Padlock toggle, hold, cycle, and loss handling
 
-**Wave 5** *(blocked on Wave 4 completion)*
+**Wave 5**
 - [x] 04-05-PLAN.md — Launch refusal feedback and release verification
 **UI hint**: yes
 
@@ -211,17 +211,17 @@ Plans:
 **Wave 1**
 - [x] 05-01-PLAN.md — Visual hit confirmation and impact effects
 
-**Wave 2** *(blocked on Wave 1 completion)*
+**Wave 2**
 - [x] 05-02-PLAN.md — Kill feed, real-time explosions and pre-voice comms
 
-**Wave 3** *(blocked on Wave 2 completion)*
+**Wave 3**
 - [x] 05-03-PLAN.md — Damage and incoming-fire alerts
 
-**Wave 4** *(blocked on Wave 3 completion)*
+**Wave 4**
 - [x] 05-04-PLAN.md — Replay aim-error trace and recorded impacts
 
-**Wave 5** *(blocked on Wave 4 completion)*
-- [ ] 05-05-PLAN.md — Generated wingman and AWACS voice after Phase 8
+**Wave 5**
+- [ ] 05-05-PLAN.md — Generated wingman and AWACS voice (Phase 8 merged, ready)
 **UI hint**: yes
 
 ### Phase 6: A-10 Airframe & Cockpit
@@ -277,10 +277,10 @@ Plans:
 **Wave 1**
 - [x] 08-01-PLAN.md
 
-**Wave 2** *(blocked on Wave 1 completion)*
+**Wave 2**
 - [x] 08-02-PLAN.md
 
-**Wave 3** *(blocked on Wave 2 completion)*
+**Wave 3**
 - [x] 08-03-PLAN.md
 **UI hint**: yes
 
@@ -400,20 +400,22 @@ Plans:
 
 ## Progress
 
+At main commit d96afa7, 8 of 13 phases (62%) are implemented and merged. Checked phases indicate merged implementation. Simulator acceptance is tracked separately. Dates refer to implementation completion. Phases 7 and 9 each have a single phase summary and no numbered plans, so they are excluded from the 39/61 plan count.
+
 **Execution Order:**
 Phase 1 first (serial). Then Track 1 (2 → 3 → 4 → 5) and Track 2 (6 → 7 → 8 → 9 → 10 → 11 → 12) run in parallel, within the dependencies above. Phase 13 runs last.
 
 | Phase | Plans Complete | Status | Completed |
 |-------|----------------|--------|-----------|
-| 1. Foundations & Track Seams | 10/10 | Complete    | 2026-12-17 |
-| 2. Hits That Register | 5/5 | Complete - Human verification pending | 2026-12-17 |
-| 3. Dogfight AI & Difficulty Tiers | 4/4 | Complete - Human verification pending | 2026-12-17 |
-| 4. Aiming Aids | 5/5 | Human verification pending | - |
-| 5. Combat Feedback | 4/5 | Awaiting Phase 8 voice assets | - |
-| 6. A-10 Airframe & Cockpit | 5/8 | In Progress | - |
-| 7. Ground Battlefield & Air Defences | 0/TBD | Not started | - |
-| 8. JTAC 9-Line Brief & Radio Voice | 3/3 | Complete    | 2026-12-21 |
-| 9. A-10 Gun, Bombs & Rockets | 0/TBD | Not started | - |
+| 1. Foundations & Track Seams | 10/10 | Merged | 2026-12-17 |
+| 2. Hits That Register | 5/5 | Merged, UAT passed | 2026-12-17 |
+| 3. Dogfight AI & Difficulty Tiers | 4/4 | Merged, UAT passed | 2026-12-17 |
+| 4. Aiming Aids | 5/5 | Merged, UAT pending (#81) | 2026-12-20 |
+| 5. Combat Feedback | 4/5 | Partial merge, 05-05 ready | - |
+| 6. A-10 Airframe & Cockpit | 8/8 | Merged, 3 fixes awaiting retest | 2026-12-17 |
+| 7. Ground Battlefield & Air Defences | Single pass | Merged, UAT pending (#82) | 2026-12-20 |
+| 8. JTAC 9-Line Brief & Radio Voice | 3/3 | Merged, UAT passed (#86) | 2026-12-21 |
+| 9. A-10 Gun, Bombs & Rockets | Single pass | Merged, UAT pending (#83 via #82) | 2026-12-20 |
 | 10. Targeting Pod & Precision Weapons | 0/6 | Planned | - |
 | 11. CAS Missions | 0/9 | Planned | - |
 | 12. JTAC Callouts & CAS Debrief | 0/6 | Planned | - |
