@@ -207,7 +207,8 @@ export class MFDRenderer {
         drawDataLinkPage(this.ctx, w, h, dataLink, state.positionNED)
         break
       case 'FLIR':
-        if (pod) drawFLIRPage(this.ctx, w, h, pod, state.positionNED, groundTargets, state.attitudeQuat, this.flirImage)
+        // Tabbed faces are the ones with clickable bezel keys (the A-10).
+        if (pod) drawFLIRPage(this.ctx, w, h, pod, state.positionNED, groundTargets, state.attitudeQuat, this.flirImage, this.tabs)
         else {
           this.ctx.fillStyle = '#0a0a0a'
           this.ctx.fillRect(0, 0, w, h)

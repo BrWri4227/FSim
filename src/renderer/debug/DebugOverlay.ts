@@ -230,13 +230,8 @@ export class DebugOverlay {
     playerSection.appendChild(this.makeButton('◎ Toggle TGP / FLIR', () => {
       this.player.targetingPod.toggle()
     }))
-    playerSection.appendChild(this.makeButton('◉ TGP: Auto-lock closest ground target', () => {
-      this.player.targetingPod.lockClosest(
-        this.player.state.positionNED,
-        this.player.state.attitudeQuat,
-        this.entityManager.getGroundTargets(),
-        90,  // wide cone for debug ease — pod doesn't need to be precisely pointed
-      )
+    playerSection.appendChild(this.makeButton('◉ TGP: Snap to next visible target', () => {
+      this.player.targetingPod.snap(this.player.podSight(this.entityManager.getGroundTargets()))
     }))
     playerSection.appendChild(this.makeButton('⊕ Reset Position', () => this.player.resetPosition()))
     p.appendChild(playerSection)

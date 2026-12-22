@@ -20,6 +20,30 @@ export interface InputOptions {
 /** How long the jettison key must be held before the stores go (s). */
 export const JETTISON_HOLD_SEC = 0.5
 
+/** How long L3 or R3 must be held for its second job (s). */
+export const PAD_HOLD_SEC = 0.5
+
+/** A pad button with two jobs: a tap, told at release, or a hold. */
+class TapHold {
+  private heldSec: number | null = null
+  private fired = false
+
+  step(pressed: boolean, dt: number): 'TAP' | 'HOLD' | null {
+    if (pressed) {
+      if (this.heldSec === null) { this.heldSec = 0; this.fired = false }
+      this.heldSec += dt
+      if (this.fired || this.heldSec < PAD_HOLD_SEC) return null
+      this.fired = true
+      return 'HOLD'
+    }
+    if (this.heldSec === null) return null
+    this.heldSec = null
+    return this.fired ? null : 'TAP'
+  }
+
+  reset(): void { this.heldSec = null }
+}
+
 /**
  * Merges keyboard and controller input into a single {@link ControlInputs} frame.
  *
@@ -56,6 +80,23 @@ export class InputManager {
   private tgpTogglePrev = false
   private tgpLockPrev = false
   private tgpUnlockPrev = false
+  private tgpSnapPrev = false
+  private padSnapPrev = false
+  private laserPrev = false
+  private padLaserPrev = false
+  private podControlPrev = false
+  private podRecenterPrev = false
+  private podHelpPrev = false
+  private podZoomInPrev = false
+  private podZoomOutPrev = false
+  private padZoomInPrev = false
+  private padZoomOutPrev = false
+  private readonly powerHold = new TapHold()
+  private readonly lockHold = new TapHold()
+  private padLockPrev = false
+  /** Whether the current R3 press began in TGP control mode. */
+  private lockPressInPodMode = false
+  private podMode = false
   private wmEngagePrev = false
   private wmCoverPrev = false
   private wmRtbPrev = false
@@ -124,7 +165,15 @@ export class InputManager {
     this.jettisonHeldSec = 0
     this.jettisonFired = false
     this.jettisonPressLatched = false
+    this.powerHold.reset()
+    this.lockHold.reset()
   }
+
+  /**
+   * TGP control mode: the right stick slews the pod and its yaw and throttle
+   * pause, and the D-pad works the pod instead of the radar.
+   */
+  setPodMode(on: boolean): void { this.podMode = on }
 
   pollAimingActions(): { sightMode: boolean; padlockHold: boolean; visualTargetCycle: boolean } {
     const held = this.keys.has(preferences.keys.sightMode)
@@ -140,7 +189,13 @@ export class InputManager {
 
   private onKeyDown = (e: KeyboardEvent) => {
     if (e.ctrlKey && (e.code === 'KeyW' || e.code === 'KeyS' || e.code === 'KeyR')) e.preventDefault()
-    if ([preferences.keys.sightMode, preferences.keys.padlockHold, preferences.keys.visualTargetCycle,
+    const podKey = this.podKeys().includes(e.code)
+    if (podKey) {
+      // The flight panel's sliders and lists still take arrows and page keys.
+      const tag = (e.target as HTMLElement | null)?.tagName
+      if (tag === 'INPUT' || tag === 'SELECT' || tag === 'TEXTAREA') return
+    }
+    if (podKey || [preferences.keys.sightMode, preferences.keys.padlockHold, preferences.keys.visualTargetCycle,
       preferences.keys.sayAgain, preferences.keys.kneeboard].includes(e.code)) {
       e.preventDefault()
       if (e.repeat && !this.keys.has(e.code)) return
@@ -149,6 +204,11 @@ export class InputManager {
   }
 
   private onKeyUp = (e: KeyboardEvent) => { this.handleKey(e.code, false) }
+
+  private podKeys(): string[] {
+    const k = preferences.keys
+    return [k.tgpSnap, k.podControl, k.podRecenter, k.podZoomIn, k.podZoomOut, k.podHelp, k.laserToggle]
+  }
 
   /** Test seam: feed a key event without a DOM. */
   handleKey(code: string, down: boolean): void {
@@ -213,6 +273,7 @@ export class InputManager {
   getControls(dt: number): ControlInputs {
     const pad = this.lastPad
     let pitch = 0, roll = 0, yaw = 0
+    let podSlewX = 0, podSlewY = 0
 
     const kPitch = this.axis(preferences.keys.pitchUp, preferences.keys.pitchDown)
     const kRoll  = this.axis(preferences.keys.rollRight, preferences.keys.rollLeft)
@@ -222,12 +283,19 @@ export class InputManager {
       // Left stick → roll / pitch, right stick → yaw / throttle.
       roll  = pad.leftX
       pitch = this.gpAxis.invertPitch ? pad.leftY : -pad.leftY
-      yaw   = pad.rightX
-      // Right stick Y is already flipped so up = +1 → push up for more thrust.
-      this.throttle = clamp(
-        this.throttle + pad.rightY * this.gpAxis.throttleRate * dt,
-        0, 1,
-      )
+      if (this.podMode) {
+        // The right stick is the pod's: the throttle lever stays where it is.
+        yaw = 0
+        podSlewX = pad.rightX
+        podSlewY = 0 - pad.rightY // stick up looks up
+      } else {
+        yaw = pad.rightX
+        // Right stick Y is already flipped so up = +1 → push up for more thrust.
+        this.throttle = clamp(
+          this.throttle + pad.rightY * this.gpAxis.throttleRate * dt,
+          0, 1,
+        )
+      }
       // A held key always wins over the stick for that axis.
       if (kPitch !== 0) pitch = kPitch
       if (kRoll  !== 0) roll  = kRoll
@@ -262,8 +330,8 @@ export class InputManager {
     const radarSelect = this.keys.has(preferences.keys.radarSelectNext) || this.padDown(gb.radarSelectNext)
     const radarLock   = this.keys.has(preferences.keys.radarLockTarget) || this.padDown(gb.radarLockTarget)
     const radarUnlock = this.keys.has(preferences.keys.radarUnlock)     || this.padDown(gb.radarUnlock)
-    const tgpToggle   = this.keys.has(preferences.keys.tgpToggle)       || this.padDown(gb.tgpToggle)
-    const tgpLock     = this.keys.has(preferences.keys.tgpLock)         || this.padDown(gb.tgpLock)
+    const tgpToggle   = this.keys.has(preferences.keys.tgpToggle)
+    const tgpLock     = this.keys.has(preferences.keys.tgpLock)
     const tgpUnlock   = this.keys.has(preferences.keys.tgpUnlock)
     const speedBrake  = this.keys.has(preferences.keys.speedBrake)      || this.padDown(gb.speedBrake)
     const brakeHeld   = this.keys.has(preferences.keys.brake)           || this.padDown(gb.wheelBrake)
@@ -281,13 +349,57 @@ export class InputManager {
     const cycleMissileEdge = cycleMissile && !this.cycleMissilePrev
     const gearEdge = gear && !this.gearPrev
     const flapsEdge = flaps && !this.flapsPrev
-    const radarAirGndEdge = radarAirGnd && !this.radarAirGroundPrev
+    // While the pod has the D-pad its presses must not reach the radar; the
+    // radar keys still do. Edges are tracked either way, so leaving the mode
+    // with a button down is not a fresh press.
+    const radarFree = (key: string): boolean => !this.podMode || this.keys.has(key)
+    const radarAirGndEdge = radarAirGnd && !this.radarAirGroundPrev && radarFree(preferences.keys.radarAirGround)
     const padlockEdge = padlock && !this.padlockPrev
-    const radarSelectEdge = radarSelect && !this.radarSelectPrev
-    const radarLockEdge = radarLock && !this.radarLockPrev
-    const radarUnlockEdge = radarUnlock && !this.radarUnlockPrev
-    const tgpToggleEdge = tgpToggle && !this.tgpTogglePrev
-    const tgpLockEdge = tgpLock && !this.tgpLockPrev
+    const radarSelectEdge = radarSelect && !this.radarSelectPrev && radarFree(preferences.keys.radarSelectNext)
+    const radarLockEdge = radarLock && !this.radarLockPrev && radarFree(preferences.keys.radarLockTarget)
+    const radarUnlockEdge = radarUnlock && !this.radarUnlockPrev && radarFree(preferences.keys.radarUnlock)
+    // L3: tap for pod power, hold for control mode.
+    const powerGesture = this.powerHold.step(this.padDown(gb.tgpToggle), dt)
+    const tgpToggleEdge = (tgpToggle && !this.tgpTogglePrev) || powerGesture === 'TAP'
+    // R3 locks on the press; in control mode it locks on a tap and recenters on a hold.
+    const padLock = this.padDown(gb.tgpLock)
+    const padLockPress = padLock && !this.padLockPrev
+    this.padLockPrev = padLock
+    if (padLockPress) this.lockPressInPodMode = this.podMode
+    const lockGesture = this.lockHold.step(padLock, dt)
+    const tgpLockEdge = (tgpLock && !this.tgpLockPrev) ||
+      (this.lockPressInPodMode ? lockGesture === 'TAP' : padLockPress)
+
+    const tgpSnap = this.keys.has(preferences.keys.tgpSnap)
+    const padSnap = this.padDown(gb.tgpSnap)
+    const tgpSnapEdge = (tgpSnap && !this.tgpSnapPrev) || (this.podMode && padSnap && !this.padSnapPrev)
+    this.tgpSnapPrev = tgpSnap
+    this.padSnapPrev = padSnap
+    const laser = this.keys.has(preferences.keys.laserToggle)
+    const padLaser = this.padDown(gb.laserToggle)
+    const laserEdge = (laser && !this.laserPrev) || (this.podMode && padLaser && !this.padLaserPrev)
+    this.laserPrev = laser
+    this.padLaserPrev = padLaser
+    const podControl = this.keys.has(preferences.keys.podControl)
+    const podRecenter = this.keys.has(preferences.keys.podRecenter)
+    const podHelp = this.keys.has(preferences.keys.podHelp)
+    const podZoomIn = this.keys.has(preferences.keys.podZoomIn)
+    const podZoomOut = this.keys.has(preferences.keys.podZoomOut)
+    const padZoomIn = this.padDown(gb.podZoomIn)
+    const padZoomOut = this.padDown(gb.podZoomOut)
+    const podControlEdge = (podControl && !this.podControlPrev) || powerGesture === 'HOLD'
+    const podRecenterEdge = (podRecenter && !this.podRecenterPrev) ||
+      (this.lockPressInPodMode && lockGesture === 'HOLD')
+    const podHelpEdge = podHelp && !this.podHelpPrev
+    const zoomInEdge = (podZoomIn && !this.podZoomInPrev) || (this.podMode && padZoomIn && !this.padZoomInPrev)
+    const zoomOutEdge = (podZoomOut && !this.podZoomOutPrev) || (this.podMode && padZoomOut && !this.padZoomOutPrev)
+    this.podControlPrev = podControl
+    this.podRecenterPrev = podRecenter
+    this.podHelpPrev = podHelp
+    this.podZoomInPrev = podZoomIn
+    this.podZoomOutPrev = podZoomOut
+    this.padZoomInPrev = padZoomIn
+    this.padZoomOutPrev = padZoomOut
     const tgpUnlockEdge = tgpUnlock && !this.tgpUnlockPrev
     const speedBrakeToggle = speedBrake && !this.speedBrakePrev
     const wmEngageEdge = wmEngage && !this.wmEngagePrev
@@ -402,6 +514,14 @@ export class InputManager {
       tgpToggle: tgpToggleEdge,
       tgpLock: tgpLockEdge,
       tgpUnlock: tgpUnlockEdge,
+      tgpSnap: tgpSnapEdge,
+      laserToggle: laserEdge,
+      podControlToggle: podControlEdge,
+      podSlewX,
+      podSlewY,
+      podZoomStep: Number(zoomInEdge) - Number(zoomOutEdge),
+      podRecenter: podRecenterEdge,
+      podHelpToggle: podHelpEdge,
       wingmanEngage: wmEngageEdge,
       wingmanCover: wmCoverEdge,
       wingmanRTB: wmRtbEdge,

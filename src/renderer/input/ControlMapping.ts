@@ -39,6 +39,17 @@ export interface KeyBindings {
   tgpToggle:  string
   tgpLock:    string
   tgpUnlock:  string
+  /** Snap the pod to the 9-line, then the next visible target. */
+  tgpSnap:    string
+  /** Toggle TGP control mode: the mouse and right stick slew the pod. */
+  podControl: string
+  podRecenter: string
+  podZoomIn:  string
+  podZoomOut: string
+  /** Show or hide the TGP control hints. */
+  podHelp:    string
+  /** Targeting pod laser on / off. */
+  laserToggle: string
   wingmanEngage: string
   wingmanCover:  string
   wingmanRTB:    string
@@ -105,6 +116,14 @@ export const DEFAULT_BINDINGS: KeyBindings = {
   tgpToggle:    'KeyP',
   tgpLock:      'KeyO',
   tgpUnlock:    'KeyK',
+  // The pod's controls.
+  podControl:   'F8',
+  podRecenter:  'F10',
+  podZoomIn:    'PageUp',
+  podZoomOut:   'PageDown',
+  podHelp:      'ArrowDown',
+  tgpSnap:      'ArrowUp',
+  laserToggle:  'F9',
   wingmanEngage: 'Digit1',
   wingmanCover:  'Digit2',
   wingmanRTB:    'Digit3',
@@ -137,7 +156,8 @@ export const DEFAULT_BINDINGS: KeyBindings = {
  *   - Right stick  → yaw (X) / throttle (Y, push up for more thrust)
  * Actions with no controller binding (wingman calls, TGP unlock, eject,
  * look-back, padlock, say again, kneeboard) stay keyboard-only by design — the standard layout has no
- * free buttons left. `countermeasures` still dispenses flares *and* chaff on the
+ * free buttons left. TGP control mode borrows buttons while it is on: hold L3
+ * toggles it, hold R3 recenters, and the D-pad works the pod instead of the radar. `countermeasures` still dispenses flares *and* chaff on the
  * pad for the same reason, though the keyboard now separates them.
  */
 export interface GamepadBindings {
@@ -155,6 +175,11 @@ export interface GamepadBindings {
   radarLockTarget: number
   tgpToggle: number
   tgpLock: number
+  /** D-pad buttons the pod takes over in TGP control mode. */
+  podZoomIn: number
+  podZoomOut: number
+  tgpSnap: number
+  laserToggle: number
   cameraToggle: number
   pause: number
 }
@@ -174,6 +199,10 @@ export const DEFAULT_GAMEPAD_BINDINGS: GamepadBindings = {
   radarLockTarget: PAD.DPAD_RIGHT,
   tgpToggle:       PAD.L3,
   tgpLock:         PAD.R3,
+  podZoomIn:       PAD.DPAD_UP,
+  podZoomOut:      PAD.DPAD_DOWN,
+  tgpSnap:         PAD.DPAD_LEFT,
+  laserToggle:     PAD.DPAD_RIGHT,
   cameraToggle:    PAD.VIEW,
   pause:           PAD.MENU,
 }

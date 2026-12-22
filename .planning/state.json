@@ -6,47 +6,47 @@
     {
       "number": "1",
       "name": "Foundations & Track Seams",
-      "status": "pending"
+      "status": "complete"
     },
     {
       "number": "2",
       "name": "Hits That Register",
-      "status": "pending"
+      "status": "complete"
     },
     {
       "number": "3",
       "name": "Dogfight AI & Difficulty Tiers",
-      "status": "pending"
+      "status": "complete"
     },
     {
       "number": "4",
       "name": "Aiming Aids",
-      "status": "pending"
+      "status": "complete"
     },
     {
       "number": "5",
       "name": "Combat Feedback",
-      "status": "pending"
+      "status": "complete"
     },
     {
       "number": "6",
       "name": "A-10 Airframe & Cockpit",
-      "status": "pending"
+      "status": "complete"
     },
     {
       "number": "7",
       "name": "Ground Battlefield & Air Defences",
-      "status": "pending"
+      "status": "complete"
     },
     {
       "number": "8",
       "name": "JTAC 9-Line Brief & Radio Voice",
-      "status": "pending"
+      "status": "complete"
     },
     {
       "number": "9",
       "name": "A-10 Gun, Bombs & Rockets",
-      "status": "pending"
+      "status": "complete"
     },
     {
       "number": "10",
@@ -61,7 +61,7 @@
     {
       "number": "12",
       "name": "JTAC Callouts & CAS Debrief",
-      "status": "in_progress"
+      "status": "pending"
     },
     {
       "number": "13",

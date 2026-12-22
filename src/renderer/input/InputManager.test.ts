@@ -6,6 +6,8 @@ import { describe, it, expect, vi } from 'vitest'
 import { InputManager } from './InputManager'
 import { GamepadManager, PAD, type GamepadLike } from './GamepadManager'
 import { DEFAULT_GAMEPAD_BINDINGS as GB } from './ControlMapping'
+import { preferences } from './PilotPreferences'
+import type { ControlInputs } from '../types/aircraft'
 
 const DT = 1 / 60
 
@@ -228,4 +230,161 @@ it('reports the kneeboard key once per press, on F7, apart from Say Again', () =
   input.handleKey('F6', true)
   expect(input.getControls(DT)).toMatchObject({ kneeboardToggle: false, sayAgain: true })
   input.dispose()
+})
+
+describe('InputManager — TGP control mode (D-02, D-18)', () => {
+  /** A manager on a pad whose sticks and buttons the test can change between frames. */
+  function rig() {
+    let current = makePad()
+    const im = harness(() => current)
+    const frame = (buttons: number[] = [], axes = [0, 0, 0, 0], dt = DT) => {
+      current = press(buttons, axes)
+      im.beginFrame()
+      return im.getControls(dt)
+    }
+    return { im, frame }
+  }
+
+  it('holds pad yaw and throttle and turns the right stick into pod slew, keeping the lever', () => {
+    const { im, frame } = rig()
+    const before = frame([], [0, 0, 1, -1])
+    expect(before.yaw).toBeGreaterThan(0.6)
+    im.setPodMode(true)
+    const held = frame([], [0.5, 0, 1, -1], 1)
+    expect(held.yaw).toBe(0)
+    expect(held.throttle).toBeCloseTo(before.throttle, 6)
+    expect(held.roll).toBeGreaterThan(0.2)          // the jet still flies on the other controls
+    expect(held.podSlewX).toBeGreaterThan(0.6)
+    expect(held.podSlewY).toBeLessThan(-0.6)        // stick up looks up
+    const released = frame()
+    expect(released.podSlewX).toBe(0)
+    expect(released.podSlewY).toBe(0)
+    im.setPodMode(false)
+    expect(frame([], [0, 0, 1, 0]).yaw).toBeGreaterThan(0.9)
+    expect(frame([], [0, 0, 1, 0]).podSlewX).toBe(0)
+  })
+
+  it('leaves keyboard yaw and throttle working in control mode', () => {
+    const { im, frame } = rig()
+    im.setPodMode(true)
+    im.handleKey(preferences.keys.yawRight, true)
+    im.handleKey(preferences.keys.throttleUp, true)
+    const c = frame([], [0, 0, 0, 0], 0.4)
+    expect(c.yaw).toBe(1)
+    expect(c.throttle).toBeCloseTo(0.4)
+    im.dispose()
+  })
+
+  it('takes the mode, zoom, recenter and help keys once per press', () => {
+    const im = harness(() => null)
+    for (const [action, read] of [
+      ['podControl', (c: ControlInputs) => c.podControlToggle],
+      ['podRecenter', (c: ControlInputs) => c.podRecenter],
+      ['podHelp', (c: ControlInputs) => c.podHelpToggle],
+    ] as const) {
+      im.handleKey(preferences.keys[action], true)
+      expect(read(im.getControls(DT))).toBe(true)
+      expect(read(im.getControls(DT))).toBe(false)
+      im.handleKey(preferences.keys[action], false)
+    }
+    im.handleKey(preferences.keys.podZoomIn, true)
+    expect(im.getControls(DT).podZoomStep).toBe(1)
+    expect(im.getControls(DT).podZoomStep).toBe(0)
+    im.handleKey(preferences.keys.podZoomIn, false)
+    im.handleKey(preferences.keys.podZoomOut, true)
+    expect(im.getControls(DT).podZoomStep).toBe(-1)
+    im.dispose()
+  })
+
+  it('taps L3 for pod power and holds it for control mode', () => {
+    const { frame } = rig()
+    expect(frame([PAD.L3]).tgpToggle).toBe(false)
+    const tap = frame()
+    expect(tap.tgpToggle).toBe(true)
+    expect(tap.podControlToggle).toBe(false)
+
+    expect(frame([PAD.L3], undefined, 0.3).podControlToggle).toBe(false)
+    expect(frame([PAD.L3], undefined, 0.3).podControlToggle).toBe(true)
+    expect(frame([PAD.L3], undefined, 0.3).podControlToggle).toBe(false)
+    expect(frame().tgpToggle).toBe(false)
+  })
+
+  it('in control mode taps R3 to lock and holds it to recenter', () => {
+    const { im, frame } = rig()
+    expect(frame([PAD.R3]).tgpLock).toBe(true)      // unchanged outside the mode
+    frame()
+    im.setPodMode(true)
+    expect(frame([PAD.R3]).tgpLock).toBe(false)
+    expect(frame().tgpLock).toBe(true)
+    expect(frame([PAD.R3], undefined, 0.6).podRecenter).toBe(true)
+    expect(frame().tgpLock).toBe(false)
+  })
+
+  it('gives the D-pad to the pod in control mode, not the radar', () => {
+    const { im, frame } = rig()
+    expect(frame([PAD.DPAD_UP]).radarAirGroundToggle).toBe(true)
+    frame()
+    im.setPodMode(true)
+    const up = frame([PAD.DPAD_UP])
+    expect(up.podZoomStep).toBe(1)
+    expect(up.radarAirGroundToggle).toBe(false)
+    frame()
+    const down = frame([PAD.DPAD_DOWN])
+    expect(down.podZoomStep).toBe(-1)
+    expect(down.radarSelectNext).toBe(false)
+    frame()
+    expect(frame([PAD.DPAD_LEFT]).radarUnlock).toBe(false)
+    expect(frame([PAD.DPAD_RIGHT]).radarLockTarget).toBe(false)
+    // Leaving the mode with a button still down is not a fresh radar press.
+    im.setPodMode(false)
+    expect(frame([PAD.DPAD_RIGHT]).radarLockTarget).toBe(false)
+  })
+
+  it('forgets a held button at a focus change without firing its tap', () => {
+    const { im, frame } = rig()
+    frame([PAD.L3])
+    im.releaseAllKeys()
+    expect(frame().tgpToggle).toBe(false)
+  })
+})
+
+describe('InputManager — laser (D-09)', () => {
+  it('raises laserToggle once per press of F9, and from D-pad right only in control mode', () => {
+    let current = makePad()
+    const im = harness(() => current)
+    im.handleKey('F9', true)
+    expect(im.getControls(DT).laserToggle).toBe(true)
+    expect(im.getControls(DT).laserToggle).toBe(false)
+    im.handleKey('F9', false)
+
+    const frame = (buttons: number[]) => { current = press(buttons); im.beginFrame(); return im.getControls(DT) }
+    expect(frame([PAD.DPAD_RIGHT]).laserToggle).toBe(false)
+    frame([])
+    im.setPodMode(true)
+    const on = frame([PAD.DPAD_RIGHT])
+    expect(on.laserToggle).toBe(true)
+    expect(on.radarLockTarget).toBe(false)
+    expect(frame([PAD.DPAD_RIGHT]).laserToggle).toBe(false)
+    im.dispose()
+  })
+})
+
+describe('InputManager — TGP snap (D-01)', () => {
+  it('raises tgpSnap once per press of the snap key, and from D-pad left only in control mode', () => {
+    let current = makePad()
+    const im = harness(() => current)
+    im.handleKey('ArrowUp', true)
+    expect(im.getControls(DT).tgpSnap).toBe(true)
+    expect(im.getControls(DT).tgpSnap).toBe(false)
+    im.handleKey('ArrowUp', false)
+
+    const frame = (buttons: number[]) => { current = press(buttons); im.beginFrame(); return im.getControls(DT) }
+    expect(frame([PAD.DPAD_LEFT]).tgpSnap).toBe(false)
+    frame([])
+    im.setPodMode(true)
+    const snap = frame([PAD.DPAD_LEFT])
+    expect(snap.tgpSnap).toBe(true)
+    expect(snap.radarUnlock).toBe(false)
+    im.dispose()
+  })
 })

@@ -15,6 +15,7 @@ export const keyboardGroups: ControlGroup[] = [
   { label: 'Autopilot targets', actions: ['apHdgLeft', 'apHdgRight', 'apAltDown', 'apAltUp', 'apSpdDown', 'apSpdUp'] },
   { label: 'Wingmen & radio', actions: ['wingmanEngage', 'wingmanCover', 'wingmanRTB', 'wingmanRejoin', 'sayAgain', 'kneeboard'] },
   { label: 'Radar & avionics', actions: ['radarAirGround', 'radarSelectNext', 'radarLockTarget', 'radarUnlock', 'tgpToggle', 'tgpLock', 'tgpUnlock'] },
+  { label: 'Targeting pod', actions: ['podControl', 'tgpSnap', 'laserToggle', 'podZoomIn', 'podZoomOut', 'podRecenter', 'podHelp'] },
   { label: 'Weapons', actions: ['fireGun', 'fireMissile', 'cycleMissile', 'cyclePrevWeapon', 'sightMode'] },
   { label: 'Countermeasures', actions: ['flare', 'chaff', 'countermeasuresBoth', 'cmdsProgram', 'cmdsMode'] },
   { label: 'Camera', actions: ['lookBack', 'padlock', 'padlockHold', 'visualTargetCycle'] },
@@ -23,6 +24,7 @@ export const keyboardGroups: ControlGroup[] = [
 const referenceOnly: Array<{ label: string; bindings: [string, string][] }> = [
   { label: 'View & displays', bindings: [
     ['Tab', 'Switch camera'], ['Right drag', 'Free look'], ['Wheel', 'Chase distance'],
+    ['Drag picture', 'Slew TGP (control mode)'], ['Wheel', 'TGP zoom (control mode)'],
     ['Insert', 'Flight panel & map'], ['I', 'Helmet display'], ['F1 / F2', 'Left / right display'],
   ] },
   { label: 'Radio & session', bindings: [
@@ -39,6 +41,8 @@ const referenceOnly: Array<{ label: string; bindings: [string, string][] }> = [
       ['A / B / X / Y', 'Gear / speed brake / flaps / wheel brakes'],
       ['D-pad', 'Radar air/ground · select · unlock · lock'],
       ['L3 / R3', 'TGP power / TGP lock'],
+      ['Hold L3 / R3', 'TGP control mode / recenter'],
+      ['In TGP control', 'Right stick slews · D-pad up / down zooms · left snaps · right lases'],
       ['View / Menu', 'Camera toggle / pause'],
     ],
   },

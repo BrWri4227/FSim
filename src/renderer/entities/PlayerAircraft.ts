@@ -1,4 +1,4 @@
-import { preferences } from '../input/PilotPreferences'
+import { keyLabel, preferences } from '../input/PilotPreferences'
 import { clamp, quatRotateVec, v3len, v3sub } from '../utils/MathUtils'
 import * as THREE from 'three'
 import { Aircraft } from './Aircraft'
@@ -18,6 +18,7 @@ import { RocketSystem } from '../weapons/RocketSystem'
 import { ROCKET_SPECS } from '../data/weapons/rockets'
 import { BOMB_SPECS } from '../data/weapons/bombs'
 import { ccrpSolution } from '../weapons/BombBallistics'
+import { seekSpot } from '../weapons/laserGuidance'
 import type { Vec3 } from '../types/common'
 import type { GroundTarget } from './GroundTarget'
 import { Radar } from '../avionics/Radar'
@@ -26,7 +27,9 @@ import { CMDS, flarePairSpawns } from '../avionics/CMDS'
 import { CMDSProgrammer } from '../avionics/CMDSProgrammer'
 import { HMS } from '../avionics/HMS'
 import { GPWS } from '../avionics/GPWS'
-import { TargetingPod } from '../avionics/TargetingPod'
+import { TargetingPod, type PodSight } from '../avionics/TargetingPod'
+import { podMountFor, type PodMount } from '../battlefield/podMask'
+import { Marks, POD_LASER_SOURCE } from '../battlefield/Marks'
 import { hasOnboardRadar } from '../data/aircraft/capabilities'
 import { GLOCModel } from '../physics/GLOCModel'
 import { Autopilot } from '../avionics/Autopilot'
@@ -53,6 +56,14 @@ const CCRP_OVERFLY_M = 150
 /** Largest cross-track miss the automatic release accepts (m). */
 const CCRP_MAX_CROSS_TRACK_M = 40
 
+/** Where the point a bomb is aimed at came from (D-13). */
+export type AttackSource = 'POD' | '9-LINE'
+
+export interface AttackPoint {
+  pointNED: Vec3
+  source: AttackSource
+}
+
 export class PlayerAircraft extends Aircraft {
 
   readonly gun: GunSystem
@@ -64,7 +75,7 @@ export class PlayerAircraft extends Aircraft {
   readonly rockets: RocketSystem
   /**
    * CCRP release consent: the pilot pressed release on a designated target
-   * with an unguided bomb selected; the bomb comes off automatically when the
+   * with a bomb selected; the bomb comes off automatically when the
    * solution says so. Cancelled by pressing again, by overflying the target or
    * after `CCRP_CONSENT_SEC`.
    */
@@ -78,6 +89,12 @@ export class PlayerAircraft extends Aircraft {
   readonly hms: HMS
   readonly gpws: GPWS
   readonly targetingPod: TargetingPod
+  /** Where the pod hangs, for its view and what of the airframe blocks it. */
+  readonly podMount: PodMount
+  /** The briefed 9-line target on the ground, for the pod's snap key. */
+  podCueNED: Vec3 | null = null
+  /** Laser spots in the world. The session shares its own; the pod writes here. */
+  marks = new Marks()
   private lastRadarLockId: string | null = null
   private lastRadarSelectedId: string | null = null
   /** Physiological G-LOC model — time-dose oxygen debt, AGSM, incapacitation. */
@@ -168,6 +185,7 @@ export class PlayerAircraft extends Aircraft {
     this.hms = new HMS()
     this.gpws = new GPWS()
     this.targetingPod = new TargetingPod()
+    this.podMount = podMountFor(spec.id)
 
     // Auto-load default loadout if stores empty
     if (stores.length === 0) this.applyDefaultLoadout()
@@ -210,6 +228,13 @@ export class PlayerAircraft extends Aircraft {
         fuelDumpToggle: false,
         gLimiterToggle: false,
         jettisonStores: false,
+        podControlToggle: false,
+        podSlewX: 0,
+        podSlewY: 0,
+        podZoomStep: 0,
+        podRecenter: false,
+        tgpSnap: false,
+        laserToggle: false,
       }
     }
 
@@ -332,31 +357,20 @@ export class PlayerAircraft extends Aircraft {
     this.gun.update(dt, enemies, groundTargets)
     this.applyGunRecoil(dt)
 
+    // Before any weapon looks: the pod's designation and laser spot are this tick's.
+    this.updateTargetingPod(dt, controls, groundTargets)
+
     if (controls.fireMissile) this.fireMissile(enemies, groundTargets)
 
     // Midcourse support for every missile whose target the radar still holds:
     // the STT lock, or each firm TWS track.
     this.missiles.update(dt, this.state, enemies, undefined, id => this.radar.getDatalinkTrack(id), groundTargets)
-    this.bombs.update(dt, groundTargets)
+    this.bombs.update(dt, groundTargets, (p, v) =>
+      seekSpot(this.marks, this.targetingPod.state.laserCode, p, v, getTerrainHeightAtNED))
     this.rockets.update(dt, groundTargets)
     this.simTimeSec += dt
     this.stepCcrp()
 
-    // Targeting pod controls
-    if (controls.tgpToggle) this.targetingPod.toggle()
-    if (controls.tgpLock) {
-      if (this.targetingPod.state.lockedEntityId) {
-        // Already locked: the boresight is on that target, so re-picking "closest
-        // to boresight" would only ever re-select it. Step to the next one instead.
-        this.targetingPod.cycleTarget(this.state.positionNED, groundTargets)
-      } else {
-        // Wide cone for keyboard ergonomics — pilot doesn't need pixel-perfect aim
-        this.targetingPod.lockClosest(this.state.positionNED, this.state.attitudeQuat, groundTargets, 90)
-      }
-    }
-    if (controls.tgpUnlock) this.targetingPod.unlock()
-    this.slavePodToRadar(groundTargets)
-    this.targetingPod.update(this.state.positionNED, this.state.attitudeQuat, groundTargets)
     this.emitMissileRadarModeTransitions()
 
     // Cycle missile
@@ -464,10 +478,28 @@ export class PlayerAircraft extends Aircraft {
     return this.hardpointBody(store)
   }
 
-  /** The designated point a CCRP release aims at: the targeting pod's, when it has one. */
-  ccrpTarget(): Vec3 | null {
+  /**
+   * What a bomb (the selected store by default) is aimed at: the targeting pod's
+   * designation, or for a GPS bomb the briefed 9-line target when the pod has
+   * none (D-13). Null when there is neither.
+   */
+  attackPoint(store: LoadedStore | null = this.getSelectedGroundStore()): AttackPoint | null {
     const pod = this.targetingPod.state
-    return pod.active && pod.designatedNED ? pod.designatedNED : null
+    if (pod.active && pod.designatedNED) return { pointNED: pod.designatedNED, source: 'POD' }
+    if (store && BOMB_SPECS[store.weaponId]?.gpsGuided && this.podCueNED) {
+      return { pointNED: this.podCueNED, source: '9-LINE' }
+    }
+    return null
+  }
+
+  /** A laser bomb of ours is still falling: the laser and its code still matter. */
+  get laserBombsInFlight(): boolean {
+    return this.bombs.getBombs().some(b => b.spec.laserGuided)
+  }
+
+  /** The point a CCRP release aims at. */
+  ccrpTarget(store?: LoadedStore | null): Vec3 | null {
+    return this.attackPoint(store)?.pointNED ?? null
   }
 
   /** Fire one rocket from a pod: the pod stays on the pylon, a round lighter. */
@@ -502,7 +534,7 @@ export class PlayerAircraft extends Aircraft {
     const pending = this.ccrpPending
     if (!pending) return
     const store = this.state.loadedStores.find(s => s.hardpointId === pending.hardpointId && s.remainingRounds > 0)
-    const target = this.ccrpTarget()
+    const target = store ? this.ccrpTarget(store) : null
     const spec = store ? BOMB_SPECS[store.weaponId] : undefined
     if (!store || !target || !spec || this.simTimeSec > pending.untilSec || this.weaponsSafe) {
       this.ccrpPending = null
@@ -532,7 +564,7 @@ export class PlayerAircraft extends Aircraft {
     else if (!store) refusal = available ? LAUNCH_REFUSAL.WRONG_MODE : LAUNCH_REFUSAL.NO_STORES
     else if (store.category === 'ROCKET_POD') {
       refusal = this.fireRocket(store)
-    } else if (store.category === 'BOMB' && this.ccrpTarget()) {
+    } else if ((store.category === 'BOMB' || store.category === 'LGB') && this.ccrpTarget(store)) {
       refusal = this.consentCcrp(store)
     } else if (store.category === 'BOMB' || store.category === 'LGB' || store.category === 'AGM_MISSILE') {
       refusal = this.releaseAirToGround(store, groundTargets)
@@ -560,8 +592,12 @@ export class PlayerAircraft extends Aircraft {
       bombs: this.bombs,
       missiles: this.missiles,
       shooterId: 'player',
+      aimPointNED: this.attackPoint(store)?.pointNED ?? null,
     })
-    if (result.kind === 'REFUSED') return LAUNCH_REFUSAL.NO_LOCK
+    if (result.kind === 'REFUSED') {
+      // A missile with nothing in its cone still reads NO LOCK.
+      return result.reason === LAUNCH_REFUSAL.NO_GROUND_TARGET ? LAUNCH_REFUSAL.NO_LOCK : result.reason
+    }
     if (result.kind !== 'RELEASED') return LAUNCH_REFUSAL.WRONG_MODE
     store.remainingRounds = 0
     return null
@@ -637,6 +673,8 @@ export class PlayerAircraft extends Aircraft {
         store.category === 'ROCKET_POD') ground.add(store.weaponId)
     }
     const gun = this.spec.gunSpec ? ['gun'] : []
+    // No radar, so no air-to-ground mode to switch to: everything is offered.
+    if (!hasOnboardRadar(this.spec)) return [...air, ...gun, ...ground]
     if (this.radar.state.mode === 'GMTI' && ground.size > 0) return [...ground]
     // With no air-to-air missiles left there is nothing to keep separate.
     if (air.size === 0) return [...gun, ...ground]
@@ -699,6 +737,8 @@ export class PlayerAircraft extends Aircraft {
     this.autopilot.disconnect()
     this.autoTrimEnabled = false
     this.state.fuelDumping = false
+    this.targetingPod.setControlMode(false)
+    this.withdrawLaser()
   }
 
   /** The empty jet after the pilot has gone: hands off, drifting into a descending roll. */
@@ -795,6 +835,54 @@ export class PlayerAircraft extends Aircraft {
     }
   }
 
+  /** The world as the targeting pod sees it from this aircraft. */
+  podSight(groundTargets: readonly GroundTarget[]): PodSight {
+    return {
+      ownNED: this.state.positionNED, attitude: this.state.attitudeQuat, targets: groundTargets,
+      mount: this.podMount, cueNED: this.podCueNED,
+    }
+  }
+
+  /** This tick's targeting pod controls, then its tracking. */
+  private updateTargetingPod(dt: number, controls: ControlInputs, groundTargets: GroundTarget[]): void {
+    const sight = () => this.podSight(groundTargets)
+    const pod = this.targetingPod
+    if (controls.tgpToggle) pod.toggle()
+    if (controls.podControlToggle && !pod.setControlMode(!pod.state.controlMode)) {
+      pod.say(`TGP OFF · ${keyLabel(preferences.keys.tgpToggle)} POWERS IT`)
+    }
+    if (controls.podHelpToggle) pod.toggleHelp()
+    if (controls.podRecenter) pod.recenter()
+    if (controls.podZoomStep) pod.zoom(controls.podZoomStep)
+    const slewX = controls.podSlewX ?? 0, slewY = controls.podSlewY ?? 0
+    if (pod.state.controlMode && (slewX || slewY)) pod.slew(slewX, slewY, dt, this.state.attitudeQuat)
+    if (controls.tgpSnap) pod.snap(sight())
+    if (controls.tgpLock) pod.toggleLock(sight())
+    if (controls.tgpUnlock) pod.unlock()
+    if (controls.laserToggle) {
+      if (!pod.toggleLaser()) pod.say(`TGP OFF · ${keyLabel(preferences.keys.tgpToggle)} POWERS IT`)
+      else pod.say(pod.state.laserOn ? `LASER ON · ${pod.state.laserCode}` : 'LASER OFF')
+    }
+    this.slavePodToRadar(groundTargets)
+    // A laser bomb near the ground lases through the pod though the switch is off.
+    pod.state.autoLase = pod.state.active && this.bombs.needsLaser()
+    pod.update(this.state.positionNED, this.state.attitudeQuat, groundTargets, { dt, mount: this.podMount })
+    this.publishLaser()
+    pod.matchSpots(this.marks, sight())
+  }
+
+  /** Put the pod's spot in the world, or take it away when it is not emitting. */
+  private publishLaser(): void {
+    const spot = this.targetingPod.laserSpotNED
+    this.marks.set(POD_LASER_SOURCE, spot ? { code: this.targetingPod.state.laserCode, positionNED: spot } : null)
+  }
+
+  /** The laser is off and its spot gone: ejection, reset and disposal. */
+  private withdrawLaser(): void {
+    this.targetingPod.laserOff()
+    this.publishLaser()
+  }
+
   /**
    * Follow the radar's ground selection. A hard GMTI lock always pulls the pod
    * onto that target; merely stepping the radar cursor retargets the pod only
@@ -842,6 +930,9 @@ export class PlayerAircraft extends Aircraft {
     this.gloc.reset()
     this.autopilot.disconnect()
     this.autopilotPitchRateCmd = 0
+    this.withdrawLaser()
+    // A fresh jet holds no track, so no aim point carries over.
+    this.targetingPod.unlock()
     this.state.gearCollapsed = false
     this.state.lastTouchdownSinkMS = null
     this.mesh.visible = true
@@ -889,6 +980,7 @@ export class PlayerAircraft extends Aircraft {
   getHMSState(): HMSState { return this.hms.state }
 
   dispose(): void {
+    this.withdrawLaser()
     this.gun.dispose()
     this.missiles.dispose()
     this.bombs.dispose()

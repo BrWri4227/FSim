@@ -2,11 +2,12 @@
  * Air-to-ground release (weapons/AirToGroundRelease), moved out of
  * PlayerAircraft.fireMissile. Pins the edges of the two inline loops it
  * replaces and the release outcomes:
- * - cone edges (a hair inside and outside the 45 and 30 degree cones);
+ * - cone edges (a hair inside and outside 45 and 30 degrees);
  * - the 12 km AGM range edge (inclusive: the old loop skipped only `d2 > max^2`);
  * - destroyed targets skipped, the closest live target wins;
  * - unknown bomb id is NONE, an AGM with no target is REFUSED NO_GROUND_TARGET,
- *   an LGB with a target in its cone drops designated on that target.
+ *   an LGB designates nothing at release (only a live spot steers it, D-12),
+ *   a GPS bomb takes its point at release and is refused without one (D-13).
  *
  * The shooter sits at the origin, level and pointing north, so a target at
  * angle theta off the nose has dot = cos(theta).
@@ -28,7 +29,7 @@ import type { LoadedStore } from '../types/weapons'
 import type { Vec3 } from '../types/common'
 
 const DT = 1 / 60
-const LGB_DOT = 0.7071
+const WIDE_DOT = 0.7071
 const AGM_DOT = 0.866
 const HAIR = 1e-6
 
@@ -70,7 +71,7 @@ function fakes() {
 
 describe('pickGroundTargetInCone', () => {
   it.each([
-    ['45-degree LGB cone', LGB_DOT],
+    ['45-degree cone', WIDE_DOT],
     ['30-degree AGM cone', AGM_DOT],
   ])('keeps a target a hair inside the %s and skips one a hair outside', (_name, minDot) => {
     const edge = Math.acos(minDot)
@@ -89,7 +90,7 @@ describe('pickGroundTargetInCone', () => {
 
   it('ignores range when the limit is infinite', () => {
     const far = tank('far', [500_000, 0, 0])
-    expect(pickGroundTargetInCone(shooter(), [far], LGB_DOT, Infinity)).toBe(far)
+    expect(pickGroundTargetInCone(shooter(), [far], WIDE_DOT, Infinity)).toBe(far)
   })
 
   it('skips destroyed targets and picks the closest live one', () => {
@@ -135,28 +136,51 @@ describe('releaseAirToGround', () => {
     expect(s.remainingRounds).toBe(1)
   })
 
-  it('an LGB with a target in its cone drops designated on that target position', () => {
+  it('an LGB designates nothing at release, even with a target dead ahead', () => {
     const f = fakes()
-    const target = tank('t', [4000, 500, 0])
     const out = releaseAirToGround({
-      store: store('gbu12', 'LGB'), state: shooter(), groundTargets: [target], ...f, shooterId: 'player',
+      store: store('gbu12', 'LGB'), state: shooter(), groundTargets: [tank('t', [4000, 500, 0])], ...f, shooterId: 'player',
+    })
+    expect(out).toEqual({ kind: 'RELEASED' })
+    expect(f.drop.mock.calls[0]![5]).toBeNull()
+  })
+
+  it('an LGB takes no aim point either: only a live spot steers it', () => {
+    const f = fakes()
+    const out = releaseAirToGround({
+      store: store('gbu12', 'LGB'), state: shooter(), groundTargets: [], ...f, shooterId: 'player',
+      aimPointNED: [4000, 0, 0],
+    })
+    expect(out).toEqual({ kind: 'RELEASED' })
+    expect(f.drop.mock.calls[0]![5]).toBeNull()
+  })
+
+  it('a GPS bomb drops on a copy of the aim point it is given', () => {
+    const f = fakes()
+    const aim: Vec3 = [4000, 500, 0]
+    const out = releaseAirToGround({
+      store: store('gbu38', 'BOMB'), state: shooter(), groundTargets: [], ...f, shooterId: 'player', aimPointNED: aim,
     })
     expect(out).toEqual({ kind: 'RELEASED' })
     const designated = f.drop.mock.calls[0]![5] as Vec3
-    expect(designated).toEqual(target.state.positionNED)
-    expect(designated).not.toBe(target.state.positionNED)   // a copy, as before
+    expect(designated).toEqual(aim)
+    expect(designated).not.toBe(aim)
   })
 
-  it('an LGB with no target in its 45-degree cone still drops, undesignated', () => {
+  it('a GPS bomb with no aim point is REFUSED NO_TARGET_POINT, whatever is ahead', () => {
     const f = fakes()
     const out = releaseAirToGround({
-      store: store('gbu12', 'LGB'),
-      state: shooter(),
-      groundTargets: [tankOffNose('wide', 3000, Math.acos(LGB_DOT) + 0.01)],
-      ...f,
-      shooterId: 'player',
+      store: store('gbu38', 'BOMB'), state: shooter(), groundTargets: [tank('t', [2000, 0, 0])], ...f, shooterId: 'player',
     })
-    expect(out).toEqual({ kind: 'RELEASED' })
+    expect(out).toEqual({ kind: 'REFUSED', reason: 'NO_TARGET_POINT' })
+    expect(f.drop).not.toHaveBeenCalled()
+  })
+
+  it('a free-fall bomb never takes an aim point', () => {
+    const f = fakes()
+    releaseAirToGround({
+      store: store('mk82', 'BOMB'), state: shooter(), groundTargets: [], ...f, shooterId: 'player', aimPointNED: [4000, 0, 0],
+    })
     expect(f.drop.mock.calls[0]![5]).toBeNull()
   })
 
@@ -238,6 +262,33 @@ describe('PlayerAircraft trigger pull through the air-to-ground path', () => {
     expect(jet.bombs.getBombs()).toHaveLength(1)
     expect(jet.state.loadedStores[0]!.remainingRounds).toBe(0)
     expect(jet.weaponInhibitRemainSec).toBe(0)
+  })
+
+  it('a GBU-12 with a tank ahead and no spot falls like an unguided bomb', () => {
+    const jet = groundJet('gbu12', 'LGB')
+    pull(jet, [tank('tank_1', [4000, 600, 0])])
+    const bomb = jet.bombs.getBombs()[0]!
+    const east = bomb.velocityNED[1]
+    for (let i = 0; i < 120; i++) jet.bombs.update(DT, [])
+    expect(bomb.velocityNED[1]).toBeCloseTo(east, 0)
+  })
+
+  it('a GBU-12 with a pod designation arms CCRP instead of dropping', () => {
+    const jet = groundJet('gbu12', 'LGB')
+    jet.targetingPod.toggle()
+    jet.targetingPod.lockEntity('tank_1', [tank('tank_1', [12000, 0, 0])])
+    pull(jet, [tank('tank_1', [12000, 0, 0])])
+    expect(jet.ccrpPending).not.toBeNull()
+    expect(jet.bombs.getBombs()).toHaveLength(0)
+    expect(jet.state.loadedStores[0]!.remainingRounds).toBe(1)
+  })
+
+  it('a GBU-38 with no pod designation or 9-line is refused and kept', () => {
+    const jet = groundJet('gbu38', 'BOMB')
+    pull(jet, [tank('tank_1', [4000, 0, 0])])
+    expect(jet.bombs.getBombs()).toHaveLength(0)
+    expect(jet.state.loadedStores[0]!.remainingRounds).toBe(1)
+    expect(jet.weaponInhibitRemainSec).toBe(1.6)
   })
 
   it('an AGM with a target in its cone launches and spends the store', () => {

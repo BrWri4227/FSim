@@ -31,11 +31,15 @@ export function restore(raw: unknown): Preferences {
     if (typeof n === 'number' && n >= lo && n <= hi) prefs[key] = n
   }
   const keys = { ...defaults, ...x.keys }
-  // Older preferences may already use F3–F7 for other actions.
+  // Older preferences may already use a newer action's default for something else.
+  // Every action added after the first release belongs in this list: a
+  // collision left unresolved drops all of the saved keys.
   const occupied = new Set(actions.filter(action => x.keys?.[action] !== undefined).map(action => keys[action]))
-  for (const action of ['sightMode', 'padlockHold', 'visualTargetCycle', 'sayAgain', 'kneeboard'] as const) {
+  for (const action of ['sightMode', 'padlockHold', 'visualTargetCycle', 'sayAgain', 'kneeboard',
+    'podControl', 'podRecenter', 'podZoomIn', 'podZoomOut', 'podHelp', 'tgpSnap', 'laserToggle'] as const) {
     if (x.keys?.[action] !== undefined || !occupied.has(keys[action])) continue
-    const free = ['F6', 'F7', 'F8', 'F9', 'F10', ...Object.values(defaults)].find(code =>
+    const free = ['F6', 'F7', 'F8', 'F9', 'F10', 'PageUp', 'PageDown', 'ArrowUp', 'ArrowDown', 'ArrowLeft', 'ArrowRight',
+      'NumpadAdd', 'NumpadSubtract', 'NumpadMultiply', 'NumpadDivide', ...Object.values(defaults)].find(code =>
       !occupied.has(code) && !actions.some(other => other !== action && keys[other] === code))
     if (free) {
       keys[action] = free
@@ -75,6 +79,8 @@ const actionLabels: Partial<Record<Action, string>> = {
   sightMode: 'Switch sight mode', padlockHold: 'Padlock (hold)', visualTargetCycle: 'Cycle visual target',
   sayAgain: 'Say again (9-line)', kneeboard: 'Kneeboard (9-line)',
   lookBack: 'Look back (hold)', tgpToggle: 'TGP power', tgpLock: 'TGP lock', tgpUnlock: 'TGP unlock',
+  podControl: 'TGP control mode', podRecenter: 'TGP recenter', podZoomIn: 'TGP zoom in', podZoomOut: 'TGP zoom out',
+  podHelp: 'TGP control hints', tgpSnap: 'TGP snap to target', laserToggle: 'TGP laser on / off',
   radarAirGround: 'Air / ground', radarSelectNext: 'Next track', radarLockTarget: 'Lock target',
   countermeasuresBoth: 'Both', cycleMissile: 'Next weapon', cyclePrevWeapon: 'Previous weapon',
 }

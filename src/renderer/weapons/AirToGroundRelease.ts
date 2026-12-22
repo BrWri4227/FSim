@@ -21,8 +21,6 @@ import { BOMB_SPECS } from '../data/weapons/bombs'
 import { LAUNCH_REFUSAL, type LaunchRefusal } from '../combat/CombatEvents'
 import { quatRotateVec } from '../utils/MathUtils'
 
-/** Laser-guided bomb auto-designation cone: cos 45 degrees off the nose. */
-const LGB_DESIGNATION_MIN_DOT = 0.7071
 /** Air-to-ground missile target cone: cos 30 degrees off the nose. */
 const AGM_TARGET_MIN_DOT = 0.866
 /** Air-to-ground missile maximum target range (m). */
@@ -80,31 +78,31 @@ export interface AirToGroundReleaseArgs {
   missiles: MissileSystem
   /** Shooter id the missile launches under. */
   shooterId: string
+  /** Where a GPS bomb is to go: the pod's designation or the 9-line target. */
+  aimPointNED?: Vec3 | null
 }
 
 /**
  * Release one air-to-ground store.
  *
- * - BOMB / LGB: an unknown bomb id is NONE. Otherwise the bomb drops (an LGB
- *   auto-designates the closest live target in a 45-degree cone) and the
- *   result is RELEASED.
+ * - BOMB / LGB: an unknown bomb id is NONE. A GPS bomb with no aim point is
+ *   REFUSED (NO_TARGET_POINT). Otherwise the bomb drops and the result is
+ *   RELEASED. Nothing is designated at release for an LGB: it follows the live
+ *   laser spot it sees on the way down.
  * - AGM_MISSILE: with no live target within 12 km in a 30-degree cone the
  *   result is REFUSED (NO_GROUND_TARGET); otherwise the missile launches at
  *   it and the result is RELEASED.
  * - Any other category is NONE.
  */
 export function releaseAirToGround(args: AirToGroundReleaseArgs): AirToGroundReleaseResult {
-  const { store, state, hardpointBodyM, groundTargets, bombs, missiles, shooterId } = args
+  const { store, state, hardpointBodyM, groundTargets, bombs, missiles, shooterId, aimPointNED } = args
 
   if (store.category === 'BOMB' || store.category === 'LGB') {
     const bombSpec = BOMB_SPECS[store.weaponId]
     if (!bombSpec) return { kind: 'NONE' }
-    // An LGB auto-designates the closest ground target in its forward cone.
-    let designated: Vec3 | null = null
-    if (store.category === 'LGB' && groundTargets.length > 0) {
-      const best = pickGroundTargetInCone(state, groundTargets, LGB_DESIGNATION_MIN_DOT, Infinity)
-      if (best) designated = [...best.state.positionNED] as Vec3
-    }
+    // A GPS bomb takes a copy of its point now, and nothing later moves it.
+    if (bombSpec.gpsGuided && !aimPointNED) return { kind: 'REFUSED', reason: LAUNCH_REFUSAL.NO_TARGET_POINT }
+    const designated: Vec3 | null = bombSpec.gpsGuided && aimPointNED ? [...aimPointNED] as Vec3 : null
     bombs.drop(bombSpec, state.positionNED, state.velocityNED, state.attitudeQuat, hardpointBodyM, designated)
     return { kind: 'RELEASED' }
   }

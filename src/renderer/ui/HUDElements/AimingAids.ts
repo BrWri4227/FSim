@@ -100,6 +100,7 @@ export function refusalText(slots: HudTrackSlots, remainingSec: number): string 
   switch (slots.combat?.lastRefusal?.reason) {
     case 'OUT_OF_RANGE': return 'OUT OF RANGE'
     case 'NO_STORES': return 'NO STORES'
+    case 'NO_TARGET_POINT': return 'NO TARGET POINT'
     case 'WRONG_MODE': return 'WRONG MODE'
     case 'NO_LOCK':
     case 'NO_RADAR_TRACK':

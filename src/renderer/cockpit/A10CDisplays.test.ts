@@ -504,3 +504,54 @@ describe('A-10C cockpit model', () => {
     }
   })
 })
+
+describe('the pod picture on a cockpit display', () => {
+  /** A ray straight at the middle of one face's screen. */
+  const atScreen = (rig: Rig, side: 'left' | 'right'): THREE.Raycaster => {
+    const screen = rig.scene.getObjectByName(`mfd_${side}`)!
+    const at = screen.getWorldPosition(new THREE.Vector3())
+    const normal = new THREE.Vector3(0, 0, 1).applyQuaternion(screen.getWorldQuaternion(new THREE.Quaternion()))
+    return new THREE.Raycaster(at.clone().addScaledVector(normal, 0.5), normal.clone().negate())
+  }
+
+  it('can be picked only on a face showing FLIR, with the cockpit in view', () => {
+    const rig = sortie()
+    expect(rig.cockpit.showsPodPage()).toBe(false)
+    expect(rig.cockpit.pickPodImage(atScreen(rig, 'left'))).toBe(false)
+    rig.cockpit.pickBezel(rig.rayAt('left', 'T3'))
+    rig.frame()
+    expect(rig.cockpit.showsPodPage()).toBe(true)
+    expect(rig.cockpit.pickPodImage(atScreen(rig, 'left'))).toBe(true)
+    expect(rig.cockpit.pickPodImage(atScreen(rig, 'right'))).toBe(false)
+    rig.frame(false)
+    expect(rig.cockpit.pickPodImage(atScreen(rig, 'left'))).toBe(false)
+  })
+
+  it('steps the laser code digits from the left keys on the FLIR page only', () => {
+    const rig = sortie()
+    const pod = rig.player.targetingPod
+    pod.toggle()
+    rig.cockpit.pickBezel(rig.rayAt('left', 'L4'))
+    expect(pod.state.laserCode).toBe(1688)
+    rig.cockpit.pickBezel(rig.rayAt('left', 'T3'))
+    rig.cockpit.pickBezel(rig.rayAt('left', 'L4'))
+    expect(pod.state.laserCode).toBe(1788)
+    rig.cockpit.pickBezel(rig.rayAt('left', 'L3'))
+    rig.cockpit.pickBezel(rig.rayAt('left', 'L2'))
+    expect(pod.state.laserCode).toBe(1711)
+    rig.frame()
+    expect(rig.textOf('left')).toEqual(expect.arrayContaining(['LSR 1711', '2ND 7', '3RD 1', '4TH 1']))
+  })
+
+  it('toggles the control hints from the Help key on the FLIR page only', () => {
+    const rig = sortie()
+    rig.player.targetingPod.toggle()
+    rig.cockpit.pickBezel(rig.rayAt('left', 'R1'))
+    expect(rig.player.targetingPod.state.helpVisible).toBe(false)
+    rig.cockpit.pickBezel(rig.rayAt('left', 'T3'))
+    rig.cockpit.pickBezel(rig.rayAt('left', 'R1'))
+    expect(rig.player.targetingPod.state.helpVisible).toBe(true)
+    rig.cockpit.pickBezel(rig.rayAt('left', 'R1'))
+    expect(rig.player.targetingPod.state.helpVisible).toBe(false)
+  })
+})

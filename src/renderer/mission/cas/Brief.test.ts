@@ -92,6 +92,11 @@ describe('the map-local convention', () => {
 })
 
 describe('card data that is not spoken', () => {
+  // Four digits, the first a 1, the second 1 to 7, the last two 1 to 8.
+  it.each(TASKINGS.map(t => [t.id, t] as const))('tasking %s briefs a valid laser code', (_id, tasking) => {
+    expect(String(tasking.laserCode)).toMatch(/^1[1-7][1-8][1-8]$/)
+  })
+
   it('keeps the final attack heading open to the briefed ingress and away from friendlies', () => {
     const { from, to } = DEV_TASKING.finalAttackHeadingDeg
     const ingress = bearingDeg(DEV_TASKING.ip, DEV_TASKING.target)

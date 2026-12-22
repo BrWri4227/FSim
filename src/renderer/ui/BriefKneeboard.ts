@@ -68,6 +68,7 @@ export class BriefKneeboard {
       ...briefRestrictions(brief).map(text => make('color:#ffc070', text)),
       make(HEADING, 'REMARKS'),
       ...brief.remarks.map(text => make('', text)),
+      make('font-weight:bold', `Laser code ${brief.laserCode}`),
       make('margin-top:0.6em;color:#6fae8c', hint),
     )
     this.root.hidden = true

@@ -9,18 +9,22 @@
  *   an arming warning when it would land before its fuze arms;
  * - rocket CCIP pipper;
  * - CCRP: the designated point (TD box), the steering bearing and the time to
- *   the automatic release.
+ *   the automatic release;
+ * - the status lines both HUDs print: what the bomb is aimed at or why it
+ *   cannot be released, and the laser and its code while a laser bomb is
+ *   selected or falling (NO SPOT in amber, D-11).
  *
  * Pure apart from the player object it reads; drawing is in HUD.
  */
 import type { Vec3 } from '../../types/common'
-import type { PlayerAircraft } from '../../entities/PlayerAircraft'
+import type { AttackSource, PlayerAircraft } from '../../entities/PlayerAircraft'
 import { BOMB_SPECS } from '../../data/weapons/bombs'
 import { ROCKET_SPECS } from '../../data/weapons/rockets'
 import { ccrpSolution, predictBombImpact, type CcrpSolution } from '../../weapons/BombBallistics'
 import { predictRocketImpact, rocketLaunchVelocity } from '../../weapons/RocketBallistics'
 import { dragCoefficient, stepProjectile } from '../../physics/Ballistics'
 import { quatRotateVec } from '../../utils/MathUtils'
+import { isLasing } from '../../avionics/TargetingPod'
 
 export type HeightAt = (ned: Vec3) => number
 
@@ -40,6 +44,15 @@ export interface AttackCues {
   ccrp: (CcrpSolution & { targetNED: Vec3; consented: boolean }) | null
   /** The designated point (TD box). */
   designatedNED: Vec3 | null
+  /** Where the selected bomb's aim point came from, when it has one. */
+  source: AttackSource | null
+  /** Short lines for both HUDs, amber when the pilot has to act. */
+  status: AttackStatus[]
+}
+
+export interface AttackStatus {
+  text: string
+  amber: boolean
 }
 
 /** Where a round fired along the gun line now meets the ground, within its max range. */
@@ -66,6 +79,16 @@ export function gunGroundImpact(player: PlayerAircraft, heightAt: HeightAt): { i
   return null
 }
 
+/** The laser line: only while a laser bomb is selected or one of ours is falling. */
+function laserStatus(player: PlayerAircraft, selectedId: string | undefined): AttackStatus | null {
+  const selected = selectedId !== undefined && BOMB_SPECS[selectedId]?.laserGuided === true
+  if (!selected && !player.laserBombsInFlight) return null
+  const pod = player.targetingPod.state
+  if (pod.noSpot) return { text: `NO SPOT ${pod.laserCode}`, amber: true }
+  const state = isLasing(pod) ? 'LASE' : pod.laserOn ? 'LSR ON' : 'LSR'
+  return { text: `${state} ${pod.laserCode}`, amber: false }
+}
+
 export function computeAttackCues(player: PlayerAircraft, heightAt: HeightAt): AttackCues {
   const s = player.state
   const gun = player.spec.gunSpec
@@ -79,8 +102,12 @@ export function computeAttackCues(player: PlayerAircraft, heightAt: HeightAt): A
     rocketImpact: null,
     ccrp: null,
     designatedNED: player.ccrpTarget(),
+    source: null,
+    status: [],
   }
   const store = player.getSelectedGroundStore()
+  const laser = laserStatus(player, store?.weaponId)
+  if (laser) cues.status.push(laser)
   if (!store) {
     cues.gunImpact = gunGroundImpact(player, heightAt)
     return cues
@@ -90,8 +117,13 @@ export function computeAttackCues(player: PlayerAircraft, heightAt: HeightAt): A
   const release: Vec3 = [s.positionNED[0] + off[0], s.positionNED[1] + off[1], s.positionNED[2] + off[2]]
 
   const bomb = BOMB_SPECS[store.weaponId]
-  if (bomb && !bomb.laserGuided) {
-    const imp = predictBombImpact(bomb, release, s.velocityNED, heightAt, 1 / 30)
+  if (bomb) {
+    cues.source = player.attackPoint(store)?.source ?? null
+    // The aim point reads first, ahead of the laser line.
+    if (cues.source) cues.status.unshift({ text: `TGT ${cues.source}`, amber: false })
+    else if (bomb.gpsGuided) cues.status.unshift({ text: 'NO TARGET POINT', amber: true })
+    // A GPS bomb is not released without a target, so it has no CCIP pipper.
+    const imp = bomb.gpsGuided ? null : predictBombImpact(bomb, release, s.velocityNED, heightAt, 1 / 30)
     if (imp) cues.bombImpact = { impactNED: imp.impactNED, timeOfFallSec: imp.timeSec, armed: imp.timeSec >= (bomb.armingSec ?? 0) }
     if (cues.designatedNED) {
       const sol = ccrpSolution(bomb, release, s.velocityNED, cues.designatedNED, heightAt)

@@ -311,11 +311,11 @@ Plans:
   3. The player can drop GBU-12s that guide onto a matching laser spot, and JDAM-class bombs that hit 9-line coordinates.
   4. Pod and Maverick laser codes are prefilled from the 9-line and must match the JTAC code to lock.
   5. The player can load the A-10's 11 stations within the correct station limits, pick CAS loadout presets, or carry AIM-9s plus the gun for air-to-air.
-**Plans**: 0/6 plans executed. Run waves in order because they share flight, display and inventory state. Wave 2 requires the Phase 8 brief.
+**Plans**: 3/6 plans executed. Run waves in order because they share flight, display and inventory state. Wave 2 requires the Phase 8 brief.
 
-- [ ] 10-01-PLAN.md — Wave 1 — Pod picture and controls
-- [ ] 10-02-PLAN.md — Wave 2 — Brief and pod code display
-- [ ] 10-03-PLAN.md — Wave 3 — Guided store gameplay and HUD
+- [x] 10-01-PLAN.md — Wave 1 — Pod picture and controls
+- [x] 10-02-PLAN.md — Wave 2 — Brief and pod code display
+- [x] 10-03-PLAN.md — Wave 3 — Guided store gameplay and HUD
 - [ ] 10-04-PLAN.md — Wave 4 — Seeker page and variants
 - [ ] 10-05-PLAN.md — Wave 5 — Station inventory and racks
 - [ ] 10-06-PLAN.md — Wave 6 — Preset preview and launch validation
@@ -511,7 +511,7 @@ Plans:
 
 ## Progress
 
-Through PR #88, 9 of 14 phases (64%) are implemented and merged. Checked phases indicate merged implementation. Simulator acceptance is tracked separately. Dates refer to implementation completion. Phases 7 and 9 each have a single phase summary and no numbered plans, so they are excluded from the 40/91 plan count.
+Through PR #88, 9 of 14 phases (64%) are implemented and merged. Checked phases indicate merged implementation. Simulator acceptance is tracked separately. Dates refer to implementation completion. Phases 7 and 9 each have a single phase summary and no numbered plans, so they are excluded from the 44/91 plan count.
 
 **Execution Order:**
 Phase 1 first (serial). Then Track 1 (2 → 3 → 4 → 5) and Track 2 (6 → 7 → 8 → 9 → 10 → 11 → 12) run in parallel, within the dependencies above. Phase 13 can run any time after Phases 4 and 5. Phase 13.1 runs last.
@@ -527,7 +527,7 @@ Phase 1 first (serial). Then Track 1 (2 → 3 → 4 → 5) and Track 2 (6 → 7 
 | 7. Ground Battlefield & Air Defences | Single pass | Merged, UAT pending (#82) | 2026-12-20 |
 | 8. JTAC 9-Line Brief & Radio Voice | 3/3 | Merged, UAT passed (#86) | 2026-12-21 |
 | 9. A-10 Gun, Bombs & Rockets | Single pass | Merged, UAT pending (#83 via #82) | 2026-12-20 |
-| 10. Targeting Pod & Precision Weapons | 0/6 | Planned | - |
+| 10. Targeting Pod & Precision Weapons | 3/6 | In Progress | - |
 | 11. CAS Missions | 1/9 | In Progress | - |
 | 12. JTAC Callouts & CAS Debrief | 0/17 | Planned | - |
 | 13. Multiplayer Integration | 0/19 | Planned | - |

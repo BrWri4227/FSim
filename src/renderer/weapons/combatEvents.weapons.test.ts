@@ -1,11 +1,11 @@
 /**
  * Weapon-level combat events for missiles and bombs: RELEASE on launch or drop,
- * HIT for every ground unit damaged (fuze, proximity or splash) and IMPACT for
+ * HIT for every ground unit damaged (fuze or splash) and IMPACT for
  * every terrain detonation.
  *
  * Damage is pinned to the pre-migration formulas, written out here from the
  * old inline loops (MissileSystem ground fuze and terrain splash, BombSystem
- * proximity and terrain splash), so a resolver that drifts turns a case red.
+ * terrain splash), so a resolver that drifts turns a case red.
  * A side-by-side run with no sink proves the events change nothing.
  *
  * Every test builds its own scene, systems and targets; nothing is shared.
@@ -220,7 +220,7 @@ describe('missile release', () => {
 
 const LEVEL: [number, number, number, number] = [1, 0, 0, 0]
 
-describe('bomb proximity and splash', () => {
+describe('bomb fuzing and splash', () => {
   it('a drop gives one RELEASE with class BOMB, credited to the owner', () => {
     const { events, sink } = recorder()
     const bombs = new BombSystem(new THREE.Scene())
@@ -235,7 +235,7 @@ describe('bomb proximity and splash', () => {
     }])
   })
 
-  it('a bomb passing within its lethal radius of a tank is one GROUND HIT with the legacy damage after armour', () => {
+  it('a bomb passing over a tank inside its lethal radius does not go off until it lands', () => {
     const scene = new THREE.Scene()
     const gt = new GroundTarget(T90, scene, [3000, 0, 0], 0, 'tank_1')
     const tp = gt.state.positionNED
@@ -243,24 +243,18 @@ describe('bomb proximity and splash', () => {
     const bombs = new BombSystem(scene)
     bombs.setCombatEventSink(sink, 'player')
     bombs.drop(ARMED_MK82, [tp[0] - 5, tp[1], tp[2] - 20], [300, 0, 0], LEVEL)
-    const bomb = bombs.getBombs()[0]!
     events.length = 0
 
     bombs.update(DT, [gt])
 
-    const legacyDamage = MK82.damageAtCenter * (1 - dist3(bomb.positionNED, tp) / MK82.lethalRadiusM)
-    expect(bombs.getBombs()).toHaveLength(0)
-    expect(kinds(events)).toEqual(['HIT'])
-    expect(events[0]).toMatchObject({
-      kind: 'HIT', shooterId: 'player', targetId: 'tank_1', targetKind: 'GROUND', weaponId: 'mk82', weaponClass: 'BOMB',
-    })
-    expect(events[0]!.kind === 'HIT' ? events[0]!.damage : NaN).toBeCloseTo(armoured(legacyDamage, 'BOMB'), 9)
-    expect(gt.state.hp).toBeCloseTo(T90.hpMax - armoured(legacyDamage, 'BOMB'), 9)
+    expect(bombs.getBombs()).toHaveLength(1)
+    expect(events).toHaveLength(0)
+    expect(gt.state.hp).toBe(T90.hpMax)
   })
 
   /**
-   * A bomb reaching the terrain next to two units on a 60 m rooftop: outside
-   * the 3-D proximity radius, inside the horizontal splash radius.
+   * A bomb reaching the terrain next to two units on a 60 m rooftop: the splash
+   * radius is horizontal, so their height does not matter.
    */
   function bombSplash(withSink: boolean) {
     const scene = new THREE.Scene()

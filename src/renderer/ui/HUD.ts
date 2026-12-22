@@ -148,6 +148,13 @@ export class HUD {
     this.flirImage = image
   }
 
+  /** Where the pod picture was last drawn, in CSS pixels, for mouse drags on it. */
+  private podRect: { x: number; y: number; size: number } | null = null
+
+  podImageRect(): { x: number; y: number; size: number } | null {
+    return this.canvas.style.visibility === 'hidden' ? null : this.podRect
+  }
+
   constructor(canvas: HTMLCanvasElement, player: PlayerAircraft, entityManager: EntityManager) {
     this.canvas = canvas
     HUD_GREEN = plan.tint === 'Cyan' ? '#5ffaff' : plan.tint === 'Amber' ? '#ffc052' : '#00ff44'
@@ -377,6 +384,7 @@ export class HUD {
     }
     this.forceRedraw = false
     this.lastDrawMs = nowMs
+    this.podRect = null
 
     const { canvas: c, ctx, player } = this
     const state = player.state
@@ -623,6 +631,8 @@ export class HUD {
       ctx.clip()
       drawFLIRPage(ctx, flirSize, flirSize, player.targetingPod.state, state.positionNED, this.entityManager.getGroundTargets(), state.attitudeQuat, this.flirImage)
       ctx.restore()
+      const css = this.pixelScale / Math.min(window.devicePixelRatio || 1, 2)
+      this.podRect = { x: flirX * css, y: flirY * css, size: flirSize * css }
     }
 
     // ── Bottom-center status strip (gear / flaps / brakes) ──────────────────
@@ -1158,7 +1168,7 @@ export class HUD {
    */
   private drawAttackCues(ctx: CanvasRenderingContext2D, camera: THREE.PerspectiveCamera, W: number, H: number): void {
     const isHog = this.player.spec.id === 'a10c'
-    if (!isHog && !this.player.getSelectedGroundStore()) return
+    if (!isHog && !this.player.getSelectedGroundStore() && !this.player.laserBombsInFlight) return
     const cues = computeAttackCues(this.player, getTerrainHeightAtNED)
     const proj = (p: readonly [number, number, number]) => this.projectNEDToScreen(camera, p, W, H)
     ctx.save()
@@ -1243,6 +1253,12 @@ export class HUD {
       ctx.beginPath(); ctx.moveTo(x - 14, cueY); ctx.lineTo(x + 14, cueY); ctx.stroke()
       ctx.fillText(cues.ccrp.consented ? `REL ${tRel.toFixed(1)}s` : `CCRP ${tRel.toFixed(1)}s`, x + 18, cueY + 4)
     }
+    // What the selected bomb is aimed at, or why it cannot come off.
+    ctx.textAlign = 'center'
+    cues.status.forEach((line, i) => {
+      ctx.fillStyle = line.amber ? HUD_AMBER : '#00ff88'
+      ctx.fillText(line.text, W / 2, H * 0.66 + i * 14)
+    })
     ctx.restore()
   }
 
@@ -1986,7 +2002,7 @@ export class HUD {
     return collectWeaponTTI(
       this.player.missiles.getMissiles(),
       this.player.bombs.getBombs().map(b => ({
-        positionNED: b.positionNED, velocityNED: b.velocityNED, guided: b.spec.laserGuided === true,
+        positionNED: b.positionNED, velocityNED: b.velocityNED, guided: b.spec.laserGuided === true, gps: b.spec.gpsGuided === true,
       })),
       id => enemies.find(e => e.entityId === id)?.state ?? ground.find(g => g.entityId === id)?.state ?? null,
       (n, e) => getTerrainHeightAtNED([n, e, 0]),
