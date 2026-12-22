@@ -3,17 +3,17 @@ gsd_state_version: "1.0"
 current_phase: 10
 current_phase_name: Targeting Pod & Precision Weapons
 status: planned
-stopped_at: Phase 13 context gathered
-last_updated: "2026-12-22T04:47:47.316Z"
+stopped_at: Phase 13 planned (19 plans, check passed)
+last_updated: "2026-12-22T19:13:40.714Z"
 last_activity: 2026-12-22
-last_activity_desc: Verified 17 Phase 12 plans and recorded Phase 13 context
-state_head: 2a2b8160a8fcd9dfcd6113de9da55c59efe047d7
+last_activity_desc: Planned Phase 13 (19 plans) and split co-op CAS into Phase 13.1
+state_head: f1690839f02badf62d5666a57b0f72c9960753b0
 progress:
   total_phases: 14
   completed_phases: 9
-  total_plans: 88
+  total_plans: 91
   completed_plans: 40
-  percent: 45
+  percent: 44
 ---
 
 # Project State
@@ -30,14 +30,14 @@ See: .planning/PROJECT.md (updated 2026-12-21)
 Phase: 10 (Targeting Pod & Precision Weapons) — PLANNED
 Plan: 0 of 6 executed
 Status: Ready. Phase 5 merged in #88 and awaits listening and live acceptance.
-Last activity: 2026-12-22 — Verified Phase 12 plans and recorded Phase 13 context.
+Last activity: 2026-12-22 — Planned Phase 13 (19 plans) and split co-op CAS into Phase 13.1.
 
-Progress: [█████░░░░░] 45% of numbered plans (40/72). 9 of 13 phases implemented and merged (69%).
+Progress: [████░░░░░░] 44% of numbered plans (40/91). 9 of 14 phases implemented and merged (64%).
 
 **Track positions**
 - Track 1 / Session A (Dogfighting) — Verify packaged radio calls in a sortie.
 - Track 2 / Session B (A-10 + CAS + JTAC) — Execute Phase 10 (0/6). Phase 11 (0/9) follows Phase 10, then Phase 12 (0/17). Phase 12 planning review passed for all seven requirements and 21 decisions.
-- Shared — Phase 13 context gathered. Execution plans are pending. Multiplayer implementation follows both tracks.
+- Shared — Phase 13 is planned (0/19) and needs nothing from Phases 10 to 12. Phase 13.1 (visible weapons, co-op CAS) is planned after Phases 10 to 12 and 13 are built. Release both together. Do not build Phases 10 and 13 at once in one checkout; both edit `FlightSession.ts`.
 
 **Simulator acceptance**
 - Phases 2, 3 and 8 passed UAT.
@@ -46,7 +46,7 @@ Progress: [█████░░░░░] 45% of numbered plans (40/72). 9 of 1
 ## Performance Metrics
 
 **Velocity:**
-- Total numbered plans completed: 40 of 72 (excludes single-pass Phases 7 and 9)
+- Total numbered plans completed: 40 of 91 (excludes single-pass Phases 7 and 9)
 - Average duration: -
 - Total execution time: 0.0 hours
 

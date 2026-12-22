@@ -27,6 +27,7 @@ Not in scope: everything moved to Phase 13.1, a human JTAC role (MP-V2-01), movi
 
 ### Host leaving mid-match
 - **D-13:** When the host disconnects from a dedicated server, the next player's game takes over the battlefield from the last known state: the same wrecks, unit damage, remaining targets and mission progress. AI aircraft still vanish as today. — **Reversibility:** costly — the server must hold ground and mission state, not only relay it, and the late-join snapshot depends on the same state.
+  - Scope after the split: this phase carries over wrecks, unit damage, remaining units, ammunition and score. "Mission progress" means the CAS missions and is delivered in Phase 13.1. The co-op missions that exist today (Head-On BVR, CAP with Wingman) have no phases, wave count or shared outcome to carry over, and Formation Relay progress is already held by the server.
 - **D-14:** When the host goes back to the lobby but stays connected, the battlefield is handed to a pilot who is still flying. The original host keeps the lobby controls (rules, start, rematch). — **Reversibility:** costly — it splits today's single host role into a room owner and a simulation owner across the server, client and session checks.
 - **D-15:** On a handover everyone sees a short notice ("Host left. Battlefield handed over."). AAA and SAMs hold fire for a few seconds, and rounds and missiles they had already fired disappear.
 
