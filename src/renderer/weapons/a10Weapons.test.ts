@@ -10,9 +10,11 @@
  *   designated point (WPN-06);
  * - Hydra-70 rockets land at their pipper; HE kills soft targets, WP leaves a
  *   lasting mark (WPN-08);
- * - the A-10 takes more hits than a fighter and flies on one engine (A10-06).
+ * - the A-10 takes more hits than a fighter and flies on one engine (A10-06);
+ * - guided stores: a GBU-38 takes the 9-line target unless the pod designates
+ *   a point, fixes it at release, and both HUDs name the source (WPN-09, D-13).
  */
-import { describe, expect, it } from 'vitest'
+import { describe, expect, it, vi } from 'vitest'
 import * as THREE from 'three'
 import { GunSystem } from './GunSystem'
 import { BombSystem } from './BombSystem'
@@ -37,6 +39,23 @@ import { getLoadoutStore } from '../data/weapons/groundStores'
 import type { AircraftState } from '../types/aircraft'
 import type { Vec3 } from '../types/common'
 import type { LoadedStore } from '../types/weapons'
+import { FlightSession } from '../FlightSession'
+import { GlassHUD } from '../cockpit/GlassHUD'
+import { HUD } from '../ui/HUD'
+import { refusalText } from '../ui/HUDElements/AimingAids'
+import type { EntityManager } from '../entities/EntityManager'
+import { CAS_BRIEF_DEV } from '../mission/scenarios'
+import { briefNavigation } from '../ui/BriefNavigation'
+import { GBU38 } from '../data/weapons/bombs'
+import { WEAPON_IDS } from '../../shared/registry/ids'
+
+// The card is covered by BriefKneeboard.test.ts.
+vi.mock('../ui/BriefKneeboard', () => ({
+  BriefKneeboard: class {
+    update = vi.fn()
+    dispose = vi.fn()
+  },
+}))
 
 const DT = 1 / 60
 const LEVEL: [number, number, number, number] = [1, 0, 0, 0]
@@ -59,6 +78,7 @@ function hog(stores: LoadedStore[] = [], altM = 1500, speed = 160): PlayerAircra
 
 function store(hardpointId: string, weaponId: string): LoadedStore {
   const s = getLoadoutStore(weaponId)!
+  expect(s, `${weaponId} is a store the game can load`).toBeDefined()
   return { hardpointId, weaponId, category: s.category, massKg: s.massKg, dragPenalty: s.dragPenalty, remainingRounds: s.rounds }
 }
 
@@ -284,5 +304,199 @@ describe('A-10 survivability (A10-06)', () => {
     expect(a.damage.engines[1]!.failed).toBe(false)
     expect(-a.state.positionNED[2]).toBeGreaterThan(alt0 - 400)
     expect(a.state.ejected).toBe(false)
+  })
+})
+
+// ── Guided stores (WPN-09, D-13) ─────────────────────────────────────────────
+
+/** A 2D context that accepts any drawing and keeps the text. */
+function recorder() {
+  const texts: string[] = []
+  const ctx = new Proxy({}, {
+    get: (_t, key) => {
+      if (key === 'fillText') return (text: unknown) => { texts.push(String(text)) }
+      if (key === 'measureText') return (text: string) => ({ width: text.length * 6 })
+      return () => {}
+    },
+    set: () => true,
+  }) as unknown as CanvasRenderingContext2D
+  return { ctx, texts }
+}
+
+/** What the cockpit glass and the external HUD each print for this jet. */
+function huds(player: PlayerAircraft, targets: GroundTarget[] = []) {
+  const glass = new GlassHUD()
+  const cockpit = recorder()
+  ;(glass as unknown as { ctx2d: CanvasRenderingContext2D }).ctx2d = cockpit.ctx
+  glass.update(player, { getGroundTargets: () => targets, getHostiles: () => [] } as unknown as EntityManager)
+  const external = recorder()
+  const hud = Object.assign(Object.create(HUD.prototype), { player, projectNEDToScreen: () => ({ x: 400, y: 300 }) })
+  hud['drawAttackCues'](external.ctx, new THREE.PerspectiveCamera(), 800, 600)
+  return { cockpit: cockpit.texts.join(' | '), external: external.texts.join(' | ') }
+}
+
+/** The development tasking's 9-line, read through the session as in flight. */
+function tasked(player: PlayerAircraft): void {
+  const flight = Object.assign(Object.create(FlightSession.prototype), {
+    scenario: CAS_BRIEF_DEV, disposed: false, player,
+    radioVoice: { play: vi.fn(() => new Promise(() => {})), whenIdle: vi.fn(async () => {}) },
+    briefing: null, taskingNav: null, taskingPoints: [], kneeboard: null, practiceClockSec: 0,
+    nav: { route: [] }, desk: { setTasking: vi.fn() },
+    hud: { setSteerpoint: vi.fn(), setPracticeLines: vi.fn(), render: vi.fn() },
+    sceneManager: { camera: {} }, cameraManager: { getMode: () => 'COCKPIT' },
+  })
+  flight['startBriefing']()
+}
+
+const NINE_LINE = briefNavigation(CAS_BRIEF_DEV.brief!).target
+/** A point `north` / `east` metres off the 9-line target, on the ground. */
+function nearTarget(north = 0, east = 0): Vec3 {
+  const n = NINE_LINE.north + north, e = NINE_LINE.east + east
+  return [n, e, -ground(n, e)]
+}
+
+/**
+ * The jet flown level and north through its real update, 3.5 km short of the
+ * 9-line target and 1500 m above it.
+ */
+function attackRun(stores: LoadedStore[], brief = true) {
+  const player = hog(stores)
+  player.weaponsSafe = false
+  if (brief) tasked(player)
+  const events: CombatEvent[] = []
+  const bus = new CombatEventBus(() => 0)
+  bus.onAny(e => { events.push(e) })
+  player.setCombatEventBus(bus, 'player')
+  const start = nearTarget(-3500)
+  const alt = start[2] - 1500
+  let t = 0
+  const targets: GroundTarget[] = []
+  const tick = (press = false): void => {
+    const p: Vec3 = [start[0] + 160 * t, start[1], alt]
+    player.state.positionNED = p
+    player.state.velocityNED = [160, 0, 0]
+    player.state.attitudeQuat = [1, 0, 0, 0]
+    player.state.sv = [...p, 160, 0, 0, 1, 0, 0, 0, 0, 0, 0]
+    player.update(DT, neutralControls({ throttle: 0.8, fireMissile: press }), [], undefined, targets)
+    t += DT
+  }
+  /** Run until `done` or `sec` have passed; says which. */
+  const until = (done: () => boolean, sec = 45): boolean => {
+    for (let i = 0; i < sec / DT && !done(); i++) tick()
+    return done()
+  }
+  const impact = (): Vec3 => {
+    expect(until(() => events.some(e => e.kind === 'IMPACT'))).toBe(true)
+    const hit = events.find(e => e.kind === 'IMPACT')!
+    return (hit as Extract<CombatEvent, { kind: 'IMPACT' }>).impactNED
+  }
+  const unit = (id: string, at: Vec3): GroundTarget => {
+    const g = new GroundTarget(T90, new THREE.Scene(), at, 0, id)
+    targets.push(g)
+    return g
+  }
+  return { player, events, targets, tick, until, impact, unit }
+}
+
+const flat = (a: Vec3, b: Vec3): number => Math.hypot(a[0] - b[0], a[1] - b[1])
+
+describe('guided stores on the A-10', () => {
+  it('steps to its bombs with AIM-9s still on the rails (it has no radar)', () => {
+    const a = hog([store('W1', 'aim9x'), store('W3', 'gbu12'), store('E3', 'mk82'), store('E1', 'aim9x')])
+    const offered: string[] = []
+    for (let i = 0; i < 4; i++) { offered.push(a.getSelectedWeaponName()); a.cycleWeapon() }
+    expect(offered.join(' ')).toBe('AIM9X GUN GBU12 MK82')
+  })
+
+  it('carries the GBU-38 as a registered 500 lb store', () => {
+    expect(getLoadoutStore('gbu38')).toMatchObject({ category: 'BOMB', massKg: GBU38.massKg })
+    expect(WEAPON_IDS).toContain('gbu38')
+    expect(A10C.hardpoints.filter(h => h.compatibleTypes.includes('BOMB')).length).toBeGreaterThan(0)
+  })
+
+  it('a GBU-38 steers onto its release point from any height and offset', () => {
+    for (const altM of [1500, 3000, 5000]) {
+      for (const [dn, de] of [[0, 0], [150, 0], [-150, 0], [500, 0], [-500, 0], [0, 300], [0, -300]] as const) {
+        const bombs = new BombSystem(new THREE.Scene())
+        const events: CombatEvent[] = []
+        bombs.setCombatEventSink(e => { events.push(e as CombatEvent) }, 'hog')
+        const pos: Vec3 = [0, 0, -(ground(0, 0) + altM)]
+        const vel: Vec3 = [160, 0, 0]
+        const free = predictBombImpact(GBU38, pos, vel, getTerrainHeightAtNED)!.impactNED
+        const aim: Vec3 = [free[0] + dn, free[1] + de, -ground(free[0] + dn, free[1] + de)]
+        bombs.drop(GBU38, pos, vel, LEVEL, undefined, aim)
+        for (let i = 0; i < 60 * 60 && !events.some(e => e.kind === 'IMPACT'); i++) bombs.update(DT, [])
+        const hit = events.find(e => e.kind === 'IMPACT') as Extract<CombatEvent, { kind: 'IMPACT' }>
+        expect(flat(hit.impactNED, aim), `from ${altM} m, offset ${dn}/${de}`).toBeLessThan(6)
+      }
+    }
+  })
+
+  it('takes the 9-line target, releases on consent and destroys what is there; both HUDs say 9-LINE', () => {
+    const run = attackRun([store('W3', 'gbu38')])
+    const tank = run.unit('t', nearTarget())
+    run.tick(true)
+    expect(run.player.ccrpPending).not.toBeNull()
+    expect(run.player.bombs.getBombs()).toHaveLength(0)
+    const before = huds(run.player, run.targets)
+    for (const view of [before.cockpit, before.external]) {
+      expect(view).toContain('TGT 9-LINE')
+      expect(view).toContain('REL ')
+      expect(view).toContain('TD')
+    }
+    expect(flat(run.impact(), nearTarget())).toBeLessThan(6)
+    expect(tank.state.destroyed).toBe(true)
+    expect(run.player.state.loadedStores[0]!.remainingRounds).toBe(0)
+  })
+
+  it('a pod designation overrides the 9-line, and both HUDs say POD', () => {
+    const run = attackRun([store('W3', 'gbu38')])
+    const other = run.unit('alt', nearTarget(300))
+    run.player.targetingPod.toggle()
+    expect(run.player.targetingPod.lockEntity('alt', run.targets)).toBe(true)
+    run.tick(true)
+    const view = huds(run.player, run.targets)
+    for (const text of [view.cockpit, view.external]) {
+      expect(text).toContain('TGT POD')
+      expect(text).not.toContain('9-LINE')
+    }
+    expect(flat(run.impact(), other.state.positionNED)).toBeLessThan(6)
+  })
+
+  it('fixes the point at release: moving the pod afterwards does not move the bomb', () => {
+    const run = attackRun([store('W3', 'gbu38')])
+    run.unit('first', nearTarget(300))
+    run.unit('second', nearTarget(300, 400))
+    run.player.targetingPod.toggle()
+    run.player.targetingPod.lockEntity('first', run.targets)
+    run.tick(true)
+    expect(run.until(() => run.player.bombs.getBombs().length === 1)).toBe(true)
+    run.player.targetingPod.lockEntity('second', run.targets)
+    expect(flat(run.impact(), nearTarget(300))).toBeLessThan(6)
+  })
+
+  it('with neither source it refuses, says why, and keeps the bomb', () => {
+    const run = attackRun([store('W3', 'gbu38')], false)
+    run.tick(true)
+    expect(run.events).toContainEqual(expect.objectContaining({
+      kind: 'LAUNCH_REFUSED', weaponId: 'gbu38', reason: 'NO_TARGET_POINT',
+    }))
+    expect(refusalText({ combat: { lastRefusal: { reason: 'NO_TARGET_POINT', weaponId: 'gbu38', t: 0 } } }, 1))
+      .toBe('NO TARGET POINT')
+    expect(run.player.ccrpPending).toBeNull()
+    expect(run.player.bombs.getBombs()).toHaveLength(0)
+    expect(run.player.state.loadedStores[0]!.remainingRounds).toBe(1)
+    const view = huds(run.player)
+    expect(view.cockpit).toContain('NO TARGET POINT')
+    expect(view.external).toContain('NO TARGET POINT')
+  })
+
+  it('leaves the Mk-82 alone: the 9-line is not its aim point, and it drops at the press', () => {
+    const run = attackRun([store('W3', 'mk82')])
+    expect(run.player.ccrpTarget()).toBeNull()
+    expect(huds(run.player).cockpit).toContain('CCIP')
+    run.tick(true)
+    expect(run.player.ccrpPending).toBeNull()
+    expect(run.player.bombs.getBombs()).toHaveLength(1)
   })
 })

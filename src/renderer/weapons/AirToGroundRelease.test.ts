@@ -160,6 +160,35 @@ describe('releaseAirToGround', () => {
     expect(f.drop.mock.calls[0]![5]).toBeNull()
   })
 
+  it('a GPS bomb drops on a copy of the aim point it is given', () => {
+    const f = fakes()
+    const aim: Vec3 = [4000, 500, 0]
+    const out = releaseAirToGround({
+      store: store('gbu38', 'BOMB'), state: shooter(), groundTargets: [], ...f, shooterId: 'player', aimPointNED: aim,
+    })
+    expect(out).toEqual({ kind: 'RELEASED' })
+    const designated = f.drop.mock.calls[0]![5] as Vec3
+    expect(designated).toEqual(aim)
+    expect(designated).not.toBe(aim)
+  })
+
+  it('a GPS bomb with no aim point is REFUSED NO_TARGET_POINT, whatever is ahead', () => {
+    const f = fakes()
+    const out = releaseAirToGround({
+      store: store('gbu38', 'BOMB'), state: shooter(), groundTargets: [tank('t', [2000, 0, 0])], ...f, shooterId: 'player',
+    })
+    expect(out).toEqual({ kind: 'REFUSED', reason: 'NO_TARGET_POINT' })
+    expect(f.drop).not.toHaveBeenCalled()
+  })
+
+  it('a free-fall bomb never takes an aim point', () => {
+    const f = fakes()
+    releaseAirToGround({
+      store: store('mk82', 'BOMB'), state: shooter(), groundTargets: [], ...f, shooterId: 'player', aimPointNED: [4000, 0, 0],
+    })
+    expect(f.drop.mock.calls[0]![5]).toBeNull()
+  })
+
   it('an AGM with no target is REFUSED with NO_GROUND_TARGET and launches nothing', () => {
     const f = fakes()
     const out = releaseAirToGround({
