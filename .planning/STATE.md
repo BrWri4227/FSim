@@ -1,19 +1,19 @@
 ---
 gsd_state_version: "1.0"
-current_phase: 11
-current_phase_name: CAS Missions
-status: planned
-stopped_at: Phase 12 context gathered
-last_updated: "2026-12-21T21:51:13.555Z"
-last_activity: 2026-12-21
-last_activity_desc: Phase 08 complete; Phases 11 and 12 planned
-state_head: f872088e1c012e8306de549b17761d743e8e42ba
+current_phase: 5
+current_phase_name: Combat Feedback
+status: in_progress
+stopped_at: Plan 05-05 implemented, in review (#88)
+last_updated: "2026-12-22T03:52:45.746Z"
+last_activity: 2026-12-22
+last_activity_desc: Reconciled merged implementations and UAT records through PR 87
+state_head: d96afa7b16c1735a97a8ba7a9389e63309fde950
 progress:
   total_phases: 13
-  completed_phases: 4
+  completed_phases: 8
   total_plans: 61
   completed_plans: 39
-  percent: 31
+  percent: 62
 ---
 
 # Project State
@@ -23,27 +23,30 @@ progress:
 See: .planning/PROJECT.md (updated 2026-12-21)
 
 **Core value:** A 1v1 guns dogfight against the AI is fair and readable: hits that should land do land and register, the AI commits to a turning fight, and the player can tell what is happening. It is winnable and losable on skill.
-**Current focus:** Phase 11 planning complete. Phase 8 is complete. Execution depends on Phases 7 and 10.
+**Current focus:** Finish Phase 5 on Track 1. Track 2 can begin Phase 10.
 
 ## Current Position
 
-Phase: 11 (CAS Missions) — PLANNED
-Plan: 0 of 9 executed
-Status: Waiting for Phases 7 and 10
-Last activity: 2026-12-21 — Phase 08 complete; Phase 11 planned in seven waves
+Phase: 5 (Combat Feedback) — IN PROGRESS
+Plan: 5 of 5 executed; 05-05 in review (#88)
+Status: 05-05 (wingman and AWACS radio) awaits merge and a listening check.
+Last activity: 2026-12-22 — Checked main through PR #87. Phases 1–4 and 6–9 are merged.
 
-Phase 4 implemented 5 of 5 plans and awaits simulator acceptance in 04-UAT.md.
+Progress: [██████░░░░] 62% (8 of 13 phases implemented and merged)
 
-Progress: [███░░░░░░░] 31%
+**Track positions**
+- Track 1 / Session A (Dogfighting) — Merge 05-05 (#88) and listen to the calls in a sortie.
+- Track 2 / Session B (A-10 + CAS + JTAC) — Execute Phase 10 (0/6). Phase 11 (0/9) follows Phase 10, then Phase 12 (0/6). All three plan sets are merged.
+- Shared — Phase 13 remains unplanned until both tracks finish.
 
-**Track positions (after Phase 1 lands):**
-- Track 1 / Session A (Dogfighting): next is Phase 2, waiting on Phase 1
-- Track 2 / Session B (A-10 + CAS + JTAC): Phase 6 executed 2026-12-17 (5/5 plans, verification human_needed — 7 manual checks in 06-UAT.md, run /gsd-verify-work 06). Phase 7 or 8 next after UAT.
+**Simulator acceptance**
+- Phases 2, 3 and 8 passed UAT.
+- Phase 4 has five pending checks. Phase 6 needs a retest of three fixes. Phases 7 and 9 await simulator checks.
 
 ## Performance Metrics
 
 **Velocity:**
-- Total plans completed: 22
+- Total numbered plans completed: 39 of 61 (excludes single-pass Phases 7 and 9)
 - Average duration: -
 - Total execution time: 0.0 hours
 
@@ -54,7 +57,10 @@ Progress: [███░░░░░░░] 31%
 | 1 | 10 | - | - |
 | 2 | 5 | - | - |
 | 3 | 4 | - | - |
-| 08 | 3 | - | - |
+| 4 | 5 | - | - |
+| 5 | 4 | - | - |
+| 6 | 8 | - | - |
+| 8 | 3 | - | - |
 
 **Recent Trend:**
 - Last 5 plans: -
@@ -128,13 +134,11 @@ Recent decisions affecting current work:
 
 ### Pending Todos
 
-None yet.
+Complete the outstanding simulator checks listed above.
 
 ### Blockers/Concerns
 
-- [Phase 1]: All ten plans verified on the phase branch. Both tracks await merge to main (D-02).
-- [Cross-track]: Phase 9 hard-waits on Phase 2. Phase 8 is complete, and merged, so Phase 10 no longer waits on it. Phase 5's last plan (05-05) is implemented; FDBK-08 and FDBK-03 await a listening check.
-- [Balance]: Track 2 is about 1.6x Track 1 (51 vs 32 requirements). Session A can take floater Phase 7 or 8 if it finishes early.
+- Phase 11 depends on Phase 10. Phases 7 and 8 are merged.
 - [Phase 6]: No public A-10 drag polar or CLmax; tune against the envelope test (research/STACK.md gaps)
 
 ## Deferred Items
@@ -147,8 +151,6 @@ Items acknowledged and deferred at milestone close, most recent first:
 
 ## Session Continuity
 
-Last session: 2026-12-21T20:59:57.829Z
-Stopped at: Phase 12 context gathered
-Resume file: .planning/phases/12-jtac-callouts-cas-debrief/12-CONTEXT.md
-
-Phase 4 acceptance: .planning/phases/04-aiming-aids/04-UAT.md
+Last session: 2026-12-22T03:52:44.123Z
+Stopped at: Plan 05-05 implemented, in review (#88)
+Resume file: .planning/phases/05-combat-feedback/05-05-SUMMARY.md

@@ -1,0 +1,78 @@
+{
+  "contract": "1.0.0",
+  "flavor": "core",
+  "milestone": null,
+  "phases": [
+    {
+      "number": "1",
+      "name": "Foundations & Track Seams",
+      "status": "complete"
+    },
+    {
+      "number": "2",
+      "name": "Hits That Register",
+      "status": "complete"
+    },
+    {
+      "number": "3",
+      "name": "Dogfight AI & Difficulty Tiers",
+      "status": "complete"
+    },
+    {
+      "number": "4",
+      "name": "Aiming Aids",
+      "status": "complete"
+    },
+    {
+      "number": "5",
+      "name": "Combat Feedback",
+      "status": "in_progress"
+    },
+    {
+      "number": "6",
+      "name": "A-10 Airframe & Cockpit",
+      "status": "complete"
+    },
+    {
+      "number": "7",
+      "name": "Ground Battlefield & Air Defences",
+      "status": "complete"
+    },
+    {
+      "number": "8",
+      "name": "JTAC 9-Line Brief & Radio Voice",
+      "status": "complete"
+    },
+    {
+      "number": "9",
+      "name": "A-10 Gun, Bombs & Rockets",
+      "status": "complete"
+    },
+    {
+      "number": "10",
+      "name": "Targeting Pod & Precision Weapons",
+      "status": "pending"
+    },
+    {
+      "number": "11",
+      "name": "CAS Missions",
+      "status": "pending"
+    },
+    {
+      "number": "12",
+      "name": "JTAC Callouts & CAS Debrief",
+      "status": "pending"
+    },
+    {
+      "number": "13",
+      "name": "Multiplayer Integration",
+      "status": "pending"
+    }
+  ],
+  "next": {
+    "command": "$gsd-progress --next",
+    "label": "Execute Phase 5 plan 05-05",
+    "reason": "Phase 8 merged. Wingman and AWACS voice can proceed."
+  },
+  "updated_at": "2026-12-22T03:45:43.313Z"
+}
