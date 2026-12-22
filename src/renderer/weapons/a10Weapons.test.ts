@@ -422,6 +422,7 @@ const flat = (a: Vec3, b: Vec3): number => Math.hypot(a[0] - b[0], a[1] - b[1])
 describe('guided stores on the A-10', () => {
   it('ignores pod input when the virtual aircraft has no pod fitted', () => {
     const a = hog()
+    expect(a.state.loadedStores).toEqual([])
     a.update(DT, neutralControls({ tgpToggle: true, podControlToggle: true }), [])
     expect(a.targetingPod.state.active).toBe(false)
     expect(a.targetingPod.state.controlMode).toBe(false)
@@ -440,6 +441,35 @@ describe('guided stores on the A-10', () => {
     expect(offered).toEqual(['AIM9X', 'GUN', 'AGM65D', 'HYDRA70_HE', 'MK82', 'GBU12'])
     a.update(DT, neutralControls({ tgpToggle: true }), [])
     expect(a.targetingPod.state.active).toBe(true)
+  })
+
+  it('spends a rack one round at a time, reloads it and removes a jettisoned pod', () => {
+    const { stores } = buildStationLoadout(A10C, { W3: 'mk82*3', W2: 'targeting_pod' })
+    const rack = stores.find(s => s.hardpointId === 'W3')!
+    const a = hog(stores)
+    a.weaponsSafe = false
+    a.cycleWeapon()
+    a.update(DT, neutralControls({ fireMissile: true, tgpToggle: true }), [])
+    const spent = a.state.loadedStores.find(s => s.hardpointId === 'W3')!
+    expect(a.bombs.getBombs()).toHaveLength(1)
+    expect(spent.remainingRounds).toBe(2)
+    expect(spent.massKg).toBeCloseTo(rack.massKg - MK82.massKg)
+    expect(a.targetingPod.state.active).toBe(true)
+    expect(a.jettisonStores(s => s.category === 'TGP_POD')).toBe(1)
+    a.update(DT, neutralControls(), [])
+    expect(a.targetingPod.state.active).toBe(false)
+    a.reloadWeapons()
+    expect(spent.remainingRounds).toBe(3)
+    expect(spent.massKg).toBeCloseTo(rack.massKg)
+  })
+
+  it('keeps radar-fighter air and ground mode selection separate', () => {
+    const { stores, errors } = buildStationLoadout(F16C, { W1: 'aim9x', W2: 'mk82' })
+    expect(errors).toEqual([])
+    const player = new PlayerAircraft(F16C, stores, new THREE.Scene(), true, false)
+    expect(player.getSelectedWeaponName()).toBe('AIM9X')
+    player.radar.state.mode = 'GMTI'
+    expect(player.getSelectedWeaponName()).toBe('MK82')
   })
 
   it('steps to its bombs with AIM-9s still on the rails (it has no radar)', () => {

@@ -1,8 +1,7 @@
 import * as THREE from 'three'
 import type { AircraftSpec } from '../types/aircraft'
 import type { NetPlayerState, NetRadarState, NetMissileState, NetStore, Team } from '../network/MultiplayerTypes'
-import type { LoadedStore } from '../types/weapons'
-import { isWeaponCategory } from '../data/weapons/netStores'
+import { decodeNetStores } from '../data/weapons/netStores'
 import { DEFAULT_TEAM } from '../network/MultiplayerTypes'
 import { cloneNetPlayerState } from '../../shared/network/MultiplayerTypes'
 import { applyDamageParts } from '../types/damage'
@@ -93,16 +92,10 @@ export class NetworkAircraft extends Aircraft {
 
   /** Redraw the rails when what the peer is carrying changes. */
   private applyNetStores(stores: readonly NetStore[]): void {
-    const key = stores.map(t => t.join(':')).join('|')
+    const key = JSON.stringify(stores)
     if (key === this._storesKey) return
     this._storesKey = key
-    const loaded: LoadedStore[] = []
-    for (const [hardpointId, weaponId, category] of stores) {
-      if (!isWeaponCategory(category) || category === 'EMPTY') continue
-      // Mass and drag are irrelevant here: a peer's jet is not integrated locally.
-      loaded.push({ hardpointId, weaponId, category, massKg: 0, dragPenalty: 0, remainingRounds: 1 })
-    }
-    this.replaceStores(loaded)
+    this.replaceStores(decodeNetStores(this.spec, stores))
   }
 
   applyNetworkState(net: NetPlayerState): void {

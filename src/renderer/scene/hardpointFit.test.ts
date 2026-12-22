@@ -1,7 +1,9 @@
 import { describe, expect, it } from 'vitest'
 import * as THREE from 'three'
 import { AIRCRAFT_ROSTER } from '../data/aircraft/catalog'
-import { INTERIM_EXTERIOR_STAND_INS, createPlaceholderAircraftMesh, getGroundClearance } from './PlaceholderMeshes'
+import { INTERIM_EXTERIOR_STAND_INS, buildStoreMesh, createPlaceholderAircraftMesh, getGroundClearance, setStoreMeshRounds } from './PlaceholderMeshes'
+import { A10C } from '../data/aircraft/a10c'
+import { stationStore } from '../data/weapons/stationLoadout'
 import type { HardpointDef } from '../types/aircraft'
 
 /**
@@ -31,6 +33,23 @@ function airframe(id: string): { root: THREE.Group; meshes: THREE.Mesh[]; rails:
 }
 
 const local = (hp: HardpointDef) => new THREE.Vector3(hp.posBodyM[0], -hp.posBodyM[2], hp.posBodyM[1])
+
+it.each([['W1', 'aim9x*2'], ['W2', 'targeting_pod'], ['W3', 'agm65d*3'], ['CL', 'mk82*3'], ['E2', 'hydra70_wp']])(
+  'keeps the %s inventory model clear of the virtual ground plane',
+  (stationId, choice) => {
+    const station = A10C.hardpoints.find(hp => hp.id === stationId)!
+    const store = stationStore(A10C, stationId, choice).store!
+    const mesh = buildStoreMesh(store.category, station.pylonM, store.weaponId, store.mount?.capacity)!
+    mesh.position.copy(local(station))
+    const bounds = new THREE.Box3().setFromObject(mesh)
+    expect(bounds.min.y).toBeGreaterThan(-getGroundClearance(A10C.id, true))
+    if (store.mount && store.category !== 'ROCKET_POD') {
+      setStoreMeshRounds(mesh, 1)
+      expect(mesh.children.filter(child => typeof child.userData.stationRound === 'number' && child.visible)).toHaveLength(1)
+      expect(mesh.getObjectByName('Rack')?.visible).toBe(true)
+    }
+  },
+)
 
 function firstHit(meshes: THREE.Mesh[], from: THREE.Vector3, dir: THREE.Vector3): number | null {
   const ray = new THREE.Raycaster(from, dir)

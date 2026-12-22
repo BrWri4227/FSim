@@ -542,7 +542,10 @@ const STORE_RADIUS: Partial<Record<WeaponCategory, number>> = {
  * top of the store up to the wing or belly it hangs from.
  * Returns null for EMPTY.
  */
-export function buildStoreMesh(category: WeaponCategory, pylonM?: number, weaponId?: string): THREE.Group | null {
+export function buildStoreMesh(
+  category: WeaponCategory, pylonM?: number, weaponId?: string, capacity = 1,
+): THREE.Group | null {
+  if (capacity > 1 && category !== 'ROCKET_POD') return buildRackMesh(category, pylonM, weaponId, capacity)
   const g = new THREE.Group()
   let storeR: number | undefined
   switch (category) {
@@ -601,9 +604,13 @@ export function buildStoreMesh(category: WeaponCategory, pylonM?: number, weapon
       g.add(body, nose)
       break
     }
+    case 'ROCKET_POD':
     case 'TGP_POD': {
       const material = new THREE.MeshStandardMaterial({ color: 0x555c62, roughness: 0.7 })
-      const pod = new THREE.Mesh(new THREE.CapsuleGeometry(0.13, 1.05, 4, 8), material)
+      const geometry = category === 'TGP_POD'
+        ? new THREE.CapsuleGeometry(0.13, 1.05, 4, 8)
+        : new THREE.CylinderGeometry(0.15, 0.15, 1.2, 10)
+      const pod = new THREE.Mesh(geometry, material)
       pod.rotation.z = -Math.PI / 2
       pod.castShadow = true
       g.add(pod)
@@ -633,6 +640,33 @@ export function buildStoreMesh(category: WeaponCategory, pylonM?: number, weapon
     g.add(pylon)
   }
   return g
+}
+
+/** Keep the fictional rack visible and remove only individual round meshes. */
+function buildRackMesh(category: WeaponCategory, pylonM: number | undefined, weaponId: string | undefined, capacity: number): THREE.Group {
+  const group = new THREE.Group()
+  const height = Math.max(pylonM ?? 0, 0.12)
+  const material = new THREE.MeshStandardMaterial({ color: 0x737a7d, roughness: 0.65 })
+  const adapter = new THREE.Mesh(new THREE.BoxGeometry(0.8, height, 0.16), material)
+  adapter.position.y = height / 2
+  adapter.name = 'Rack'
+  adapter.castShadow = true
+  group.add(adapter)
+  for (let index = 0; index < capacity; index++) {
+    const round = buildStoreMesh(category, undefined, weaponId)
+    if (!round) continue
+    const middle = capacity === 3 && index === 1
+    round.position.set(0, middle ? -0.40 : -0.22, (index - (capacity - 1) / 2) * (capacity === 3 ? 0.29 : 0.58))
+    round.userData.stationRound = index
+    group.add(round)
+  }
+  return group
+}
+
+export function setStoreMeshRounds(group: THREE.Group, remaining: number): void {
+  for (const child of group.children) {
+    if (typeof child.userData.stationRound === 'number') child.visible = child.userData.stationRound < remaining
+  }
 }
 
 // ── Distant LOD mesh ────────────────────────────────────────────────────────

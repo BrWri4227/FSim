@@ -3,6 +3,7 @@ import type { LoadedStore } from '../../types/weapons'
 import { A10C_GAME_LOAD_LIMIT_KG } from '../hardpoints/a10c_hardpoints'
 import { buildTankStore, getFuelTankSpec } from './fuelTanks'
 import { getLoadoutStore } from './groundStores'
+import { configureStoreMount, rackLimit } from './racks'
 
 export interface StationChoice {
   weaponId: string
@@ -43,16 +44,23 @@ export function stationStore(
   if (!hp.compatibleTypes.includes(category) || (nation && nation !== spec.nation)) {
     return refusal(`${label} does not fit`)
   }
-  if (count !== 1) return refusal(`${label} takes one slot`)
+  const capacity = rackLimit(spec, hp.id, weaponId, category)
+  if (count > capacity) return refusal(`${label} allows up to ${capacity} at this station`)
   const store = tank ? buildTankStore(hardpointId, weaponId)! : {
     hardpointId, weaponId, category, massKg: info!.massKg, dragPenalty: info!.dragPenalty, remainingRounds: info!.rounds,
   }
+  configureStoreMount(store, count)
   if (spec.id === 'a10c' && store.massKg > hp.maxStoreKg) return refusal(`${label} exceeds the station weight limit`)
   return { store, error: null }
 }
 
 export function maxStationCount(spec: AircraftSpec, hardpointId: string, weaponId: string): number {
-  return stationStore(spec, hardpointId, weaponId).store ? 1 : 0
+  const { store } = stationStore(spec, hardpointId, weaponId)
+  if (!store) return 0
+  for (let count = rackLimit(spec, hardpointId, weaponId, store.category); count > 1; count--) {
+    if (stationStore(spec, hardpointId, { weaponId, count }).store) return count
+  }
+  return 1
 }
 
 export function buildStationLoadout(

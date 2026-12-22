@@ -313,7 +313,7 @@ export class CockpitController {
 
   /** True when either face is showing the pod picture. */
   showsPodPage(): boolean {
-    return this.pod != null && (this.mfdLeft?.page === 'FLIR' || this.mfdRight?.page === 'FLIR')
+    return Boolean(this.pod) && (this.mfdLeft?.page === 'FLIR' || this.mfdRight?.page === 'FLIR')
   }
 
   /** True when the ray meets a face that is showing the pod picture. */
