@@ -419,6 +419,13 @@ function attackRun(stores: LoadedStore[], brief = true) {
 const flat = (a: Vec3, b: Vec3): number => Math.hypot(a[0] - b[0], a[1] - b[1])
 
 describe('guided stores on the A-10', () => {
+  it('ignores pod input when the virtual aircraft has no pod fitted', () => {
+    const a = hog()
+    a.update(DT, neutralControls({ tgpToggle: true, podControlToggle: true }), [])
+    expect(a.targetingPod.state.active).toBe(false)
+    expect(a.targetingPod.state.controlMode).toBe(false)
+  })
+
   it('steps to its bombs with AIM-9s still on the rails (it has no radar)', () => {
     const a = hog([store('W1', 'aim9x'), store('W3', 'gbu12'), store('E3', 'mk82'), store('E1', 'aim9x')])
     const offered: string[] = []
