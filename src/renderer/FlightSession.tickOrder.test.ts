@@ -51,6 +51,7 @@ function tickHarness() {
   const audioManager = { update: vi.fn().mockName('audioManager.update'), play: vi.fn(), playThrottleClick: vi.fn() }
   const syncMultiplayer = vi.fn().mockName('syncMultiplayer')
   const updateMissionEnd = vi.fn().mockName('updateMissionEnd')
+  const radio = vi.fn()
   const session: FlightSession = Object.assign(Object.create(FlightSession.prototype), {
     simTimeSec: 0,
     isMultiplayerLive: () => false,
@@ -58,7 +59,7 @@ function tickHarness() {
     switches: {},
     previousThrottle: null,
     player,
-    combatRadio: { tick: vi.fn(), submit: vi.fn() },
+    radioVoice: { play: radio },
     hud: { setInboundPicture: vi.fn(), showCaption: vi.fn(), isRadarShootCueActive: () => false },
     audioManager,
     entityManager,
@@ -77,7 +78,7 @@ function tickHarness() {
     updateCoopWaves: vi.fn(),
     updateMissionEnd,
   })
-  return { session, scene, player, entityManager, awacs, audioManager, syncMultiplayer, updateMissionEnd }
+  return { session, scene, player, entityManager, awacs, audioManager, syncMultiplayer, updateMissionEnd, radio }
 }
 
 describe('FlightSession tick order', () => {
@@ -100,6 +101,18 @@ describe('FlightSession tick order', () => {
       h.audioManager.update, h.updateMissionEnd]) {
       expect(step).toHaveBeenCalledTimes(1)
     }
+  })
+
+  it('voices an inbound missile once, when it is first seen', () => {
+    const h = tickHarness()
+    h.entityManager.getInboundMissiles.mockReturnValue([
+      { id: 'test-missile', positionNED: [0, 0, 0], velocityNED: [0, 0, 0] },
+    ])
+    h.session['tick'](DT)
+    h.session['tick'](DT)
+    expect(h.radio).toHaveBeenCalledExactlyOnceWith(expect.objectContaining({
+      text: 'AWACS: Incoming missile', clips: ['awacs.incoming_missile'], priority: 'urgent',
+    }))
   })
 
   it('defers damage audio until the inbound threat clears and plays it once', () => {

@@ -18,7 +18,7 @@ wave_0_complete: false
 
 ## Execution results
 
-Plans 05-01 through 05-04 passed typecheck, lint, 1,374 tests and the production build on the phase branch. FDBK-01 uses visual-only contact effects. Live solo, host/guest and replay checks remain pending. Plan 05-05 resumes when Phase 8 provides its offline voice assets.
+Plans 05-01 through 05-04 passed typecheck, lint, 1,374 tests and the production build on the phase branch. FDBK-01 uses visual-only contact effects. Live solo, host/guest and replay checks remain pending. Plan 05-05 is implemented; see 05-05-SUMMARY.md. Listening to it in a sortie remains pending.
 
 ## Live acceptance after implementation
 

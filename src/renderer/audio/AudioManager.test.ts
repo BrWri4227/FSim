@@ -112,6 +112,14 @@ describe('combat audio', () => {
     audio.setRWRMode(null)
   })
 
+  it('confirms a kill with a tone, leaving the words to the radio', () => {
+    const audio = new AudioManager()
+    const tone = vi.spyOn(audio as unknown as { playTone: () => void }, 'playTone')
+    audio.play('KILL_CONFIRMED')
+    expect(tone).toHaveBeenCalled()
+    expect(spoken).toEqual([])
+  })
+
   it('does not repeat "Shoot" while the launch solution flickers', () => {
     const audio = new AudioManager()
     audio.play('SHOOT')

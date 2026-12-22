@@ -34,7 +34,7 @@ function radio() {
     play: (request: RadioRequest) => new Promise<RadioOutcome>(resolve => {
       finish = resolve
       request.signal?.addEventListener('abort', () => resolve('cancelled'), { once: true })
-      request.onStart?.({ speaker: request.speaker, text: request.text, audible: true })
+      request.onStart?.({ speaker: request.speaker, text: request.text, audible: true, durationSec: 1 })
     }),
     whenIdle: () => Promise.resolve(),
   }

@@ -207,7 +207,7 @@ Plans:
   3. A kill is confirmed by a splash call, a kill-feed entry and an explosion. The explosion and its audio play at correct real-time speed.
   4. Incoming fire is readable in single-player and multiplayer: RWR, missile warning, inbound-missile HUD markers and visible enemy tracers. Multiplayer uses existing wire messages. Any new wire content goes to Phase 13.
   5. Replays mark hit points and aim error over time. Wingmen and AWACS speak generated voice calls ("Splash one", "Bandit, nose") from the offline voice pipeline.
-**Plans**: 4/5 plans executed
+**Plans**: 5/5 plans executed (listening and live acceptance pending)
 **Wave 1**
 - [x] 05-01-PLAN.md — Visual hit confirmation and impact effects
 
@@ -221,7 +221,7 @@ Plans:
 - [x] 05-04-PLAN.md — Replay aim-error trace and recorded impacts
 
 **Wave 5**
-- [ ] 05-05-PLAN.md — Generated wingman and AWACS voice (Phase 8 merged, ready)
+- [x] 05-05-PLAN.md — Generated wingman and AWACS voice
 **UI hint**: yes
 
 ### Phase 6: A-10 Airframe & Cockpit
@@ -411,7 +411,7 @@ Phase 1 first (serial). Then Track 1 (2 → 3 → 4 → 5) and Track 2 (6 → 7 
 | 2. Hits That Register | 5/5 | Merged, UAT passed | 2026-12-17 |
 | 3. Dogfight AI & Difficulty Tiers | 4/4 | Merged, UAT passed | 2026-12-17 |
 | 4. Aiming Aids | 5/5 | Merged, UAT pending (#81) | 2026-12-20 |
-| 5. Combat Feedback | 4/5 | Partial merge, 05-05 ready | - |
+| 5. Combat Feedback | 5/5 | 05-05 in review (#88), UAT pending | - |
 | 6. A-10 Airframe & Cockpit | 8/8 | Merged, 3 fixes awaiting retest | 2026-12-17 |
 | 7. Ground Battlefield & Air Defences | Single pass | Merged, UAT pending (#82) | 2026-12-20 |
 | 8. JTAC 9-Line Brief & Radio Voice | 3/3 | Merged, UAT passed (#86) | 2026-12-21 |

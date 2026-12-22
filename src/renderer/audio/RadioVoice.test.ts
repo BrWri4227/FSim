@@ -109,7 +109,7 @@ describe('RadioVoice playback', () => {
     expect(paths).toEqual(['radio/player.splash_one.wav'])
     expect(context.playing()).toHaveLength(1)
     expect(context.playing()[0]!.buffer!.duration).toBeGreaterThan(0.3)
-    const start = { speaker: 'player', text: 'Viper: Splash one', audible: true }
+    const start = { speaker: 'player', text: 'Viper: Splash one', audible: true, durationSec: expect.closeTo(0.732, 2) }
     expect(shown).toEqual([start])
     expect(onStart).toHaveBeenCalledWith(start)
 
@@ -142,7 +142,7 @@ describe('RadioVoice playback', () => {
     const lost = radio.play({ speaker: 'player', text: 'Viper: Splash one', clips })
     const next = radio.play({ speaker: 'jtac', text: 'next', clips: [] })
     await settle()
-    expect(shown).toEqual([{ speaker: 'player', text: 'Viper: Splash one', audible: false }])
+    expect(shown).toEqual([{ speaker: 'player', text: 'Viper: Splash one', audible: false, durationSec: TEXT_HOLD_SEC }])
 
     context.advance(TEXT_HOLD_SEC)
     await expect(lost).resolves.toBe('unavailable')
@@ -380,6 +380,39 @@ describe('radio call catalog', () => {
       .toEqual(['Bandit, BRA', '0', '9', '5', 'for', '1', '2', 'angels', '5'])
     expect(call.priority).toBe('routine')
     expect(radioCalls.awacsContact({ bearingDeg: 95, rangeNm: 2, angelsKft: 5 }).priority).toBe('urgent')
+  })
+
+  it('tells the listener how long a multi-clip call lasts', async () => {
+    const { radio, shown } = setup()
+    const call = radioCalls.awacsContact({ bearingDeg: 95, rangeNm: 12, angelsKft: 25 })
+    void radio.play(call)
+    await settle()
+    const spoken = call.clips.reduce((sum, id) => sum + manifest.clips.find(c => c.id === id)!.durationSec, 0)
+    expect(spoken).toBeGreaterThan(TEXT_HOLD_SEC)
+    expect(shown[0]!.durationSec).toBeCloseTo(spoken, 1)
+  })
+
+  it('drops shot calls that waited too long but keeps kills', async () => {
+    const { context, radio, shown } = setup()
+    void radio.play(text('on air'))
+    const guns = radio.play(radioCalls.wingman('Two', 'Guns'))
+    const fox = radio.play(radioCalls.wingman('Two', 'Fox 2'))
+    void radio.play(radioCalls.wingman('Two', 'Splash one'))
+    await settle()
+    context.advance(KEYED_MAX_AGE_SEC)
+    await expect(guns).resolves.toBe('expired')
+    await expect(fox).resolves.toBe('expired')
+    await settle()
+    expect(shown.map(s => s.text)).toEqual(['on air', 'Two: Splash one'])
+  })
+
+  it('warns of a salvo without queueing one call per missile', async () => {
+    const { context, radio, shown } = setup()
+    void radio.play(radioCalls.awacsIncomingMissile())
+    await settle()
+    for (let i = 0; i < 4; i++) void radio.play(radioCalls.awacsIncomingMissile())
+    for (let i = 0; i < 5; i++) { context.advance(2); await settle() }
+    expect(shown).toHaveLength(2)
   })
 
   it.each([

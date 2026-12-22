@@ -146,7 +146,6 @@ function session(scenario = CAS_BRIEF_DEV) {
     switches: {},
     previousThrottle: null,
     player,
-    combatRadio: { tick: vi.fn(), submit: vi.fn() },
     hud: {
       setInboundPicture: vi.fn(), showCaption: vi.fn(), isRadarShootCueActive: () => false,
       setSteerpoint: vi.fn(), setPracticeLines: vi.fn(), render: vi.fn(),
@@ -299,17 +298,17 @@ describe('the development tasking', () => {
 
     expect(paths).toEqual(['radio/jtac.brief_dev_line1.wav'])
     expect(context.playing()).toHaveLength(1)
-    expect(shown).toEqual([{ speaker: 'jtac', text: 'Axe 21: Line 1. IP Copper', audible: true }])
+    expect(shown).toEqual([{ speaker: 'jtac', text: 'Axe 21: Line 1. IP Copper', audible: true, durationSec: expect.any(Number) }])
     expect(flight.practiceLines()).toContain('Axe 21: Line 1. IP Copper')
     expect(flight.practiceClockSec).toBe(0)
   })
 
   it('keeps the brief to its comms line, and captions other voiced calls', () => {
     const { flight } = session()
-    flight.presentRadio({ speaker: 'jtac', text: LINES[0]!.text, audible: true })
+    flight.presentRadio({ speaker: 'jtac', text: LINES[0]!.text, audible: true, durationSec: 2 })
     expect(flight.hud.showCaption).not.toHaveBeenCalled()
-    flight.presentRadio({ speaker: 'awacs', text: 'AWACS: Incoming missile', audible: true })
-    expect(flight.hud.showCaption).toHaveBeenCalledWith('AWACS: Incoming missile', 2)
+    flight.presentRadio({ speaker: 'awacs', text: 'AWACS: Incoming missile', audible: true, durationSec: 1 })
+    expect(flight.hud.showCaption).toHaveBeenCalledWith('AWACS: Incoming missile', 2, 3)
   })
 
   it('leaves flight and release controls as the pilot set them while the brief plays', async () => {

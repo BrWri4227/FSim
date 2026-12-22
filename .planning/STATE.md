@@ -3,7 +3,7 @@ gsd_state_version: "1.0"
 current_phase: 5
 current_phase_name: Combat Feedback
 status: in_progress
-stopped_at: Plan 05-05 ready after Phase 8 merge
+stopped_at: Plan 05-05 implemented, in review (#88)
 last_updated: "2026-12-22T03:52:45.746Z"
 last_activity: 2026-12-22
 last_activity_desc: Reconciled merged implementations and UAT records through PR 87
@@ -28,14 +28,14 @@ See: .planning/PROJECT.md (updated 2026-12-21)
 ## Current Position
 
 Phase: 5 (Combat Feedback) — IN PROGRESS
-Plan: 4 of 5 executed and merged
-Status: Phase 8 supplied the voice pipeline for 05-05 (wingman and AWACS radio).
+Plan: 5 of 5 executed; 05-05 in review (#88)
+Status: 05-05 (wingman and AWACS radio) awaits merge and a listening check.
 Last activity: 2026-12-22 — Checked main through PR #87. Phases 1–4 and 6–9 are merged.
 
 Progress: [██████░░░░] 62% (8 of 13 phases implemented and merged)
 
 **Track positions**
-- Track 1 / Session A (Dogfighting) — Execute 05-05 and verify packaged voice playback.
+- Track 1 / Session A (Dogfighting) — Merge 05-05 (#88) and listen to the calls in a sortie.
 - Track 2 / Session B (A-10 + CAS + JTAC) — Execute Phase 10 (0/6). Phase 11 (0/9) follows Phase 10, then Phase 12 (0/6). All three plan sets are merged.
 - Shared — Phase 13 remains unplanned until both tracks finish.
 
@@ -152,5 +152,5 @@ Items acknowledged and deferred at milestone close, most recent first:
 ## Session Continuity
 
 Last session: 2026-12-22T03:52:44.123Z
-Stopped at: Plan 05-05 ready after Phase 8 merge
-Resume file: .planning/phases/05-combat-feedback/05-05-PLAN.md
+Stopped at: Plan 05-05 implemented, in review (#88)
+Resume file: .planning/phases/05-combat-feedback/05-05-SUMMARY.md
