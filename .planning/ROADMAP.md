@@ -310,9 +310,9 @@ Plans:
   3. The player can drop GBU-12s that guide onto a matching laser spot, and JDAM-class bombs that hit 9-line coordinates.
   4. Pod and Maverick laser codes are prefilled from the 9-line and must match the JTAC code to lock.
   5. The player can load the A-10's 11 stations within the correct station limits, pick CAS loadout presets, or carry AIM-9s plus the gun for air-to-air.
-**Plans**: 0/6 plans executed. Run waves in order because they share flight, display and inventory state. Wave 2 requires the Phase 8 brief.
+**Plans**: 1/6 plans executed. Run waves in order because they share flight, display and inventory state. Wave 2 requires the Phase 8 brief.
 
-- [ ] 10-01-PLAN.md — Wave 1 — Pod picture and controls
+- [x] 10-01-PLAN.md — Wave 1 — Pod picture and controls
 - [ ] 10-02-PLAN.md — Wave 2 — Brief and pod code display
 - [ ] 10-03-PLAN.md — Wave 3 — Guided store gameplay and HUD
 - [ ] 10-04-PLAN.md — Wave 4 — Seeker page and variants
@@ -459,7 +459,7 @@ Phase 1 first (serial). Then Track 1 (2 → 3 → 4 → 5) and Track 2 (6 → 7 
 | 7. Ground Battlefield & Air Defences | Single pass | Merged, UAT pending (#82) | 2026-12-20 |
 | 8. JTAC 9-Line Brief & Radio Voice | 3/3 | Merged, UAT passed (#86) | 2026-12-21 |
 | 9. A-10 Gun, Bombs & Rockets | Single pass | Merged, UAT pending (#83 via #82) | 2026-12-20 |
-| 10. Targeting Pod & Precision Weapons | 0/6 | Planned | - |
+| 10. Targeting Pod & Precision Weapons | 1/6 | In Progress | - |
 | 11. CAS Missions | 0/9 | Planned | - |
 | 12. JTAC Callouts & CAS Debrief | 0/17 | Planned | - |
 | 13. Multiplayer Integration | 0/TBD | Context gathered | - |
