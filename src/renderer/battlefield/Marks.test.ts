@@ -23,6 +23,7 @@ import { neutralControls } from '../input/neutralControls'
 import { DEV_TASKING, type CasBrief } from '../mission/cas/Brief'
 import { CAS_BRIEF_DEV, FREE_FLIGHT } from '../mission/scenarios'
 import type { ScenarioDescriptor } from '../types/mission'
+import { Marks, stepLaserCode, type LaserDigit, type LaserQuery } from './Marks'
 
 /** A tasking with a code that is neither the default nor the shipped one. */
 const OTHER: CasBrief = { ...DEV_TASKING, laserCode: 1234 }
@@ -122,5 +123,78 @@ describe('the laser code from the 9-line (D-10)', () => {
     const { flight, pod } = session(FREE_FLIGHT)
     flight['startBriefing']()
     expect(pod.state.laserCode).toBe(1688)
+  })
+})
+
+describe('coded laser spots (D-10, D-11)', () => {
+  /** 1000 m up at the origin, looking straight down, 5 degrees of half angle. */
+  const look = { code: 1688, positionNED: [0, 0, -1000], axisNED: [0, 0, 1], halfFovDeg: 5, maxRangeM: 3000 } as const
+  const q = (over: Partial<LaserQuery> = {}): LaserQuery =>
+    ({ ...look, positionNED: [...look.positionNED], axisNED: [...look.axisNED], ...over })
+  const at = (n: number, e = 0, code = 1688) => ({ code, positionNED: [n, e, 0] as [number, number, number] })
+
+  it('matches only its code, inside the cone and in range, nearest the axis first', () => {
+    const marks = new Marks()
+    marks.set('jtac:a', at(60))
+    marks.set('jtac:b', at(0, 20))
+    marks.set('jtac:other', at(0, 0, 1111))
+    expect(marks.visibleLaser(q())?.sourceId).toBe('jtac:b')
+    expect(marks.visibleLaser(q({ code: 1222 }))).toBeNull()
+    expect(marks.visibleLaser(q({ halfFovDeg: 0.5 }))).toBeNull()
+    expect(marks.visibleLaser(q({ maxRangeM: 500 }))).toBeNull()
+    expect(marks.visibleLaser(q({ axisNED: [1, 0, 0] }))).toBeNull()
+  })
+
+  it('reports another code only for a spot actually in view', () => {
+    const marks = new Marks()
+    marks.set('jtac:a', at(0))
+    expect(marks.hasOtherCode(q())).toBe(false)
+    expect(marks.hasOtherCode(q({ code: 1111 }))).toBe(true)
+    expect(marks.hasOtherCode(q({ code: 1111, halfFovDeg: 5, axisNED: [1, 0, 0] }))).toBe(false)
+  })
+
+  it('leaves out an ignored source and whatever the caller cannot see', () => {
+    const marks = new Marks()
+    marks.set('pod', at(0))
+    marks.set('jtac:a', at(30, 0, 1111))
+    expect(marks.visibleLaser(q({ ignoreSourceId: 'pod' }))).toBeNull()
+    expect(marks.hasOtherCode(q({ sees: () => false }))).toBe(false)
+    expect(marks.hasOtherCode(q({ sees: () => true }))).toBe(true)
+  })
+
+  it('moves, withdraws and clears spots by source, keeping its own copy', () => {
+    const marks = new Marks()
+    const spot = at(0)
+    marks.set('jtac:a', spot)
+    spot.positionNED[0] = 2000
+    expect(marks.visibleLaser(q())?.positionNED).toEqual([0, 0, 0])
+    marks.set('jtac:a', at(10))
+    expect(marks.visibleLaser(q())?.positionNED).toEqual([10, 0, 0])
+    marks.set('jtac:b', at(20))
+    marks.set('jtac:a', null)
+    expect(marks.visibleLaser(q())?.sourceId).toBe('jtac:b')
+    marks.clear()
+    expect(marks.visibleLaser(q())).toBeNull()
+  })
+
+  it('steps the second digit 1 to 7 and the last two 1 to 8, never the first', () => {
+    expect(stepLaserCode(1688, 2)).toBe(1788)
+    expect(stepLaserCode(1788, 2)).toBe(1188)
+    expect(stepLaserCode(1688, 3)).toBe(1618)
+    expect(stepLaserCode(1688, 4)).toBe(1681)
+    let code = 1111
+    for (let i = 0; i < 200; i++) {
+      code = stepLaserCode(code, (2 + i % 3) as LaserDigit)
+      expect(String(code)).toMatch(/^1[1-7][1-8][1-8]$/)
+    }
+  })
+
+  it('switches the laser off when the tasking changes', () => {
+    const { flight, pod } = session(tasked(OTHER))
+    flight['startBriefing']()
+    pod.toggleLaser()
+    expect(pod.state.laserOn).toBe(true)
+    flight['endTasking']()
+    expect(pod.state.laserOn).toBe(false)
   })
 })

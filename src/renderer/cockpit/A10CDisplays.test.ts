@@ -527,6 +527,22 @@ describe('the pod picture on a cockpit display', () => {
     expect(rig.cockpit.pickPodImage(atScreen(rig, 'left'))).toBe(false)
   })
 
+  it('steps the laser code digits from the left keys on the FLIR page only', () => {
+    const rig = sortie()
+    const pod = rig.player.targetingPod
+    pod.toggle()
+    rig.cockpit.pickBezel(rig.rayAt('left', 'L4'))
+    expect(pod.state.laserCode).toBe(1688)
+    rig.cockpit.pickBezel(rig.rayAt('left', 'T3'))
+    rig.cockpit.pickBezel(rig.rayAt('left', 'L4'))
+    expect(pod.state.laserCode).toBe(1788)
+    rig.cockpit.pickBezel(rig.rayAt('left', 'L3'))
+    rig.cockpit.pickBezel(rig.rayAt('left', 'L2'))
+    expect(pod.state.laserCode).toBe(1711)
+    rig.frame()
+    expect(rig.textOf('left')).toEqual(expect.arrayContaining(['LSR 1711', '2ND 7', '3RD 1', '4TH 1']))
+  })
+
   it('toggles the control hints from the Help key on the FLIR page only', () => {
     const rig = sortie()
     rig.player.targetingPod.toggle()

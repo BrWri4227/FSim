@@ -1,4 +1,4 @@
-import { describe, expect, it } from 'vitest'
+import { describe, expect, it, vi } from 'vitest'
 import * as THREE from 'three'
 import { TargetingPod, bodyVecFromGimbal } from './TargetingPod'
 import { drawFLIRPage } from '../cockpit/MFDPages/FLIRPage'
@@ -10,6 +10,7 @@ import { quatRotateVec } from '../utils/MathUtils'
 import type { ControlInputs } from '../types/aircraft'
 import type { GroundTarget } from '../entities/GroundTarget'
 import { getTerrainHeightAtNED } from '../scene/TerrainHeight'
+import { Marks } from '../battlefield/Marks'
 
 const level: [number, number, number, number] = [1, 0, 0, 0]
 
@@ -428,5 +429,195 @@ describe('lock, snap and masking (D-01, D-03, D-04)', () => {
     expect(words()).not.toContain('MASKED')
     run(pod, [], { heightAt: ridge() })
     expect(words()).toContain('MASKED')
+  })
+})
+
+describe('the laser (D-09, D-10, D-11)', () => {
+  type Spot = [number, number, number]
+  /** Looking straight down on `spot` from 1000 m above it, on this code. */
+  const above = (spot: readonly number[], code = 1688) => ({
+    code, positionNED: [spot[0]!, spot[1]!, spot[2]! - 1000] as Spot, axisNED: [0, 0, 1] as Spot,
+    halfFovDeg: 5, maxRangeM: 5000,
+  })
+
+  /** An A-10 with its pod on, and a ground point ahead for the snap key. */
+  function hog() {
+    const a = new PlayerAircraft(A10C, [], new THREE.Scene(), true, false)
+    const [n, e] = a.state.positionNED
+    const cue: Spot = [n + 3000, e, -getTerrainHeightAtNED([n + 3000, e, 0])]
+    a.podCueNED = cue
+    const step = (over: Partial<ControlInputs> = {}, targets: GroundTarget[] = []) =>
+      a.update(1 / 60, neutralControls(over), [], undefined, targets)
+    step({ tgpToggle: true })
+    return { a, cue, step, pod: a.targetingPod }
+  }
+  /** Laser on and holding the point ahead. */
+  function lasing() {
+    const h = hog()
+    h.step({ tgpSnap: true })
+    h.step({ laserToggle: true })
+    return h
+  }
+  const spot = (a: PlayerAircraft, at: readonly number[], code = 1688) => a.marks.visibleLaser(above(at, code))
+
+  it('switches on and off from the laser key, and says so', () => {
+    const { pod, step } = hog()
+    step({ laserToggle: true })
+    expect(pod.state.laserOn).toBe(true)
+    expect(pod.takeCaption()).toBe('LASER ON · 1688')
+    step({ laserToggle: true })
+    expect(pod.state.laserOn).toBe(false)
+    expect(pod.takeCaption()).toBe('LASER OFF')
+  })
+
+  it('will not switch on with the pod off', () => {
+    const { pod, step } = hog()
+    step({ tgpToggle: true })
+    step({ laserToggle: true })
+    expect(pod.state.laserOn).toBe(false)
+    expect(pod.takeCaption()).toContain('TGP OFF')
+  })
+
+  it('puts a spot on the tracked point only while switched on', () => {
+    const { a, cue, step } = hog()
+    step({ tgpSnap: true })
+    expect(spot(a, cue)).toBeNull()
+    step({ laserToggle: true })
+    expect(spot(a, cue)).toMatchObject({ sourceId: 'pod', code: 1688, positionNED: cue })
+    step({ laserToggle: true })
+    expect(spot(a, cue)).toBeNull()
+  })
+
+  it('marks nothing with no track', () => {
+    const { a, cue, step, pod } = hog()
+    step({ laserToggle: true })
+    expect(pod.state.laserOn).toBe(true)
+    expect(spot(a, cue)).toBeNull()
+  })
+
+  it('withdraws the spot when the track is let go, and lases the next one', () => {
+    const { a, cue, step } = lasing()
+    step({ tgpUnlock: true })
+    expect(spot(a, cue)).toBeNull()
+    step({ tgpSnap: true })
+    expect(spot(a, cue)).not.toBeNull()
+  })
+
+  it('stops while the track is masked, and drops a destroyed vehicle', () => {
+    const { a, step, pod, cue } = hog()
+    const truck = gt('truck', cue[0], cue[1])
+    truck.state.positionNED = [...cue]
+    pod.lockEntity('truck', [truck])
+    step({ laserToggle: true }, [truck])
+    expect(spot(a, cue)).not.toBeNull()
+    // Far behind the jet: past the gimbal stops.
+    truck.state.positionNED = [cue[0] - 9000, cue[1], cue[2]]
+    step({}, [truck])
+    expect(pod.state.masked).toBe(true)
+    expect(spot(a, cue)).toBeNull()
+    truck.state.positionNED = [...cue]
+    step({}, [truck])
+    expect(spot(a, cue)).not.toBeNull()
+    truck.state.destroyed = true
+    step({}, [truck])
+    expect(spot(a, cue)).toBeNull()
+  })
+
+  it('has the spot out before the weapons look for it in the same tick', () => {
+    const { a, cue, step } = hog()
+    step({ tgpSnap: true })
+    let seen: unknown = 'bombs not updated'
+    const update = vi.spyOn(a.bombs, 'update').mockImplementation(() => { seen = spot(a, cue) })
+    step({ laserToggle: true })
+    expect(update).toHaveBeenCalled()
+    expect(seen).toMatchObject({ sourceId: 'pod' })
+  })
+
+  it('lases with the switch off while a falling bomb asks for it, on a track only', () => {
+    const { a, cue, step, pod } = hog()
+    pod.autoLase = true
+    step()
+    expect(spot(a, cue)).toBeNull()
+    step({ tgpSnap: true })
+    expect(spot(a, cue)).not.toBeNull()
+    expect(pod.state.laserOn).toBe(false)
+  })
+
+  it.each([
+    ['pod off', (a: PlayerAircraft) => a.update(1 / 60, neutralControls({ tgpToggle: true }), [])],
+    ['ejection', (a: PlayerAircraft) => a.eject(true)],
+    ['reset', (a: PlayerAircraft) => a.resetPosition()],
+    ['respawn', (a: PlayerAircraft) => a.respawn()],
+    ['disposal', (a: PlayerAircraft) => a.dispose()],
+  ])('switches off and withdraws the spot on %s', (_name, end) => {
+    const { a, cue, pod } = lasing()
+    expect(spot(a, cue)).not.toBeNull()
+    end(a)
+    expect(spot(a, cue)).toBeNull()
+    expect(pod.state.laserOn).toBe(false)
+  })
+
+  /** What the page draws for this pod, on a cockpit display or the overlay. */
+  const drawn = (a: PlayerAircraft, bezelKeys = false) => {
+    const r = recorder()
+    drawFLIRPage(r.ctx, 256, 242, a.targetingPod.state, a.state.positionNED, [], a.state.attitudeQuat, null, bezelKeys)
+    return r.texts
+  }
+  const words = (a: PlayerAircraft, bezelKeys = false) => drawn(a, bezelKeys).map(t => t.text)
+
+  it('shows the switch and the lasing on the picture', () => {
+    const { a, step } = hog()
+    expect(words(a)).toContain('LSR 1688')
+    step({ laserToggle: true })
+    expect(words(a)).toContain('LSR ON 1688')
+    step({ tgpSnap: true })
+    expect(words(a)).toContain('LASE 1688')
+  })
+
+  it('shows NO SPOT and the code in amber for a spot on another code, until corrected or gone', () => {
+    const { a, cue, step, pod } = hog()
+    step({ tgpSnap: true })
+    a.marks.set('jtac:axe', { code: 1788, positionNED: cue })
+    step()
+    expect(pod.state.noSpot).toBe(true)
+    const amber = drawn(a).filter(t => t.fill === '#ffb000').map(t => t.text)
+    expect(amber).toEqual(expect.arrayContaining(['NO SPOT', 'LSR 1688']))
+    // Lasing on the wrong code does not count as finding the JTAC's spot.
+    step({ laserToggle: true })
+    expect(pod.state.noSpot).toBe(true)
+
+    pod.stepCodeDigit(2)
+    step()
+    expect(pod.state.laserCode).toBe(1788)
+    expect(pod.state.noSpot).toBe(false)
+    expect(words(a)).not.toContain('NO SPOT')
+
+    pod.stepCodeDigit(2)
+    step()
+    expect(pod.state.noSpot).toBe(true)
+    a.marks.set('jtac:axe', null)
+    step()
+    expect(pod.state.noSpot).toBe(false)
+  })
+
+  it('says nothing about a spot the pod cannot see', () => {
+    const pod = activePod()
+    const marks = new Marks()
+    const at: Spot = [0, 0, -1000]
+    marks.set('jtac:axe', { code: 1111, positionNED: [2000, 0, 0] })
+    pod.state.gimbalAzDeg = 0
+    pod.state.gimbalElDeg = Math.atan2(1000, 2000) * 180 / Math.PI
+    const see = (heightAt: (p: Spot) => number) =>
+      pod.matchSpots(marks, { ownNED: at, attitude: level, targets: [], heightAt })
+    see(() => 0)
+    expect(pod.state.noSpot).toBe(true)
+    see(p => (p[0] > 900 && p[0] < 1100 ? 900 : 0))
+    expect(pod.state.noSpot).toBe(false)
+  })
+
+  it('labels the code keys on a cockpit display only', () => {
+    const { a } = hog()
+    expect(words(a, true)).toEqual(expect.arrayContaining(['2ND 6', '3RD 8', '4TH 8']))
+    expect(words(a).some(t => t.startsWith('2ND'))).toBe(false)
   })
 })

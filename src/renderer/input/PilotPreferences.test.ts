@@ -84,8 +84,15 @@ it('gives each pod control a free key of its own', () => {
   })
   expect(Object.values(defaults).every(validKey)).toBe(true)
   expect(new Set(Object.values(defaults)).size).toBe(Object.keys(defaults).length)
-  // F9 is left for the laser.
-  expect(Object.values(defaults)).not.toContain('F9')
+})
+
+it('gives the laser F9, and moves it off a saved keyboard that already used it', () => {
+  expect(defaults.laserToggle).toBe('F9')
+  const settings = restore({ keys: { fireGun: 'F9', gear: 'F6' } })
+  expect(settings.keys).toMatchObject({ fireGun: 'F9', gear: 'F6' })
+  expect(settings.keys.laserToggle).not.toBe('F9')
+  expect(validKey(settings.keys.laserToggle)).toBe(true)
+  expect(new Set(Object.values(settings.keys)).size).toBe(Object.keys(defaults).length)
 })
 
 it('keeps a saved keyboard that already uses the pod keys, and moves the pod actions', () => {

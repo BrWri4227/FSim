@@ -348,6 +348,27 @@ describe('InputManager — TGP control mode (D-02, D-18)', () => {
   })
 })
 
+describe('InputManager — laser (D-09)', () => {
+  it('raises laserToggle once per press of F9, and from D-pad right only in control mode', () => {
+    let current = makePad()
+    const im = harness(() => current)
+    im.handleKey('F9', true)
+    expect(im.getControls(DT).laserToggle).toBe(true)
+    expect(im.getControls(DT).laserToggle).toBe(false)
+    im.handleKey('F9', false)
+
+    const frame = (buttons: number[]) => { current = press(buttons); im.beginFrame(); return im.getControls(DT) }
+    expect(frame([PAD.DPAD_RIGHT]).laserToggle).toBe(false)
+    frame([])
+    im.setPodMode(true)
+    const on = frame([PAD.DPAD_RIGHT])
+    expect(on.laserToggle).toBe(true)
+    expect(on.radarLockTarget).toBe(false)
+    expect(frame([PAD.DPAD_RIGHT]).laserToggle).toBe(false)
+    im.dispose()
+  })
+})
+
 describe('InputManager — TGP snap (D-01)', () => {
   it('raises tgpSnap once per press of the snap key, and from D-pad left only in control mode', () => {
     let current = makePad()

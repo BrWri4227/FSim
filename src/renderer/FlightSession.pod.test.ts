@@ -93,6 +93,15 @@ afterEach(() => {
   h.inputManager.dispose()
 })
 
+describe('the laser key through the session', () => {
+  it('switches the laser from F9 and captions it', () => {
+    h.inputManager.handleKey('F9', true)
+    h.tick()
+    expect(h.pod.state.laserOn).toBe(true)
+    expect(h.hud.showCaption).toHaveBeenCalledWith('LASER ON · 1688', 1)
+  })
+})
+
 describe('pod control mode through the session', () => {
   it('toggles on the saved key and tells the inputs and cameras', () => {
     h.enter()
