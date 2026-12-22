@@ -123,11 +123,11 @@ const CATEGORY_DEFAULT: Record<string, string> = {
 }
 
 export function hasMissileModel(weaponId: string | undefined): boolean {
-  return weaponId !== undefined && (weaponId in PROFILES || maverickMode(weaponId) !== undefined)
+  return weaponId !== undefined && (Object.hasOwn(PROFILES, weaponId) || maverickMode(weaponId) !== undefined)
 }
 
 export function defaultMissileModelFor(category: string): string | undefined {
-  return CATEGORY_DEFAULT[category]
+  return Object.hasOwn(CATEGORY_DEFAULT, category) ? CATEGORY_DEFAULT[category] : undefined
 }
 
 export function missileModelIds(): string[] {
@@ -327,11 +327,22 @@ function build(p: MissileProfile): BuiltModel {
   return { paint: geo, glass, length: L, radius: R }
 }
 
+const sharedMissileGeometry = new WeakSet<THREE.BufferGeometry>()
+
+export function isSharedMissileGeometry(geometry: THREE.BufferGeometry): boolean {
+  return sharedMissileGeometry.has(geometry)
+}
+
 function getBuilt(weaponId: string): BuiltModel {
   const profileId = maverickMode(weaponId) ? 'agm65' : weaponId
-  const id = profileId in PROFILES ? profileId : 'aim120b'
+  const id = Object.hasOwn(PROFILES, profileId) ? profileId : 'aim120b'
   let m = cache.get(id)
-  if (!m) { m = build(PROFILES[id]!); cache.set(id, m) }
+  if (!m) {
+    m = build(PROFILES[id]!)
+    sharedMissileGeometry.add(m.paint)
+    if (m.glass) sharedMissileGeometry.add(m.glass)
+    cache.set(id, m)
+  }
   return m
 }
 

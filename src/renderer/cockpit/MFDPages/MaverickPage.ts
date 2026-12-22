@@ -5,9 +5,11 @@ import type { PodImage } from '../../scene/PodCamera'
 import type { MaverickSeeker } from '../../weapons/MaverickSeeker'
 
 /** Rounds of Maverick still on the rails. */
-export function maverickRounds(stores: readonly LoadedStore[]): number {
+export function maverickRounds(stores: readonly LoadedStore[], weaponId?: string): number {
   let rounds = 0
-  for (const s of stores) if (maverickMode(s.weaponId)) rounds += s.remainingRounds
+  for (const s of stores) {
+    if (weaponId ? s.weaponId === weaponId : maverickMode(s.weaponId)) rounds += s.remainingRounds
+  }
   return rounds
 }
 
@@ -23,7 +25,7 @@ export function drawMaverickPage(
   seeker: MaverickSeeker | null,
   image: PodImage | null,
 ): void {
-  const rounds = maverickRounds(stores)
+  const rounds = maverickRounds(stores, seeker?.weaponId)
   ctx.fillStyle = '#001108'
   ctx.fillRect(0, 0, w, h)
   if (seeker && image && seeker.refusal !== 'NEEDS_DAYLIGHT') ctx.drawImage(image.canvas, 0, 0, w, h)

@@ -14,6 +14,10 @@ import { EntityManager } from './EntityManager'
 import { PlayerAircraft } from './PlayerAircraft'
 import { F16C } from '../data/aircraft/f16c'
 import { MIG29 } from '../data/aircraft/mig29'
+import { A10C } from '../data/aircraft/a10c'
+import { netStores } from '../data/weapons/netStores'
+import { spendStoreRound } from '../data/weapons/racks'
+import { stationStore } from '../data/weapons/stationLoadout'
 import type { NetPlayerState } from '../network/MultiplayerTypes'
 
 function netState(pos: [number, number, number]): NetPlayerState {
@@ -44,6 +48,29 @@ describe('EntityManager team partitioning', () => {
     jet.applyNetworkState({ ...frame, throttle: 0.8, gearDown: true })
     expect(jet.state.throttle).toBe(0.8)
     expect(jet.state.gearDown).toBe(true)
+    jet.dispose()
+  })
+
+  it('reuses a peer rack mesh as its count changes and releases its resources when removed', () => {
+    const jet = new NetworkAircraft(A10C, new THREE.Scene(), 'peer-rack')
+    const frame = netState([0, 0, -5000])
+    const store = stationStore(A10C, 'W3', 'agm65d*3').store!
+    jet.applyNetworkState({ ...frame, stores: netStores([store]) })
+    const rack = jet.mesh.getObjectByName('Rack') as THREE.Mesh
+    expect(rack).toBeInstanceOf(THREE.Mesh)
+    const group = rack.parent!
+    let disposed = false
+    rack.geometry.addEventListener('dispose', () => { disposed = true })
+
+    spendStoreRound(store)
+    jet.applyNetworkState({ ...frame, stores: netStores([store]) })
+    expect(jet.mesh.getObjectByName('Rack')).toBe(rack)
+    expect(group.children.filter(child => typeof child.userData.stationRound === 'number' && child.visible)).toHaveLength(2)
+    expect(disposed).toBe(false)
+
+    jet.applyNetworkState({ ...frame, stores: [] })
+    expect(jet.mesh.getObjectByName('Rack')).toBeUndefined()
+    expect(disposed).toBe(true)
     jet.dispose()
   })
 

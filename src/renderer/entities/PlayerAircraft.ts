@@ -734,11 +734,12 @@ export class PlayerAircraft extends Aircraft {
     const liveTrack = active && track?.kind === 'VEHICLE' && !masked
       ? this.maverickMarkers.find(g => g.entityId === track.entityId && !g.state.destroyed) ?? null
       : null
-    const boresight = active && track
+    const usePodView = active && track !== null
+    const boresight = usePodView
       ? null
       : acquireBoresightGroundTarget(this.state, this.maverickMarkers)
     return resolveMaverickSeeker({
-      weaponId, night: this.maverickNight, boresight, podTrack: liveTrack, code: laserCode,
+      weaponId, night: this.maverickNight, boresight, podTrack: liveTrack, usePodView, code: laserCode,
       matchesMark: target => this.marks.hasCodeAt(laserCode, target.state.positionNED),
     })
   }

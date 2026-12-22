@@ -527,7 +527,7 @@ export const GEAR_RETRACT_RISE_M = 1.8
 // ── Store mesh builder ──────────────────────────────────────────────────────
 
 import type { WeaponCategory } from '../types/aircraft'
-import { buildMissileModel, createMissileModelMaterials, defaultMissileModelFor, hasMissileModel, missileModelLength, missileModelRadius } from '../weapons/MissileModels'
+import { buildMissileModel, createMissileModelMaterials, defaultMissileModelFor, hasMissileModel, isSharedMissileGeometry, missileModelLength, missileModelRadius } from '../weapons/MissileModels'
 
 /** Body radius of each store mesh (m), for sizing the pylon above it. */
 const STORE_RADIUS: Partial<Record<WeaponCategory, number>> = {
@@ -667,6 +667,18 @@ export function setStoreMeshRounds(group: THREE.Group, remaining: number): void 
   for (const child of group.children) {
     if (typeof child.userData.stationRound === 'number') child.visible = child.userData.stationRound < remaining
   }
+}
+
+export function disposeStoreMesh(group: THREE.Group): void {
+  const geometry = new Set<THREE.BufferGeometry>()
+  const materials = new Set<THREE.Material>()
+  group.traverse(object => {
+    if (!(object instanceof THREE.Mesh)) return
+    if (!isSharedMissileGeometry(object.geometry)) geometry.add(object.geometry)
+    for (const material of Array.isArray(object.material) ? object.material : [object.material]) materials.add(material)
+  })
+  for (const owned of geometry) owned.dispose()
+  for (const owned of materials) owned.dispose()
 }
 
 // ── Distant LOD mesh ────────────────────────────────────────────────────────

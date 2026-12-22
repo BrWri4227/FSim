@@ -10,19 +10,27 @@ import { neutralControls } from '../input/neutralControls'
 import { computeAttackCues } from '../ui/HUDElements/AttackCues'
 import { hasMissileModel, missileModelRadius } from './MissileModels'
 import { resolveMaverickSeeker } from './MaverickSeeker'
+import { maverickRounds } from '../cockpit/MFDPages/MaverickPage'
 
 const vehicle = { state: { destroyed: false } } as GroundTarget
 
 describe('game seeker state', () => {
   it('prefers a tracked game vehicle and otherwise uses the forward game marker', () => {
     expect(resolveMaverickSeeker({
-      weaponId: 'agm65d', night: false, boresight: null, podTrack: vehicle,
+      weaponId: 'agm65d', night: false, boresight: null, podTrack: vehicle, usePodView: true,
       code: 1688, matchesMark: () => false,
     })).toMatchObject({ source: 'POD', target: vehicle, text: 'LOCK' })
     expect(resolveMaverickSeeker({
-      weaponId: 'agm65d', night: false, boresight: vehicle, podTrack: null,
+      weaponId: 'agm65d', night: false, boresight: vehicle, podTrack: null, usePodView: false,
       code: 1688, matchesMark: () => false,
     })).toMatchObject({ source: 'BORESIGHT', target: vehicle, text: 'LOCK' })
+  })
+
+  it('keeps the pod view for a point track without accepting a forward vehicle', () => {
+    expect(resolveMaverickSeeker({
+      weaponId: 'agm65d', night: false, boresight: vehicle, podTrack: null, usePodView: true,
+      code: 1688, matchesMark: () => false,
+    })).toMatchObject({ source: 'POD', target: null, text: 'NO LOCK' })
   })
 })
 
@@ -83,5 +91,19 @@ describe('A-10 game release and HUD', () => {
   it.each(['agm65d', 'agm65h', 'agm65e'])('uses the existing visual asset for %s', id => {
     expect(hasMissileModel(id)).toBe(true)
     expect(missileModelRadius(id)).toBe(missileModelRadius('agm65'))
+  })
+
+  it('uses the default visual for identifiers outside the model catalog', () => {
+    expect(hasMissileModel('toString')).toBe(false)
+    expect(missileModelRadius('toString')).toBe(missileModelRadius('aim120b'))
+  })
+
+  it('shows the selected variant’s count separately from the overall inventory', () => {
+    const stores = [
+      stationStore(A10C, 'W3', 'agm65d*3').store!,
+      stationStore(A10C, 'E3', 'agm65h*2').store!,
+    ]
+    expect(maverickRounds(stores, 'agm65h')).toBe(2)
+    expect(maverickRounds(stores)).toBe(5)
   })
 })

@@ -97,7 +97,7 @@ export class PodCamera {
     maverick: MaverickSeeker | null = null,
   ): PodImage | null {
     if (this.disposed) return null
-    const key = maverick?.weaponId ?? (player.targetingPod.state.active ? 'FLIR' : null)
+    const key = maverick ? `${maverick.weaponId}:${maverick.source}` : player.targetingPod.state.active ? 'FLIR' : null
     if (key !== this.viewKey) {
       this.viewKey = key
       this.viewGeneration++

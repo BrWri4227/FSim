@@ -12,7 +12,7 @@ import { stepRK4, computeDerivedState, computeActualThrustN, updateEngineDynamic
 import { computeFlapAero } from '../physics/FlapModel'
 import { computeMassProperties, computeTotalMass, computeStoreDrag } from '../physics/MassProperties'
 import { getTerrainHeightAtNED } from '../scene/Terrain'
-import { createPlaceholderAircraftMesh, buildDistantAircraftMesh, buildStoreMesh, createNozzlePoints, applyDamageTint, setGearAnimT, setFlapsVisible, setStoreMeshRounds } from '../scene/PlaceholderMeshes'
+import { createPlaceholderAircraftMesh, buildDistantAircraftMesh, buildStoreMesh, disposeStoreMesh, createNozzlePoints, applyDamageTint, setGearAnimT, setFlapsVisible, setStoreMeshRounds } from '../scene/PlaceholderMeshes'
 import { detachStore, isStoreAttached } from '../data/weapons/racks'
 import { getContactHull, groundContact, type ContactHull } from '../scene/ContactHull'
 import { nosewheelYawRate } from '../physics/NosewheelSteering'
@@ -275,9 +275,18 @@ export class Aircraft {
    * Swap the whole loadout and its rail meshes. Used for peers, whose stores
    * arrive over the network after the aircraft already exists.
    */
-  protected replaceStores(stores: LoadedStore[]): void {
-    for (const mesh of this.storeMeshes.values()) this.mesh.remove(mesh)
-    this.storeMeshes.clear()
+  protected replaceStores(stores: LoadedStore[], disposeRemoved = false): void {
+    const previous = new Map(this.state.loadedStores.map(store => [store.hardpointId, store]))
+    const next = new Map(stores.map(store => [store.hardpointId, store]))
+    for (const [station, mesh] of this.storeMeshes) {
+      const before = previous.get(station)
+      const after = next.get(station)
+      if (before && after && before.weaponId === after.weaponId && before.category === after.category &&
+          before.mount?.capacity === after.mount?.capacity) continue
+      this.mesh.remove(mesh)
+      if (disposeRemoved) disposeStoreMesh(mesh)
+      this.storeMeshes.delete(station)
+    }
     this.state.loadedStores = stores
     this.attachStoreMeshes(stores)
   }
@@ -285,6 +294,12 @@ export class Aircraft {
   private attachStoreMeshes(stores: LoadedStore[]): void {
     for (const store of stores) {
       if (store.category === 'EMPTY') continue
+      const existing = this.storeMeshes.get(store.hardpointId)
+      if (existing) {
+        existing.visible = isStoreAttached(store)
+        setStoreMeshRounds(existing, store.remainingRounds)
+        continue
+      }
       const hp = this.spec.hardpoints.find(h => h.id === store.hardpointId)
       if (!hp) continue
       const storeMesh = buildStoreMesh(store.category, hp.pylonM, store.weaponId, store.mount?.capacity)
@@ -1170,6 +1185,8 @@ export class Aircraft {
     for (const thruster of this.thrusterEffects) thruster.dispose()
     this.vaporCone.dispose()
     this.jettisoned.dispose()
+    for (const mesh of this.storeMeshes.values()) disposeStoreMesh(mesh)
+    this.storeMeshes.clear()
     // Trails live in the shared scene fields and fade out on their own.
     this.scene.remove(this.mesh)
     this.scene.remove(this.lodMesh)

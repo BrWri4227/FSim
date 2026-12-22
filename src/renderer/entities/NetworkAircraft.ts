@@ -95,7 +95,7 @@ export class NetworkAircraft extends Aircraft {
     const key = JSON.stringify(stores)
     if (key === this._storesKey) return
     this._storesKey = key
-    this.replaceStores(decodeNetStores(this.spec, stores))
+    this.replaceStores(decodeNetStores(this.spec, stores), true)
   }
 
   applyNetworkState(net: NetPlayerState): void {
