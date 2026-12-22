@@ -8,6 +8,13 @@ import { M61A1 } from '../data/weapons/m61a1'
 import { GSH301 } from '../data/weapons/gsh301'
 import { isAirframeLost } from '../types/damage'
 import { neutralControls } from '../input/neutralControls'
+import { CombatEventBus } from '../combat/CombatEventBus'
+import type { CombatEvent } from '../combat/CombatEvents'
+import { GroundTarget } from '../entities/GroundTarget'
+import { T90 } from '../data/groundTargets/catalog'
+import { getTerrainHeightAtNED } from '../scene/TerrainHeight'
+import type { GunSpec } from '../types/aircraft'
+import type { Vec3 } from '../types/common'
 
 const DT = 1 / 60
 
@@ -123,4 +130,224 @@ it('damages a fighter with a snapshot and defeats it during a sustained M61 burs
   expect(isAirframeLost(target.damage)).toBe(true)
   expect(tick * DT).toBeGreaterThanOrEqual(1)
   expect(tick * DT).toBeLessThanOrEqual(1.5)
+})
+
+// ── Burst events ────────────────────────────────────────────────────────────
+
+/** 30° nose down, heading north. */
+const DIVE_QUAT: [number, number, number, number] = [Math.cos(Math.PI / 12), 0, -Math.sin(Math.PI / 12), 0]
+const DIVE_DIR: Vec3 = [Math.cos(Math.PI / 6), 0, Math.sin(Math.PI / 6)]
+const AIM_N = 0
+const AIM_E = 0
+
+/** A shooter wired to a real bus, stepped one sim tick at a time. */
+function burstRig(gunSpec?: GunSpec, shooterId = 'player') {
+  let now = 0
+  const bus = new CombatEventBus(() => now)
+  const events: CombatEvent[] = []
+  bus.onAny(e => { events.push(e) })
+  const scene = new THREE.Scene()
+  const shooter = new PlayerAircraft(F16C, [], scene, true, false)
+  const gun = gunSpec ? new GunSystem(gunSpec, scene) : shooter.gun
+  if (gunSpec) gun.setCombatEventSink(e => bus.emit(e), shooterId)
+  else shooter.setCombatEventBus(bus, shooterId)
+  // cos(2π · 0.25) = 0, so no round is dispersed off the boresight.
+  gun.setRng(() => 0.25)
+  const spec = { ...shooter.spec, gunMuzzleBodyM: [0, 0, 0] as Vec3 }
+
+  /** One tick, with the trigger held or released. */
+  function tick(held: boolean, enemies: PlayerAircraft[] = [], grounds: GroundTarget[] = []): void {
+    now += DT
+    if (held) gun.fire(shooter.state, spec)
+    gun.update(DT, enemies, grounds)
+  }
+
+  /** Release the trigger and fly every round out. */
+  function drain(enemies: PlayerAircraft[] = [], grounds: GroundTarget[] = []): void {
+    for (let i = 0; i < 400 && gun.activeRoundCount > 0; i++) tick(false, enemies, grounds)
+  }
+
+  /** A strafing pass: `rangeM` short of the ground aim point along a 30° dive. */
+  function aimAtGround(rangeM = 400): void {
+    const height = getTerrainHeightAtNED([AIM_N, AIM_E, 0])
+    shooter.state.positionNED = [
+      AIM_N - DIVE_DIR[0] * rangeM,
+      AIM_E,
+      -height - DIVE_DIR[2] * rangeM,
+    ]
+    shooter.state.velocityNED = [DIVE_DIR[0] * 200, 0, DIVE_DIR[2] * 200]
+    shooter.state.attitudeQuat = [...DIVE_QUAT]
+  }
+
+  /** Level flight far above everything. */
+  function aimAtSky(): void {
+    shooter.state.positionNED = [0, 0, -5000]
+    shooter.state.velocityNED = [200, 0, 0]
+    shooter.state.attitudeQuat = [1, 0, 0, 0]
+  }
+
+  const of = <K extends CombatEvent['kind']>(kind: K) =>
+    events.filter((e): e is Extract<CombatEvent, { kind: K }> => e.kind === kind)
+
+  return { bus, events, of, scene, shooter, gun, spec, tick, drain, aimAtGround, aimAtSky }
+}
+
+describe('GunSystem burst events', () => {
+  it('terrain-only burst activity', () => {
+    const rig = burstRig()
+    rig.aimAtGround()
+    for (let i = 0; i < 12; i++) rig.tick(true)
+    expect(rig.gun.activeRoundCount).toBeGreaterThan(0)
+    rig.drain()
+
+    expect(rig.gun.activeRoundCount).toBe(0)
+    expect(rig.of('HIT')).toHaveLength(0)
+    const releases = rig.of('RELEASE')
+    expect(releases).toHaveLength(1)
+    expect(releases[0]).toMatchObject({ shooterId: 'player', weaponId: M61A1.id, weaponClass: 'GUN' })
+    expect(rig.events[0]!.kind).toBe('RELEASE')
+
+    const impacts = rig.of('IMPACT')
+    expect(impacts.length).toBeGreaterThan(1)
+    for (const impact of impacts) {
+      expect(impact).toMatchObject({ shooterId: 'player', weaponId: M61A1.id, weaponClass: 'GUN' })
+      expect(impact.impactNED[2]).toBe(-getTerrainHeightAtNED(impact.impactNED))
+    }
+    // The last contact is timed after the trigger was let go.
+    expect(impacts.at(-1)!.t).toBeGreaterThan(12 * DT)
+  })
+
+  it('reports a burst that lasts a single tick', () => {
+    const rig = burstRig()
+    rig.aimAtGround()
+    rig.tick(true)
+    expect(rig.of('RELEASE')).toHaveLength(1)
+    expect(rig.gun.activeRoundCount).toBeGreaterThan(0)
+    rig.drain()
+    expect(rig.of('IMPACT').length).toBeGreaterThan(0)
+    expect(rig.gun.activeRoundCount).toBe(0)
+  })
+
+  it('reports two separate bursts twice', () => {
+    const rig = burstRig()
+    rig.aimAtSky()
+    for (let i = 0; i < 3; i++) rig.tick(true)
+    rig.tick(false)
+    for (let i = 0; i < 3; i++) rig.tick(true)
+    expect(rig.of('RELEASE')).toHaveLength(2)
+  })
+
+  it('reports one release for a held trigger on a gun slower than the tick', () => {
+    const rig = burstRig(GSH301)
+    rig.aimAtSky()
+    for (let i = 0; i < 20; i++) rig.tick(true)
+    expect(rig.of('RELEASE')).toHaveLength(1)
+  })
+
+  it('snapshots the shooter by value on the first round', () => {
+    const rig = burstRig()
+    rig.aimAtSky()
+    rig.tick(true)
+    rig.shooter.state.positionNED[0] = 999
+    rig.shooter.state.velocityNED[0] = 999
+    expect(rig.of('RELEASE')[0]!.shooterState).toEqual({
+      positionNED: [0, 0, -5000],
+      velocityNED: [200, 0, 0],
+    })
+  })
+
+  it('says nothing for a dry trigger', () => {
+    const rig = burstRig({ ...M61A1, totalRounds: 0 })
+    rig.aimAtGround()
+    for (let i = 0; i < 5; i++) rig.tick(true)
+    expect(rig.events).toHaveLength(0)
+    expect(rig.gun.activeRoundCount).toBe(0)
+  })
+
+  it('starts a new burst after a refill', () => {
+    const rig = burstRig({ ...M61A1, totalRounds: 1 })
+    rig.aimAtSky()
+    rig.tick(true)
+    // Reloaded before any tick ran with the trigger released.
+    rig.gun.refill()
+    rig.tick(true)
+    expect(rig.of('RELEASE')).toHaveLength(2)
+    // Run dry, then reload: the dry ticks add nothing.
+    for (let i = 0; i < 3; i++) rig.tick(true)
+    expect(rig.of('RELEASE')).toHaveLength(2)
+    rig.gun.refill()
+    rig.tick(true)
+    expect(rig.of('RELEASE')).toHaveLength(3)
+  })
+
+  it('reports no contact for rounds that expire in the air', () => {
+    const rig = burstRig()
+    rig.aimAtSky()
+    for (let i = 0; i < 6; i++) rig.tick(true)
+    rig.drain()
+    expect(rig.gun.activeRoundCount).toBe(0)
+    expect(rig.events.map(e => e.kind)).toEqual(['RELEASE'])
+  })
+
+  it('reports an air hit as HIT, with no IMPACT', () => {
+    const rig = burstRig()
+    rig.aimAtSky()
+    rig.shooter.state.velocityNED = [0, 0, 0]
+    const target = new PlayerAircraft(MIG29, [], rig.scene, true, false)
+    target.state.positionNED = [20, 0, -5000]
+    target.state.velocityNED = [0, 0, 0]
+    target.state.attitudeQuat = [1, 0, 0, 0]
+    rig.tick(true, [target])
+    rig.drain([target])
+    expect(rig.of('HIT').length).toBeGreaterThan(0)
+    expect(rig.of('IMPACT')).toHaveLength(0)
+    expect(rig.gun.activeRoundCount).toBe(0)
+  })
+
+  it('reports a ground hit as HIT, with no IMPACT', () => {
+    const rig = burstRig()
+    rig.aimAtGround()
+    const tank = new GroundTarget(T90, rig.scene, [AIM_N, AIM_E, 0], 0, 'tank_1')
+    rig.tick(true, [], [tank])
+    const fired = rig.gun.activeRoundCount
+    rig.drain([], [tank])
+    expect(rig.of('HIT')).toHaveLength(fired)
+    expect(rig.of('HIT')[0]).toMatchObject({ targetId: 'tank_1', targetKind: 'GROUND' })
+    expect(rig.of('IMPACT')).toHaveLength(0)
+  })
+
+  it('credits each impact to the shooter and weapon of the round that made it', () => {
+    const rig = burstRig(GSH301, 'aircraft_7')
+    rig.aimAtGround()
+    for (let i = 0; i < 4; i++) rig.tick(true)
+    // The gun changes owner while its rounds are still in the air.
+    rig.gun.setCombatEventSink(e => rig.bus.emit(e), 'aircraft_8')
+    rig.drain()
+    expect(rig.of('RELEASE').map(e => e.shooterId)).toEqual(['aircraft_7'])
+    const impacts = rig.of('IMPACT')
+    expect(impacts.length).toBeGreaterThan(0)
+    for (const impact of impacts) {
+      expect(impact).toMatchObject({ shooterId: 'aircraft_7', weaponId: GSH301.id, weaponClass: 'GUN' })
+    }
+  })
+
+  it('reports at most one impact per shooter in a tick', () => {
+    // Ten rounds a tick, so several strike the ground on the same tick.
+    const rig = burstRig({ ...M61A1, rateOfFireRPM: 36000 })
+    rig.aimAtGround()
+    let crowdedTicks = 0
+    for (let i = 0; i < 90; i++) {
+      const live = rig.gun.activeRoundCount
+      const before = rig.of('IMPACT').length
+      rig.tick(i < 6)
+      const added = rig.of('IMPACT').length - before
+      expect(added).toBeLessThanOrEqual(1)
+      if (i >= 6 && live - rig.gun.activeRoundCount > 1) {
+        expect(added).toBe(1)
+        crowdedTicks++
+      }
+    }
+    expect(crowdedTicks).toBeGreaterThan(0)
+    expect(rig.gun.activeRoundCount).toBe(0)
+  })
 })
