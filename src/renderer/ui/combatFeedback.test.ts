@@ -29,6 +29,7 @@ import { CockpitController } from '../cockpit/CockpitController'
 import type { Vec3 } from '../types/common'
 import type { GunRoundState, LoadedStore } from '../types/weapons'
 import { neutralControls } from '../input/neutralControls'
+import { getTerrainHeightAtNED } from '../scene/TerrainHeight'
 
 const DT = 1 / 60
 const ALT_M = -5000
@@ -360,6 +361,21 @@ describe('combat feedback: missile launch sound and launch count', () => {
     expectNoFeedback(deps)
   })
 
+  it('a gun burst into the ground gives no launch sound or launch count', () => {
+    const { bus, deps, events } = feedbackHarness()
+    const jet = new PlayerAircraft(F16C, [], new THREE.Scene(), true, false)
+    jet.setCombatEventBus(bus, 'player')
+    // Pointed straight down from 100 m above the waterline.
+    jet.state.positionNED = [0, 0, -(getTerrainHeightAtNED([0, 0, 0]) + 100)]
+    jet.state.velocityNED = [0, 0, 0]
+    jet.state.attitudeQuat = [Math.SQRT1_2, 0, -Math.SQRT1_2, 0]
+    jet.gun.fire(jet.state, jet.spec)
+    for (let i = 0; i < 60; i++) jet.gun.update(DT, [])
+    expect(events.map(e => e.kind)).toContain('RELEASE')
+    expect(events.map(e => e.kind)).toContain('IMPACT')
+    expectNoFeedback(deps)
+  })
+
   it('bomb drops, AI launches and SAM launches give the local pilot nothing', () => {
     const { bus, deps } = feedbackHarness()
     release(bus, 'mk82', 'player', 'BOMB')
@@ -436,6 +452,62 @@ describe('combat feedback: kill announcements', () => {
     ])
     expect(deps.announceSplash).not.toHaveBeenCalled()
     expect(deps.audio.play).not.toHaveBeenCalled()
+  })
+
+  describe('friendly casualty suppression', () => {
+    const TRUCK = 'Ural-4320'
+
+    /** A friendly truck destroyed by the local pilot, as the bus reports it. */
+    function friendlyLoss(killerId: string | null = 'player') {
+      const h = feedbackHarness()
+      destroyed(h.bus, { targetKind: 'GROUND', friendlyToLocal: true, killerId, name: TRUCK })
+      return h
+    }
+
+    it('keeps a neutral HUD casualty line naming the killer, with no kill flash', () => {
+      const { deps } = friendlyLoss()
+      expect(deps.hud.notifyKillScored).not.toHaveBeenCalled()
+      expect(deps.hud.notifyKill.mock.calls).toEqual([[LOCAL_NAME, TRUCK, false, false]])
+    })
+
+    it('plays no victory sound', () => {
+      expect(friendlyLoss().deps.audio.play).not.toHaveBeenCalled()
+    })
+
+    it('makes no splash radio call', () => {
+      expect(friendlyLoss().deps.announceSplash).not.toHaveBeenCalled()
+    })
+
+    it('adds no replay kill mark', () => {
+      expect(friendlyLoss().deps.replay.mark).not.toHaveBeenCalled()
+    })
+
+    it('still scores a hostile ground kill that follows, once', () => {
+      const { bus, deps } = friendlyLoss()
+      deps.hud.notifyKill.mockClear()
+      destroyed(bus, { targetKind: 'GROUND', name: 'T-90 MBT' })
+      expectAnnounced(deps, 'T-90 MBT')
+      expect(deps.announceSplash).toHaveBeenCalledTimes(1)
+    })
+
+    it('leaves a friendly ground loss to another shooter as it was', () => {
+      const { deps } = friendlyLoss('aircraft_7')
+      expect(deps.hud.notifyKill.mock.calls).toEqual([['aircraft_7', TRUCK, false, false]])
+      expect(deps.audio.play).not.toHaveBeenCalled()
+    })
+
+    it('leaves a friendly aircraft credited to the local pilot as it was', () => {
+      const { bus, deps } = feedbackHarness()
+      destroyed(bus, { targetKind: 'AIR', friendlyToLocal: true, name: 'Wingman' })
+      expectAnnounced(deps, 'Wingman')
+    })
+
+    it('says nothing in a live multiplayer session', () => {
+      const { bus, deps, setLive } = feedbackHarness()
+      setLive(true)
+      destroyed(bus, { targetKind: 'GROUND', friendlyToLocal: true, name: TRUCK })
+      expectNoFeedback(deps)
+    })
   })
 
   it('nothing is announced in a live multiplayer session (the server echoes it)', () => {

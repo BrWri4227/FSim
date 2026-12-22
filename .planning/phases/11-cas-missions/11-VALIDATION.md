@@ -61,8 +61,8 @@ Fly each mission from both starts. Check map alignment, ground visibility, audib
 |---|---|---|---|
 | 11-01-1 | 1 | npm run test -- a10cScenarios MissionTracker MissionPhases | pending |
 | 11-01-2 | 1 | npm run test -- CasCatalog ScenarioSpawner.groundIds a10cScenarios | pending |
-| 11-02-1 | 1 | npm run test -- GunSystem | pending |
-| 11-02-2 | 1 | npm run test -- combatFeedback | pending |
+| 11-02-1 | 1 | npm run test -- GunSystem | pass |
+| 11-02-2 | 1 | npm run test -- combatFeedback | pass |
 | 11-03-1 | 2 | npm run test -- CasBriefing | pending |
 | 11-03-2 | 2 | npm run test -- CasBriefing LoadoutScreen presets | pending |
 | 11-03-3 | 2 | npm run test -- CasStarts ScenarioSpawner.groundIds BriefSequencer | pending |
