@@ -9,13 +9,15 @@
  *   for the local shooter's air-to-air missiles. Air-to-ground missiles and
  *   bombs leave the rail silently, as they always have.
  * - DESTROYED: solo feed entry for every reported death, with a splash call,
- *   sound and replay mark when credited to the player. Multiplayer uses the
+ *   sound and replay mark when credited to the player. A friendly ground unit
+ *   the player destroyed gets only a neutral casualty line naming the player:
+ *   no kill flash, splash call, sound or replay mark. Multiplayer uses the
  *   server's echo for feed and confirmation.
  * - LAUNCH_REFUSED: the refused-launch sound and the shared combat HUD slot
  *   (`slots.combat.lastRefusal`), for the local shooter only. Both HUDs check the aircraft's inhibit timer when rendering this reason.
  *
- * Each condition is exactly when the old FlightSession callback it replaces
- * fired. Kill credit and multiplayer replication live elsewhere (EntityManager
+ * Apart from the friendly ground guard, each condition is exactly when the old
+ * FlightSession callback it replaces fired. Kill credit and multiplayer replication live elsewhere (EntityManager
  * and FlightSession).
  */
 import type { CombatEventBus } from '../combat/CombatEventBus'
@@ -74,6 +76,11 @@ export function createCombatFeedback(bus: CombatEventBus, deps: CombatFeedbackDe
     if (deps.isMultiplayerLive()) return
     if (e.killerId !== deps.localShooterId) {
       deps.hud.notifyKill(e.killerId ? deps.killerName(e.killerId) : null, e.targetDisplayName, false, e.targetId === deps.localShooterId)
+      return
+    }
+    // Losing a friendly is nothing to celebrate, whoever's round did it.
+    if (e.targetKind === 'GROUND' && e.friendlyToLocal) {
+      deps.hud.notifyKill(deps.localDisplayName(), e.targetDisplayName, false, false)
       return
     }
     deps.hud.notifyKillScored()
