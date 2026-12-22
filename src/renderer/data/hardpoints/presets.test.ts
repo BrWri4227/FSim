@@ -1,9 +1,19 @@
 import { describe, expect, it } from 'vitest'
-import { buildPreset, summariseStores, LOADOUT_PRESETS, type LoadoutPreset } from './presets'
+import { buildPreset, comparePresetStation, summariseStores, LOADOUT_PRESETS, type LoadoutPreset } from './presets'
 import { AIRCRAFT_ROSTER, getAircraftById } from '../aircraft/catalog'
 import { MISSILE_SPECS } from '../weapons/catalog'
 
 const PRESET_IDS = LOADOUT_PRESETS.map(p => p.id)
+
+describe('comparePresetStation', () => {
+  it('reports station changes relative to the equipped loadout', () => {
+    expect(comparePresetStation('none', 'aim9x')).toBe('Added')
+    expect(comparePresetStation('aim9x', 'none')).toBe('Removed')
+    expect(comparePresetStation('aim9x', 'aim120b')).toBe('Replaced')
+    expect(comparePresetStation('aim9x', 'aim9x')).toBeNull()
+    expect(comparePresetStation('none', 'none')).toBeNull()
+  })
+})
 
 /** Weapons each nation is allowed to carry in these presets. */
 const NATION_WEAPONS: Record<'USA' | 'RUS', string[]> = {

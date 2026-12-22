@@ -118,6 +118,13 @@ export function buildPreset(spec: AircraftSpec, preset: LoadoutPreset): Record<s
   return out
 }
 
+export function comparePresetStation(equipped: string, preview: string): 'Added' | 'Removed' | 'Replaced' | null {
+  if (equipped === preview) return null
+  if (equipped === 'none') return 'Added'
+  if (preview === 'none') return 'Removed'
+  return 'Replaced'
+}
+
 export interface StoresSummary {
   count: number
   /** Stores mass including any fuel in drop tanks. */

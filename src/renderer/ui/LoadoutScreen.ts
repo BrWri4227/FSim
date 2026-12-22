@@ -9,7 +9,7 @@ import { AIRCRAFT_ROSTER } from '../data/aircraft/catalog'
 import { getAircraftById } from '../data/aircraft/catalog'
 import { getLoadoutStore } from '../data/weapons/groundStores'
 import { deriveAircraftIdentity, BAR_LABELS } from '../data/aircraft/identity'
-import { LOADOUT_PRESETS, buildPreset, summariseStores, type LoadoutPreset } from '../data/hardpoints/presets'
+import { LOADOUT_PRESETS, buildPreset, comparePresetStation, summariseStores, type LoadoutPreset } from '../data/hardpoints/presets'
 import { renderControlsReference } from '../input/controlsReference'
 import { loadSettings, saveSettings, loadoutFor, saveLoadoutFor } from '../persistence'
 import { TIME_OF_DAY, TIME_OF_DAY_PRESETS, type TimeOfDayPreset } from '../scene/TimeOfDay'
@@ -91,8 +91,9 @@ export class LoadoutScreen {
   private selectedWeaponByHardpoint = new Map<string, string>()
   /** Which collapsed sections the pilot opened, kept across re-renders. */
   private expandedSections = new Set<string>()
-  /** Highlighted preset, or null once the pilot edits an individual station. */
+  /** Equipped preset, or null for a custom loadout. */
   private selectedPreset: LoadoutPreset | null = null
+  private previewPreset: LoadoutPreset | null = null
   /** Keeps the per-station block open across re-renders once the pilot opens it. */
   private stationsExpanded = false
   private launchError = ''
@@ -180,6 +181,8 @@ export class LoadoutScreen {
    */
   private loadSavedLoadout(): void {
     this.selectedWeaponByHardpoint.clear()
+    this.previewPreset = null
+    this.tankMode = 'NONE'
     const stored = loadoutFor(this.selectedSpec.id)
     const entries = Object.entries(stored)
     if (entries.length === 0) {
@@ -366,32 +369,25 @@ export class LoadoutScreen {
     hpSection.style.cssText = 'border:1px solid #226644;padding:12px;width:100%;box-sizing:border-box'
     hpSection.innerHTML = '<div style="margin-bottom:8px;color:#aaffcc">LOADOUT</div>'
 
-    // One click for a whole load. The per-pylon selects are still below, but
-    // nobody has to read nine station codes to get airborne any more.
+    const presetSection = document.createElement('div')
+    presetSection.style.cssText = 'display:grid;grid-template-columns:repeat(auto-fit,minmax(min(230px,100%),1fr));gap:8px;margin-bottom:8px'
     const presetRow = document.createElement('div')
-    presetRow.style.cssText = 'display:flex;gap:8px;flex-wrap:wrap;align-items:center;margin-bottom:8px'
+    presetRow.style.cssText = 'display:flex;gap:6px;flex-direction:column;align-items:stretch'
+    const previewPanel = document.createElement('div')
+    previewPanel.style.cssText = 'border:1px solid #226644;padding:8px;font-size:11px;color:#aaffcc'
+    const presetButtons = new Map<LoadoutPreset, HTMLButtonElement>()
     for (const preset of LOADOUT_PRESETS) {
-      const btn = document.createElement('button')
-      const active = this.selectedPreset === preset.id
-      btn.textContent = preset.label
+      const btn = button(preset.label, () => {
+        this.previewPreset = preset.id
+        refreshPreview()
+      })
       btn.title = preset.hint
-      btn.style.cssText =
-        `padding:6px 14px;font:bold 11px monospace;background:${active ? '#0f2a1a' : '#0a150a'};` +
-        `color:${active ? '#00ff88' : '#88bb88'};border:1px solid ${active ? '#00ff88' : '#226644'};` +
-        'cursor:pointer;letter-spacing:1px'
-      btn.onclick = () => {
-        this.selectedPreset = preset.id
-        this.selectedWeaponByHardpoint.clear()
-        for (const [hpId, weaponId] of Object.entries(buildPreset(this.selectedSpec, preset.id))) {
-          this.selectedWeaponByHardpoint.set(hpId, weaponId)
-        }
-        // Tanks are their own choice: keep them across a preset change.
-        this.applyTankMode(this.tankMode)
-        this.render()
-      }
+      btn.dataset.loadoutPreset = preset.id
+      presetButtons.set(preset.id, btn)
       presetRow.appendChild(btn)
     }
-    hpSection.appendChild(presetRow)
+    presetSection.append(presetRow, previewPanel)
+    hpSection.appendChild(presetSection)
 
     // Drop tanks: range for the price of drag, and only on stations that take them.
     const tankModes = this.availableTankModes()
@@ -448,6 +444,62 @@ export class LoadoutScreen {
     stationDetails.appendChild(stationSummary)
 
     const selects: Array<{ hpId: string; sel: HTMLSelectElement }> = []
+    const refreshPreview = (): void => {
+      for (const preset of LOADOUT_PRESETS) {
+        const btn = presetButtons.get(preset.id)!
+        const highlighted = this.previewPreset === preset.id
+        const equipped = this.selectedPreset === preset.id
+        btn.textContent = preset.label + (equipped ? ' · Equipped' : '')
+        btn.setAttribute('aria-pressed', String(highlighted))
+        btn.style.borderColor = highlighted ? '#00ff88' : '#226644'
+      }
+      previewPanel.replaceChildren()
+      const preset = LOADOUT_PRESETS.find(p => p.id === this.previewPreset)
+      previewPanel.hidden = preset === undefined
+      if (!preset) return
+
+      const selection = buildPreset(this.selectedSpec, preset.id)
+      const tankId = fuelTankFor(this.selectedSpec.nation).id
+      for (const hp of this.tankStations(this.tankMode)) selection[hp.id] = tankId
+
+      const heading = document.createElement('div')
+      heading.textContent = preset.hint
+      previewPanel.appendChild(heading)
+      const rows = document.createElement('ul')
+      rows.style.cssText = 'list-style:none;margin:6px 0;padding:0;line-height:1.5'
+      const storeLabel = (id: string): string => getFuelTankSpec(id)?.displayName ?? WEAPON_OPTIONS[id]?.label ?? id
+      let changed = false
+      for (const { hpId, sel } of selects) {
+        const after = selection[hpId] ?? 'none'
+        const change = comparePresetStation(sel.value, after)
+        changed ||= change !== null
+        const row = document.createElement('li')
+        row.textContent = `${hpId}  ${storeLabel(after)}`
+        if (change) {
+          const detail = document.createElement('span')
+          detail.style.color = '#ffc76a'
+          detail.textContent = ` · ${change}` + (sel.value === 'none' ? '' : ` (${storeLabel(sel.value)})`)
+          row.appendChild(detail)
+        }
+        rows.appendChild(row)
+      }
+      const apply = button('Apply', () => {
+        this.selectedPreset = preset.id
+        this.selectedWeaponByHardpoint = new Map(Object.entries(selection))
+        this.render()
+        this.contentEl.querySelector<HTMLButtonElement>(`[data-loadout-preset="${preset.id}"]`)?.focus({ preventScroll: true })
+      })
+      apply.disabled = !changed && this.selectedPreset === preset.id
+      const close = button('Close preview', () => {
+        this.previewPreset = null
+        refreshPreview()
+        presetButtons.get(preset.id)?.focus({ preventScroll: true })
+      })
+      const actions = document.createElement('div')
+      actions.style.cssText = 'display:flex;gap:6px;flex-wrap:wrap'
+      actions.append(apply, close)
+      previewPanel.append(rows, actions)
+    }
     const refreshSummary = (): void => {
       const selection: Record<string, string> = {}
       for (const s of selects) selection[s.hpId] = s.sel.value
@@ -505,11 +557,7 @@ export class LoadoutScreen {
         this.selectedPreset = null
         this.tankMode = this.deriveTankMode()
         hint.textContent = 'Custom load — pick each station below.'
-        for (const b of Array.from(presetRow.children) as HTMLButtonElement[]) {
-          b.style.background = '#0a150a'
-          b.style.color = '#88bb88'
-          b.style.borderColor = '#226644'
-        }
+        refreshPreview()
         refreshSummary()
       }
 
@@ -519,6 +567,7 @@ export class LoadoutScreen {
       stationDetails.appendChild(row)
     }
     hpSection.appendChild(stationDetails)
+    refreshPreview()
     refreshSummary()
     this.contentEl.appendChild(hpSection)
 
@@ -914,6 +963,7 @@ export class LoadoutScreen {
    */
 
   dispose(): void {
+    this.previewPreset = null
     document.body.removeChild(this.el)
   }
 }
