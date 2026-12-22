@@ -3,17 +3,17 @@ gsd_state_version: "1.0"
 current_phase: 10
 current_phase_name: Targeting Pod & Precision Weapons
 status: executing
-stopped_at: Phase 13 context gathered
-last_updated: "2026-12-22T04:08:33.419Z"
+stopped_at: Phase 10 plans 10-01 to 10-03 done, 10-04 next
+last_updated: "2026-12-22T19:30:00.000Z"
 last_activity: 2026-12-22
-last_activity_desc: Phase 10 execution started
-state_head: 2a2b8160a8fcd9dfcd6113de9da55c59efe047d7
+last_activity_desc: Merged main (Phase 11 plan 11-02, Phase 13 plans) into the Phase 10 branch
+state_head: f1690839f02badf62d5666a57b0f72c9960753b0
 progress:
-  total_phases: 13
+  total_phases: 14
   completed_phases: 9
-  total_plans: 72
-  completed_plans: 43
-  percent: 56
+  total_plans: 91
+  completed_plans: 44
+  percent: 48
 ---
 
 # Project State
@@ -29,15 +29,15 @@ See: .planning/PROJECT.md (updated 2026-12-21)
 
 Phase: 10 (Targeting Pod & Precision Weapons) — EXECUTING
 Plan: 4 of 6
-Status: Executing Phase 10
-Last activity: 2026-12-21 — Phase 10 execution started
+Status: Executing Phase 10. Plans 10-01 to 10-03 are done; 10-04 is next.
+Last activity: 2026-12-22 — Merged main (Phase 11 plan 11-02, Phase 13 plans) into the Phase 10 branch.
 
-Progress: [██████░░░░] 56% of numbered plans (40/72). 9 of 13 phases implemented and merged (69%).
+Progress: [█████░░░░░] 48% of numbered plans (44/91). 9 of 14 phases implemented and merged (64%).
 
 **Track positions**
 - Track 1 / Session A (Dogfighting) — Verify packaged radio calls in a sortie.
-- Track 2 / Session B (A-10 + CAS + JTAC) — Execute Phase 10 (0/6). Phase 11 (0/9) follows Phase 10, then Phase 12 (0/17). Phase 12 planning review passed for all seven requirements and 21 decisions.
-- Shared — Phase 13 context gathered. Execution plans are pending. Multiplayer implementation follows both tracks.
+- Track 2 / Session B (A-10 + CAS + JTAC) — Execute Phase 10 (3/6). Phase 11 (1/9) follows Phase 10, then Phase 12 (0/17). Phase 12 planning review passed for all seven requirements and 21 decisions.
+- Shared — Phase 13 is planned (0/19) and needs nothing from Phases 10 to 12. Phase 13.1 (visible weapons, co-op CAS) is planned after Phases 10 to 12 and 13 are built. Release both together. Do not build Phases 10 and 13 at once in one checkout; both edit `FlightSession.ts`.
 
 **Simulator acceptance**
 - Phases 2, 3 and 8 passed UAT.
@@ -46,7 +46,7 @@ Progress: [██████░░░░] 56% of numbered plans (40/72). 9 of 1
 ## Performance Metrics
 
 **Velocity:**
-- Total numbered plans completed: 40 of 72 (excludes single-pass Phases 7 and 9)
+- Total numbered plans completed: 44 of 91 (excludes single-pass Phases 7 and 9)
 - Average duration: -
 - Total execution time: 0.0 hours
 
@@ -140,6 +140,10 @@ Complete the outstanding simulator checks listed above.
 
 - Phase 11 depends on Phase 10. Phases 7 and 8 are merged.
 - [Phase 6]: No public A-10 drag polar or CLmax; tune against the envelope test (research/STACK.md gaps)
+
+### Roadmap Evolution
+
+- Phase 13.1 inserted after Phase 13: Split from Phase 13 for size: visible weapons and co-op CAS. Released together with Phase 13.
 
 ## Deferred Items
 

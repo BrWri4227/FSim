@@ -271,22 +271,22 @@ Which phases cover which requirements. Updated during roadmap creation.
 | JTAC-15 | Phase 8 | Complete |
 | JTAC-16 | Phase 8 | Complete |
 | MP-01 | Phase 13 | Pending |
-| MP-02 | Phase 13 | Pending |
+| MP-02 | Phase 13.1 | Pending |
 | MP-03 | Phase 13 | Pending |
 | MP-04 | Phase 13 | Pending |
 | MP-05 | Phase 13 | Pending |
 | MP-06 | Phase 13 | Pending |
 | MP-07 | Phase 13 | Pending |
 | MP-08 | Phase 13 | Pending |
-| MP-09 | Phase 13 | Pending |
+| MP-09 | Phase 13.1 | Pending |
 
 **Coverage:**
 - v1 requirements: 99 total
 - Mapped to phases: 99
 - Unmapped: 0 ✓
 
-**By phase:** P1: 7 · P2: 9 · P3: 8 · P4: 7 · P5: 8 · P6: 5 · P7: 7 · P8: 9 · P9: 9 · P10: 7 · P11: 7 · P12: 7 · P13: 9
-**By track:** Shared (P1, P13): 16 · Track 1 (P2–P5): 32 · Track 2 (P6–P12): 51
+**By phase:** P1: 7 · P2: 9 · P3: 8 · P4: 7 · P5: 8 · P6: 5 · P7: 7 · P8: 9 · P9: 9 · P10: 7 · P11: 7 · P12: 7 · P13: 7 · P13.1: 2
+**By track:** Shared (P1, P13, P13.1): 16 · Track 1 (P2–P5): 32 · Track 2 (P6–P12): 51
 
 ---
 *Requirements defined: 2026-12-16*
