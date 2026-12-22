@@ -5,6 +5,7 @@ import { drawFLIRPage } from '../cockpit/MFDPages/FLIRPage'
 import { podView } from '../scene/PodCamera'
 import { PlayerAircraft } from '../entities/PlayerAircraft'
 import { A10C } from '../data/aircraft/a10c'
+import { stationStore } from '../data/weapons/stationLoadout'
 import { neutralControls } from '../input/neutralControls'
 import { quatRotateVec } from '../utils/MathUtils'
 import type { ControlInputs } from '../types/aircraft'
@@ -224,7 +225,7 @@ describe('pod picture labels', () => {
 })
 
 describe('pod controls through the player aircraft', () => {
-  const hog = () => new PlayerAircraft(A10C, [], new THREE.Scene(), true, false)
+  const hog = () => new PlayerAircraft(A10C, [stationStore(A10C, 'W2', 'targeting_pod').store!], new THREE.Scene(), true, false)
   const step = (a: PlayerAircraft, over: Partial<ControlInputs>) => a.update(1 / 60, neutralControls(over), [])
 
   it('toggles control mode, zooms, slews and recenters from control frames', () => {
@@ -349,7 +350,7 @@ describe('lock, snap and masking (D-01, D-03, D-04)', () => {
   })
 
   it('masks through the jet itself, from where the pod hangs, and past the gimbal limits', () => {
-    const a10 = new PlayerAircraft(A10C, [], new THREE.Scene(), true, false)
+    const a10 = new PlayerAircraft(A10C, [stationStore(A10C, 'W2', 'targeting_pod').store!], new THREE.Scene(), true, false)
     const mount = a10.podMount
     const low: [number, number, number] = [0, 0, -100]
     const bank = (deg: number): Quat => [Math.cos(deg * Math.PI / 360), Math.sin(deg * Math.PI / 360), 0, 0]
@@ -397,7 +398,7 @@ describe('lock, snap and masking (D-01, D-03, D-04)', () => {
   })
 
   it('snaps to the 9-line point from the player aircraft controls', () => {
-    const a = new PlayerAircraft(A10C, [], new THREE.Scene(), true, false)
+    const a = new PlayerAircraft(A10C, [stationStore(A10C, 'W2', 'targeting_pod').store!], new THREE.Scene(), true, false)
     const [n, e] = a.state.positionNED
     a.podCueNED = [n + 3000, e, -getTerrainHeightAtNED([n + 3000, e, 0])]
     a.update(1 / 60, neutralControls({ tgpToggle: true }), [])
@@ -442,7 +443,7 @@ describe('the laser (D-09, D-10, D-11)', () => {
 
   /** An A-10 with its pod on, and a ground point ahead for the snap key. */
   function hog() {
-    const a = new PlayerAircraft(A10C, [], new THREE.Scene(), true, false)
+    const a = new PlayerAircraft(A10C, [stationStore(A10C, 'W2', 'targeting_pod').store!], new THREE.Scene(), true, false)
     const [n, e] = a.state.positionNED
     const cue: Spot = [n + 3000, e, -getTerrainHeightAtNED([n + 3000, e, 0])]
     a.podCueNED = cue

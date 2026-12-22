@@ -18,6 +18,7 @@ vi.mock('../ui/BriefKneeboard', () => ({
 import { FlightSession } from '../FlightSession'
 import { PlayerAircraft } from '../entities/PlayerAircraft'
 import { A10C } from '../data/aircraft/a10c'
+import { stationStore } from '../data/weapons/stationLoadout'
 import { drawFLIRPage } from '../cockpit/MFDPages/FLIRPage'
 import { neutralControls } from '../input/neutralControls'
 import { DEV_TASKING, type CasBrief } from '../mission/cas/Brief'
@@ -57,7 +58,7 @@ function page(player: PlayerAircraft) {
 const words = (player: PlayerAircraft): string[] => page(player).map(t => t.text)
 
 function session(scenario: ScenarioDescriptor = CAS_BRIEF_DEV) {
-  const player = new PlayerAircraft(A10C, [], new THREE.Scene(), true, false)
+  const player = new PlayerAircraft(A10C, [stationStore(A10C, 'W2', 'targeting_pod').store!], new THREE.Scene(), true, false)
   player.targetingPod.toggle()
   const flight = Object.assign(Object.create(FlightSession.prototype), {
     scenario,

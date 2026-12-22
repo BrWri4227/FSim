@@ -74,6 +74,7 @@ export type WeaponCategory =
   | 'LGB'           // laser-guided bomb (e.g. GBU-12)
   | 'BOMB'          // unguided bomb (e.g. Mk-82)
   | 'ROCKET_POD'    // unguided rocket launcher (e.g. LAU-131 with Hydra-70)
+  | 'TGP_POD'
   | 'GUN_POD'
   | 'FUEL_TANK'
   | 'EMPTY'

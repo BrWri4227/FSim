@@ -3,6 +3,7 @@ import { describe, expect, it } from 'vitest'
 import { GroundTarget } from '../entities/GroundTarget'
 import { PlayerAircraft } from '../entities/PlayerAircraft'
 import { A10C } from '../data/aircraft/a10c'
+import { stationStore } from '../data/weapons/stationLoadout'
 import { T90 } from '../data/groundTargets/catalog'
 import { getLoadoutStore } from '../data/weapons/groundStores'
 import { neutralControls } from '../input/neutralControls'
@@ -32,7 +33,7 @@ function sortie(weaponId: string) {
     hardpointId: 'W3', weaponId, category: storeInfo.category, massKg: storeInfo.massKg,
     dragPenalty: storeInfo.dragPenalty, remainingRounds: 1,
   }
-  const player = new PlayerAircraft(A10C, [store], scene, true, false)
+  const player = new PlayerAircraft(A10C, [store, stationStore(A10C, 'W2', 'targeting_pod').store!], scene, true, false)
   player.cycleWeapon()
   const marker = new GroundTarget(T90, scene, [9500, 0, 0], 0, 'game-marker')
   marker.state.positionNED = [9500, 0, 0]

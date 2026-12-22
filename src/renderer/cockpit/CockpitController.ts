@@ -8,6 +8,7 @@ import type { EntityManager } from '../entities/EntityManager'
 import type { AircraftSpec } from '../types/aircraft'
 import type { DataLinkContact } from '../types/radar'
 import type { LoadedStore } from '../types/weapons'
+import { hasTargetingPod } from '../data/weapons/groundStores'
 import { createPlaceholderCockpit } from './PlaceholderCockpits'
 import { GlassHUD } from './GlassHUD'
 import type { HudTrackSlots } from '../ui/hudSlots'
@@ -78,7 +79,7 @@ const MFD_POLICIES: Record<string, MFDPolicy> = {
     exclusive: true,
     tabs: true,
     countermeasureCounts: true,
-    equipment: (spec, stores) => ({ pod: spec.sensors?.targetingPod === true, maverick: maverickRounds(stores) > 0 }),
+    equipment: (spec, stores) => ({ pod: hasTargetingPod(spec, stores), maverick: maverickRounds(stores) > 0 }),
   },
 }
 
@@ -312,12 +313,12 @@ export class CockpitController {
 
   /** True when either face is showing the pod picture. */
   showsPodPage(): boolean {
-    return this.mfdLeft?.page === 'FLIR' || this.mfdRight?.page === 'FLIR'
+    return this.pod != null && (this.mfdLeft?.page === 'FLIR' || this.mfdRight?.page === 'FLIR')
   }
 
   /** True when the ray meets a face that is showing the pod picture. */
   pickPodImage(raycaster: THREE.Raycaster): boolean {
-    if (!this.cockpitGroup.visible) return false
+    if (!this.cockpitGroup.visible || !this.pod) return false
     this.cockpitGroup.updateMatrixWorld(true)
     return (['left', 'right'] as const).some(side => {
       const mesh = this.mfdFaces[side]
@@ -367,7 +368,7 @@ export class CockpitController {
     intensity = 0,
     maverick = player.getMaverickSeeker(),
   ): void {
-    this.pod = player.targetingPod
+    this.pod = player.spec.id === 'a10c' && !hasTargetingPod(player.spec, player.state.loadedStores) ? null : player.targetingPod
     this.syncMaverickPage(maverick)
     this.cockpitGroup.visible = this.visible && cockpitViewActive
     this.setFloodLit(this.cockpitGroup.visible)

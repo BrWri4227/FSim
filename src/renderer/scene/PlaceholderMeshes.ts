@@ -601,6 +601,15 @@ export function buildStoreMesh(category: WeaponCategory, pylonM?: number, weapon
       g.add(body, nose)
       break
     }
+    case 'TGP_POD': {
+      const material = new THREE.MeshStandardMaterial({ color: 0x555c62, roughness: 0.7 })
+      const pod = new THREE.Mesh(new THREE.CapsuleGeometry(0.13, 1.05, 4, 8), material)
+      pod.rotation.z = -Math.PI / 2
+      pod.castShadow = true
+      g.add(pod)
+      storeR = 0.13
+      break
+    }
     case 'GUN_POD': {
       const mat = new THREE.MeshStandardMaterial({ color: 0x445544, metalness: 0.4, roughness: 0.65 })
       const body = new THREE.Mesh(new THREE.BoxGeometry(2.2, 0.35, 0.35), mat)

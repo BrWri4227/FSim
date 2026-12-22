@@ -33,6 +33,7 @@ import { TargetingPod, type PodSight } from '../avionics/TargetingPod'
 import { podMountFor, type PodMount } from '../battlefield/podMask'
 import { Marks, POD_LASER_SOURCE } from '../battlefield/Marks'
 import { hasOnboardRadar } from '../data/aircraft/capabilities'
+import { hasTargetingPod } from '../data/weapons/groundStores'
 import { GLOCModel } from '../physics/GLOCModel'
 import { Autopilot } from '../avionics/Autopilot'
 import { getTerrainHeightAtNED } from '../scene/TerrainHeight'
@@ -870,6 +871,14 @@ export class PlayerAircraft extends Aircraft {
   private updateTargetingPod(dt: number, controls: ControlInputs, groundTargets: GroundTarget[]): void {
     const sight = () => this.podSight(groundTargets)
     const pod = this.targetingPod
+    if (this.spec.id === 'a10c' && !hasTargetingPod(this.spec, this.state.loadedStores)) {
+      if (pod.state.active) pod.toggle()
+      this.withdrawLaser()
+      if (controls.tgpToggle || controls.podControlToggle || controls.tgpLock || controls.tgpSnap || controls.laserToggle) {
+        pod.say('NO POD FITTED')
+      }
+      return
+    }
     if (controls.tgpToggle) pod.toggle()
     if (controls.podControlToggle && !pod.setControlMode(!pod.state.controlMode)) {
       pod.say(`TGP OFF · ${keyLabel(preferences.keys.tgpToggle)} POWERS IT`)
