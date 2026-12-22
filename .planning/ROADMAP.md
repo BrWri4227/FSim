@@ -317,8 +317,8 @@ Plans:
 - [x] 10-02-PLAN.md — Wave 2 — Brief and pod code display
 - [x] 10-03-PLAN.md — Wave 3 — Guided store gameplay and HUD
 - [x] 10-04-PLAN.md — Wave 4 — Seeker page and variants
-- [ ] 10-05-PLAN.md — Wave 5 — Station inventory and racks
-- [ ] 10-06-PLAN.md — Wave 6 — Preset preview and launch validation
+- [x] 10-05-PLAN.md — Wave 5 — Station inventory and racks
+- [x] 10-06-PLAN.md — Wave 6 — Preset preview and launch validation
 **UI hint**: yes
 
 ### Phase 11: CAS Missions
@@ -527,7 +527,7 @@ Phase 1 first (serial). Then Track 1 (2 → 3 → 4 → 5) and Track 2 (6 → 7 
 | 7. Ground Battlefield & Air Defences | Single pass | Merged, UAT pending (#82) | 2026-12-20 |
 | 8. JTAC 9-Line Brief & Radio Voice | 3/3 | Merged, UAT passed (#86) | 2026-12-21 |
 | 9. A-10 Gun, Bombs & Rockets | Single pass | Merged, UAT pending (#83 via #82) | 2026-12-20 |
-| 10. Targeting Pod & Precision Weapons | 4/6 | In Progress | - |
+| 10. Targeting Pod & Precision Weapons | 6/6 | Verification pending | - |
 | 11. CAS Missions | 1/9 | In Progress | - |
 | 12. JTAC Callouts & CAS Debrief | 0/17 | Planned | - |
 | 13. Multiplayer Integration | 0/19 | Planned | - |

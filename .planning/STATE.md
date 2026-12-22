@@ -3,17 +3,17 @@ gsd_state_version: "1.0"
 current_phase: 10
 current_phase_name: Targeting Pod & Precision Weapons
 status: executing
-stopped_at: Phase 10 plans 10-01 to 10-04 done, 10-05 next
-last_updated: "2026-12-22T19:38:29.000Z"
+stopped_at: Phase 10 plans 10-01 to 10-06 implemented, verification pending
+last_updated: "2026-12-22T19:56:37.000Z"
 last_activity: 2026-12-22
-last_activity_desc: Completed Phase 10 game seeker and display plan
+last_activity_desc: Completed all six Phase 10 plans
 state_head: f1690839f02badf62d5666a57b0f72c9960753b0
 progress:
   total_phases: 14
   completed_phases: 9
   total_plans: 91
-  completed_plans: 45
-  percent: 49
+  completed_plans: 47
+  percent: 52
 ---
 
 # Project State
@@ -28,15 +28,15 @@ See: .planning/PROJECT.md (updated 2026-12-21)
 ## Current Position
 
 Phase: 10 (Targeting Pod & Precision Weapons) — EXECUTING
-Plan: 5 of 6
-Status: Executing Phase 10. Plans 10-01 to 10-04 are done. Plan 10-05 is next.
-Last activity: 2026-12-22 — Completed the game seeker and display plan.
+Plan: 6 of 6 executed
+Status: All Phase 10 plans are implemented. Phase verification is pending.
+Last activity: 2026-12-22 — Completed the A-10 presets and launch validation.
 
-Progress: [█████░░░░░] 49% of numbered plans (45/91). 9 of 14 phases implemented and merged (64%).
+Progress: [█████░░░░░] 52% of numbered plans (47/91). 9 of 14 phases implemented and merged (64%).
 
 **Track positions**
 - Track 1 / Session A (Dogfighting) — Verify packaged radio calls in a sortie.
-- Track 2 / Session B (A-10 + CAS + JTAC) — Execute Phase 10 (4/6). Phase 11 (1/9) follows Phase 10, then Phase 12 (0/17). Phase 12 planning review passed for all seven requirements and 21 decisions.
+- Track 2 / Session B (A-10 + CAS + JTAC) — Phase 10 (6/6) awaits verification. Phase 11 (1/9) follows Phase 10, then Phase 12 (0/17). Phase 12 planning review passed for all seven requirements and 21 decisions.
 - Shared — Phase 13 is planned (0/19) and needs nothing from Phases 10 to 12. Phase 13.1 (visible weapons, co-op CAS) is planned after Phases 10 to 12 and 13 are built. Release both together. Do not build Phases 10 and 13 at once in one checkout; both edit `FlightSession.ts`.
 
 **Simulator acceptance**
