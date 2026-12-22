@@ -162,11 +162,14 @@ function jet() {
   const alt = -(ground(3500, 0) + 1500)
   let north = 0
   let ticks = 0
+  /** Nose turned round to face back the way it came, which the gimbal cannot follow. */
+  let facingAway = false
   const place = (): void => {
+    const q: [number, number, number, number] = facingAway ? [0, 0, 0, 1] : [1, 0, 0, 0]
     player.state.positionNED = [north, 0, alt]
     player.state.velocityNED = [160, 0, 0]
-    player.state.attitudeQuat = [1, 0, 0, 0]
-    player.state.sv = [north, 0, alt, 160, 0, 0, 1, 0, 0, 0, 0, 0, 0]
+    player.state.attitudeQuat = q
+    player.state.sv = [north, 0, alt, 160, 0, 0, ...q, 0, 0, 0]
     player.state.onGround = false
   }
   place()
@@ -187,7 +190,8 @@ function jet() {
   }
   const landed = (): Extract<CombatEvent, { kind: 'IMPACT' }> | undefined =>
     events.find(e => e.kind === 'IMPACT') as Extract<CombatEvent, { kind: 'IMPACT' }> | undefined
-  return { player, pod: player.targetingPod, targets, tick, until, unit, landed, ticks: () => ticks }
+  const turnAway = (away: boolean): void => { facingAway = away }
+  return { player, pod: player.targetingPod, targets, tick, until, unit, landed, turnAway, ticks: () => ticks }
 }
 
 /** A spot on `code` anywhere below, as any looker would find it. */
@@ -229,6 +233,22 @@ describe('auto-lase (D-09)', () => {
     run.tick()
     expect(run.pod.state.autoLase).toBe(false)
     expect(anySpot(run.player)).toBeNull()
+  })
+
+  it('stops while the pod is masked and comes back when the view clears', () => {
+    const run = lateDesignation()
+    expect(run.until(() => isLasing(run.pod.state))).toBe(true)
+    run.turnAway(true)
+    for (let i = 0; i < 30; i++) run.tick()
+    expect(run.pod.state.masked).toBe(true)
+    expect(run.pod.state.autoLase).toBe(true)
+    expect(anySpot(run.player)).toBeNull()
+
+    run.turnAway(false)
+    run.tick()
+    expect(anySpot(run.player)).not.toBeNull()
+    expect(run.until(() => run.landed() !== undefined)).toBe(true)
+    expect(flat(run.landed()!.impactNED, run.tank.state.positionNED)).toBeLessThan(6)
   })
 
   it('gives the same outcome from the same inputs, tick for tick', () => {

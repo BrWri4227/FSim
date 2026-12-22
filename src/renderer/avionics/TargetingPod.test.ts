@@ -535,8 +535,10 @@ describe('the laser (D-09, D-10, D-11)', () => {
 
   it('lases with the switch off while a falling bomb asks for it, on a track only', () => {
     const { a, cue, step, pod } = hog()
-    pod.state.autoLase = true
+    // The jet reads the request from its falling bombs each tick.
+    vi.spyOn(a.bombs, 'needsLaser').mockReturnValue(true)
     step()
+    expect(pod.state.autoLase).toBe(true)
     expect(spot(a, cue)).toBeNull()
     step({ tgpSnap: true })
     expect(spot(a, cue)).not.toBeNull()

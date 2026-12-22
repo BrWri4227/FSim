@@ -9,7 +9,7 @@ import { blastTargets, pointProximity } from '../combat/HitResolver'
 import { hittableFromGround, type Hittable } from '../combat/Hittable'
 import type { BombSpec } from '../data/weapons/bombs'
 import { bombAcceleration, clusterRadiusM, predictBombImpact } from './BombBallistics'
-import { steerAccel } from './laserGuidance'
+import { AUTO_LASE_SEC, steerAccel } from './laserGuidance'
 import { defaultRng, type Rng } from '../combat/rng'
 
 interface BombInstance {
@@ -17,11 +17,21 @@ interface BombInstance {
   positionNED: Vec3
   velocityNED: Vec3
   ageSec: number
-  /** Optional designated impact point (for LGB), updated each frame by the targeting pod. */
-  designatedNED: Vec3 | null
+  /** The point a GPS bomb left with. A laser bomb holds none: it follows what it sees. */
+  aimNED: Vec3 | null
+  /** A laser bomb within {@link AUTO_LASE_SEC} of the ground: it wants the laser. */
+  terminal: boolean
+  /** Time until the next look at how long a laser bomb has left. */
+  laseCheckSec: number
   mesh: THREE.Mesh
   active: boolean
 }
+
+/** What a laser bomb's seeker sees from where it is now: its spot, or null. */
+export type SpotSeeker = (positionNED: Vec3, velocityNED: Vec3) => Vec3 | null
+
+/** How often a falling laser bomb's time to impact is predicted again (s). */
+const LASE_CHECK_SEC = 0.25
 
 
 export class BombSystem {
@@ -67,7 +77,7 @@ export class BombSystem {
     shooterVel: Vec3,
     shooterQuat: [number, number, number, number],
     hardpointBodyOffset?: Vec3,
-    designatedNED: Vec3 | null = null,
+    aimNED: Vec3 | null = null,
   ): void {
     const hpNED = hardpointBodyOffset
       ? quatRotateVec(shooterQuat, hardpointBodyOffset)
@@ -84,7 +94,9 @@ export class BombSystem {
       positionNED: initPos,
       velocityNED: [...shooterVel] as Vec3,
       ageSec: 0,
-      designatedNED: designatedNED ? [...designatedNED] as Vec3 : null,
+      aimNED: spec.gpsGuided && aimNED ? [...aimNED] as Vec3 : null,
+      terminal: false,
+      laseCheckSec: 0,
       mesh,
       active: true,
     })
@@ -100,12 +112,12 @@ export class BombSystem {
     })
   }
 
-  setDesignation(bombId: number, designatedNED: Vec3 | null): void {
-    const b = this.bombs[bombId]
-    if (b) b.designatedNED = designatedNED
+  /** True while a falling laser bomb is near enough to the ground to need the laser. */
+  needsLaser(): boolean {
+    return this.bombs.some(b => b.terminal)
   }
 
-  update(dt: number, groundTargets: GroundTarget[]): void {
+  update(dt: number, groundTargets: GroundTarget[], seeker?: SpotSeeker): void {
     // Explosion particle pool is shared per-scene and stepped once per tick from
     // FlightSession.tick() via stepExplosionPool — see the note in MissileSystem.update.
     this.stepClusters(dt, groundTargets)
@@ -120,29 +132,21 @@ export class BombSystem {
       // Drag and gravity, shared with the CCIP/CCRP predictor (BombBallistics).
       const fall = bombAcceleration(b.spec, b.positionNED, b.velocityNED)
 
-      // LGB: bias toward designated point with bounded lateral acceleration.
-      let guideAccel: Vec3 = [0, 0, 0]
-      if (b.spec.gpsGuided && b.designatedNED) {
-        guideAccel = steerAccel(b.spec, b.positionNED, b.velocityNED, b.designatedNED)
-      } else if (b.spec.laserGuided && b.designatedNED) {
-        const dx = b.designatedNED[0] - b.positionNED[0]
-        const dy = b.designatedNED[1] - b.positionNED[1]
-        const dz = b.designatedNED[2] - b.positionNED[2]
-        const dist = Math.max(1, Math.hypot(dx, dy, dz))
-        // Modest correction acceleration — 6g cap, scaled by closure
-        const cap = 60
-        const k = 0.6
-        guideAccel = [
-          Math.max(-cap, Math.min(cap, k * dx / dist * speed)),
-          Math.max(-cap, Math.min(cap, k * dy / dist * speed)),
-          Math.max(-cap, Math.min(cap, k * dz / dist * speed * 0.4)),  // less vertical bias
-        ]
-      }
+      // A GPS bomb steers for the point it left with. A laser bomb steers only
+      // while it sees its spot, and otherwise coasts: the last spot is not kept.
+      const aim = b.spec.laserGuided ? seeker?.(b.positionNED, b.velocityNED) ?? null : b.aimNED
+      const guideAccel: Vec3 = aim ? steerAccel(b.spec, b.positionNED, b.velocityNED, aim) : [0, 0, 0]
 
       const totalAccel = v3add(fall, guideAccel)
       b.velocityNED = v3add(b.velocityNED, v3scale(totalAccel, dt)) as Vec3
       b.positionNED = v3add(b.positionNED, v3scale(b.velocityNED, dt)) as Vec3
       const height = getTerrainHeightAtNED(b.positionNED)
+
+      if (b.spec.laserGuided && !b.terminal && (b.laseCheckSec -= dt) <= 0) {
+        b.laseCheckSec = LASE_CHECK_SEC
+        b.terminal = predictBombImpact(
+          b.spec, b.positionNED, b.velocityNED, getTerrainHeightAtNED, 0.1, AUTO_LASE_SEC) !== null
+      }
 
       // A cluster dispenser opens at its function height and is gone; the
       // submunitions land a moment later (stepClusters).
@@ -160,7 +164,7 @@ export class BombSystem {
       // fuze: it flies to the ground it was aimed at and splashes from there,
       // rather than going off at the edge of its own blast on the way in.
       let detonated = false
-      if (armed && !c && !b.spec.gpsGuided) {
+      if (armed && !c && !b.spec.gpsGuided && !b.spec.laserGuided) {
         for (let g = 0; g < groundTargets.length; g++) {
           const contact = pointProximity(b.positionNED, groundHittables[g]!, b.spec.lethalRadiusM)
           if (!contact) continue

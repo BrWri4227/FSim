@@ -1168,7 +1168,7 @@ export class HUD {
    */
   private drawAttackCues(ctx: CanvasRenderingContext2D, camera: THREE.PerspectiveCamera, W: number, H: number): void {
     const isHog = this.player.spec.id === 'a10c'
-    if (!isHog && !this.player.getSelectedGroundStore()) return
+    if (!isHog && !this.player.getSelectedGroundStore() && !this.player.laserBombsInFlight) return
     const cues = computeAttackCues(this.player, getTerrainHeightAtNED)
     const proj = (p: readonly [number, number, number]) => this.projectNEDToScreen(camera, p, W, H)
     ctx.save()

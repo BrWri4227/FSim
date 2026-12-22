@@ -300,7 +300,7 @@ export class GlassHUD {
    * held at its edge, joined to the centre by a dashed line.
    */
   private drawAttackCues(c: CanvasRenderingContext2D, player: PlayerAircraft): void {
-    if (player.spec.id !== 'a10c' && !player.getSelectedGroundStore()) return
+    if (player.spec.id !== 'a10c' && !player.getSelectedGroundStore() && !player.laserBombsInFlight) return
     const cues = computeAttackCues(player, getTerrainHeightAtNED)
     const s = player.state
     const P = this.proj
