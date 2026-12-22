@@ -14,6 +14,8 @@ import { InputManager } from './input/InputManager'
 import { preferences } from './input/PilotPreferences'
 import { PlayerAircraft } from './entities/PlayerAircraft'
 import { A10C } from './data/aircraft/a10c'
+import { HUD } from './ui/HUD'
+import { EntityManager } from './entities/EntityManager'
 
 const DT = 1 / 60
 const CANVAS = { getBoundingClientRect: () => ({ left: 0, top: 0, width: 1000, height: 800 }) }
@@ -188,5 +190,40 @@ describe('pod control mode through the session', () => {
     expect(setPodMode).toHaveBeenLastCalledWith(true)
     h.session['exitPodControl']()
     expect(setPodMode).toHaveBeenLastCalledWith(false)
+  })
+})
+
+describe('where the HUD draws the pod picture', () => {
+  /** A 2D context that accepts any call. */
+  const sink: unknown = new Proxy(function () {}, {
+    get: (_, key) => (key === Symbol.toPrimitive ? () => 0 : key === 'measureText' ? () => ({ width: 10 }) : sink),
+    set: () => true,
+    apply: () => sink,
+  })
+
+  it('is reported in the chase view while the pod is on, and nowhere else', () => {
+    vi.stubGlobal('window', { addEventListener: vi.fn(), removeEventListener: vi.fn(), devicePixelRatio: 1 })
+    try {
+      const scene = new THREE.Scene()
+      const player = new PlayerAircraft(A10C, [], scene, true, false)
+      const canvas = { width: 1600, height: 900, style: {}, getContext: () => sink } as unknown as HTMLCanvasElement
+      const hud = new HUD(canvas, player, new EntityManager(scene, player))
+      hud.resize(1600, 900)
+      const redraw = (mode: 'COCKPIT' | 'EXTERNAL') => {
+        ;(hud as unknown as { forceRedraw: boolean }).forceRedraw = true
+        hud.render(new THREE.PerspectiveCamera(), mode)
+        return hud.podImageRect()
+      }
+      expect(redraw('EXTERNAL')).toBeNull()
+      player.targetingPod.toggle()
+      const rect = redraw('EXTERNAL')!
+      expect(rect.size).toBeGreaterThan(100)
+      expect(rect.x).toBeGreaterThan(1600 / 2)
+      expect(rect.x + rect.size).toBeLessThanOrEqual(1600)
+      expect(rect.y).toBeGreaterThan(0)
+      expect(redraw('COCKPIT')).toBeNull()
+    } finally {
+      vi.unstubAllGlobals()
+    }
   })
 })
