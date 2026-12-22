@@ -235,6 +235,20 @@ describe('auto-lase (D-09)', () => {
     expect(anySpot(run.player)).toBeNull()
   })
 
+  it('goes from pod lock and consent to a kill with the laser switch never touched', () => {
+    const run = jet()
+    const tank = run.unit('t', onGround(3500, 0))
+    run.pod.toggle()
+    run.pod.lockEntity('t', run.targets)
+    run.tick(true)
+    expect(run.until(() => run.player.bombs.getBombs().length === 1)).toBe(true)
+    expect(run.player.ccrpPending).toBeNull()
+    expect(run.until(() => run.landed() !== undefined)).toBe(true)
+    expect(run.pod.state.laserOn).toBe(false)
+    expect(flat(run.landed()!.impactNED, tank.state.positionNED)).toBeLessThan(6)
+    expect(tank.state.destroyed).toBe(true)
+  })
+
   it('stops while the pod is masked and comes back when the view clears', () => {
     const run = lateDesignation()
     expect(run.until(() => isLasing(run.pod.state))).toBe(true)
