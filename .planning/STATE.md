@@ -11,7 +11,7 @@ state_head: d96afa7b16c1735a97a8ba7a9389e63309fde950
 progress:
   total_phases: 13
   completed_phases: 8
-  total_plans: 61
+  total_plans: 72
   completed_plans: 39
   percent: 62
 ---
@@ -36,7 +36,7 @@ Progress: [██████░░░░] 62% (8 of 13 phases implemented and m
 
 **Track positions**
 - Track 1 / Session A (Dogfighting) — Execute 05-05 and verify packaged voice playback.
-- Track 2 / Session B (A-10 + CAS + JTAC) — Execute Phase 10 (0/6). Phase 11 (0/9) follows Phase 10, then Phase 12 (0/6). All three plan sets are merged.
+- Track 2 / Session B (A-10 + CAS + JTAC) — Execute Phase 10 (0/6). Phase 11 (0/9) follows Phase 10, then Phase 12 (0/17). Phase 12 planning review passed for all seven requirements and 21 decisions.
 - Shared — Phase 13 remains unplanned until both tracks finish.
 
 **Simulator acceptance**
