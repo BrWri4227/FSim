@@ -33,11 +33,9 @@ function sortie(weaponId: string) {
     dragPenalty: storeInfo.dragPenalty, remainingRounds: 1,
   }
   const player = new PlayerAircraft(A10C, [store], scene, true, false)
-  player.state.positionNED = [0, 0, -1500]
-  player.state.velocityNED = [160, 0, 0]
-  player.state.attitudeQuat = [1, 0, 0, 0]
   player.cycleWeapon()
-  const marker = new GroundTarget(T90, scene, [6000, 0, 0], 0, 'game-marker')
+  const marker = new GroundTarget(T90, scene, [9500, 0, 0], 0, 'game-marker')
+  marker.state.positionNED = [9500, 0, 0]
   const step = (fireMissile: boolean, groundTargets = [marker]) => {
     player.update(1 / 60, neutralControls({ fireMissile, throttle: 0.75 }), [], undefined, groundTargets)
   }

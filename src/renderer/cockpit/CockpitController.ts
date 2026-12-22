@@ -365,9 +365,9 @@ export class CockpitController {
     seconds = 0,
     sun?: THREE.Vector3,
     intensity = 0,
+    maverick = player.getMaverickSeeker(),
   ): void {
     this.pod = player.targetingPod
-    const maverick = player.getMaverickSeeker()
     this.syncMaverickPage(maverick)
     this.cockpitGroup.visible = this.visible && cockpitViewActive
     this.setFloodLit(this.cockpitGroup.visible)

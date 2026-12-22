@@ -2271,17 +2271,18 @@ export class FlightSession {
     this.entityManager.updateMeshes(playerState.positionNED, this.frameDt)
 
     // In-cockpit 3D HUD / MFD pages
-    const maverick = cockpitView ? this.player.getMaverickSeeker() : null
+    const maverick = this.player.getMaverickSeeker()
+    const cameraMaverick = cockpitView ? maverick : null
     const sensorImage = this.podCamera.render(
-      this.sceneManager.renderer, this.sceneManager.scene, this.player, this.entityManager.getGroundTargets(), maverick,
+      this.sceneManager.renderer, this.sceneManager.scene, this.player, this.entityManager.getGroundTargets(), cameraMaverick,
     )
-    const flir = maverick ? null : sensorImage
+    const flir = cameraMaverick ? null : sensorImage
     this.hud.setFlirImage(flir)
     this.cockpit.setFlirImage(flir)
-    this.cockpit.setMaverickImage(maverick ? sensorImage : null)
+    this.cockpit.setMaverickImage(cameraMaverick ? sensorImage : null)
     this.cockpit.setCinematic(this.desk.cinematic)
     this.cockpit.update(this.player, this.entityManager, this.awacs.picture, cockpitView,
-      this.simTimeSec, this.sceneManager.sunDir, this.sceneManager.sunlightIntensity)
+      this.simTimeSec, this.sceneManager.sunDir, this.sceneManager.sunlightIntensity, maverick)
 
     // Countermeasure visual effects: ours, local AI, other players and the host's AI
     // Frozen while paused: render() still runs then, but frameDt is stale.

@@ -598,7 +598,7 @@ export class PlayerAircraft extends Aircraft {
       missiles: this.missiles,
       shooterId: 'player',
       aimPointNED: this.attackPoint(store)?.pointNED ?? null,
-      maverick: this.getMaverickSeeker(),
+      maverick: store.category === 'AGM_MISSILE' ? this.getMaverickSeeker() : null,
     })
     if (result.kind === 'REFUSED') {
       // A missile with nothing in its cone still reads NO LOCK.

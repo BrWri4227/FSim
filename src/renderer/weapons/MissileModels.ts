@@ -1,5 +1,6 @@
 import * as THREE from 'three'
 import { mergeGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils.js'
+import { maverickMode } from '../data/weapons/agm65'
 
 /**
  * Procedural missile exteriors, one profile per weapon.
@@ -122,7 +123,7 @@ const CATEGORY_DEFAULT: Record<string, string> = {
 }
 
 export function hasMissileModel(weaponId: string | undefined): boolean {
-  return weaponId !== undefined && weaponId in PROFILES
+  return weaponId !== undefined && (weaponId in PROFILES || maverickMode(weaponId) !== undefined)
 }
 
 export function defaultMissileModelFor(category: string): string | undefined {
@@ -327,7 +328,8 @@ function build(p: MissileProfile): BuiltModel {
 }
 
 function getBuilt(weaponId: string): BuiltModel {
-  const id = weaponId in PROFILES ? weaponId : 'aim120b'
+  const profileId = maverickMode(weaponId) ? 'agm65' : weaponId
+  const id = profileId in PROFILES ? profileId : 'aim120b'
   let m = cache.get(id)
   if (!m) { m = build(PROFILES[id]!); cache.set(id, m) }
   return m
