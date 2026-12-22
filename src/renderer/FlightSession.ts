@@ -1,5 +1,4 @@
-import { CombatRadio } from './ui/CombatRadio'
-import type { RadioStart, RadioVoice } from './audio/RadioVoice'
+import { TEXT_HOLD_SEC, radioCalls, type RadioRequest, type RadioStart, type RadioVoice } from './audio/RadioVoice'
 import { BriefSequencer } from './mission/cas/BriefSequencer'
 import type { AISkill } from './types/mission'
 import { viewReplay } from './ui/ReplayViewer'
@@ -238,11 +237,6 @@ export class FlightSession {
   /** Tower calls already made, so each is heard once per approach. */
   private requestIndex = -1
   private pendingDamageSound = false
-  private readonly combatRadio = new CombatRadio(text => {
-    this.radioText = text
-    this.radioUntil = this.simTimeSec + 3
-    this.hud.showCaption(text, 2)
-  })
   private radioText = ''
   private radioUntil = 0
   /** Spoken radio. Every voiced producer in the session shares this one channel. */
@@ -478,11 +472,11 @@ export class FlightSession {
     // session bus; combatFeedback announces the kills.
     this.entityManager.setCombatEventBus(this.combatEvents)
     this.entityManager.onWingmanRadio = (callsign, call) => {
-      this.combatRadio.submit(this.simTimeSec, callsign + ': ' + call)
+      this.transmit(radioCalls.wingman(callsign, call))
     }
     // A lost wingman used to just disappear: no call, no feed line.
     this.entityManager.onWingmanLost = ({ entityId, callsign, ejected }) => {
-      this.combatRadio.submit(this.simTimeSec, callsign + (ejected ? ': Hit, ejecting!' : ': Going down!'), true)
+      this.transmit(radioCalls.wingman(callsign, ejected ? 'Hit, ejecting!' : 'Going down!'))
       if (this.isMultiplayerLive() && this.isSessionHost() && this.multiplayer && !this.reportedAIDeaths.has(entityId)) {
         // A bandit's kill is applied and the wingman retired inside the same AI
         // update, so publishAI never saw it down and the session never heard of
@@ -555,7 +549,7 @@ export class FlightSession {
       replay: this.replay,
       localShooterId: LOCAL_PLAYER_SOURCE_ID,
       localDisplayName: () => this.localDisplayName(),
-      announceSplash: () => this.combatRadio.submit(this.simTimeSec, this.localDisplayName() + ': Splash one'),
+      announceSplash: () => this.transmit(radioCalls.playerSplashOne(this.localDisplayName())),
       killerName: id => this.entityManager.getSimulatedAI().find(a => a.entityId === id)?.spec.displayName ?? id,
       isMultiplayerLive: () => this.isMultiplayerLive(),
       slots: this.hudTrackSlots,
@@ -572,11 +566,7 @@ export class FlightSession {
     this.debugOverlay = new DebugOverlay(this.player, this.entityManager, this.sceneManager.scene)
     this.debugVisuals = new DebugVisuals(this.sceneManager.scene)
 
-    // AWACS BRA callouts — synthesize "Bandit, BRA <bearing> for <range>, angels <alt>"
-    this.awacs.onBRACallout = (c) => {
-      const bearing = c.bearingDeg.toString().padStart(3, '0')
-      this.combatRadio.submit(this.simTimeSec, `AWACS: Bandit, BRA ${bearing} for ${c.rangeNm}, angels ${c.angelsKft}`, c.rangeNm <= 2, 'awacs-contact')
-    }
+    this.awacs.onBRACallout = c => this.transmit(radioCalls.awacsContact(c))
 
     // Size the HUD canvas to fill the window (it defaults to 300×150)
     this.hud.resize(window.innerWidth, window.innerHeight)
@@ -729,10 +719,26 @@ export class FlightSession {
     this.startBriefing()
   }
 
-  /** Caption a voiced call as it goes on the air, as combat radio text is captioned. */
+  /** Put a combat call on the shared radio. Its text follows from presentRadio. */
+  private transmit(call: RadioRequest): void {
+    if (this.awayTimer) {
+      // Audio is suspended while a multiplayer pilot is away but the fight goes on.
+      // Queued calls would all play, long stale, on their return.
+      this.presentRadio({ speaker: call.speaker, text: call.text, audible: false, durationSec: TEXT_HOLD_SEC })
+      return
+    }
+    void this.radioVoice.play(call)
+  }
+
+  /** Show a call's comms text as it goes on the air, for at least as long as it is spoken. */
   private presentRadio(start: RadioStart): void {
     // The brief has its own comms line; a caption would repeat it over the gunsight as a CAUTION.
-    if (start.speaker !== 'jtac') this.hud.showCaption(start.text, 2)
+    if (start.speaker === 'jtac') return
+    const holdSec = Math.max(TEXT_HOLD_SEC, start.durationSec)
+    this.radioText = start.text
+    this.radioUntil = this.simTimeSec + holdSec
+    this.practiceClockSec = 0  // Redraw the comms line now, not at its next refresh.
+    this.hud.showCaption(start.text, 2, holdSec)
   }
 
   /** Read the tasking's 9-line, if it has one. Controls are not involved. */
@@ -1084,7 +1090,6 @@ export class FlightSession {
     this.entityManager.update(dt, this.player)
     // [5b] Insertion point: AirDefence.tick (Track 2, Phase 7).
     // [6] Insertion point: Marks.tick (Track 2, Phase 8).
-    this.combatRadio.tick(this.simTimeSec)
     // [7] Awareness: AWACS picture, RWR and CMDS threat notifications.
     // AWACS builds the whole picture and colours it itself, so it needs both
     // sides — handing it only hostiles would erase teammates from the datalink.
@@ -1117,7 +1122,7 @@ export class FlightSession {
       this.player.state.positionNED,
     )
     if (inboundMissiles.some(m => !this.seenInboundMissileIds.has(m.id))) {
-      this.combatRadio.submit(this.simTimeSec, 'AWACS: Incoming missile', true)
+      this.transmit(radioCalls.awacsIncomingMissile())
     }
     for (const m of inboundMissiles) {
       if (!this.seenInboundMissileIds.has(m.id)) {
@@ -1882,7 +1887,7 @@ export class FlightSession {
       // Same confirmation a bandit kill gets — the server is just the one
       // telling us this time.
       if (ownKill) {
-        this.combatRadio.submit(this.simTimeSec, this.localDisplayName() + ': Splash one')
+        this.transmit(radioCalls.playerSplashOne(this.localDisplayName()))
         this.hud.notifyKillScored()
         this.audioManager.play('KILL_CONFIRMED')
         this.replay.mark(this.simTimeSec, 'kill', 'Kill confirmed')
@@ -1898,7 +1903,7 @@ export class FlightSession {
         false,
       )
       if (ownKill) {
-        this.combatRadio.submit(this.simTimeSec, this.localDisplayName() + ': Splash one')
+        this.transmit(radioCalls.playerSplashOne(this.localDisplayName()))
         this.hud.notifyKillScored()
         this.audioManager.play('KILL_CONFIRMED')
         this.replay.mark(this.simTimeSec, 'kill', 'Kill confirmed')

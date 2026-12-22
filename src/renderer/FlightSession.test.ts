@@ -1,5 +1,6 @@
 import { describe, expect, it, vi } from 'vitest'
 import { FlightSession } from './FlightSession'
+import { radioCalls } from './audio/RadioVoice'
 import { MultiplayerClient } from './network/MultiplayerClient'
 import type { NetPlayerState } from './network/MultiplayerTypes'
 
@@ -88,5 +89,58 @@ describe('FlightSession remote lifecycle', () => {
     expect(removeRemotePlayer).toHaveBeenCalledExactlyOnceWith(peer.playerId)
     sync(state)
     expect(present.size).toBe(1)
+  })
+})
+
+describe('combat radio', () => {
+  function radioSession(over: Record<string, unknown> = {}) {
+    const play = vi.fn(async () => 'completed' as const)
+    const showCaption = vi.fn()
+    const session: FlightSession = Object.assign(Object.create(FlightSession.prototype), {
+      radioVoice: { play }, hud: { showCaption, notifyKill: vi.fn(), notifyKillScored: vi.fn() },
+      awayTimer: null, simTimeSec: 10, radioText: '', radioUntil: 0, requestIndex: -1,
+      player: { state: { positionNED: [0, 0, -1000] } }, scenario: { id: 'dogfight' },
+      relayState: () => undefined, ...over,
+    })
+    return { session, play, showCaption }
+  }
+
+  it('hands a call to the shared voice and shows nothing until it is on the air', () => {
+    const { session, play, showCaption } = radioSession()
+    const call = radioCalls.wingman('Two', 'Fox 2')
+    session['transmit'](call)
+    expect(play).toHaveBeenCalledExactlyOnceWith(call)
+    expect(showCaption).not.toHaveBeenCalled()
+  })
+
+  it('keeps speaker and phrase on screen for as long as the call is spoken', () => {
+    const { session, showCaption } = radioSession()
+    const text = 'AWACS: Bandit, BRA 095 for 12, angels 25'
+    session['presentRadio']({ speaker: 'awacs', text, audible: true, durationSec: 6 })
+    expect(showCaption).toHaveBeenCalledWith(text, 2, 6)
+    session['simTimeSec'] = 15.9
+    expect(session['practiceLines']()).toContain(text)
+    session['simTimeSec'] = 16.1
+    expect(session['practiceLines']()).toEqual([])
+  })
+
+  it('holds a short call on screen long enough to read', () => {
+    const { session, showCaption } = radioSession()
+    session['presentRadio']({ speaker: 'player', text: 'You: Splash one', audible: true, durationSec: 0.7 })
+    expect(showCaption).toHaveBeenCalledWith('You: Splash one', 2, 3)
+  })
+
+  it('leaves the brief to its own comms line', () => {
+    const { session, showCaption } = radioSession()
+    session['presentRadio']({ speaker: 'jtac', text: 'Axe 21: Line 1', audible: true, durationSec: 2 })
+    expect(showCaption).not.toHaveBeenCalled()
+    expect(session['practiceLines']()).toEqual([])
+  })
+
+  it('shows text only while the window is away, so no backlog plays on return', () => {
+    const { session, play, showCaption } = radioSession({ awayTimer: 1 })
+    session['transmit'](radioCalls.awacsIncomingMissile())
+    expect(play).not.toHaveBeenCalled()
+    expect(showCaption).toHaveBeenCalledWith('AWACS: Incoming missile', 2, 3)
   })
 })

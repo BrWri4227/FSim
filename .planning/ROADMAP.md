@@ -56,7 +56,7 @@ Decimal phases appear between their surrounding integers in numeric order. Phase
 - [x] **Phase 2: Hits That Register** - [Track 1] Swept gun hits, closest-approach missile fuzing, believable zone and subsystem damage, correct kill credit, death/restart and keyboard fixes (completed 2026-12-17)
 - [x] **Phase 3: Dogfight AI & Difficulty Tiers** - [Track 1] Committed WVR turning fight, pursuit and gun discipline, defensive reactions, Rookie–Ace tiers, wingman WVR calls (completed 2026-12-17)
 - [x] **Phase 4: Aiming Aids** - [Track 1] Correct pipper everywhere, EEGS funnel, range cue, TD box and off-screen arrow, auto-acquire, padlock, launch-refusal reasons
-- [ ] **Phase 5: Combat Feedback** - [Track 1] Hit markers, damage cues, kill confirmation, real-time explosions, incoming-fire cues, impact effects, replay hit marks, generated wingman voice
+- [x] **Phase 5: Combat Feedback** - [Track 1] Hit markers, damage cues, kill confirmation, real-time explosions, incoming-fire cues, impact effects, replay hit marks, generated wingman voice
 - [x] **Phase 6: A-10 Airframe & Cockpit** - [Track 2] Flyable A-10C matched to published figures, exterior model, CAS cockpit, RWR/CMS, selectable in existing scenarios
 - [x] **Phase 7: Ground Battlefield & Air Defences** - [Track 2] Static armour, trucks, AAA and SAMs from scenario data, with a weapon-vs-armour damage table, wrecks, line-of-sight-limited shoot-back
 - [x] **Phase 8: JTAC 9-Line Brief & Radio Voice** - [Track 2] One 9-line data model rendered as voice clips, line-by-line comms text, kneeboard card, map overlay and steerpoints (completed 2026-12-21)
@@ -207,7 +207,7 @@ Plans:
   3. A kill is confirmed by a splash call, a kill-feed entry and an explosion. The explosion and its audio play at correct real-time speed.
   4. Incoming fire is readable in single-player and multiplayer: RWR, missile warning, inbound-missile HUD markers and visible enemy tracers. Multiplayer uses existing wire messages. Any new wire content goes to Phase 13.
   5. Replays mark hit points and aim error over time. Wingmen and AWACS speak generated voice calls ("Splash one", "Bandit, nose") from the offline voice pipeline.
-**Plans**: 4/5 plans executed
+**Plans**: 5/5 plans executed (listening and live acceptance pending)
 **Wave 1**
 - [x] 05-01-PLAN.md — Visual hit confirmation and impact effects
 
@@ -221,7 +221,7 @@ Plans:
 - [x] 05-04-PLAN.md — Replay aim-error trace and recorded impacts
 
 **Wave 5**
-- [ ] 05-05-PLAN.md — Generated wingman and AWACS voice (Phase 8 merged, ready)
+- [x] 05-05-PLAN.md — Generated wingman and AWACS voice
 **UI hint**: yes
 
 ### Phase 6: A-10 Airframe & Cockpit
@@ -443,7 +443,7 @@ Plans:
 
 ## Progress
 
-At main commit d96afa7, 8 of 13 phases (62%) are implemented and merged. Checked phases indicate merged implementation. Simulator acceptance is tracked separately. Dates refer to implementation completion. Phases 7 and 9 each have a single phase summary and no numbered plans, so they are excluded from the 39/72 plan count.
+Through PR #88, 9 of 13 phases (69%) are implemented and merged. Checked phases indicate merged implementation. Simulator acceptance is tracked separately. Dates refer to implementation completion. Phases 7 and 9 each have a single phase summary and no numbered plans, so they are excluded from the 40/72 plan count.
 
 **Execution Order:**
 Phase 1 first (serial). Then Track 1 (2 → 3 → 4 → 5) and Track 2 (6 → 7 → 8 → 9 → 10 → 11 → 12) run in parallel, within the dependencies above. Phase 13 runs last.
@@ -454,7 +454,7 @@ Phase 1 first (serial). Then Track 1 (2 → 3 → 4 → 5) and Track 2 (6 → 7 
 | 2. Hits That Register | 5/5 | Merged, UAT passed | 2026-12-17 |
 | 3. Dogfight AI & Difficulty Tiers | 4/4 | Merged, UAT passed | 2026-12-17 |
 | 4. Aiming Aids | 5/5 | Merged, UAT pending (#81) | 2026-12-20 |
-| 5. Combat Feedback | 4/5 | Partial merge, 05-05 ready | - |
+| 5. Combat Feedback | 5/5 | Merged (#88), UAT pending | 2026-12-21 |
 | 6. A-10 Airframe & Cockpit | 8/8 | Merged, 3 fixes awaiting retest | 2026-12-17 |
 | 7. Ground Battlefield & Air Defences | Single pass | Merged, UAT pending (#82) | 2026-12-20 |
 | 8. JTAC 9-Line Brief & Radio Voice | 3/3 | Merged, UAT passed (#86) | 2026-12-21 |

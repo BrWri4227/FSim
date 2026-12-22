@@ -26,7 +26,7 @@
     {
       "number": "5",
       "name": "Combat Feedback",
-      "status": "in_progress"
+      "status": "complete"
     },
     {
       "number": "6",
@@ -71,8 +71,8 @@
   ],
   "next": {
     "command": "$gsd-progress --next",
-    "label": "Execute Phase 5 plan 05-05",
-    "reason": "Phase 8 merged. Wingman and AWACS voice can proceed."
+    "label": "Execute Phase 10",
+    "reason": "Phases 1–9 merged. Phase 5 listening checks remain open."
   },
   "updated_at": "2026-12-22T04:00:19.593Z"
 }

@@ -1,8 +1,8 @@
 ---
 gsd_state_version: "1.0"
-current_phase: 5
-current_phase_name: Combat Feedback
-status: in_progress
+current_phase: 10
+current_phase_name: Targeting Pod & Precision Weapons
+status: planned
 stopped_at: Phase 13 context gathered
 last_updated: "2026-12-22T04:00:19.593Z"
 last_activity: 2026-12-22
@@ -10,10 +10,10 @@ last_activity_desc: Verified 17 Phase 12 plans and recorded Phase 13 context
 state_head: bf9fef5ffa9283fe52c40ae90a34bb6c89de0ebc
 progress:
   total_phases: 13
-  completed_phases: 8
+  completed_phases: 9
   total_plans: 72
-  completed_plans: 39
-  percent: 54
+  completed_plans: 40
+  percent: 56
 ---
 
 # Project State
@@ -23,19 +23,19 @@ progress:
 See: .planning/PROJECT.md (updated 2026-12-21)
 
 **Core value:** A 1v1 guns dogfight against the AI is fair and readable: hits that should land do land and register, the AI commits to a turning fight, and the player can tell what is happening. It is winnable and losable on skill.
-**Current focus:** Finish Phase 5 on Track 1. Track 2 can begin Phase 10.
+**Current focus:** Begin Phase 10 and verify Phase 5 voice playback.
 
 ## Current Position
 
-Phase: 5 (Combat Feedback) — IN PROGRESS
-Plan: 4 of 5 executed and merged
-Status: Phase 8 supplied the voice pipeline for 05-05 (wingman and AWACS radio).
+Phase: 10 (Targeting Pod & Precision Weapons) — PLANNED
+Plan: 0 of 6 executed
+Status: Ready. Phase 5 merged in #88 and awaits listening and live acceptance.
 Last activity: 2026-12-22 — Verified Phase 12 plans and recorded Phase 13 context.
 
-Progress: [█████░░░░░] 54% of numbered plans (39/72). 8 of 13 phases implemented and merged (62%).
+Progress: [█████░░░░░] 56% of numbered plans (40/72). 9 of 13 phases implemented and merged (69%).
 
 **Track positions**
-- Track 1 / Session A (Dogfighting) — Execute 05-05 and verify packaged voice playback.
+- Track 1 / Session A (Dogfighting) — Verify packaged radio calls in a sortie.
 - Track 2 / Session B (A-10 + CAS + JTAC) — Execute Phase 10 (0/6). Phase 11 (0/9) follows Phase 10, then Phase 12 (0/17). Phase 12 planning review passed for all seven requirements and 21 decisions.
 - Shared — Phase 13 context gathered. Execution plans are pending. Multiplayer implementation follows both tracks.
 
@@ -46,7 +46,7 @@ Progress: [█████░░░░░] 54% of numbered plans (39/72). 8 of 1
 ## Performance Metrics
 
 **Velocity:**
-- Total numbered plans completed: 39 of 72 (excludes single-pass Phases 7 and 9)
+- Total numbered plans completed: 40 of 72 (excludes single-pass Phases 7 and 9)
 - Average duration: -
 - Total execution time: 0.0 hours
 
@@ -58,7 +58,7 @@ Progress: [█████░░░░░] 54% of numbered plans (39/72). 8 of 1
 | 2 | 5 | - | - |
 | 3 | 4 | - | - |
 | 4 | 5 | - | - |
-| 5 | 4 | - | - |
+| 5 | 5 | - | - |
 | 6 | 8 | - | - |
 | 8 | 3 | - | - |
 

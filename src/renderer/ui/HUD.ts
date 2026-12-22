@@ -215,13 +215,14 @@ export class HUD {
   }
 
   /** Show a short caption for a warning that is also heard. Repeats refresh it. */
-  showCaption(text: string, priority: number): void {
+  showCaption(text: string, priority: number, holdSec = HUD.CAPTION_SEC): void {
     const existing = this.captions.find(c => c.text === text)
     if (existing) {
-      existing.remainSec = HUD.CAPTION_SEC
+      existing.remainSec = holdSec
       existing.priority = Math.max(existing.priority, priority)
     } else {
-      this.captions.push({ text, priority, remainSec: HUD.CAPTION_SEC })
+      // First among equals, so a full list loses its oldest line and not this one.
+      this.captions.unshift({ text, priority, remainSec: holdSec })
     }
     this.captions.sort((a, b) => b.priority - a.priority)
     this.captions.length = Math.min(this.captions.length, 3)

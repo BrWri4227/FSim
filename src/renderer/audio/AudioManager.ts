@@ -91,13 +91,12 @@ const SOUND_FILES: Record<string, string> = {
   pull_up:           'pull_up.wav',
   pull_up_urgent:    'pull_up_urgent.wav',
   hit:               'hit.wav',
-  splash:            'splash.wav',
   explosion:         'explosion.wav',
   explosion_far:     'explosion_far.wav',
 }
 
 const OPTIONAL_SOUND_FILES = new Set([
-  'pitbull', 'shoot', 'hit', 'splash', 'explosion', 'explosion_far', 'engine_whine',
+  'pitbull', 'shoot', 'hit', 'explosion', 'explosion_far', 'engine_whine',
   'gun_20mm_tail', 'gun_30mm_tail', 'gun_gau8_tail',
 ])
 
@@ -212,7 +211,7 @@ export class AudioManager {
   onCaption?: (message: string, priority: number) => void
   private channel(key: string): GainNode {
     if (/^(engine_fire|engine_flameout|pull_up|altitude|flight_controls|bingo_fuel|fuel_low|rwr_)/.test(key)) return this.warningBus
-    return ['splash', 'flare', 'chaff'].includes(key) ? this.radioBus : this.masterGain
+    return ['flare', 'chaff'].includes(key) ? this.radioBus : this.masterGain
   }
   private masterVolumeValue = 1.0
   private radios: RadioVoice[] = []
@@ -578,7 +577,8 @@ export class AudioManager {
         if (!this.playOnce('hit', { gain: 0.9, rate: jitter(1, 0.08) })) this.playTone(140, 0.18, 0.5)
         break
       case 'KILL_CONFIRMED':
-        if (!this.playOnce('splash', 0.95)) this.speak('Splash')
+        // The radio says "Splash one"; a spoken cue here would talk over it.
+        this.playTone(1180, 0.14, 0.12)
         break
       case 'EXPLOSION':
         this.playExplosionAt(0)
