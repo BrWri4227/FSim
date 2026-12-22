@@ -7,15 +7,16 @@ import type { MultiplayerConfig } from '../network/MultiplayerTypes'
 import { MultiplayerClient } from '../network/MultiplayerClient'
 import { AIRCRAFT_ROSTER } from '../data/aircraft/catalog'
 import { getAircraftById } from '../data/aircraft/catalog'
-import { getLoadoutStore } from '../data/weapons/groundStores'
+import { A10_POD_ID, getLoadoutStore } from '../data/weapons/groundStores'
 import { deriveAircraftIdentity, BAR_LABELS } from '../data/aircraft/identity'
-import { LOADOUT_PRESETS, buildPreset, comparePresetStation, summariseStores, type LoadoutPreset } from '../data/hardpoints/presets'
+import { buildPreset, comparePresetStation, presetForAircraft, presetsFor, type LoadoutPreset } from '../data/hardpoints/presets'
+import { buildStationLoadout, encodeStationSelection, maxStationCount, parseStationSelection } from '../data/weapons/stationLoadout'
 import { renderControlsReference } from '../input/controlsReference'
 import { loadSettings, saveSettings, loadoutFor, saveLoadoutFor } from '../persistence'
 import { TIME_OF_DAY, TIME_OF_DAY_PRESETS, type TimeOfDayPreset } from '../scene/TimeOfDay'
 import { WEATHER_PRESETS, WEATHER_PRESET_LABELS, type WeatherPreset } from '../physics/WeatherPresets'
 import { POSTFX_QUALITIES, POSTFX_QUALITY_LABELS, type PostFXQuality } from '../postfx/PostFXManager'
-import { buildTankStore, fuelTankFor, getFuelTankSpec } from '../data/weapons/fuelTanks'
+import { fuelTankFor, getFuelTankSpec } from '../data/weapons/fuelTanks'
 import {
   BINGO_FRACTIONS, MIN_FUEL_FRACTION, splitCountermeasures, stockFlareShare, type PreflightConfig,
 } from '../data/preflight'
@@ -34,21 +35,10 @@ type LaunchCallback = (
   options: FlightOptions,
 ) => void
 
-const WEAPON_OPTIONS: Record<string, { label: string; count: number }> = {
-  'aim9x':   { label: 'AIM-9X Sidewinder', count: 1 },
-  'aim120b': { label: 'AIM-120B AMRAAM',   count: 1 },
-  'aim260':  { label: 'AIM-260 JATM',      count: 1 },
-  'r73':     { label: 'R-73 Archer',        count: 1 },
-  'r77':     { label: 'R-77 Adder',         count: 1 },
-  'agm65':   { label: 'AGM-65 Maverick',    count: 1 },
-  'mk82':    { label: 'Mk-82 (500 lb)',     count: 1 },
-  'gbu12':   { label: 'GBU-12 Paveway II',  count: 1 },
-  'gbu38':   { label: 'GBU-38 JDAM',        count: 1 },
-  'cbu87':   { label: 'CBU-87 CEM',         count: 1 },
-  'hydra70_he': { label: 'LAU-131 Hydra-70 HE', count: 7 },
-  'hydra70_wp': { label: 'LAU-131 Hydra-70 WP', count: 7 },
-  'none':    { label: '(Empty)',             count: 0 }
-}
+const WEAPON_OPTIONS = [
+  'aim9x', 'aim120b', 'aim260', 'r73', 'r77', 'agm65', 'mk82', 'gbu12', 'gbu38', 'cbu87', 'hydra70_he', 'hydra70_wp',
+]
+const A10_OPTIONS = ['agm65d', 'agm65h', 'agm65e', A10_POD_ID]
 
 /** Which tank-capable stations get a drop tank. */
 type TankMode = 'NONE' | 'CENTRE' | 'WINGS' | 'ALL'
@@ -74,6 +64,13 @@ function canCarryStore(nation: 'USA' | 'RUS', storeId: string): boolean {
   // Bombs carry no nation lock; missiles do.
   const store = getLoadoutStore(storeId)
   return store !== undefined && (store.nation === undefined || store.nation === nation)
+}
+
+function storeLabel(selection: string): string {
+  if (selection === 'none') return '(Empty)'
+  const { weaponId, count } = parseStationSelection(selection)
+  const label = getFuelTankSpec(weaponId)?.displayName ?? getLoadoutStore(weaponId)?.label ?? weaponId
+  return count > 1 ? `${label} ×${count}` : label
 }
 
 export class LoadoutScreen {
@@ -186,8 +183,8 @@ export class LoadoutScreen {
     const stored = loadoutFor(this.selectedSpec.id)
     const entries = Object.entries(stored)
     if (entries.length === 0) {
-      this.selectedPreset = 'BALANCED'
-      for (const [hpId, weaponId] of Object.entries(buildPreset(this.selectedSpec, 'BALANCED'))) {
+      this.selectedPreset = presetForAircraft(this.selectedSpec)
+      for (const [hpId, weaponId] of Object.entries(buildPreset(this.selectedSpec, this.selectedPreset))) {
         this.selectedWeaponByHardpoint.set(hpId, weaponId)
       }
       return
@@ -196,7 +193,7 @@ export class LoadoutScreen {
     for (const [hpId, weaponId] of entries) {
       // A loadout saved before stores were nation-locked may name the other
       // side's missiles; drop those stations rather than launch with them.
-      if (weaponId !== 'none' && !canCarryStore(this.selectedSpec.nation, weaponId)) continue
+      if (this.selectedSpec.id !== 'a10c' && weaponId !== 'none' && !canCarryStore(this.selectedSpec.nation, weaponId)) continue
       this.selectedWeaponByHardpoint.set(hpId, weaponId)
     }
     this.tankMode = this.deriveTankMode()
@@ -376,7 +373,8 @@ export class LoadoutScreen {
     const previewPanel = document.createElement('div')
     previewPanel.style.cssText = 'border:1px solid #226644;padding:8px;font-size:11px;color:#aaffcc'
     const presetButtons = new Map<LoadoutPreset, HTMLButtonElement>()
-    for (const preset of LOADOUT_PRESETS) {
+    const presets = presetsFor(this.selectedSpec)
+    for (const preset of presets) {
       const btn = button(preset.label, () => {
         this.previewPreset = preset.id
         refreshPreview()
@@ -423,7 +421,7 @@ export class LoadoutScreen {
     const hint = document.createElement('div')
     hint.style.cssText = 'font-size:10px;color:#446644;margin-bottom:8px'
     hint.textContent =
-      LOADOUT_PRESETS.find(p => p.id === this.selectedPreset)?.hint ??
+      presets.find(p => p.id === this.selectedPreset)?.hint ??
       'Custom load — pick each station below.'
     hpSection.appendChild(hint)
 
@@ -432,6 +430,12 @@ export class LoadoutScreen {
     const summaryEl = document.createElement('div')
     summaryEl.style.cssText = 'font-size:11px;color:#88bb88;margin-bottom:10px'
     hpSection.appendChild(summaryEl)
+
+    const launch = document.createElement('button')
+    const loadoutIssue = document.createElement('div')
+    loadoutIssue.style.cssText = 'font-size:11px;color:#ffc76a;margin-bottom:8px'
+    loadoutIssue.setAttribute('aria-live', 'polite')
+    hpSection.appendChild(loadoutIssue)
 
     // Station-by-station editing is still here for anyone who wants it, just no
     // longer the first thing between a new pilot and the launch button.
@@ -443,9 +447,9 @@ export class LoadoutScreen {
     stationSummary.style.cssText = 'font-size:11px;color:#88bb88;cursor:pointer;margin-bottom:6px'
     stationDetails.appendChild(stationSummary)
 
-    const selects: Array<{ hpId: string; sel: HTMLSelectElement }> = []
+    const currentLoadout = () => buildStationLoadout(this.selectedSpec, Object.fromEntries(this.selectedWeaponByHardpoint))
     const refreshPreview = (): void => {
-      for (const preset of LOADOUT_PRESETS) {
+      for (const preset of presets) {
         const btn = presetButtons.get(preset.id)!
         const highlighted = this.previewPreset === preset.id
         const equipped = this.selectedPreset === preset.id
@@ -454,7 +458,7 @@ export class LoadoutScreen {
         btn.style.borderColor = highlighted ? '#00ff88' : '#226644'
       }
       previewPanel.replaceChildren()
-      const preset = LOADOUT_PRESETS.find(p => p.id === this.previewPreset)
+      const preset = presets.find(p => p.id === this.previewPreset)
       previewPanel.hidden = preset === undefined
       if (!preset) return
 
@@ -467,29 +471,31 @@ export class LoadoutScreen {
       previewPanel.appendChild(heading)
       const rows = document.createElement('ul')
       rows.style.cssText = 'list-style:none;margin:6px 0;padding:0;line-height:1.5'
-      const storeLabel = (id: string): string => getFuelTankSpec(id)?.displayName ?? WEAPON_OPTIONS[id]?.label ?? id
       let changed = false
-      for (const { hpId, sel } of selects) {
+      for (const { id: hpId } of this.selectedSpec.hardpoints) {
+        const before = this.selectedWeaponByHardpoint.get(hpId) ?? 'none'
         const after = selection[hpId] ?? 'none'
-        const change = comparePresetStation(sel.value, after)
+        const change = comparePresetStation(before, after)
         changed ||= change !== null
         const row = document.createElement('li')
         row.textContent = `${hpId}  ${storeLabel(after)}`
         if (change) {
           const detail = document.createElement('span')
           detail.style.color = '#ffc76a'
-          detail.textContent = ` · ${change}` + (sel.value === 'none' ? '' : ` (${storeLabel(sel.value)})`)
+          detail.textContent = ` · ${change}` + (before === 'none' ? '' : ` (${storeLabel(before)})`)
           row.appendChild(detail)
         }
         rows.appendChild(row)
       }
+      const issues = buildStationLoadout(this.selectedSpec, selection).errors
       const apply = button('Apply', () => {
         this.selectedPreset = preset.id
         this.selectedWeaponByHardpoint = new Map(Object.entries(selection))
         this.render()
         this.contentEl.querySelector<HTMLButtonElement>(`[data-loadout-preset="${preset.id}"]`)?.focus({ preventScroll: true })
       })
-      apply.disabled = !changed && this.selectedPreset === preset.id
+      apply.disabled = issues.length > 0 || (!changed && this.selectedPreset === preset.id)
+      apply.title = issues.join(' · ')
       const close = button('Close preview', () => {
         this.previewPreset = null
         refreshPreview()
@@ -499,25 +505,37 @@ export class LoadoutScreen {
       actions.style.cssText = 'display:flex;gap:6px;flex-wrap:wrap'
       actions.append(apply, close)
       previewPanel.append(rows, actions)
+      if (issues.length > 0) {
+        const issue = document.createElement('div')
+        issue.textContent = issues.join(' · ')
+        previewPanel.appendChild(issue)
+      }
     }
     const refreshSummary = (): void => {
-      const selection: Record<string, string> = {}
-      for (const s of selects) selection[s.hpId] = s.sel.value
-      const { count, massKg, dragPenalty, externalFuelKg } = summariseStores(selection)
+      const { stores, massKg, maxMassKg, errors } = currentLoadout()
+      const count = stores.length
+      const dragPenalty = stores.reduce((total, store) => total + store.dragPenalty, 0)
+      const externalFuelKg = stores.reduce((total, store) => total + (store.fuelKg ?? 0), 0)
       const spec = this.selectedSpec
       const internalFuelKg = spec.mass.fuelCapacityKg * this.preflight.fuelFraction
       // Stores mass already includes the fuel in any drop tanks.
       const grossKg = spec.mass.emptyMassKg + internalFuelKg + massKg
       const thrustToWeight = spec.engine.maxThrustWetN / (grossKg * 9.80665)
       const fmt = (kg: number): string => Math.round(kg).toLocaleString('en-US')
+      const limit = maxMassKg === null ? '' : ` of ${fmt(maxMassKg)} kg`
       summaryEl.innerHTML =
-        `<div>${count} store${count === 1 ? '' : 's'}   ${fmt(massKg)} kg   drag +${dragPenalty.toFixed(4)}</div>` +
+        `<div>${count} store${count === 1 ? '' : 's'}   ${fmt(massKg)} kg${limit}   drag +${dragPenalty.toFixed(4)}</div>` +
         `<div style="margin-top:3px;color:#aaffcc">GROSS ${fmt(grossKg)} kg   ` +
         `T/W ${thrustToWeight.toFixed(2)}   ` +
         `FUEL ${fmt(internalFuelKg)}${externalFuelKg > 0 ? ` + ${fmt(externalFuelKg)} ext` : ''} kg</div>`
+      launch.disabled = errors.length > 0
+      launch.title = errors.join(' · ')
+      loadoutIssue.textContent = launch.title || this.launchError
+      loadoutIssue.hidden = !loadoutIssue.textContent
     }
     this.refreshSummary = refreshSummary
 
+    const weaponOptions = this.selectedSpec.id === 'a10c' ? [...WEAPON_OPTIONS, ...A10_OPTIONS] : WEAPON_OPTIONS
     for (const hp of this.selectedSpec.hardpoints) {
       const row = document.createElement('div')
       row.style.cssText = 'display:flex;align-items:center;gap:8px;margin:4px 0;flex-wrap:wrap'
@@ -527,32 +545,31 @@ export class LoadoutScreen {
       lbl.style.width = '40px'
 
       const sel = document.createElement('select')
+      sel.setAttribute('aria-label', `Station ${hp.id}`)
       sel.style.cssText = 'flex:1;min-width:0;max-width:100%;background:#0a150a;color:#00ff88;border:1px solid #226644;font:11px monospace'
-      sel.innerHTML = `<option value="none">(Auto / Empty)</option>`
-
-      // Only show compatible weapons
-      for (const [id, info] of Object.entries(WEAPON_OPTIONS)) {
-        if (id === 'none') continue
-        const wSpec = getLoadoutStore(id)
-        if (!wSpec) continue
-        if (!hp.compatibleTypes.includes(wSpec.category)) continue
-        if (!canCarryStore(this.selectedSpec.nation, id)) continue
+      const addOption = (id: string, label: string): HTMLOptionElement => {
         const opt = document.createElement('option')
         opt.value = id
-        opt.textContent = info.label
+        opt.textContent = label
         sel.appendChild(opt)
+        return opt
       }
-      if (hp.compatibleTypes.includes('FUEL_TANK')) {
-        const tank = fuelTankFor(this.selectedSpec.nation)
-        const opt = document.createElement('option')
-        opt.value = tank.id
-        opt.textContent = tank.displayName
-        sel.appendChild(opt)
+      addOption('none', '(Empty)')
+      for (const id of [...weaponOptions, fuelTankFor(this.selectedSpec.nation).id]) {
+        const max = maxStationCount(this.selectedSpec, hp.id, id)
+        for (let count = 1; count <= max; count++) {
+          const option = encodeStationSelection(id, count)
+          addOption(option, storeLabel(option))
+        }
       }
-      const priorWeapon = this.selectedWeaponByHardpoint.get(hp.id)
-      if (priorWeapon && Array.from(sel.options).some(opt => opt.value === priorWeapon)) sel.value = priorWeapon
+      const priorWeapon = this.selectedWeaponByHardpoint.get(hp.id) ?? 'none'
+      const invalid = !Array.from(sel.options).some(opt => opt.value === priorWeapon)
+        ? addOption(priorWeapon, `Saved: ${storeLabel(priorWeapon)}`) : null
+      if (invalid) invalid.disabled = true
+      sel.value = priorWeapon
       sel.onchange = () => {
         this.selectedWeaponByHardpoint.set(hp.id, sel.value)
+        invalid?.remove()
         // Editing a station means this is no longer any of the presets.
         this.selectedPreset = null
         this.tankMode = this.deriveTankMode()
@@ -561,7 +578,6 @@ export class LoadoutScreen {
         refreshSummary()
       }
 
-      selects.push({ hpId: hp.id, sel })
       row.appendChild(lbl)
       row.appendChild(sel)
       stationDetails.appendChild(row)
@@ -770,33 +786,16 @@ export class LoadoutScreen {
     updateChecklist()
     this.contentEl.append(checklist)
     // Launch button
-    const btn = document.createElement('button')
-    btn.textContent = 'LAUNCH MISSION'
-    btn.style.cssText = 'padding:14px clamp(24px,6vw,48px);font:bold clamp(14px,2vw,16px) monospace;background:#0a2a0a;color:#00ff88;border:2px solid #00ff88;cursor:pointer;letter-spacing:3px;margin-bottom:8px'
-    btn.onclick = () => {
+    launch.textContent = 'LAUNCH MISSION'
+    launch.style.cssText = 'padding:14px clamp(24px,6vw,48px);font:bold clamp(14px,2vw,16px) monospace;background:#0a2a0a;color:#00ff88;border:2px solid #00ff88;cursor:pointer;letter-spacing:3px;margin-bottom:8px'
+    launch.onclick = () => {
       this.launchError = ''
       try {
-        const stores: LoadedStore[] = selects
-          .filter(s => s.sel.value !== 'none')
-          .map(s => {
-            const tankStore = buildTankStore(s.hpId, s.sel.value)
-            if (tankStore) return tankStore
-            const wSpec = getLoadoutStore(s.sel.value)
-            if (!wSpec) throw new Error(`Unknown weapon selected: ${s.sel.value}`)
-            return {
-              hardpointId: s.hpId,
-              weaponId: s.sel.value,
-              category: wSpec.category,
-              massKg: wSpec.massKg,
-              dragPenalty: wSpec.dragPenalty,
-              remainingRounds: wSpec.rounds
-            }
-          })
+        const { stores, errors } = currentLoadout()
+        if (errors.length > 0) return
         // This screen is the single-player path; LAN launches come from the lobby.
         const multiplayer: MultiplayerConfig = { mode: 'single', host: '127.0.0.1', port: 45454 }
-        const selection: Record<string, string> = {}
-        for (const s of selects) selection[s.hpId] = s.sel.value
-        saveLoadoutFor(this.selectedSpec.id, selection)
+        saveLoadoutFor(this.selectedSpec.id, Object.fromEntries(this.selectedWeaponByHardpoint))
         saveSettings({
           lastAircraftId: this.selectedSpec.id,
           lastScenarioId: this.scenario.id,
@@ -828,7 +827,7 @@ export class LoadoutScreen {
         this.render()
       }
     }
-    this.contentEl.appendChild(btn)
+    this.contentEl.appendChild(launch)
   }
 
   /**

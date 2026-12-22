@@ -15,7 +15,7 @@ import type { TimeOfDayPreset } from '../scene/TimeOfDay'
 import type { WeatherPreset } from '../physics/WeatherPresets'
 import type { Team } from '../network/MultiplayerTypes'
 import { DEFAULT_SESSION_PORT, DEFAULT_TEAM, isTeam, isValidSessionPort } from '../network/MultiplayerTypes'
-import type { LoadoutPreset } from '../data/hardpoints/presets'
+import { LOADOUT_PRESET_IDS, type LoadoutPreset } from '../data/hardpoints/presets'
 import { DEFAULT_PREFLIGHT, sanitizePreflight, type PreflightConfig } from '../data/preflight'
 
 const KEY = 'settings'
@@ -142,7 +142,7 @@ function sanitizeSettings(raw: unknown): PilotSettings {
     lastWeatherPreset: oneOf(s.lastWeatherPreset, ['CLEAR', 'SCATTERED', 'BROKEN', 'OVERCAST'], d.lastWeatherPreset),
     callsign: sanitizeCallsign(s.callsign),
     lastTeam: isTeam(s.lastTeam) ? s.lastTeam : d.lastTeam,
-    lastLoadoutPreset: oneOf(s.lastLoadoutPreset, ['DOGFIGHT', 'BALANCED', 'BVR'], d.lastLoadoutPreset),
+    lastLoadoutPreset: oneOf(s.lastLoadoutPreset, LOADOUT_PRESET_IDS, d.lastLoadoutPreset),
     loadoutByAircraft: sanitizeLoadouts(s.loadoutByAircraft),
     preflight: sanitizePreflight(s.preflight),
     lastSessionPort: port,
