@@ -44,6 +44,7 @@ export const WEAPON_IDS = [
   'aim9x', 'aim120b', 'aim260', 'r73', 'r77', 'agm65', 'aim9m',
   'mk82', 'gbu12', 'cbu87',
   'hydra70_he', 'hydra70_wp',
+  'gbu38',
 ] as const
 
 export type WeaponId = typeof WEAPON_IDS[number]

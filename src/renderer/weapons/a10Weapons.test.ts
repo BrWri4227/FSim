@@ -362,6 +362,8 @@ function nearTarget(north = 0, east = 0): Vec3 {
 function attackRun(stores: LoadedStore[], brief = true) {
   const player = hog(stores)
   player.weaponsSafe = false
+  // The pilot has stepped the selector off the gun to the bomb.
+  player.cycleWeapon()
   if (brief) tasked(player)
   const events: CombatEvent[] = []
   const bus = new CombatEventBus(() => 0)

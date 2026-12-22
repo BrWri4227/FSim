@@ -304,6 +304,8 @@ export interface BombTTIInput {
   velocityNED: readonly [number, number, number]
   /** Laser-guided (steering toward a designated point) rather than ballistic. */
   guided: boolean
+  /** GPS-guided, on the point it left with. */
+  gps?: boolean
 }
 
 /**
@@ -337,7 +339,7 @@ export interface WeaponTTIEntry {
   kind: WeaponTTIKind
   /** A = pitbull AAM, M = AAM, G = air-to-ground missile, B = bomb. */
   symbol: 'A' | 'M' | 'G' | 'B'
-  /** Short guidance state: PB / TRK / MEM for missiles, LGB / BAL for bombs. */
+  /** Short guidance state: PB / TRK / MEM for missiles, LGB / GPS / BAL for bombs. */
   mode: string
   pitbull: boolean
   timeToImpactSec: number | null
@@ -365,7 +367,7 @@ export function collectWeaponTTI(
     entries.push({
       kind: 'BOMB',
       symbol: 'B',
-      mode: b.guided ? 'LGB' : 'BAL',
+      mode: b.gps ? 'GPS' : b.guided ? 'LGB' : 'BAL',
       pitbull: false,
       timeToImpactSec: estimateBombTTI(b.positionNED, b.velocityNED, groundHeightM),
     })

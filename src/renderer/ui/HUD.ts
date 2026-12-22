@@ -1253,6 +1253,12 @@ export class HUD {
       ctx.beginPath(); ctx.moveTo(x - 14, cueY); ctx.lineTo(x + 14, cueY); ctx.stroke()
       ctx.fillText(cues.ccrp.consented ? `REL ${tRel.toFixed(1)}s` : `CCRP ${tRel.toFixed(1)}s`, x + 18, cueY + 4)
     }
+    // What the selected bomb is aimed at, or why it cannot come off.
+    ctx.textAlign = 'center'
+    cues.status.forEach((line, i) => {
+      ctx.fillStyle = line.amber ? HUD_AMBER : '#00ff88'
+      ctx.fillText(line.text, W / 2, H * 0.66 + i * 14)
+    })
     ctx.restore()
   }
 
@@ -1996,7 +2002,7 @@ export class HUD {
     return collectWeaponTTI(
       this.player.missiles.getMissiles(),
       this.player.bombs.getBombs().map(b => ({
-        positionNED: b.positionNED, velocityNED: b.velocityNED, guided: b.spec.laserGuided === true,
+        positionNED: b.positionNED, velocityNED: b.velocityNED, guided: b.spec.laserGuided === true, gps: b.spec.gpsGuided === true,
       })),
       id => enemies.find(e => e.entityId === id)?.state ?? ground.find(g => g.entityId === id)?.state ?? null,
       (n, e) => getTerrainHeightAtNED([n, e, 0]),

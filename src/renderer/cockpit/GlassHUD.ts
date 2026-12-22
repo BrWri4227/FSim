@@ -9,6 +9,7 @@ import { getAGLM, getTerrainHeightAtNED } from '../scene/Terrain'
 import type { GroundTarget } from '../entities/GroundTarget'
 import { drawHeadingTape } from '../ui/HUDElements/HeadingTape'
 import { drawAttitudeIndicator } from '../ui/HUDElements/AttitudeIndicator'
+import { computeAttackCues } from '../ui/HUDElements/AttackCues'
 import { aimingGeometry, drawAimingGeometry, refusalText } from '../ui/HUDElements/AimingAids'
 import { boresightAngles, HudProjection } from '../ui/HUDElements/angleProject'
 import type { HudTrackSlots } from '../ui/hudSlots'
@@ -200,7 +201,7 @@ export class GlassHUD {
     const tti = collectWeaponTTI(
       player.missiles.getMissiles(),
       player.bombs.getBombs().map(b => ({
-        positionNED: b.positionNED, velocityNED: b.velocityNED, guided: b.spec.laserGuided === true,
+        positionNED: b.positionNED, velocityNED: b.velocityNED, guided: b.spec.laserGuided === true, gps: b.spec.gpsGuided === true,
       })),
       id => entityManager.getHostiles().find(e => e.entityId === id)?.state
         ?? ground.find(g => g.entityId === id)?.state ?? null,
@@ -219,6 +220,9 @@ export class GlassHUD {
 
     // ── Targeting pod line of sight ────────────────────────────────────────
     this.drawTGPMarker(c, player, ground)
+
+    // ── Air-to-ground cues ─────────────────────────────────────────────────
+    this.drawAttackCues(c, player)
 
     // ── RWR missile-launch banner ──────────────────────────────────────────
     if (rwr.threats.some(t => t.type === 'MISSILE') && (Math.floor(performance.now() / 250) & 1) === 0) {
@@ -287,6 +291,80 @@ export class GlassHUD {
       }
     }, projection.pxPerDegH * 180 / Math.PI, player.gun.getRoundsRemaining() > 0)
     drawAimingGeometry(c, geometry, player.aimingPicture.target?.entityId !== sttId, projection.cx, projection.cy)
+  }
+
+  /**
+   * Air-to-ground cues on the glass (A10-04, D-13), from the same solutions as
+   * the external HUD: CCIP pippers, the CCRP steering line with its release
+   * countdown, the TD box and the status lines. A point off the combiner is
+   * held at its edge, joined to the centre by a dashed line.
+   */
+  private drawAttackCues(c: CanvasRenderingContext2D, player: PlayerAircraft): void {
+    if (player.spec.id !== 'a10c' && !player.getSelectedGroundStore()) return
+    const cues = computeAttackCues(player, getTerrainHeightAtNED)
+    const s = player.state
+    const P = this.proj
+    const place = (point: [number, number, number]) => {
+      const a = boresightAngles(s.positionNED, s.attitudeQuat, point)
+      const onGlass = a.ahead && P.inFov(a.azDeg, a.elDeg, 0.5)
+      const at = onGlass ? P.toPx(a.azDeg, a.elDeg) : P.clampToEdge(a.ahead ? a.azDeg : a.azDeg * 6, a.elDeg)
+      return { x: at.x, y: at.y, onGlass }
+    }
+    const pipper = (point: [number, number, number], label: string): void => {
+      const p = place(point)
+      if (!p.onGlass) {
+        c.setLineDash([4, 4])
+        c.beginPath(); c.moveTo(P.cx, P.cy); c.lineTo(p.x, p.y); c.stroke()
+        c.setLineDash([])
+      }
+      c.beginPath(); c.arc(p.x, p.y, 7, 0, Math.PI * 2); c.stroke()
+      c.beginPath(); c.arc(p.x, p.y, 1.5, 0, Math.PI * 2); c.fill()
+      c.fillText(label, Math.min(HUD_W - 62, p.x + 10), Math.max(30, Math.min(HUD_H - 44, p.y - 4)))
+    }
+
+    c.save()
+    c.strokeStyle = GREEN
+    c.fillStyle = GREEN
+    c.lineWidth = 1.5
+    c.font = 'bold 11px monospace'
+    c.textAlign = 'left'
+
+    if (cues.gunImpact) pipper(cues.gunImpact.impactNED, (cues.gunImpact.rangeM / 1000).toFixed(1))
+    if (cues.rocketImpact) pipper(cues.rocketImpact.impactNED, `RKT ${(cues.rocketImpact.rangeM / 1000).toFixed(1)}`)
+    if (cues.bombImpact && !cues.ccrp) {
+      pipper(cues.bombImpact.impactNED, `CCIP ${cues.bombImpact.timeOfFallSec.toFixed(1)}s`)
+    }
+    if (cues.designatedNED) {
+      const t = place(cues.designatedNED)
+      c.strokeRect(t.x - 7, t.y - 7, 14, 14)
+      c.fillText('TD', Math.min(HUD_W - 20, t.x + 9), Math.max(30, t.y - 8))
+    }
+
+    const lines = [...cues.status]
+    if (cues.ccrp) {
+      // Steering line at the azimuth to fly; the release bar falls to the centre.
+      const brg = cues.ccrp.steerBearingRad
+      const x = place([s.positionNED[0] + Math.cos(brg) * 3000, s.positionNED[1] + Math.sin(brg) * 3000, s.positionNED[2]]).x
+      const tRel = cues.ccrp.timeToReleaseSec
+      const y = P.cy - Math.min(1, tRel / 10) * 50
+      c.beginPath()
+      c.moveTo(x, 40); c.lineTo(x, HUD_H - 48)
+      c.moveTo(x - 12, y); c.lineTo(x + 12, y)
+      c.stroke()
+      lines.unshift({ text: `${cues.ccrp.consented ? 'REL' : 'CCRP'} ${tRel.toFixed(1)}s`, amber: false })
+    }
+    if (cues.bombImpact && !cues.bombImpact.armed) lines.push({ text: 'UNARMED', amber: true })
+
+    // Green lines just above the weapon label, amber ones above those.
+    c.textAlign = 'center'
+    c.font = 'bold 12px monospace'
+    for (const amber of [false, true]) {
+      const text = lines.filter(l => l.amber === amber).map(l => l.text).join('  ')
+      if (!text) continue
+      c.fillStyle = amber ? AMBER : GREEN
+      c.fillText(text, P.cx, HUD_H - (amber ? 36 : 22))
+    }
+    c.restore()
   }
 
   /** Diamond where the targeting pod is looking; filled when it holds a lock. */

@@ -55,6 +55,14 @@ const CCRP_OVERFLY_M = 150
 /** Largest cross-track miss the automatic release accepts (m). */
 const CCRP_MAX_CROSS_TRACK_M = 40
 
+/** Where the point a bomb is aimed at came from (D-13). */
+export type AttackSource = 'POD' | '9-LINE'
+
+export interface AttackPoint {
+  pointNED: Vec3
+  source: AttackSource
+}
+
 export class PlayerAircraft extends Aircraft {
 
   readonly gun: GunSystem
@@ -66,7 +74,7 @@ export class PlayerAircraft extends Aircraft {
   readonly rockets: RocketSystem
   /**
    * CCRP release consent: the pilot pressed release on a designated target
-   * with an unguided bomb selected; the bomb comes off automatically when the
+   * with a bomb selected; the bomb comes off automatically when the
    * solution says so. Cancelled by pressing again, by overflying the target or
    * after `CCRP_CONSENT_SEC`.
    */
@@ -468,10 +476,23 @@ export class PlayerAircraft extends Aircraft {
     return this.hardpointBody(store)
   }
 
-  /** The designated point a CCRP release aims at: the targeting pod's, when it has one. */
-  ccrpTarget(): Vec3 | null {
+  /**
+   * What a bomb (the selected store by default) is aimed at: the targeting pod's
+   * designation, or for a GPS bomb the briefed 9-line target when the pod has
+   * none (D-13). Null when there is neither.
+   */
+  attackPoint(store: LoadedStore | null = this.getSelectedGroundStore()): AttackPoint | null {
     const pod = this.targetingPod.state
-    return pod.active && pod.designatedNED ? pod.designatedNED : null
+    if (pod.active && pod.designatedNED) return { pointNED: pod.designatedNED, source: 'POD' }
+    if (store && BOMB_SPECS[store.weaponId]?.gpsGuided && this.podCueNED) {
+      return { pointNED: this.podCueNED, source: '9-LINE' }
+    }
+    return null
+  }
+
+  /** The point a CCRP release aims at. */
+  ccrpTarget(store?: LoadedStore | null): Vec3 | null {
+    return this.attackPoint(store)?.pointNED ?? null
   }
 
   /** Fire one rocket from a pod: the pod stays on the pylon, a round lighter. */
@@ -506,7 +527,7 @@ export class PlayerAircraft extends Aircraft {
     const pending = this.ccrpPending
     if (!pending) return
     const store = this.state.loadedStores.find(s => s.hardpointId === pending.hardpointId && s.remainingRounds > 0)
-    const target = this.ccrpTarget()
+    const target = store ? this.ccrpTarget(store) : null
     const spec = store ? BOMB_SPECS[store.weaponId] : undefined
     if (!store || !target || !spec || this.simTimeSec > pending.untilSec || this.weaponsSafe) {
       this.ccrpPending = null
@@ -536,7 +557,7 @@ export class PlayerAircraft extends Aircraft {
     else if (!store) refusal = available ? LAUNCH_REFUSAL.WRONG_MODE : LAUNCH_REFUSAL.NO_STORES
     else if (store.category === 'ROCKET_POD') {
       refusal = this.fireRocket(store)
-    } else if (store.category === 'BOMB' && this.ccrpTarget()) {
+    } else if (store.category === 'BOMB' && this.ccrpTarget(store)) {
       refusal = this.consentCcrp(store)
     } else if (store.category === 'BOMB' || store.category === 'LGB' || store.category === 'AGM_MISSILE') {
       refusal = this.releaseAirToGround(store, groundTargets)
@@ -564,8 +585,12 @@ export class PlayerAircraft extends Aircraft {
       bombs: this.bombs,
       missiles: this.missiles,
       shooterId: 'player',
+      aimPointNED: this.attackPoint(store)?.pointNED ?? null,
     })
-    if (result.kind === 'REFUSED') return LAUNCH_REFUSAL.NO_LOCK
+    if (result.kind === 'REFUSED') {
+      // A missile with nothing in its cone still reads NO LOCK.
+      return result.reason === LAUNCH_REFUSAL.NO_GROUND_TARGET ? LAUNCH_REFUSAL.NO_LOCK : result.reason
+    }
     if (result.kind !== 'RELEASED') return LAUNCH_REFUSAL.WRONG_MODE
     store.remainingRounds = 0
     return null
@@ -641,6 +666,8 @@ export class PlayerAircraft extends Aircraft {
         store.category === 'ROCKET_POD') ground.add(store.weaponId)
     }
     const gun = this.spec.gunSpec ? ['gun'] : []
+    // No radar, so no air-to-ground mode to switch to: everything is offered.
+    if (!hasOnboardRadar(this.spec)) return [...air, ...gun, ...ground]
     if (this.radar.state.mode === 'GMTI' && ground.size > 0) return [...ground]
     // With no air-to-air missiles left there is nothing to keep separate.
     if (air.size === 0) return [...gun, ...ground]

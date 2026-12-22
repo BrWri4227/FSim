@@ -1,6 +1,6 @@
 /**
- * Free-fall and laser-guided bomb data: the Mk-82 and GBU-12, keyed by store id
- * in BOMB_SPECS. BombSystem flies them; the loadout screen and the
+ * Free-fall and guided bomb data: the Mk-82, GBU-12, GBU-38 and CBU-87, keyed by
+ * store id in BOMB_SPECS. BombSystem flies them; the loadout screen and the
  * air-to-ground release path look them up here.
  *
  * The single home for bomb values, so a correction (Track 2) edits one file.
@@ -21,6 +21,8 @@ export interface BombSpec {
   damageAtCenter: number
   /** Optional laser-guided behavior — biases acceleration toward designated point. */
   laserGuided?: boolean
+  /** JDAM: flies to a point fixed at release (D-13). */
+  gpsGuided?: boolean
   /**
    * Seconds after release before the fuze arms. A bomb that hits the ground
    * sooner is a dud: it thuds in and does nothing. Default 0.
@@ -49,6 +51,7 @@ export interface ClusterSpec {
 /**
  * Published filled weights (.planning/research/STACK.md): Mk-82 LDGP 241 kg
  * (531 lb), GBU-12 275 kg (606 lb, with its guidance kit), CBU-87 430 kg.
+ * GBU-38 253.6 kg (en.wikipedia.org/wiki/Joint_Direct_Attack_Munition).
  * Fuze arming times are typical settings, not technical-order figures.
  */
 export const MK82: BombSpec = {
@@ -71,6 +74,19 @@ export const GBU12: BombSpec = {
   lethalRadiusM: 55,
   damageAtCenter: 220,
   laserGuided: true,
+  armingSec: 4,
+}
+
+/** GBU-38 JDAM: the 500 lb body with a GPS guidance kit. */
+export const GBU38: BombSpec = {
+  id: 'gbu38',
+  displayName: 'GBU-38 JDAM',
+  massKg: 253.6,
+  bodyDiameterM: 0.273,
+  dragCd: 0.17,
+  lethalRadiusM: 55,
+  damageAtCenter: 220,
+  gpsGuided: true,
   armingSec: 4,
 }
 
@@ -98,5 +114,6 @@ export const CBU87: BombSpec = {
 export const BOMB_SPECS: Record<string, BombSpec> = {
   [MK82.id]: MK82,
   [GBU12.id]: GBU12,
+  [GBU38.id]: GBU38,
   [CBU87.id]: CBU87,
 }

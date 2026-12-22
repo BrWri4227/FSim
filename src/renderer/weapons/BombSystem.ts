@@ -9,6 +9,7 @@ import { blastTargets, pointProximity } from '../combat/HitResolver'
 import { hittableFromGround, type Hittable } from '../combat/Hittable'
 import type { BombSpec } from '../data/weapons/bombs'
 import { bombAcceleration, clusterRadiusM, predictBombImpact } from './BombBallistics'
+import { steerAccel } from './laserGuidance'
 import { defaultRng, type Rng } from '../combat/rng'
 
 interface BombInstance {
@@ -121,7 +122,9 @@ export class BombSystem {
 
       // LGB: bias toward designated point with bounded lateral acceleration.
       let guideAccel: Vec3 = [0, 0, 0]
-      if (b.spec.laserGuided && b.designatedNED) {
+      if (b.spec.gpsGuided && b.designatedNED) {
+        guideAccel = steerAccel(b.spec, b.positionNED, b.velocityNED, b.designatedNED)
+      } else if (b.spec.laserGuided && b.designatedNED) {
         const dx = b.designatedNED[0] - b.positionNED[0]
         const dy = b.designatedNED[1] - b.positionNED[1]
         const dz = b.designatedNED[2] - b.positionNED[2]
@@ -153,9 +156,11 @@ export class BombSystem {
       }
 
       const armed = b.ageSec >= (b.spec.armingSec ?? 0)
-      // Ground impact OR ground-target proximity
+      // Ground impact OR ground-target proximity. A guided bomb has no proximity
+      // fuze: it flies to the ground it was aimed at and splashes from there,
+      // rather than going off at the edge of its own blast on the way in.
       let detonated = false
-      if (armed && !c) {
+      if (armed && !c && !b.spec.gpsGuided) {
         for (let g = 0; g < groundTargets.length; g++) {
           const contact = pointProximity(b.positionNED, groundHittables[g]!, b.spec.lethalRadiusM)
           if (!contact) continue

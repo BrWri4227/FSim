@@ -9,12 +9,14 @@
  *   an arming warning when it would land before its fuze arms;
  * - rocket CCIP pipper;
  * - CCRP: the designated point (TD box), the steering bearing and the time to
- *   the automatic release.
+ *   the automatic release;
+ * - the status lines both HUDs print: what the bomb is aimed at, or why it
+ *   cannot be released.
  *
  * Pure apart from the player object it reads; drawing is in HUD.
  */
 import type { Vec3 } from '../../types/common'
-import type { PlayerAircraft } from '../../entities/PlayerAircraft'
+import type { AttackSource, PlayerAircraft } from '../../entities/PlayerAircraft'
 import { BOMB_SPECS } from '../../data/weapons/bombs'
 import { ROCKET_SPECS } from '../../data/weapons/rockets'
 import { ccrpSolution, predictBombImpact, type CcrpSolution } from '../../weapons/BombBallistics'
@@ -40,6 +42,15 @@ export interface AttackCues {
   ccrp: (CcrpSolution & { targetNED: Vec3; consented: boolean }) | null
   /** The designated point (TD box). */
   designatedNED: Vec3 | null
+  /** Where the selected bomb's aim point came from, when it has one. */
+  source: AttackSource | null
+  /** Short lines for both HUDs, amber when the pilot has to act. */
+  status: AttackStatus[]
+}
+
+export interface AttackStatus {
+  text: string
+  amber: boolean
 }
 
 /** Where a round fired along the gun line now meets the ground, within its max range. */
@@ -79,6 +90,8 @@ export function computeAttackCues(player: PlayerAircraft, heightAt: HeightAt): A
     rocketImpact: null,
     ccrp: null,
     designatedNED: player.ccrpTarget(),
+    source: null,
+    status: [],
   }
   const store = player.getSelectedGroundStore()
   if (!store) {
@@ -90,8 +103,14 @@ export function computeAttackCues(player: PlayerAircraft, heightAt: HeightAt): A
   const release: Vec3 = [s.positionNED[0] + off[0], s.positionNED[1] + off[1], s.positionNED[2] + off[2]]
 
   const bomb = BOMB_SPECS[store.weaponId]
+  if (bomb) {
+    cues.source = player.attackPoint(store)?.source ?? null
+    if (cues.source) cues.status.push({ text: `TGT ${cues.source}`, amber: false })
+    else if (bomb.gpsGuided) cues.status.push({ text: 'NO TARGET POINT', amber: true })
+  }
   if (bomb && !bomb.laserGuided) {
-    const imp = predictBombImpact(bomb, release, s.velocityNED, heightAt, 1 / 30)
+    // A GPS bomb is not released without a target, so it has no CCIP pipper.
+    const imp = bomb.gpsGuided ? null : predictBombImpact(bomb, release, s.velocityNED, heightAt, 1 / 30)
     if (imp) cues.bombImpact = { impactNED: imp.impactNED, timeOfFallSec: imp.timeSec, armed: imp.timeSec >= (bomb.armingSec ?? 0) }
     if (cues.designatedNED) {
       const sol = ccrpSolution(bomb, release, s.velocityNED, cues.designatedNED, heightAt)
