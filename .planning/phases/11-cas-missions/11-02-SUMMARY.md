@@ -139,7 +139,7 @@ Run on 2026-12-22 from the tree at `a70d4a7`.
 
 Tracer gate: the Task 1 verify command passed after implementation, so Task 2 went ahead.
 
-The full suite, `npm run ci` and `npm run build` were not run here; the orchestrator runs them.
+After merging to `claude/phase-11-02-gun-events`, the orchestrator ran typecheck, lint, the full suite (155 files, 1772 passed, 1 skipped) and `npm run build`; all exited 0.
 
 ## Deviations from Plan
 
