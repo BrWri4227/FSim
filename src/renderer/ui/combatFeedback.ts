@@ -17,8 +17,8 @@
  *   (`slots.combat.lastRefusal`), for the local shooter only. Both HUDs check the aircraft's inhibit timer when rendering this reason.
  *
  * Apart from the friendly ground guard, each condition is exactly when the old
- * FlightSession callback it replaces fired. Kill credit and multiplayer replication live elsewhere (EntityManager
- * and FlightSession).
+ * FlightSession callback it replaces fired. Kill credit and multiplayer
+ * replication live elsewhere (EntityManager and FlightSession).
  */
 import type { CombatEventBus } from '../combat/CombatEventBus'
 import type { HUD } from './HUD'
@@ -78,7 +78,7 @@ export function createCombatFeedback(bus: CombatEventBus, deps: CombatFeedbackDe
       deps.hud.notifyKill(e.killerId ? deps.killerName(e.killerId) : null, e.targetDisplayName, false, e.targetId === deps.localShooterId)
       return
     }
-    // Losing a friendly is nothing to celebrate, whoever's round did it.
+    // Destroying a friendly is nothing to celebrate.
     if (e.targetKind === 'GROUND' && e.friendlyToLocal) {
       deps.hud.notifyKill(deps.localDisplayName(), e.targetDisplayName, false, false)
       return
