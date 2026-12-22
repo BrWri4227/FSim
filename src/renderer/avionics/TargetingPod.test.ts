@@ -2,12 +2,14 @@ import { describe, expect, it } from 'vitest'
 import * as THREE from 'three'
 import { TargetingPod, bodyVecFromGimbal } from './TargetingPod'
 import { drawFLIRPage } from '../cockpit/MFDPages/FLIRPage'
+import { podView } from '../scene/PodCamera'
 import { PlayerAircraft } from '../entities/PlayerAircraft'
 import { A10C } from '../data/aircraft/a10c'
 import { neutralControls } from '../input/neutralControls'
 import { quatRotateVec } from '../utils/MathUtils'
 import type { ControlInputs } from '../types/aircraft'
 import type { GroundTarget } from '../entities/GroundTarget'
+import { getTerrainHeightAtNED } from '../scene/TerrainHeight'
 
 const level: [number, number, number, number] = [1, 0, 0, 0]
 
@@ -24,21 +26,6 @@ function activePod(): TargetingPod {
 describe('TargetingPod', () => {
   const own: [number, number, number] = [0, 0, -3000]
   const targets = [gt('far', 9000, 0), gt('near', 4000, 0), gt('mid', 6000, 0)]
-
-  it('cycles nearest-first and wraps, instead of re-picking the locked target', () => {
-    const pod = activePod()
-    expect(pod.cycleTarget(own, targets)?.entityId).toBe('near')
-    expect(pod.cycleTarget(own, targets)?.entityId).toBe('mid')
-    expect(pod.cycleTarget(own, targets)?.entityId).toBe('far')
-    expect(pod.cycleTarget(own, targets)?.entityId).toBe('near')
-  })
-
-  it('skips destroyed targets when cycling', () => {
-    const pod = activePod()
-    const dead = gt('dead', 1000, 0)
-    ;(dead.state as { destroyed: boolean }).destroyed = true
-    expect(pod.cycleTarget(own, [dead, ...targets])?.entityId).toBe('near')
-  })
 
   it('locks a specific entity and refuses a missing one', () => {
     const pod = activePod()
@@ -264,5 +251,182 @@ describe('pod controls through the player aircraft', () => {
     const az = a.targetingPod.state.gimbalAzDeg
     step(a, { podSlewX: 1 })
     expect(a.targetingPod.state.gimbalAzDeg).toBe(az)
+  })
+})
+
+type Team = 'RED' | 'BLUE'
+function vehicle(id: string, n: number, e: number, team: Team = 'RED') {
+  return { entityId: id, team, state: { positionNED: [n, e, 0] as [number, number, number], destroyed: false } }
+}
+type Vehicle = ReturnType<typeof vehicle>
+
+describe('lock, snap and masking (D-01, D-03, D-04)', () => {
+  const at: [number, number, number] = [0, 0, -1000]
+  const flat = () => 0
+  /** A wall of terrain 1 km north of the origin, east of `fromEast`. */
+  const ridge = (fromEast = -1e9) => (p: [number, number, number]) =>
+    p[0] > 900 && p[0] < 1100 && p[1] > fromEast ? 900 : 0
+  const sight = (targets: Vehicle[], over: object = {}) => ({
+    ownNED: at, attitude: level, targets: targets as unknown as GroundTarget[], heightAt: flat, ...over,
+  })
+  const run = (pod: TargetingPod, targets: Vehicle[], over: object = {}) => {
+    const s = sight(targets, over)
+    pod.update(s.ownNED, s.attitude, s.targets, { heightAt: s.heightAt, ...over })
+  }
+  /** Aim the gimbal from `at` at a ground point, wings level and heading north. */
+  const lookAt = (pod: TargetingPod, n: number, e: number) => {
+    pod.state.gimbalAzDeg = Math.atan2(e, n) * 180 / Math.PI
+    pod.state.gimbalElDeg = Math.atan2(1000, Math.hypot(n, e)) * 180 / Math.PI
+  }
+
+  it('locks the ground point under the crosshair when no vehicle is there', () => {
+    const pod = activePod()
+    lookAt(pod, 2000, 0)
+    pod.toggleLock(sight([vehicle('far', 2000, 600)]))
+    expect(pod.state.track?.kind).toBe('POINT')
+    expect(pod.state.track!.pointNED[0]).toBeCloseTo(2000, -1)
+    expect(pod.state.track!.pointNED[1]).toBeCloseTo(0, -1)
+    expect(pod.state.designatedNED).toEqual(pod.state.track!.pointNED)
+    expect(pod.state.lockedEntityId).toBeNull()
+    expect(pod.state.tracking).toBe(true)
+  })
+
+  it('locks the vehicle under the crosshair, and releases it on the next press', () => {
+    const pod = activePod()
+    const targets = [vehicle('truck', 2000, 0)]
+    lookAt(pod, 2000, 0)
+    pod.toggleLock(sight(targets))
+    expect(pod.state.track?.kind).toBe('VEHICLE')
+    expect(pod.state.lockedEntityId).toBe('truck')
+    pod.toggleLock(sight(targets))
+    expect(pod.state.track).toBeNull()
+    expect(pod.state.designatedNED).toBeNull()
+  })
+
+  it('cannot lock a vehicle behind a ridge: the ridge itself is what is under the crosshair', () => {
+    const pod = activePod()
+    lookAt(pod, 2000, 0)
+    pod.toggleLock(sight([vehicle('hidden', 2000, 0)], { heightAt: ridge() }))
+    expect(pod.state.lockedEntityId).toBeNull()
+    expect(pod.state.track?.kind).toBe('POINT')
+    expect(pod.state.track!.pointNED[0]).toBeLessThan(1100)
+  })
+
+  it('says so when there is no ground under the crosshair', () => {
+    const pod = activePod()
+    pod.state.gimbalElDeg = -5
+    pod.toggleLock(sight([]))
+    expect(pod.state.track).toBeNull()
+    expect(pod.takeCaption()).toBe('NO GROUND UNDER CROSSHAIR')
+  })
+
+  it('follows a moving vehicle, holds the last seen point while masked, and resumes', () => {
+    const pod = activePod()
+    const truck = vehicle('truck', 2000, 0)
+    lookAt(pod, 2000, 0)
+    pod.toggleLock(sight([truck]))
+    truck.state.positionNED = [2000, 100, 0]
+    run(pod, [truck])
+    expect(pod.state.track!.pointNED[1]).toBe(100)
+
+    truck.state.positionNED = [2000, 300, 0]
+    run(pod, [truck], { heightAt: ridge() })
+    expect(pod.state.masked).toBe(true)
+    expect(pod.state.maskReason).toBe('TERRAIN')
+    expect(pod.state.tracking).toBe(false)
+    expect(pod.state.track!.pointNED[1]).toBe(100)
+    expect(pod.state.designatedNED![1]).toBe(100)
+    expect(pod.state.gimbalAzDeg).toBeCloseTo(Math.atan2(100, 2000) * 180 / Math.PI, 3)
+    expect(pod.lookPointNED(at, level, [truck as unknown as GroundTarget])).toEqual([2000, 100, 0])
+    const view = podView(at, level, pod, [truck as unknown as GroundTarget])
+    expect(Math.atan2(view.dirNED[1], view.dirNED[0])).toBeCloseTo(Math.atan2(100, 2000), 3)
+
+    run(pod, [truck])
+    expect(pod.state.masked).toBe(false)
+    expect(pod.state.tracking).toBe(true)
+    expect(pod.state.track!.pointNED[1]).toBe(300)
+  })
+
+  it('masks through the jet itself, from where the pod hangs, and past the gimbal limits', () => {
+    const a10 = new PlayerAircraft(A10C, [], new THREE.Scene(), true, false)
+    const mount = a10.podMount
+    const low: [number, number, number] = [0, 0, -100]
+    const bank = (deg: number): Quat => [Math.cos(deg * Math.PI / 360), Math.sin(deg * Math.PI / 360), 0, 0]
+    const pod = activePod()
+    pod.state.gimbalAzDeg = -90
+    pod.state.gimbalElDeg = Math.atan2(100, 2000) * 180 / Math.PI
+    pod.toggleLock(sight([], { ownNED: low, mount }))
+    run(pod, [], { ownNED: low, mount })
+    expect(pod.state.masked).toBe(false)
+    // Left wing down: the point on the left is now behind the right gear pod.
+    run(pod, [], { ownNED: low, mount, attitude: bank(-8) })
+    expect(pod.state.maskReason).toBe('BODY')
+    run(pod, [], { ownNED: low, mount })
+    expect(pod.state.masked).toBe(false)
+    run(pod, [], { ownNED: low, mount, attitude: bank(-40) })
+    expect(pod.state.maskReason).toBe('GIMBAL')
+  })
+
+  it('snaps to the 9-line point, then visible hostiles nearest first, and round again', () => {
+    const pod = activePod()
+    const targets = [
+      vehicle('far', 6000, 0), vehicle('friend', 1500, 0, 'BLUE'), vehicle('near', 3000, 0),
+      vehicle('hidden', 2000, 1500),
+    ]
+    const dead = vehicle('dead', 2500, 0)
+    dead.state.destroyed = true
+    const s = sight([...targets, dead], { heightAt: ridge(500), cueNED: [4000, -500, 0] })
+    pod.snap(s)
+    expect(pod.state.track).toMatchObject({ kind: 'POINT', pointNED: [4000, -500, 0] })
+    pod.snap(s)
+    expect(pod.state.lockedEntityId).toBe('near')
+    pod.snap(s)
+    expect(pod.state.lockedEntityId).toBe('far')
+    pod.snap(s)
+    expect(pod.state.track?.kind).toBe('POINT')
+  })
+
+  it('never snaps to anything it cannot see', () => {
+    const pod = activePod()
+    pod.snap(sight([vehicle('hidden', 2000, 0), vehicle('friend', 500, 0, 'BLUE')], {
+      heightAt: ridge(), cueNED: [3000, 0, 0],
+    }))
+    expect(pod.state.track).toBeNull()
+    expect(pod.takeCaption()).toBe('NO VISIBLE TARGET')
+  })
+
+  it('snaps to the 9-line point from the player aircraft controls', () => {
+    const a = new PlayerAircraft(A10C, [], new THREE.Scene(), true, false)
+    const [n, e] = a.state.positionNED
+    a.podCueNED = [n + 3000, e, -getTerrainHeightAtNED([n + 3000, e, 0])]
+    a.update(1 / 60, neutralControls({ tgpToggle: true }), [])
+    a.update(1 / 60, neutralControls({ tgpSnap: true }), [])
+    expect(a.targetingPod.state.track?.pointNED).toEqual(a.podCueNED)
+  })
+
+  it('draws no targets of its own when there is no camera picture', () => {
+    const pod = activePod()
+    const targets = [vehicle('t', 2000, 0)]
+    lookAt(pod, 2000, 0)
+    const r = recorder()
+    let arcs = 0
+    ;(r.ctx as unknown as { arc: () => void }).arc = () => { arcs++ }
+    drawFLIRPage(r.ctx, 256, 242, pod.state, at, targets as unknown as GroundTarget[], level)
+    expect(arcs).toBe(0)
+  })
+
+  it('labels a point track and a masked view', () => {
+    const pod = activePod()
+    lookAt(pod, 2000, 0)
+    const words = () => {
+      const r = recorder()
+      drawFLIRPage(r.ctx, 256, 242, pod.state, at, [], level, IMAGE)
+      return r.texts.map(t => t.text)
+    }
+    pod.toggleLock(sight([]))
+    expect(words()).toContain('POINT')
+    expect(words()).not.toContain('MASKED')
+    run(pod, [], { heightAt: ridge() })
+    expect(words()).toContain('MASKED')
   })
 })

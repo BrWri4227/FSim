@@ -80,7 +80,7 @@ it('leaves the kneeboard on F7 when only Say Again has to move', () => {
 
 it('gives each pod control a free key of its own', () => {
   expect(defaults).toMatchObject({
-    podControl: 'F8', podRecenter: 'F10', podZoomIn: 'PageUp', podZoomOut: 'PageDown', podHelp: 'ArrowDown',
+    podControl: 'F8', podRecenter: 'F10', podZoomIn: 'PageUp', podZoomOut: 'PageDown', podHelp: 'ArrowDown', tgpSnap: 'ArrowUp',
   })
   expect(Object.values(defaults).every(validKey)).toBe(true)
   expect(new Set(Object.values(defaults)).size).toBe(Object.keys(defaults).length)
@@ -90,11 +90,11 @@ it('gives each pod control a free key of its own', () => {
 
 it('keeps a saved keyboard that already uses the pod keys, and moves the pod actions', () => {
   const saved: Record<string, string> = {
-    fireGun: 'F8', gear: 'F10', flaps: 'PageUp', brake: 'PageDown', lookBack: 'ArrowDown', sayAgain: 'F6', kneeboard: 'F7',
+    fireGun: 'F8', gear: 'F10', flaps: 'PageUp', brake: 'PageDown', lookBack: 'ArrowDown', speedBrake: 'ArrowUp', sayAgain: 'F6', kneeboard: 'F7',
   }
   const settings = restore({ keys: saved })
   expect(settings.keys).toMatchObject(saved)
-  for (const action of ['podControl', 'podRecenter', 'podZoomIn', 'podZoomOut', 'podHelp'] as const) {
+  for (const action of ['podControl', 'podRecenter', 'podZoomIn', 'podZoomOut', 'podHelp', 'tgpSnap'] as const) {
     expect(Object.values(saved)).not.toContain(settings.keys[action])
     expect(validKey(settings.keys[action])).toBe(true)
   }

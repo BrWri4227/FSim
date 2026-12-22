@@ -347,3 +347,23 @@ describe('InputManager — TGP control mode (D-02, D-18)', () => {
     expect(frame().tgpToggle).toBe(false)
   })
 })
+
+describe('InputManager — TGP snap (D-01)', () => {
+  it('raises tgpSnap once per press of the snap key, and from D-pad left only in control mode', () => {
+    let current = makePad()
+    const im = harness(() => current)
+    im.handleKey('ArrowUp', true)
+    expect(im.getControls(DT).tgpSnap).toBe(true)
+    expect(im.getControls(DT).tgpSnap).toBe(false)
+    im.handleKey('ArrowUp', false)
+
+    const frame = (buttons: number[]) => { current = press(buttons); im.beginFrame(); return im.getControls(DT) }
+    expect(frame([PAD.DPAD_LEFT]).tgpSnap).toBe(false)
+    frame([])
+    im.setPodMode(true)
+    const snap = frame([PAD.DPAD_LEFT])
+    expect(snap.tgpSnap).toBe(true)
+    expect(snap.radarUnlock).toBe(false)
+    im.dispose()
+  })
+})
