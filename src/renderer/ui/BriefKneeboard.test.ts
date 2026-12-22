@@ -71,6 +71,15 @@ describe('progressive reveal', () => {
     expect(kneeboardRows(sequencer).some(row => row.onAir)).toBe(false)
   })
 
+  it('puts the tasking laser code on the card without a spoken line for it', () => {
+    const { text, sequencer } = card({ ...DEV_TASKING, laserCode: 1234 })
+    expect(text()).toContain('Laser code 1234')
+    sequencer.start(DEV_TASKING)
+    expect(sequencer.lines).toHaveLength(9)
+    expect(sequencer.lines.some(line => /laser/i.test(line.phrase))).toBe(false)
+    sequencer.stop()
+  })
+
   it('shows the briefed values, restrictions and remarks on the card', async () => {
     const { sequencer, text, complete } = card()
     sequencer.start(DEV_TASKING)
