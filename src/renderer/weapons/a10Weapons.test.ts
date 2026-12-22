@@ -164,6 +164,22 @@ describe('bombs (CCIP, arming, cluster)', () => {
     expect(Math.hypot(impact.impactNED[0] - predicted.impactNED[0], impact.impactNED[1] - predicted.impactNED[1])).toBeLessThan(3)
   })
 
+  it.each([[T90], [URAL]])('a Mk-82 landing on a vehicle destroys it instead of going off short', spec => {
+    const scene = new THREE.Scene()
+    const bombs = new BombSystem(scene)
+    const pos: Vec3 = [0, 0, -(ground(0, 0) + 1500)]
+    const vel: Vec3 = [180, 0, 0]
+    const at = predictBombImpact(MK82, pos, vel, getTerrainHeightAtNED)!.impactNED
+    const target = new GroundTarget(spec, scene, at, 0, 'on')
+    const near = new GroundTarget(T90, scene, [at[0], at[1] + 40, at[2]], 0, 'near')
+    bombs.drop(MK82, pos, vel, LEVEL)
+    for (let t = 0; t < 40 && bombs.getBombs().length > 0; t += DT) bombs.update(DT, [target, near])
+    expect(target.state.destroyed).toBe(true)
+    // The blast still falls off with distance.
+    expect(near.state.hp).toBeLessThan(T90.hpMax)
+    expect(near.state.destroyed).toBe(false)
+  })
+
   it('a bomb that hits before its fuze arms is a dud', () => {
     const scene = new THREE.Scene()
     const bombs = new BombSystem(scene)

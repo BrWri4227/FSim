@@ -5,7 +5,7 @@ import { getTerrainHeightAtNED } from '../scene/TerrainHeight'
 import { ExplosionManager, impactSurface } from '../scene/ExplosionEffect'
 import { nedToThree, v3add, v3scale, v3len, quatRotateVec } from '../utils/MathUtils'
 import type { CombatEventSink } from '../combat/CombatEvents'
-import { blastTargets, pointProximity } from '../combat/HitResolver'
+import { blastTargets } from '../combat/HitResolver'
 import { hittableFromGround, type Hittable } from '../combat/Hittable'
 import type { BombSpec } from '../data/weapons/bombs'
 import { bombAcceleration, clusterRadiusM, predictBombImpact } from './BombBallistics'
@@ -160,24 +160,9 @@ export class BombSystem {
       }
 
       const armed = b.ageSec >= (b.spec.armingSec ?? 0)
-      // Ground impact OR ground-target proximity. A guided bomb has no proximity
-      // fuze: it flies to the ground it was aimed at and splashes from there,
-      // rather than going off at the edge of its own blast on the way in.
-      let detonated = false
-      if (armed && !c && !b.spec.gpsGuided && !b.spec.laserGuided) {
-        for (let g = 0; g < groundTargets.length; g++) {
-          const contact = pointProximity(b.positionNED, groundHittables[g]!, b.spec.lethalRadiusM)
-          if (!contact) continue
-          const gt = groundTargets[g]!
-          const falloff = 1 - contact.missDistanceM / b.spec.lethalRadiusM
-          const damage = b.spec.damageAtCenter * falloff
-          const dealt = gt.applyDamage(damage, 'BOMB')
-          this.emitHit(b, gt.entityId, dealt)
-          detonated = true
-          break
-        }
-      }
-      if (!detonated && -b.positionNED[2] <= height) {
+      // Bombs have contact fuzes: they fly to the ground and splash from there,
+      // rather than going off at the edge of their own blast on the way in.
+      if (-b.positionNED[2] <= height) {
         // Apply splash damage to nearby ground targets too — unless the fuze
         // never armed, when the bomb just buries itself.
         if (armed && !c) {
@@ -208,9 +193,6 @@ export class BombSystem {
           this.bombs.splice(i, 1)
           continue
         }
-        detonated = true
-      }
-      if (detonated) {
         const pos = nedToThree(b.positionNED)
         pos.y = Math.max(pos.y, height)
         this.explosions.spawn(pos, 'bomb', impactSurface(b.positionNED[0], b.positionNED[1]))

@@ -122,7 +122,7 @@ export function proximityFuse(
  * Operator copied from the two inline checks it replaces (plan 01-06 moves them):
  * - MissileSystem ground fuze (MissileSystem.ts:579-587):
  *   `dx*dx + dy*dy + dz*dz < fuseSq`, with fuseSq = groundFuse * groundFuse
- * - BombSystem proximity (BombSystem.ts:155-160):
+ * - BombSystem proximity (no longer used; bombs detonate on impact):
  *   `d2 < lethalRadiusM * lethalRadiusM`, then `d = Math.sqrt(d2)`
  *
  * So a target exactly on the radius is outside. The deltas are point minus
