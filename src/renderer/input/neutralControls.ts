@@ -45,6 +45,7 @@ export function neutralControls(overrides: Partial<ControlInputs> = {}): Control
     podZoomStep: 0,
     podRecenter: false,
     podHelpToggle: false,
+    laserToggle: false,
     wingmanEngage: false,
     wingmanCover: false,
     wingmanRTB: false,

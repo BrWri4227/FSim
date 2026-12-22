@@ -1,7 +1,21 @@
-import type { TargetingPodState } from '../../avionics/TargetingPod'
+import { isLasing, type TargetingPodState } from '../../avionics/TargetingPod'
+import type { LaserDigit } from '../../battlefield/Marks'
 import type { GroundTarget } from '../../entities/GroundTarget'
 import type { PodImage } from '../../scene/PodCamera'
 import { keyLabel, preferences, type Action } from '../../input/PilotPreferences'
+
+/**
+ * The left bezel keys that step the laser code, top to bottom, with the digit
+ * each one steps and the height of its label as a fraction of the page.
+ */
+export const FLIR_CODE_KEYS: Readonly<Record<string, { digit: LaserDigit; name: string; at: number }>> = {
+  L4: { digit: 2, name: '2ND', at: 0.26 },
+  L3: { digit: 3, name: '3RD', at: 0.47 },
+  L2: { digit: 4, name: '4TH', at: 0.68 },
+}
+
+const WHITE = '#ffffff'
+const AMBER = '#ffb000'
 
 /**
  * The FLIR / TGP page: the pod camera's picture with its symbology. Until a
@@ -17,6 +31,8 @@ export function drawFLIRPage(
   _groundTargets: GroundTarget[],
   _ownAttitudeQuat: [number, number, number, number],
   image: PodImage | null = null,
+  /** The page is on a display whose bezel keys can be pressed. */
+  bezelKeys = false,
 ): void {
   // Background
   ctx.fillStyle = '#0a0a0a'
@@ -37,11 +53,13 @@ export function drawFLIRPage(
     ctx.imageSmoothingEnabled = true
     ctx.drawImage(image.canvas, 0, 0, w, h)
   }
-  drawSymbology(ctx, w, h, pod)
+  drawSymbology(ctx, w, h, pod, bezelKeys)
 }
 
 /** Crosshair, track box, gimbal angles and track state. */
-function drawSymbology(ctx: CanvasRenderingContext2D, w: number, h: number, pod: TargetingPodState): void {
+function drawSymbology(
+  ctx: CanvasRenderingContext2D, w: number, h: number, pod: TargetingPodState, bezelKeys: boolean,
+): void {
   const sym = pod.tracking ? '#00ff44' : '#aaaa00'
   ctx.strokeStyle = sym
   ctx.lineWidth = 1.5
@@ -69,15 +87,31 @@ function drawSymbology(ctx: CanvasRenderingContext2D, w: number, h: number, pod:
     ctx.textAlign = 'center'
     ctx.fillText(status, w / 2, h - 6)
   }
-  drawPodLabels(ctx, w, h, pod)
-  drawLaser(ctx, h, pod)
+  drawPodLabels(ctx, w, h, pod, bezelKeys)
+  drawLaser(ctx, h, pod, bezelKeys)
 }
 
-/** The laser code, lower left. */
-function drawLaser(ctx: CanvasRenderingContext2D, h: number, pod: TargetingPodState): void {
+/**
+ * Laser state and code lower left with NO SPOT beside it (both amber on a code
+ * mismatch), and the code digits beside the keys that step them.
+ */
+function drawLaser(
+  ctx: CanvasRenderingContext2D, h: number, pod: TargetingPodState, bezelKeys: boolean,
+): void {
+  const colour = pod.noSpot ? AMBER : WHITE
+  const state = isLasing(pod) ? 'LASE' : pod.laserOn ? 'LSR ON' : 'LSR'
   ctx.textAlign = 'left'
   ctx.font = 'bold 11px monospace'
-  backed(ctx, `LSR ${pod.laserCode}`, 6, h - 22)
+  const line = `${state} ${pod.laserCode}`
+  backed(ctx, line, 6, h - 22, colour)
+  if (pod.noSpot) backed(ctx, 'NO SPOT', ctx.measureText(line).width + 20, h - 22, AMBER)
+  // The hints use the same side of the picture while they are up.
+  if (!bezelKeys || pod.helpVisible) return
+  ctx.font = '10px monospace'
+  const digits = String(pod.laserCode)
+  for (const { digit, name, at } of Object.values(FLIR_CODE_KEYS)) {
+    backed(ctx, `${name} ${digits[digit - 1]}`, 6, Math.round(h * at) + 4, colour)
+  }
 }
 
 /**
@@ -85,7 +119,9 @@ function drawLaser(ctx: CanvasRenderingContext2D, h: number, pod: TargetingPodSt
  * to them; the Help label by its key lower right; and the control hints when
  * the pilot has asked for them.
  */
-function drawPodLabels(ctx: CanvasRenderingContext2D, w: number, h: number, pod: TargetingPodState): void {
+function drawPodLabels(
+  ctx: CanvasRenderingContext2D, w: number, h: number, pod: TargetingPodState, bezelKeys: boolean,
+): void {
   ctx.textAlign = 'left'
   ctx.font = 'bold 11px monospace'
   const view = `FLIR WHOT  ${2 ** pod.zoomIndex}X${pod.controlMode ? '  CTL' : ''}`
@@ -104,16 +140,18 @@ function drawPodLabels(ctx: CanvasRenderingContext2D, w: number, h: number, pod:
     `${key('podRecenter')}  RECENTER`,
     `${key('tgpLock')}  LOCK   ${key('tgpUnlock')}  UNLOCK`,
     `${key('tgpSnap')}  SNAP TO TARGET`,
+    `${key('laserToggle')}  LASER ON / OFF`,
+    ...(bezelKeys ? ['L4 L3 L2  STEP CODE'] : []),
     `${key('podHelp')}  HIDE HELP`,
   ]
   ctx.font = '10px monospace'
   hints.forEach((line, i) => backed(ctx, line, 6, 36 + i * 15))
 }
 
-/** White text on a translucent dark backing sized to it. */
-function backed(ctx: CanvasRenderingContext2D, text: string, x: number, y: number): void {
+/** White (or amber) text on a translucent dark backing sized to it. */
+function backed(ctx: CanvasRenderingContext2D, text: string, x: number, y: number, colour = WHITE): void {
   ctx.fillStyle = 'rgba(0, 0, 0, 0.55)'
   ctx.fillRect(x - 4, y - 12, ctx.measureText(text).width + 8, 16)
-  ctx.fillStyle = '#ffffff'
+  ctx.fillStyle = colour
   ctx.fillText(text, x, y)
 }

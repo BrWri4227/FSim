@@ -28,6 +28,7 @@ import { HMS } from '../avionics/HMS'
 import { GPWS } from '../avionics/GPWS'
 import { TargetingPod, type PodSight } from '../avionics/TargetingPod'
 import { podMountFor, type PodMount } from '../battlefield/podMask'
+import { Marks, POD_LASER_SOURCE } from '../battlefield/Marks'
 import { hasOnboardRadar } from '../data/aircraft/capabilities'
 import { GLOCModel } from '../physics/GLOCModel'
 import { Autopilot } from '../avionics/Autopilot'
@@ -83,6 +84,8 @@ export class PlayerAircraft extends Aircraft {
   readonly podMount: PodMount
   /** The briefed 9-line target on the ground, for the pod's snap key. */
   podCueNED: Vec3 | null = null
+  /** Laser spots in the world. The session shares its own; the pod writes here. */
+  marks = new Marks()
   private lastRadarLockId: string | null = null
   private lastRadarSelectedId: string | null = null
   /** Physiological G-LOC model — time-dose oxygen debt, AGSM, incapacitation. */
@@ -222,6 +225,7 @@ export class PlayerAircraft extends Aircraft {
         podZoomStep: 0,
         podRecenter: false,
         tgpSnap: false,
+        laserToggle: false,
       }
     }
 
@@ -344,6 +348,9 @@ export class PlayerAircraft extends Aircraft {
     this.gun.update(dt, enemies, groundTargets)
     this.applyGunRecoil(dt)
 
+    // Before any weapon looks: the pod's designation and laser spot are this tick's.
+    this.updateTargetingPod(dt, controls, groundTargets)
+
     if (controls.fireMissile) this.fireMissile(enemies, groundTargets)
 
     // Midcourse support for every missile whose target the radar still holds:
@@ -354,7 +361,6 @@ export class PlayerAircraft extends Aircraft {
     this.simTimeSec += dt
     this.stepCcrp()
 
-    this.updateTargetingPod(dt, controls, groundTargets)
     this.emitMissileRadarModeTransitions()
 
     // Cycle missile
@@ -698,6 +704,7 @@ export class PlayerAircraft extends Aircraft {
     this.autoTrimEnabled = false
     this.state.fuelDumping = false
     this.targetingPod.setControlMode(false)
+    this.withdrawLaser()
   }
 
   /** The empty jet after the pilot has gone: hands off, drifting into a descending roll. */
@@ -818,8 +825,26 @@ export class PlayerAircraft extends Aircraft {
     if (controls.tgpSnap) pod.snap(sight())
     if (controls.tgpLock) pod.toggleLock(sight())
     if (controls.tgpUnlock) pod.unlock()
+    if (controls.laserToggle) {
+      if (!pod.toggleLaser()) pod.say(`TGP OFF · ${keyLabel(preferences.keys.tgpToggle)} POWERS IT`)
+      else pod.say(pod.state.laserOn ? `LASER ON · ${pod.state.laserCode}` : 'LASER OFF')
+    }
     this.slavePodToRadar(groundTargets)
     pod.update(this.state.positionNED, this.state.attitudeQuat, groundTargets, { dt, mount: this.podMount })
+    this.publishLaser()
+    pod.matchSpots(this.marks, sight())
+  }
+
+  /** Put the pod's spot in the world, or take it away when it is not emitting. */
+  private publishLaser(): void {
+    const spot = this.targetingPod.laserSpotNED
+    this.marks.set(POD_LASER_SOURCE, spot ? { code: this.targetingPod.state.laserCode, positionNED: spot } : null)
+  }
+
+  /** The laser is off and its spot gone: ejection, reset and disposal. */
+  private withdrawLaser(): void {
+    this.targetingPod.laserOff()
+    this.publishLaser()
   }
 
   /**
@@ -869,6 +894,7 @@ export class PlayerAircraft extends Aircraft {
     this.gloc.reset()
     this.autopilot.disconnect()
     this.autopilotPitchRateCmd = 0
+    this.withdrawLaser()
     this.state.gearCollapsed = false
     this.state.lastTouchdownSinkMS = null
     this.mesh.visible = true
@@ -916,6 +942,7 @@ export class PlayerAircraft extends Aircraft {
   getHMSState(): HMSState { return this.hms.state }
 
   dispose(): void {
+    this.withdrawLaser()
     this.gun.dispose()
     this.missiles.dispose()
     this.bombs.dispose()

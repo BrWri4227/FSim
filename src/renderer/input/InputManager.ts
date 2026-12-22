@@ -82,6 +82,8 @@ export class InputManager {
   private tgpUnlockPrev = false
   private tgpSnapPrev = false
   private padSnapPrev = false
+  private laserPrev = false
+  private padLaserPrev = false
   private podControlPrev = false
   private podRecenterPrev = false
   private podHelpPrev = false
@@ -205,7 +207,7 @@ export class InputManager {
 
   private podKeys(): string[] {
     const k = preferences.keys
-    return [k.tgpSnap, k.podControl, k.podRecenter, k.podZoomIn, k.podZoomOut, k.podHelp]
+    return [k.tgpSnap, k.podControl, k.podRecenter, k.podZoomIn, k.podZoomOut, k.podHelp, k.laserToggle]
   }
 
   /** Test seam: feed a key event without a DOM. */
@@ -373,6 +375,11 @@ export class InputManager {
     const tgpSnapEdge = (tgpSnap && !this.tgpSnapPrev) || (this.podMode && padSnap && !this.padSnapPrev)
     this.tgpSnapPrev = tgpSnap
     this.padSnapPrev = padSnap
+    const laser = this.keys.has(preferences.keys.laserToggle)
+    const padLaser = this.padDown(gb.laserToggle)
+    const laserEdge = (laser && !this.laserPrev) || (this.podMode && padLaser && !this.padLaserPrev)
+    this.laserPrev = laser
+    this.padLaserPrev = padLaser
     const podControl = this.keys.has(preferences.keys.podControl)
     const podRecenter = this.keys.has(preferences.keys.podRecenter)
     const podHelp = this.keys.has(preferences.keys.podHelp)
@@ -508,6 +515,7 @@ export class InputManager {
       tgpLock: tgpLockEdge,
       tgpUnlock: tgpUnlockEdge,
       tgpSnap: tgpSnapEdge,
+      laserToggle: laserEdge,
       podControlToggle: podControlEdge,
       podSlewX,
       podSlewY,

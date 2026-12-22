@@ -13,6 +13,7 @@ import { GlassHUD } from './GlassHUD'
 import type { HudTrackSlots } from '../ui/hudSlots'
 import { MFDRenderer, DEFAULT_MFD_PAGES, PAGE_LABEL, nextPage, type MFDPage, type MFDEquipment } from './MFDRenderer'
 import { maverickRounds } from './MFDPages/MaverickPage'
+import { FLIR_CODE_KEYS } from './MFDPages/FLIRPage'
 import { RWRDisplay, RWR_COUNTS_MESH, RWR_SCOPE_MESH } from './RWRDisplay'
 import type { PodImage } from '../scene/PodCamera'
 import type { TargetingPod } from '../avionics/TargetingPod'
@@ -307,6 +308,7 @@ export class CockpitController {
     } else if (osb === 'B1') this.cycleMFD(side, -1)
     else if (osb === 'B5') this.cycleMFD(side, 1)
     else if (osb === 'R1' && face.page === 'FLIR') this.pod?.toggleHelp()
+    else if (face.page === 'FLIR' && FLIR_CODE_KEYS[osb]) this.pod?.stepCodeDigit(FLIR_CODE_KEYS[osb].digit)
     return face.page !== before
   }
 

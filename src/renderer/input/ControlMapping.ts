@@ -48,6 +48,8 @@ export interface KeyBindings {
   podZoomOut: string
   /** Show or hide the TGP control hints. */
   podHelp:    string
+  /** Targeting pod laser on / off. */
+  laserToggle: string
   wingmanEngage: string
   wingmanCover:  string
   wingmanRTB:    string
@@ -114,13 +116,14 @@ export const DEFAULT_BINDINGS: KeyBindings = {
   tgpToggle:    'KeyP',
   tgpLock:      'KeyO',
   tgpUnlock:    'KeyK',
-  // The pod's controls: F9 is left for the laser.
+  // The pod's controls.
   podControl:   'F8',
   podRecenter:  'F10',
   podZoomIn:    'PageUp',
   podZoomOut:   'PageDown',
   podHelp:      'ArrowDown',
   tgpSnap:      'ArrowUp',
+  laserToggle:  'F9',
   wingmanEngage: 'Digit1',
   wingmanCover:  'Digit2',
   wingmanRTB:    'Digit3',
@@ -176,6 +179,7 @@ export interface GamepadBindings {
   podZoomIn: number
   podZoomOut: number
   tgpSnap: number
+  laserToggle: number
   cameraToggle: number
   pause: number
 }
@@ -198,6 +202,7 @@ export const DEFAULT_GAMEPAD_BINDINGS: GamepadBindings = {
   podZoomIn:       PAD.DPAD_UP,
   podZoomOut:      PAD.DPAD_DOWN,
   tgpSnap:         PAD.DPAD_LEFT,
+  laserToggle:     PAD.DPAD_RIGHT,
   cameraToggle:    PAD.VIEW,
   pause:           PAD.MENU,
 }

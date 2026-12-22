@@ -5,7 +5,7 @@ import { bodyBlocks, type PodMount } from '../battlefield/podMask'
 import { raycastTerrain } from '../battlefield/raycastTerrain'
 import { hasTerrainLOS, LosCache, type HeightAt } from '../battlefield/TerrainLOS'
 import { getTerrainHeightAtNED } from '../scene/TerrainHeight'
-import { DEFAULT_LASER_CODE } from '../battlefield/Marks'
+import { DEFAULT_LASER_CODE, POD_LASER_SOURCE, stepLaserCode, type LaserDigit, type Marks } from '../battlefield/Marks'
 
 export interface TargetingPodState {
   /** Pod power state. */
@@ -33,6 +33,17 @@ export interface TargetingPodState {
   helpVisible: boolean
   /** The laser code, preset from the 9-line and stepped by the pilot. Every laser weapon follows it. */
   laserCode: number
+  /** The laser switch. It emits only on a track the pod can see: see {@link isLasing}. */
+  laserOn: boolean
+  /** A falling bomb wants the laser though the switch is off (D-09). */
+  autoLase: boolean
+  /** A spot on another code is in view and nobody else's spot matches this one. */
+  noSpot: boolean
+}
+
+/** The laser is emitting: wanted, on a track, and the view of it clear. */
+export function isLasing(pod: TargetingPodState): boolean {
+  return pod.active && (pod.laserOn || pod.autoLase) && pod.track !== null && !pod.masked
 }
 
 /** The fixed zoom levels, as picture field of view in degrees. */
@@ -94,6 +105,9 @@ export class TargetingPod {
     zoomIndex: 0,
     helpVisible: false,
     laserCode: DEFAULT_LASER_CODE,
+    laserOn: false,
+    autoLase: false,
+    noSpot: false,
     track: null,
     masked: false,
     maskReason: null,
@@ -115,6 +129,7 @@ export class TargetingPod {
     this.state.active = !this.state.active
     if (!this.state.active) {
       this.clearTrack()
+      this.laserOff()
       this.state.controlMode = false
       this.holdDirNED = null
       this.holdPending = false
@@ -139,7 +154,52 @@ export class TargetingPod {
    * A tasking begins or ends: preset its code, or the default without one.
    * Called once per tasking, so the pilot's own setting stands until the next.
    */
-  loadCode(code: number | null): void { this.state.laserCode = code ?? DEFAULT_LASER_CODE }
+  loadCode(code: number | null): void {
+    this.laserOff()
+    this.state.laserCode = code ?? DEFAULT_LASER_CODE
+  }
+
+  /** Flip the laser switch. Refused while the pod is off. */
+  toggleLaser(): boolean {
+    if (!this.state.active) return false
+    this.state.laserOn = !this.state.laserOn
+    return true
+  }
+
+  laserOff(): void {
+    this.state.laserOn = false
+    this.state.autoLase = false
+    this.state.noSpot = false
+  }
+
+  /** Step one digit of the code, from the pod page keys. */
+  stepCodeDigit(digit: LaserDigit): void {
+    if (this.state.active) this.state.laserCode = stepLaserCode(this.state.laserCode, digit)
+  }
+
+  /** Where the laser spot is on the ground now; null while it is not emitting. */
+  get laserSpotNED(): Vec3 | null {
+    return isLasing(this.state) ? [...this.state.track!.pointNED] : null
+  }
+
+  /** Look for coded spots in the picture and note a code that does not match (D-11). */
+  matchSpots(marks: Marks, sight: PodSight): void {
+    if (!this.state.active || this.state.masked) {
+      this.state.noSpot = false
+      return
+    }
+    const query = {
+      code: this.state.laserCode,
+      positionNED: podEyeNED(sight.ownNED, sight.attitude, sight.mount ?? NO_AIRFRAME),
+      axisNED: quatRotateVec(sight.attitude, bodyVecFromGimbal(this.state.gimbalAzDeg, this.state.gimbalElDeg)),
+      halfFovDeg: this.fovDeg / 2,
+      maxRangeM: POD_MAX_RANGE_M,
+      sees: (p: Vec3) => this.blockedBy(sight, p) === null,
+    }
+    // The pod's own spot is on its code by definition, so it does not count as a match.
+    this.state.noSpot = marks.hasOtherCode(query) &&
+      !marks.visibleLaser({ ...query, ignoreSourceId: POD_LASER_SOURCE })
+  }
 
   /** Face forward along the aircraft's boresight again. Zoom is kept. */
   recenter(): void {

@@ -535,7 +535,7 @@ describe('the laser (D-09, D-10, D-11)', () => {
 
   it('lases with the switch off while a falling bomb asks for it, on a track only', () => {
     const { a, cue, step, pod } = hog()
-    pod.autoLase = true
+    pod.state.autoLase = true
     step()
     expect(spot(a, cue)).toBeNull()
     step({ tgpSnap: true })

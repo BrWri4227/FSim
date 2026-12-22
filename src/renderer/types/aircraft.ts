@@ -263,6 +263,8 @@ export interface ControlInputs {
   podRecenter?: boolean
   /** Show or hide the TGP control hints (one-shot edge). */
   podHelpToggle?: boolean
+  /** Targeting pod laser on / off (one-shot edge). */
+  laserToggle?: boolean
   /** Wingman radio commands (one-shot edges). */
   wingmanEngage: boolean
   wingmanCover: boolean

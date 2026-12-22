@@ -87,6 +87,7 @@ import { setAirTime } from './physics/TurbulenceNoise'
 import { keyLabel, preferences } from './input/PilotPreferences'
 import { getTerrainHeightAtNED } from './scene/TerrainHeight'
 import { podDragDegrees, wheelNotches } from './input/podPointer'
+import { Marks } from './battlefield/Marks'
 import { getWeather, setWeather, type WeatherConfig } from './physics/WeatherState'
 import { gateRadius, gates, relayAltitude, type RelayStatus } from '../shared/network/Formation'
 
@@ -250,6 +251,8 @@ export class FlightSession {
   /** The tasking's IP and target, as they were put on the route. */
   private taskingPoints: Point[] = []
   private kneeboard: BriefKneeboard | null = null
+  /** Coded laser spots in this session: the pod writes now, a JTAC later. */
+  private readonly marks = new Marks()
   private towerCalls = new Set<string>()
   /** Called once, after the first flight frame is drawn (loading screen hand-off). */
   onFirstFrame: (() => void) | null = null
@@ -548,6 +551,7 @@ export class FlightSession {
     // once the HUD and replay exist, further down.
     this.combatEvents = new CombatEventBus(() => this.simTimeSec)
     this.player.setCombatEventBus(this.combatEvents, LOCAL_PLAYER_SOURCE_ID)
+    this.player.marks = this.marks
     this.player.setOnMissileRadarStateChange((_missileId, mode) => {
       if (mode === 'ACTIVE') this.audioManager.play('PITBULL')
     })
