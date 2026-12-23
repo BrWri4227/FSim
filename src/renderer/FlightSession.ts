@@ -406,8 +406,11 @@ export class FlightSession {
   private seenInboundMissileIds = new Set<string>()
 
   // ── Kill attribution ───────────────────────────────────────────────────────
+  /** The last pilot, or AI, to damage the jet; ground fire leaves these alone. */
   private lastDamageSourceId: string | null = null
   private lastDamageAtMs = 0
+  /** A ground unit's hit is what destroyed this jet, so nobody is credited with it. */
+  private shotDownByGround = false
   /** Deaths this session, including multiplayer respawns, so debrief is honest. */
   private sessionDeaths = 0
   /**
@@ -1060,15 +1063,32 @@ export class FlightSession {
       if (!this.isSimulator()) return
       this.combatBatcher.add({ sourceId, targetId, zone, severity, weapon }, extraHits)
     }
-    this.combatEvents.on('HIT', e => this.replicateLocalHit(e))
+    this.combatEvents.on('HIT', e => {
+      this.replicateLocalHit(e)
+      // Fire from the defences on this machine. A weapon never strikes a jet
+      // already destroyed, so a jet that is lost now was lost to this hit.
+      if (e.targetId === this.player.entityId && (e.weaponClass === 'AAA' || e.weaponClass === 'SAM')) {
+        this.noteDamage(e.shooterId, e.weaponClass, false)
+      }
+    })
+  }
+
+  /** Remember what hurt the jet, for the death report. `wasLost`: it was destroyed before this hit. */
+  private noteDamage(sourceId: string, weapon: AirHit['weapon'], wasLost: boolean): void {
+    if (weapon === 'AAA' || weapon === 'SAM') {
+      if (!wasLost && isAirframeLost(this.player.damage)) this.shotDownByGround = true
+      return
+    }
+    this.lastDamageSourceId = sourceId
+    this.lastDamageAtMs = performance.now()
   }
 
   /**
-   * Who to credit for the local player's death, or null for terrain, a stall
-   * or a voluntary eject. The server re-validates that the id is a live peer.
+   * Who to credit for the local player's death, or null for ground fire,
+   * terrain, a stall or a voluntary eject. The server re-validates that the id is a live peer.
    */
   private resolveKillerId(): string | null {
-    if (!this.lastDamageSourceId) return null
+    if (this.shotDownByGround || !this.lastDamageSourceId) return null
     const ageMs = performance.now() - this.lastDamageAtMs
     const d = this.player.damage
     const crippled = d.wingLeftLost || d.wingRightLost || d.tailLost || (d.engineFailed && this.player.state.fuelKg > 0)
@@ -1880,6 +1900,7 @@ export class FlightSession {
     this.seenInboundMissileIds.clear()
     this.lastDamageSourceId = null
     this.lastDamageAtMs = 0
+    this.shotDownByGround = false
     this.respawning = false
   }
 
@@ -2602,6 +2623,7 @@ export class FlightSession {
   private applyInboundAirHit(hit: AirHit): void {
     const { sourceId, targetId, weapon, parts } = hit
     if (targetId === this.localNetworkId) {
+      const wasLost = isAirframeLost(this.player.damage)
       let notify = true
       for (const [zone, severity, repeats] of parts) {
         for (let index = 0; index < repeats; index++) {
@@ -2612,8 +2634,7 @@ export class FlightSession {
         }
       }
       this.entityManager.recordHit(this.player.entityId, sourceId, weapon)
-      this.lastDamageSourceId = sourceId
-      this.lastDamageAtMs = performance.now()
+      this.noteDamage(sourceId, weapon, wasLost)
       return
     }
 
