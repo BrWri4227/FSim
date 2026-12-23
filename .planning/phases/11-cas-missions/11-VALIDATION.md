@@ -80,6 +80,6 @@ Fly each mission from both starts. Check map alignment, ground visibility, audib
 | 11-08-1 | 6 | npm run test -- CasMarks CasCatalog Marks MaverickSeeker laserGuidance | pass |
 | 11-08-2 | 6 | npm run test -- CasRetask MissionPhases | pass |
 | 11-08-3 | 6 | npm run test -- CasRetask CasMarks CasStarts MissionPhases a10cScenarios | pass |
-| 11-09-1 | 7 | npm run test -- CasRadio RadioVoice | pending |
-| 11-09-2 | 7 | npm run test -- CasRadio CasBda BriefSequencer RadioVoice | pending |
-| 11-09-3 | 7 | npm run test -- CasStarts CasBriefing CasCatalog CasOutcome CasRetask | pending |
+| 11-09-1 | 7 | npm run test -- CasRadio RadioVoice | pass |
+| 11-09-2 | 7 | npm run test -- CasRadio CasBda BriefSequencer RadioVoice | pass |
+| 11-09-3 | 7 | npm run test -- CasStarts CasBriefing CasCatalog CasOutcome CasRetask | pass |
