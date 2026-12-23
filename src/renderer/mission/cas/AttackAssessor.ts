@@ -468,12 +468,13 @@ export class AttackAssessor {
 
   /**
    * The limits as the jet was flying when it left, for a release meant for the
-   * target. One already spoken of in the run is recorded and not said again.
+   * target or that damaged one. One already spoken of in the run is recorded and not said again.
    */
   private judgeRestrictions(entry: Entry, pilotLost: boolean): void {
     const { brief } = this.task!
     const aimedThere = entry.aimId !== null && this.required(entry.aimId)
-    if (!aimedThere && !releasedTowards(entry.shooter, brief.target)) return
+    // Damaging a briefed target was an attack on it, wherever the jet was pointed.
+    if (!aimedThere && !this.damagedRequired(entry) && !releasedTowards(entry.shooter, brief.target)) return
     for (const kind of brokenRestrictions(entry.shooter, brief, restrictionMargin(this.deps.skill))) {
       this.mistake(entry.pass, kind, entry.t, pilotLost || entry.run.told.has(kind))
       entry.run.told.add(kind)
