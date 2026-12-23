@@ -71,7 +71,7 @@ export class MissionSelectScreen {
       card.innerHTML = `
         <div style="font-size:15px;font-weight:bold;color:#aaffcc">${scenario.name}</div>
         <div style="font-size:11px;color:#88bb88;margin-top:6px;line-height:1.4">${scenario.description}</div>
-        ${scenario.phases ? `<div style="font-size:10px;color:#ffe66d;margin-top:6px;letter-spacing:1px">CHAINED · ${scenario.phases.length} PHASES</div>` : ''}
+        ${(scenario.phases?.length ?? 0) > 1 ? `<div style="font-size:10px;color:#ffe66d;margin-top:6px;letter-spacing:1px">CHAINED · ${scenario.phases!.length} PHASES</div>` : ''}
       `
       card.onclick = () => {
         this.selectedScenario = scenario

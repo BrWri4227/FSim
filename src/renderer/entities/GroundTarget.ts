@@ -1,5 +1,6 @@
 import * as THREE from 'three'
 import { armourOf, type ArmourClass, type GroundTargetSpec, type GroundTargetState, type GroundTeam } from '../types/groundTarget'
+import type { GroundSpawnRole } from '../types/mission'
 import { armouredDamage, type GroundDamageKind } from '../combat/DamageTable'
 import { nedToThree } from '../utils/MathUtils'
 import { SPAWN_FIRE_DELAY_SEC } from '../mission/spawnRules'
@@ -19,6 +20,8 @@ export class GroundTarget {
   readonly armour: ArmourClass
   /** Side the unit fights for; RED units engage the player, BLUE ones do not. */
   team: GroundTeam = 'RED'
+  /** Part the scenario gives the unit, for briefs and BDA; null where it gives none. */
+  role: GroundSpawnRole | null = null
   /** Scenario group (a layered-defence cluster, a column), for briefs and BDA. */
   groupId: string | null = null
   state: GroundTargetState

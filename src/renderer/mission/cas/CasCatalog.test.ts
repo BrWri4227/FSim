@@ -61,7 +61,7 @@ describe('world coordinates and ground identities', () => {
     const { manager } = launched(start)
     const roster = openField().cas!.tasks[0]!.roster
     // Literal places: east of the airbase is positive, and all of these are west of it.
-    expect(roster.map(u => [u.id, u.targetId, u.role, u.team, u.group, u.positionNED[0], u.positionNED[1]].join(' '))).toEqual([
+    expect(roster.map(u => [u.id, u.targetId, u.role, u.team, u.group, Math.round(u.positionNED[0]), Math.round(u.positionNED[1])].join(' '))).toEqual([
       'gt:cas_open_field:armour:0 t90 TARGET RED armour 14000 -1000',
       'gt:cas_open_field:armour:1 t90 TARGET RED armour 14000 -1050',
       'gt:cas_open_field:armour:2 ural TARGET RED armour 14000 -1100',

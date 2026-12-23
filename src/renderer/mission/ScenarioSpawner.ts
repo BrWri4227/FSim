@@ -262,6 +262,7 @@ function spawnGroundTargets(
     const headingDeg = gt.headingDeg ?? Math.atan2(basis.uE, basis.uN) * RAD2DEG
     const unit = entityManager.spawnGroundTarget(spec, spawnPos, headingDeg, groundUnitId(scenarioId, groupKey, index))
     unit.team = gt.team ?? 'RED'
+    unit.role = gt.role ?? null
     unit.groupId = gt.group ?? null
   }
 }

@@ -3,6 +3,7 @@ import type { TimeOfDayPreset } from '../scene/TimeOfDay'
 import type { WeatherPreset } from '../physics/WeatherPresets'
 import type { SortieStatsResult } from '../mission/SortieStats'
 import type { CasBrief } from '../mission/cas/Brief'
+import type { CasMission } from '../mission/cas/CasCatalog'
 
 export type MissionOutcome = 'success' | 'failure' | 'aborted' | 'ejected' | 'killed'
 
@@ -135,6 +136,8 @@ export interface ScenarioDescriptor {
   objectiveBriefing?: ObjectiveBriefing
   /** A JTAC 9-line read out over the radio once the flight starts. */
   brief?: CasBrief
+  /** The catalog mission behind a CAS card: roster, launch choices and briefing text. */
+  cas?: CasMission
   id: string
   name: string
   description: string
