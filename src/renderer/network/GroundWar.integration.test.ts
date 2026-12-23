@@ -372,3 +372,25 @@ it('a change from the previous match is ignored', async () => {
     game.dispose()
   }
 })
+
+it('a rematch clears every pilot\'s score on every client', async () => {
+  const { blue, red } = await liveField()
+  const clients = [blue, red]
+  const [blueId, redId] = clients.map(c => c.getLocalPlayerId()!) as [string, string]
+  await hit(blue, blue, bombHit(unitId('RED', 'ural')))
+  red.sendDeath(blueId)
+  const scores = () => clients.flatMap(c => [c.getScore(blueId), c.getScore(redId)])
+  await waitFor(() => scores().every((s, i) => (i % 2 ? s.deaths : s.kills) === 1), 'the first match was not scored')
+
+  blue.requestRematch()
+  const zero = { kills: 0, deaths: 0, groundKills: 0 }
+  await waitFor(() => clients.every(c => c.getMatchState().phase === 'LOBBY'), 'the rematch did not reach everyone')
+  expect(scores()).toEqual([zero, zero, zero, zero])
+
+  // Pilots still score in the lobby; the next match starts level again.
+  blue.sendDeath(redId)
+  await waitFor(() => clients.every(c => c.getScore(blueId).deaths === 1), 'the lobby loss was not counted')
+  blue.startMatch()
+  await waitFor(() => clients.every(c => c.getMatchState().phase === 'LIVE'), 'the next match did not start')
+  expect(scores()).toEqual([zero, zero, zero, zero])
+})
