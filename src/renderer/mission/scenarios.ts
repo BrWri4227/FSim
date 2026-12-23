@@ -2,6 +2,7 @@ import type { AircraftSpec } from '../types/aircraft'
 import type { MissionPhase, ScenarioDescriptor } from '../types/mission'
 import { hasOnboardRadar } from '../data/aircraft/capabilities'
 import { column, layeredDefence } from './airDefenceTemplates'
+import { groundUnitId } from '../battlefield/groundIds'
 import { DEV_TASKING, type MapPoint } from './cas/Brief'
 
 /**
@@ -625,6 +626,50 @@ export const VALLEY_SHIELD: ScenarioDescriptor = chainedMission({
   multiplayer: 'none',
 })
 
+// World-anchored, so `forward` is north and `right` is east of the airbase.
+export const OPEN_FIELD: ScenarioDescriptor = chainedMission({
+  id: 'cas_open_field',
+  name: 'Open Field',
+  description: 'Destroy a small armour group parked in open ground. Light AAA.',
+  briefing:
+    'Two T-90 tanks and a supply truck are parked in open farmland north of the field. ' +
+    'One ZU-23 gun sits just north of them; no missiles have been seen and no friendly forces ' +
+    'are nearby. Destroy the three vehicles. The gun is a threat to you, and killing it is optional.',
+  playerSpawn: { positionNED: [4000, -500, -1500], velocityNED: [150, 0, 0] },
+  wingmen: [],
+  phases: [{
+    id: 'armour',
+    name: 'Attack',
+    message: 'Cleared to engage the vehicles.',
+    anchor: 'world',
+    objectives: [{
+      id: 'cas_open_field_armour', description: 'Destroy the briefed vehicles', type: 'destroy_target_set',
+      targetIds: [0, 1, 2].map(index => groundUnitId('cas_open_field', 'armour', index)),
+    }],
+    groundTargets: [
+      ...column({ forward: 14000, right: -1000 }, 90, ['t90', 't90', 'ural'], 'armour', 50)
+        .map(unit => ({ ...unit, role: 'TARGET' as const })),
+      ...layeredDefence({ forward: 14000, right: -1000 }, { group: 'aaa', sam: null, aaa: 0, towedAaa: 1, manpads: 0 })
+        .map(unit => ({ ...unit, role: 'THREAT' as const })),
+    ],
+  }],
+  loseConditions: ['player_killed', 'player_ejected'],
+  timeOfDay: 'DAY',
+  weather: 'SCATTERED',
+  multiplayer: 'none',
+  brief: {
+    id: 'open_field',
+    jtac: 'Axe 21',
+    ip: { name: 'Granite', north: 6500, east: -500 },
+    offset: 'right',
+    target: { north: 14000, east: -1050, elevationFt: 450, count: 3, kind: 'vehicles', radiusM: 200 },
+    mark: 'red smoke',
+    laserCode: 1688,
+    egress: { name: 'Granite', north: 6500, east: -500 },
+    remarks: ['One ZU-23 gun north of the target', 'Vehicles are parked'],
+  },
+})
+
 export const BARRIER_CAP: ScenarioDescriptor = chainedMission({
   id: 'barrier_cap',
   name: 'Barrier CAP',
@@ -842,6 +887,7 @@ export const SCENARIO_CATALOG: ScenarioDescriptor[] = [
   SEA_LANE,
   BASE_DEFENSE,
   BARRIER_CAP,
+  OPEN_FIELD,
   CAS_BRIEF_DEV,
 ]
 

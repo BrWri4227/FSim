@@ -72,7 +72,7 @@ describe('the map view', () => {
   it('frames every point of the tasking on the canvas', () => {
     const nav = briefNavigation(ASYMMETRIC)
     const view = taskingView(nav, 400, 420)
-    for (const point of [nav.ip, nav.target, nav.friendlies, nav.egress]) {
+    for (const point of [nav.ip, nav.target, nav.friendlies!, nav.egress]) {
       const { x, y } = view.toScreen(point)
       expect(x).toBeGreaterThan(0)
       expect(x).toBeLessThan(400)
@@ -112,19 +112,19 @@ describe('the map cues', () => {
 
   it('circles the target and the friendlies where the brief puts them', () => {
     const circles = drawn.calls.filter(c => c.method === 'arc')
-    expect(circles.some(c => near(c, screen(nav.friendlies)))).toBe(true)
+    expect(circles.some(c => near(c, screen(nav.friendlies!)))).toBe(true)
     expect(circles.filter(c => near(c, screen(nav.target)))).toHaveLength(2) // sector and area
     // Friendlies are south west of the target: left of it and below it on screen.
-    expect(screen(nav.friendlies).x).toBeLessThan(screen(nav.target).x)
-    expect(screen(nav.friendlies).y).toBeGreaterThan(screen(nav.target).y)
+    expect(screen(nav.friendlies!).x).toBeLessThan(screen(nav.target).x)
+    expect(screen(nav.friendlies!).y).toBeGreaterThan(screen(nav.target).y)
   })
 
   it('opens the restricted sector towards the friendlies', () => {
     const sector = drawn.calls.find(c => c.method === 'arc' && near(c, screen(nav.target)) && c.args.length === 5)!
     const [, , radius, from, to] = sector.args
-    expect(radius).toBeCloseTo(nav.restricted.radiusM / view.metresPerPx, 6)
+    expect(radius).toBeCloseTo(nav.restricted!.radiusM / view.metresPerPx, 6)
     // Canvas angles start at east and turn towards south; bearings start at north.
-    const canvas = ((bearingDeg(nav.target, nav.friendlies) - 90) * Math.PI) / 180
+    const canvas = ((bearingDeg(nav.target, nav.friendlies!) - 90) * Math.PI) / 180
     expect(canvas).toBeGreaterThan(from!)
     expect(canvas).toBeLessThan(to!)
   })
@@ -197,7 +197,7 @@ describe('the development tasking in the world', () => {
     const nav = briefNavigation(DEV_TASKING)
     const steerpoint = briefSteerpoints(nav)[1]!
     for (const [cue, spawned] of [
-      [nav.target, centre('brief_target')], [steerpoint, centre('brief_target')], [nav.friendlies, centre('brief_friendly')],
+      [nav.target, centre('brief_target')], [steerpoint, centre('brief_target')], [nav.friendlies!, centre('brief_friendly')],
     ] as const) {
       expect(cue.north).toBeCloseTo(spawned.north, 3)
       expect(cue.east).toBeCloseTo(spawned.east, 3)

@@ -21,10 +21,10 @@ export interface BriefNavigation {
   /** The side of the IP-to-target line the brief offsets to. */
   offset: 'left' | 'right'
   target: MapPoint & { radiusM: number }
-  friendlies: MapPoint & { radiusM: number }
+  friendlies?: MapPoint & { radiusM: number }
   egress: NamedPoint
   /** No overflight: bearings from the target, clockwise. */
-  restricted: { fromDeg: number; toDeg: number; radiusM: number }
+  restricted?: { fromDeg: number; toDeg: number; radiusM: number }
 }
 
 export function briefNavigation(brief: CasBrief): BriefNavigation {
@@ -36,9 +36,9 @@ export function briefNavigation(brief: CasBrief): BriefNavigation {
     ip: { ...brief.ip },
     offset: brief.offset,
     target: { north, east, radiusM },
-    friendlies: { ...brief.friendlies },
+    friendlies: brief.friendlies && { ...brief.friendlies },
     egress: { ...brief.egress },
-    restricted: restrictedBearings(brief),
+    restricted: restrictedBearings(brief) ?? undefined,
   }
 }
 
@@ -140,9 +140,10 @@ function egressCurve(nav: BriefNavigation): { control: MapPoint; apex: MapPoint 
 
 /** The view that frames the whole tasking. */
 export function taskingView(nav: BriefNavigation, width: number, height: number): MapView {
-  const { radiusM } = nav.restricted
+  const radiusM = nav.restricted?.radiusM ?? nav.target.radiusM
   const around = [0, 90, 180, 270].map(deg => along(nav.target, deg, radiusM))
-  return fitView([nav.ip, nav.egress, nav.friendlies, egressCurve(nav).apex, ...around], width, height, 34)
+  const friends = nav.friendlies ? [nav.friendlies] : []
+  return fitView([nav.ip, nav.egress, ...friends, egressCurve(nav).apex, ...around], width, height, 34)
 }
 
 export const MAP_COLOURS = {
@@ -165,7 +166,7 @@ export function drawBriefMap(
 ): void {
   const ip = view.toScreen(nav.ip)
   const target = view.toScreen(nav.target)
-  const friendlies = view.toScreen(nav.friendlies)
+  const friendlies = nav.friendlies && view.toScreen(nav.friendlies)
   const egress = view.toScreen(nav.egress)
   const px = (metres: number): number => metres / view.metresPerPx
   const label = (text: string, x: number, y: number, colour: string, align: CanvasTextAlign = 'left'): void => {
@@ -216,16 +217,17 @@ export function drawBriefMap(
   }
 
   // Restricted sector, under everything else.
-  const { fromDeg, toDeg, radiusM } = nav.restricted
-  const reach = px(radiusM)
-  ctx.beginPath()
-  ctx.moveTo(target.x, target.y)
-  ctx.arc(target.x, target.y, reach, toCanvasAngle(fromDeg), toCanvasAngle(toDeg))
-  ctx.closePath()
-  ctx.fillStyle = 'rgba(255, 159, 67, 0.2)'
-  ctx.fill()
-  line(MAP_COLOURS.restricted, 1, [4, 3])
-  ctx.stroke()
+  if (nav.restricted) {
+    const { fromDeg, toDeg, radiusM } = nav.restricted
+    ctx.beginPath()
+    ctx.moveTo(target.x, target.y)
+    ctx.arc(target.x, target.y, px(radiusM), toCanvasAngle(fromDeg), toCanvasAngle(toDeg))
+    ctx.closePath()
+    ctx.fillStyle = 'rgba(255, 159, 67, 0.2)'
+    ctx.fill()
+    line(MAP_COLOURS.restricted, 1, [4, 3])
+    ctx.stroke()
+  }
 
   // Egress: a dashed curve back out, on the offset side.
   const { control } = egressCurve(nav)
@@ -261,13 +263,15 @@ export function drawBriefMap(
   arrow(root, tip, MAP_COLOURS.ingress)
 
   // Friendly zone.
-  const zone = Math.max(5, px(nav.friendlies.radiusM))
-  ctx.beginPath()
-  ctx.arc(friendlies.x, friendlies.y, zone, 0, Math.PI * 2)
-  ctx.fillStyle = 'rgba(92, 168, 255, 0.35)'
-  ctx.fill()
-  line(MAP_COLOURS.friendly, 1.5)
-  ctx.stroke()
+  const zone = nav.friendlies ? Math.max(5, px(nav.friendlies.radiusM)) : 0
+  if (friendlies) {
+    ctx.beginPath()
+    ctx.arc(friendlies.x, friendlies.y, zone, 0, Math.PI * 2)
+    ctx.fillStyle = 'rgba(92, 168, 255, 0.35)'
+    ctx.fill()
+    line(MAP_COLOURS.friendly, 1.5)
+    ctx.stroke()
+  }
 
   // Target area.
   const area = Math.max(5, px(nav.target.radiusM))
@@ -287,15 +291,18 @@ export function drawBriefMap(
   label(`TGT ${nav.grid}`, target.x + area + 5, target.y - 7, MAP_COLOURS.target)
   label(`IP ${nav.ip.name}`, ip.x + 9, ip.y + 4, MAP_COLOURS.ingress)
   if (nav.egress.name !== nav.ip.name) label(nav.egress.name, egress.x + 9, egress.y - 6, MAP_COLOURS.egress)
-  label('FRIENDLY', friendlies.x - zone - 5, friendlies.y, MAP_COLOURS.friendly, 'right')
+  if (friendlies) label('FRIENDLY', friendlies.x - zone - 5, friendlies.y, MAP_COLOURS.friendly, 'right')
   const middle = view.toScreen(between(nav.ip, nav.target, 0.5))
   label('INGRESS', middle.x - 8, middle.y + 6, MAP_COLOURS.ingress, 'right')
   label(`OFFSET ${nav.offset.toUpperCase()}`, tip.x + 5, tip.y, MAP_COLOURS.ingress)
   const out = view.toScreen(egressCurve(nav).apex)
   label('EGRESS', out.x + 6, out.y, MAP_COLOURS.egress)
-  // Below the sector's far edge, clear of the friendly zone inside it.
-  const spread = (toDeg - fromDeg + 360) % 360
-  const rim = view.toScreen(along(nav.target, fromDeg + spread / 2, radiusM))
-  label('NO OVERFLY', rim.x, rim.y + 13, MAP_COLOURS.restricted, 'center')
+  if (nav.restricted) {
+    // Below the sector's far edge, clear of the friendly zone inside it.
+    const { fromDeg, toDeg, radiusM } = nav.restricted
+    const spread = (toDeg - fromDeg + 360) % 360
+    const rim = view.toScreen(along(nav.target, fromDeg + spread / 2, radiusM))
+    label('NO OVERFLY', rim.x, rim.y + 13, MAP_COLOURS.restricted, 'center')
+  }
   ctx.restore()
 }

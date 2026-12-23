@@ -217,6 +217,7 @@ export class FlightSession {
   private wasRadarShootCueActive = false
   private scenario: ScenarioDescriptor
   private missionTracker: MissionTracker | null = null
+  private offObjectiveDeaths: (() => void) | null = null
   private missionAbortRequested = false
 
   // ── Practice and training (gameplay roadmap) ───────────────────────────────
@@ -796,6 +797,7 @@ export class FlightSession {
     const mpSpawn = this.multiplayerSpawnInput()
     if (mpSpawn) this.applySpawnPose(initialSpawn(mpSpawn))
     this.missionTracker = new MissionTracker(this.scenario, spawnCounts)
+    this.watchObjectiveDeaths()
     this.announcePhase()
     this.openChecklist()
     this.sessionStartTime = performance.now()
@@ -810,6 +812,15 @@ export class FlightSession {
     this.onVisibility()
     this.loop(this.sessionStartTime)
     this.startBriefing()
+  }
+
+  /** Solo only: a target set is met by its units' confirmed deaths, not by a kill count. */
+  private watchObjectiveDeaths(): void {
+    if (this.multiplayerConfig.mode !== 'single' ||
+        !this.scenario.objectives.some(o => o.type === 'destroy_target_set')) return
+    this.offObjectiveDeaths = this.combatEvents.on('DESTROYED', e => {
+      if (e.targetKind === 'GROUND') this.missionTracker?.recordGroundDestroyed(e.targetId)
+    })
   }
 
   /** Put a combat call on the shared radio. Its text follows from presentRadio. */
@@ -2403,6 +2414,7 @@ export class FlightSession {
     window.removeEventListener('blur', this.onPodBlur)
     this.inputManager.dispose()
     this.combatFeedback.dispose()
+    this.offObjectiveDeaths?.()
     this.player.setCombatEventBus(null, LOCAL_PLAYER_SOURCE_ID)
     this.entityManager.dispose()
     this.player.dispose()

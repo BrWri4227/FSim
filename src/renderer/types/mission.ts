@@ -14,6 +14,7 @@ export type ObjectiveType =
   | 'takeoff'
   | 'land'
   | 'reach_waypoint'
+  | 'destroy_target_set'
 
 export interface MissionObjective {
   id: string
@@ -22,6 +23,8 @@ export interface MissionObjective {
   /** Required count for destroy_* objectives; defaults to all spawned of that type. */
   targetCount?: number
   optional?: boolean
+  /** For `destroy_target_set`: ids of the ground units that must each be destroyed. */
+  targetIds?: readonly string[]
   /** For `reach_waypoint`: world position (metres north/east of the airbase). */
   waypoint?: MissionWaypoint
 }

@@ -55,6 +55,8 @@ export class MissionTracker {
   private phaseDoneAtSec: number | null = null
   /** Objectives are latched once met: a later kill count cannot un-complete them. */
   private readonly latched = new Set<string>()
+  /** Named ground units confirmed destroyed, for `destroy_target_set`. */
+  private readonly destroyedTargets = new Set<string>()
 
   constructor(scenario: ScenarioDescriptor, spawnCounts: { enemies: number; groundTargets: number }) {
     this.scenario = scenario
@@ -88,6 +90,13 @@ export class MissionTracker {
 
   isLatched(id: string): boolean {
     return this.latched.has(id)
+  }
+
+  /** A ground unit is confirmed destroyed. Units no active target set names are ignored. */
+  recordGroundDestroyed(id: string): void {
+    if (this.activeObjectives.some(o => o.type === 'destroy_target_set' && o.targetIds?.includes(id))) {
+      this.destroyedTargets.add(id)
+    }
   }
 
   /** Begin phase `index` once the caller has spawned its entities. */
@@ -183,6 +192,11 @@ export class MissionTracker {
       case 'destroy_ground': {
         const need = obj.targetCount ?? b.groundTargets
         return state.groundKills - b.groundKills >= need
+      }
+      case 'destroy_target_set': {
+        // A missing or empty set is an authoring fault and never wins.
+        const ids = obj.targetIds ?? []
+        return ids.length > 0 && ids.every(id => this.destroyedTargets.has(id))
       }
       case 'all_enemies_destroyed':
         return b.enemies > 0 && state.enemiesRemaining === 0

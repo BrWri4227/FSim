@@ -349,7 +349,6 @@ describe('every existing single-player mission in the A-10C', () => {
  * paths. Only the screen, sound and frame loop are stubbed.
  */
 async function sortie(scenario: ScenarioDescriptor) {
-  vi.stubGlobal('document', { addEventListener: vi.fn() })
   const scene = new THREE.Scene()
   const player = new PlayerAircraft(A10C, [], scene, true, false)
   const em = new EntityManager(scene, player)
@@ -360,11 +359,12 @@ async function sortie(scenario: ScenarioDescriptor) {
     multiplayerConfig: { mode: 'single' }, multiplayer: null, missionTracker: null,
     disposed: false, completionScheduled: false, respawning: false, missionAccomplished: false,
     missionAbortRequested: false, simTimeSec: 0, startedOnRunway: false, hasBeenAirborne: true, landedSafely: false,
-    ejection: null, hud: { setMissionStatus: vi.fn() },
+    ejection: null, hud: { setMissionStatus: vi.fn() }, taskingNav: null,
     isMultiplayerLive: () => false, initMultiplayer: async () => null, multiplayerSpawnInput: () => null,
     announcePhase: vi.fn(), openChecklist: vi.fn(), onVisibility: vi.fn(), loop: vi.fn(), startBriefing: vi.fn(),
     scheduleMissionEnd,
   })
+  vi.stubGlobal('document', { addEventListener: vi.fn() })
   await flight['startInternal']()
   vi.unstubAllGlobals()
 
@@ -459,7 +459,7 @@ describe('Open Field', () => {
     // Everything dispose() tears down besides the subscription is stubbed out.
     const anything: unknown = new Proxy(function () {}, { get: () => anything, apply: () => anything })
     const units = s.units()
-    Object.assign(s.flight, { entityManager: anything, player: anything })
+    Object.assign(s.flight, { entityManager: anything, player: anything, hud: anything })
     FlightSession.prototype.dispose.call(new Proxy(s.flight, {
       get: (t, key) => (key in t ? Reflect.get(t, key) : anything),
     }))
