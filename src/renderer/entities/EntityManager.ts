@@ -24,7 +24,7 @@ import { nedToThree, nedQuatToThree, MESH_BIAS_QUAT } from '../utils/MathUtils'
 import { GroundTarget } from './GroundTarget'
 import { AirDefence } from '../battlefield/AirDefence'
 import { GroundWrecks } from '../scene/GroundWrecks'
-import type { GroundTargetSpec } from '../types/groundTarget'
+import type { GroundTargetSpec, GroundTeam } from '../types/groundTarget'
 import type { DamageZone, GroundDelta, NetPlayerState, Team } from '../network/MultiplayerTypes'
 import type { GroundDamageKind } from '../combat/DamageTable'
 import { DEFAULT_TEAM, opposingTeam } from '../network/MultiplayerTypes'
@@ -474,6 +474,12 @@ export class EntityManager {
       aircraft.mesh, pos, meshQuat, aircraft.mesh.scale, vel, new THREE.Vector3(), axis, 0.8 + Math.random(), 0.0006,
       at => booms.spawn(at, { onGround: true, scale: blewUp ? 0.75 : 1 }),
     )
+  }
+
+  /** A unit's name and side while it stands. */
+  standingGroundUnit(id: string): { name: string; team: GroundTeam } | undefined {
+    const gt = this.groundTargets.find(g => g.entityId === id)
+    return gt && !gt.state.destroyed ? { name: gt.spec.displayName, team: gt.team } : undefined
   }
 
   /**

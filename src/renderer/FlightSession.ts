@@ -32,7 +32,7 @@ import { AWACS } from './avionics/AWACS'
 import { MultiplayerClient } from './network/MultiplayerClient'
 import type { CombatEvent, ExtraHit } from './combat/CombatEvents'
 import { CombatBatcher } from './network/CombatBatcher'
-import { BattlefieldSync } from './network/BattlefieldSync'
+import { BattlefieldSync, type GroundLoss } from './network/BattlefieldSync'
 import type { AirHit, MultiplayerConfig } from './network/MultiplayerTypes'
 import { DEFAULT_TEAM, MAX_NET_RADAR_TRACKS, opposingTeam } from './network/MultiplayerTypes'
 import type { NetAIEntity, NetCountermeasureState } from './network/MultiplayerTypes'
@@ -2110,7 +2110,7 @@ export class FlightSession {
     if (batch) this.multiplayer.sendCombatBatch(batch)
 
     if (!this.localNetworkId) return
-    this.syncBattlefield(this.multiplayer)
+    const groundLosses = this.syncBattlefield(this.multiplayer)
     this.hud.setLocalNetworkId(this.localNetworkId)
     this.hud.setScoreboard(this.collectStandings())
 
@@ -2126,12 +2126,7 @@ export class FlightSession {
       )
       // Same confirmation a bandit kill gets — the server is just the one
       // telling us this time.
-      if (ownKill) {
-        this.transmit(radioCalls.playerSplashOne(this.localDisplayName()))
-        this.hud.notifyKillScored()
-        this.audioManager.play('KILL_CONFIRMED')
-        this.replay.mark(this.simTimeSec, 'kill', 'Kill confirmed')
-      }
+      if (ownKill) this.confirmKill()
     }
 
     for (const aiDeath of this.multiplayer.consumeInboundAIDeaths()) {
@@ -2142,12 +2137,15 @@ export class FlightSession {
         ownKill,
         false,
       )
-      if (ownKill) {
-        this.transmit(radioCalls.playerSplashOne(this.localDisplayName()))
-        this.hud.notifyKillScored()
-        this.audioManager.play('KILL_CONFIRMED')
-        this.replay.mark(this.simTimeSec, 'kill', 'Kill confirmed')
-      }
+      if (ownKill) this.confirmKill()
+    }
+
+    for (const loss of groundLosses) {
+      // Destroying a unit of one's own side is nothing to celebrate.
+      const friendly = !this.isFreeForAll() && loss.team === this.entityManager.getLocalTeam()
+      const ownKill = !friendly && loss.killerId === this.localNetworkId
+      this.hud.notifyKill(this.displayNameFor(loss.killerId), loss.name, ownKill, false)
+      if (ownKill) this.confirmKill()
     }
 
     // Live team score on the HUD, so the closing kills of a match feel like
@@ -2181,6 +2179,14 @@ export class FlightSession {
 
     const ended = this.multiplayer.consumeMatchEnd()
     if (ended) this.showMatchEnd(ended)
+  }
+
+  /** The server's word that the local pilot got one. */
+  private confirmKill(): void {
+    this.transmit(radioCalls.playerSplashOne(this.localDisplayName()))
+    this.hud.notifyKillScored()
+    this.audioManager.play('KILL_CONFIRMED')
+    this.replay.mark(this.simTimeSec, 'kill', 'Kill confirmed')
   }
 
   /**
@@ -2508,7 +2514,7 @@ export class FlightSession {
   }
 
   /** Shared ground units: the host lists them once per match, everyone applies what the server confirms. */
-  private syncBattlefield(client: MultiplayerClient): void {
+  private syncBattlefield(client: MultiplayerClient): GroundLoss[] {
     const { phase, startedAtMs } = client.getMatchState()
     if (phase === 'LIVE' && this.manifestSentFor !== startedAtMs && this.isSessionHost()) {
       this.manifestSentFor = startedAtMs
@@ -2518,7 +2524,7 @@ export class FlightSession {
     if (this.battlefield?.startedAtMs !== startedAtMs) {
       this.battlefield = { startedAtMs, sync: new BattlefieldSync(this.entityManager, LOCAL_PLAYER_SOURCE_ID) }
     }
-    this.battlefield.sync.sync(client.consumeGroundDeltas(), this.localNetworkId)
+    return this.battlefield.sync.sync(client.consumeGroundDeltas(), this.localNetworkId)
   }
 
   private applyInboundAirHit(hit: AirHit): void {
