@@ -5,8 +5,10 @@
  * has listened.
  */
 import { createHash } from 'crypto'
-import { readFileSync } from 'fs'
-import { resolve } from 'path'
+import { mkdtempSync, readFileSync, rmSync, writeFileSync } from 'fs'
+import { createRequire } from 'module'
+import { tmpdir } from 'os'
+import { join, resolve } from 'path'
 import { afterEach, describe, expect, it, vi } from 'vitest'
 
 vi.mock('../../scene/ExplosionEffect', async importOriginal => ({
@@ -26,6 +28,7 @@ vi.mock('../../ui/BriefKneeboard', () => ({
   },
 }))
 
+import { depotSortie } from '../../../test/casDepot'
 import { openFieldSortie } from '../../../test/casOpenField'
 import { stubBrowser } from '../../../test/casSession'
 import { CasMarks } from '../../battlefield/CasMarks'
@@ -139,11 +142,14 @@ function radio(missing: (path: string) => boolean = () => false, stepSec = 0.5) 
     },
   }
   const shown: RadioStart[] = []
+  /** Every clip file asked for, in order. */
+  const loaded: string[] = []
   const voice = new RadioVoice({
     context: context as unknown as AudioContext,
     destination: {} as AudioNode,
     present: start => shown.push(start),
     loadClip: async path => {
+      loaded.push(path)
       if (missing(path)) return null
       const file = readFileSync(resolve(SOUNDS, path))
       return file.buffer.slice(file.byteOffset, file.byteOffset + file.byteLength) as ArrayBuffer
@@ -179,7 +185,7 @@ function radio(missing: (path: string) => boolean = () => false, stepSec = 0.5) 
     }
     await settle()
   }
-  return { voice, shown, until, play, advance }
+  return { voice, shown, loaded, until, play, advance }
 }
 
 describe('the CAS clips', () => {
@@ -206,6 +212,104 @@ describe('the CAS clips', () => {
       expect(wav.durationSec, want.id).toBeLessThan(10)
       expect(wav.peak, want.id).toBeLessThan(0.8)
       expect(wav.rms, want.id).toBeGreaterThan(0.05)
+    }
+  })
+})
+
+const CHECK_FIRE_TEXT = 'Axe 21: Check fire, check fire, friendlies'
+
+describe('the check-fire call, from a hit to the loudspeaker', () => {
+  afterEach(() => {
+    vi.unstubAllGlobals()
+    vi.restoreAllMocks()
+  })
+
+  /** A bomb whose splash damages one friendly truck of the depot, heard on the real radio. */
+  async function splash(missing?: (path: string) => boolean) {
+    stubBrowser()
+    const r = radio(missing)
+    const s = await depotSortie({ voice: r.voice })
+    const truck = s.friends[0]!
+    const at = s.place(truck)
+    s.bomb('mk82', { north: at.north, east: at.east + 47 }, 150)
+    const heard = () => r.shown.find(start => start.text === CHECK_FIRE_TEXT)
+    /** The comms line as the call went out, and the sim seconds it took. */
+    let line = ''
+    let sec = 0
+    for (; sec < 12 && !heard(); sec += 0.25) {
+      await s.flySec(0.25)
+      await r.advance(0.25)
+      line = s.flight.radioText
+    }
+    expect(truck.state.hp).toBeGreaterThan(0)
+    expect(truck.state.hp).toBeLessThan(truck.spec.hpMax)
+    return { r, start: heard(), line, sec }
+  }
+
+  it('plays the committed clip with the same words on the comms line', async () => {
+    const { r, start, line } = await splash()
+    expect(start).toMatchObject({ speaker: 'jtac', audible: true })
+    expect(r.loaded).toContain('radio/jtac.check_fire.wav')
+    expect(line).toBe(CHECK_FIRE_TEXT)
+  })
+
+  it('puts the words up just as soon when the clip is missing', async () => {
+    vi.spyOn(console, 'warn').mockImplementation(() => {})
+    const voiced = await splash()
+    const silent = await splash(path => path.includes('check_fire'))
+    expect(silent.start).toMatchObject({ audible: false })
+    expect(silent.line).toBe(CHECK_FIRE_TEXT)
+    expect(silent.sec).toBe(voiced.sec)
+  })
+})
+
+describe('the package verifier', () => {
+  type Clip = (typeof manifest.clips)[number]
+  type Manifest = Omit<typeof manifest, 'clips'> & { clips: Clip[] }
+  const verifier = () => createRequire(resolve(ROOT, 'package.json'))('./scripts/verify-radio-package.cjs') as {
+    checkManifest(manifest: Manifest, errors: string[]): void
+    checkClips(manifest: Manifest, label: string, directory: string, errors: string[]): void
+  }
+  const shipped = (): Manifest => structuredClone(manifest)
+  const CHECK = 'jtac.check_fire'
+  const one = (m: Manifest): Clip => m.clips.find(c => c.id === CHECK)!
+
+  it('accepts the shipped catalog and its source clips', () => {
+    const errors: string[] = []
+    verifier().checkManifest(shipped(), errors)
+    verifier().checkClips(shipped(), 'source', resolve(SOUNDS, manifest.directory), errors)
+    expect(errors).toEqual([])
+  })
+
+  it.each<[string, (m: Manifest) => void, RegExp]>([
+    ['a CAS clip left out', m => { m.clips = m.clips.filter(c => c.id !== CHECK) }, /check_fire.*not in the manifest/],
+    ['an id listed twice', m => { m.clips.push({ ...one(m) }) }, /duplicate id jtac\.check_fire/],
+    ['a clip nobody authored', m => { m.clips.push({ ...one(m), id: 'jtac.extra', file: 'jtac.extra.wav' }) }, /jtac\.extra.*authored/],
+    ['a remote path', m => { one(m).file = 'https://example.com/check.wav' }, /invalid path/],
+    ['an absolute path', m => { one(m).file = 'C:/sounds/jtac.check_fire.wav' }, /invalid path/],
+    ['a path out of the folder', m => { one(m).file = '../jtac.check_fire.wav' }, /invalid path/],
+    ['display text other than authored', m => { one(m).phrase = 'Cleared hot' }, /jtac\.check_fire.*phrase/],
+    ['a spoken form other than authored', m => { one(m).spoken = 'Cleared hot!' }, /jtac\.check_fire.*spoken/],
+  ])('refuses %s', (_name, spoil, reason) => {
+    const bad = shipped()
+    spoil(bad)
+    const errors: string[] = []
+    verifier().checkManifest(bad, errors)
+    expect(errors.join('\n')).toMatch(reason)
+  })
+
+  it.each<[string, Buffer | null, RegExp]>([
+    ['a missing WAV', null, /jtac\.check_fire: missing/],
+    ['a file that is not a WAV', Buffer.alloc(64), /not a RIFF/],
+  ])('refuses %s', (_name, bytes, reason) => {
+    const folder = mkdtempSync(join(tmpdir(), 'fsim-radio-'))
+    try {
+      if (bytes) writeFileSync(join(folder, `${CHECK}.wav`), bytes)
+      const errors: string[] = []
+      verifier().checkClips({ ...shipped(), clips: [one(shipped())] }, 'package', folder, errors)
+      expect(errors.join('\n')).toMatch(reason)
+    } finally {
+      rmSync(folder, { recursive: true, force: true })
     }
   })
 })
