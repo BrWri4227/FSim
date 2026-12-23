@@ -26,15 +26,22 @@ vi.mock('../../ui/HandlingCard', () => ({ handlingCard: () => document.createEle
 
 import { App } from '../../App'
 import { A10C } from '../../data/aircraft/a10c'
-import { buildPreset } from '../../data/hardpoints/presets'
+import { F16C } from '../../data/aircraft/f16c'
+import { getAircraftById } from '../../data/aircraft/catalog'
+import { buildPreset, presetsFor } from '../../data/hardpoints/presets'
 import { buildStationLoadout } from '../../data/weapons/stationLoadout'
 import { loadoutFor, loadSettings, saveLoadoutFor, saveSettings } from '../../persistence'
 import { createMemoryBackend, setStorageBackend } from '../../persistence/Storage'
 import type { ScenarioDescriptor } from '../../types/mission'
 import type { LoadedStore } from '../../types/weapons'
 import type { FlightOptions } from '../../FlightSession'
-import { OPEN_FIELD } from '../scenarios'
-import { OPEN_FIELD_CAS } from './CasCatalog'
+import { fitView } from '../../ui/BriefNavigation'
+import {
+  CasBriefingScreen, casMapItems, placeCasLabels, recommendedLoadout, type CasMapItem,
+} from '../../ui/CasBriefingScreen'
+import { LoadoutScreen } from '../../ui/LoadoutScreen'
+import { OPEN_FIELD, SOLO_SCENARIOS } from '../scenarios'
+import { OPEN_FIELD_CAS, OPEN_FIELD_DEFINITION, buildCasMission, type CasMission } from './CasCatalog'
 import { briefLines } from './Brief'
 
 /** What the screens put on a canvas. */
@@ -258,5 +265,297 @@ describe('Open Field from its card', () => {
     expect(maybe('LAUNCH MISSION')).toBeDefined()
     expect(loadSettings().lastAircraftId).toBe('f16c')
     expect(loadoutFor('a10c')).toEqual({ W1: 'aim9x' })
+  })
+})
+
+/** Pick a jet by its loadout card. */
+function jet(name: string): void {
+  all().find(node => node.onclick && node.innerHTML.includes(`>${name}</div>`))!.onclick!()
+}
+
+function station(id: string): NodeStub {
+  return all().find(node => node.attributes.get('aria-label') === `Station ${id}`)!
+}
+
+function setStation(id: string, choice: string): void {
+  const select = station(id)
+  select.value = choice
+  select.onchange!()
+}
+
+/** Change the environment and the fuel, as a pilot would. */
+function changeConditions(): void {
+  const weather = all().find(node => node.tag === 'select' && node.options.some(o => o.value === 'OVERCAST'))!
+  weather.value = 'OVERCAST'
+  weather.onchange!()
+  const fuel = all().find(node => node.tag === 'input' && node.type === 'range')!
+  fuel.value = '60'
+  fuel.oninput!()
+}
+
+/** Nothing the pilot had saved has moved. */
+function expectSavedChoicesUntouched(): void {
+  expect(loadSettings()).toMatchObject({
+    lastAircraftId: 'f16c', lastTimeOfDay: 'DUSK', lastWeatherPreset: 'CLEAR',
+  })
+  expect(loadSettings().preflight.fuelFraction).toBe(1)
+  expect(loadoutFor('a10c')).toEqual({ W1: 'aim9x' })
+  expect(loadoutFor('f16c')).toEqual({})
+}
+
+describe('choices made for a CAS selection', () => {
+  it('survive Back from the loadout and Back from there again', async () => {
+    chooseOpenField()
+    click('RUNWAY START')
+    click('CONTINUE TO LOADOUT')
+    setStation('W3', 'agm65d')
+    changeConditions()
+    click('← BRIEFING')
+
+    expect(find('RUNWAY START').attributes.get('aria-pressed')).toBe('true')
+    click('CONTINUE TO LOADOUT')
+    expect(station('W3').value).toBe('agm65d')
+    expect(preset('TANK_KILLER').textContent).not.toContain('Equipped')
+    expectSavedChoicesUntouched()
+
+    const flown = await launch()
+    expect(flown.scenario.playerSpawn).toEqual({ onRunway: true })
+    expect(flown.stores.find(s => s.hardpointId === 'W3')!.remainingRounds).toBe(1)
+    expect(flown.options).toMatchObject({ weather: 'OVERCAST', preflight: { fuelFraction: 0.6 } })
+    expectSavedChoicesUntouched()
+  })
+
+  it('are flown again on retry and shown again on the way back to the loadout', async () => {
+    const app = chooseOpenField()
+    click('RUNWAY START')
+    click('CONTINUE TO LOADOUT')
+    preset('BOMBS').onclick!()
+    click('Apply')
+    changeConditions()
+    const flown = await launch()
+
+    const restart = flights.at(-1)![7] as () => void
+    restart()
+    await Promise.resolve()
+    expect(flights).toHaveLength(2)
+    const [spec, stores, scenario, , , , options] = flights[1]!
+    expect({ spec, stores, scenario, options }).toEqual(flown)
+
+    app['enterLoadout']() // what the debrief's return and change-aircraft buttons call
+    expect(preset('BOMBS').textContent).toContain('Equipped')
+    expect(await launch()).toEqual(flown)
+    expectSavedChoicesUntouched()
+  })
+
+  it('follow a change of jet, which keeps its own presets and stations', async () => {
+    chooseOpenField()
+    click('CONTINUE TO LOADOUT')
+    setStation('W3', 'agm65d')
+    jet(F16C.displayName)
+
+    expect(preset('TANK_KILLER')).toBeUndefined()
+    expect(preset('BALANCED').textContent).toContain('Equipped')
+    click('← BRIEFING')
+    click('CONTINUE TO LOADOUT')
+    expect(preset('BALANCED').textContent).toContain('Equipped')
+    const flown = await launch()
+    expect(flown.spec.id).toBe('f16c')
+    expect(flown.stores).toEqual(buildStationLoadout(F16C, buildPreset(F16C, 'BALANCED')).stores)
+    expect(flown.stores.length).toBeGreaterThan(0)
+    expectSavedChoicesUntouched()
+  })
+
+  it('keep the A-10 edits while another jet is looked at', () => {
+    chooseOpenField()
+    click('CONTINUE TO LOADOUT')
+    setStation('W3', 'agm65d')
+    jet(F16C.displayName)
+    jet(A10C.displayName)
+    expect(station('W3').value).toBe('agm65d')
+    expect(station('E3').value).toBe('agm65h*3')
+  })
+
+  it('are dropped by a new selection, and never reach an ordinary mission', async () => {
+    chooseOpenField()
+    click('RUNWAY START')
+    click('CONTINUE TO LOADOUT')
+    jet(F16C.displayName)
+    click('← BRIEFING')
+    click('← CHANGE MISSION')
+
+    click('CONTINUE TO LOADOUT') // the preselected ordinary mission
+    expect(all().some(node => node.attributes.get('aria-label') === 'Station W1')).toBe(true)
+    const ordinary = await launch()
+    expect(ordinary.spec.id).toBe('f16c')
+
+    openMissionSelect()
+    card('Open Field').onclick!()
+    click('CONTINUE TO BRIEFING')
+    expect(find('AIR START NEAR IP').attributes.get('aria-pressed')).toBe('true')
+    click('CONTINUE TO LOADOUT')
+    expect(preset('TANK_KILLER').textContent).toContain('Equipped')
+    expect(station('W3').value).toBe('agm65d*3')
+  })
+
+  it('refuse stores that no longer exist and fall back from a jet that no longer does', () => {
+    const app = chooseOpenField()
+    click('CONTINUE TO LOADOUT')
+    click('← BRIEFING')
+    const draft = app['casSortie']!.loadout
+    draft.loadouts.a10c!.stations.W1 = 'agm999'
+    draft.loadouts.a10c!.stations.Z9 = 'mk82'
+    draft.loadouts.a10c!.preset = 'BVR'
+    draft.aircraftId = 'gone'
+    click('CONTINUE TO LOADOUT')
+
+    const fly = find('LAUNCH MISSION')
+    expect(fly.disabled).toBe(true)
+    expect(fly.title).toContain('W1: Unknown store')
+    expect(fly.title).toContain('Z9: Unknown station')
+    expect(presetsFor(A10C).some(p => preset(p.id).textContent.includes('Equipped'))).toBe(false)
+    fly.onclick!()
+    expect(flights).toHaveLength(0)
+
+    preset('TANK_KILLER').onclick!()
+    click('Apply')
+    expect(find('LAUNCH MISSION').disabled).toBe(false)
+  })
+})
+
+/** Open Field with its mission data altered. */
+const altered = (cas: Partial<CasMission>): ScenarioDescriptor => ({ ...OPEN_FIELD, cas: { ...OPEN_FIELD_CAS, ...cas } })
+const briefingOf = (scenario: ScenarioDescriptor) => {
+  const onContinue = vi.fn()
+  const screen = new CasBriefingScreen(scenario, { start: 'air', onContinue, onBack: vi.fn() })
+  return { screen, onContinue }
+}
+
+describe('a CAS mission with faulty data', () => {
+  it.each([
+    ['no task', { tasks: [] }, 'no task'],
+    ['a start that is not a place', { starts: { ...OPEN_FIELD_CAS.starts, air: { positionNED: [NaN, 0, -1500] as [number, number, number] } } }, 'start position'],
+  ])('cannot be launched with %s, and says why', (_case, cas, why) => {
+    const { onContinue } = briefingOf(altered(cas))
+    const go = find('CONTINUE TO LOADOUT')
+    expect(go.disabled).toBe(true)
+    expect(reads(why)).toBe(true)
+    go.onclick!()
+    expect(onContinue).not.toHaveBeenCalled()
+
+    const launched = vi.fn()
+    new LoadoutScreen(document.body, launched, { scenario: altered(cas), draft: { aircraftId: 'a10c', loadouts: {} } })
+    const fly = find('LAUNCH MISSION')
+    expect(fly.disabled).toBe(true)
+    expect(fly.title).toContain(why)
+    fly.onclick!()
+    expect(launched).not.toHaveBeenCalled()
+  })
+
+  it('shows scenario text literally, markup and all', () => {
+    const markup = '<img src=x onerror=alert(1)>'
+    const task = OPEN_FIELD_CAS.tasks[0]!
+    const scenario: ScenarioDescriptor = {
+      ...altered({
+        name: markup, situation: `${markup} situation`, threats: `${markup} threats`,
+        tasks: [{ ...task, brief: { ...task.brief, ip: { ...task.brief.ip, name: markup } } }],
+      }),
+      name: markup,
+    }
+    briefingOf(scenario)
+    expect(reads(`${markup} situation`)).toBe(true)
+    expect(reads(`${markup} threats`)).toBe(true)
+    expect(find(markup.toUpperCase())).toBeDefined()
+    expect(mapTexts()).toContain(`IP ${markup}`)
+    new LoadoutScreen(document.body, vi.fn(), { scenario })
+    expect(find(markup)).toBeDefined()
+    expect(all().some(node => node.innerHTML.toLowerCase().includes('<img'))).toBe(false)
+  })
+
+  it('recommends a jet, preset and stores that can be flown in every CAS mission', () => {
+    const missions = SOLO_SCENARIOS.flatMap(s => s.cas ? [s.cas] : [])
+    expect(missions.length).toBeGreaterThan(0)
+    for (const mission of missions) {
+      expect(getAircraftById(mission.recommended.aircraftId)).toBeTruthy()
+      const { spec, stations } = recommendedLoadout(mission)
+      expect(presetsFor(spec).map(p => p.id)).toContain(mission.recommended.preset)
+      expect(buildStationLoadout(spec, stations).errors).toEqual([])
+    }
+  })
+})
+
+/** Open Field with one parked friendly vehicle, built by the real catalog. */
+const withFriendly = (): CasMission => {
+  const task = OPEN_FIELD_DEFINITION.tasks[0]!
+  return buildCasMission({
+    ...OPEN_FIELD_DEFINITION,
+    tasks: [{
+      ...task,
+      brief: { ...task.brief, friendlyZoneM: 150 },
+      units: [...task.units, { targetId: 'ural', role: 'FRIENDLY', team: 'BLUE', offsetM: { forward: 13000, right: -1000 } }],
+    }],
+  })
+}
+
+const item = (layer: CasMapItem['layer'], index: number, north: number, east: number): CasMapItem =>
+  ({ layer, index, label: `${layer} number ${index}`, north, east })
+
+function overlapping(labels: ReturnType<typeof placeCasLabels>): boolean {
+  return labels.some((a, i) => labels.slice(i + 1).some(b =>
+    a.x < b.x + b.width && b.x < a.x + a.width && a.y < b.y + b.height && b.y < a.y + a.height))
+}
+
+describe('the briefing map', () => {
+  const layout = (items: CasMapItem[]) => placeCasLabels(items, fitView(items, 360, 320, 56))
+
+  it('plots nothing without a task, and one mark for one unit', () => {
+    expect(casMapItems(undefined)).toEqual([])
+    expect(casMapItems(null)).toEqual([])
+    expect(layout([])).toEqual([])
+    const one = layout([item('target', 0, 5000, 200)])
+    expect(one).toHaveLength(1)
+    expect(one[0]!.anchor).toEqual({ x: 180, y: 160 })
+    expect(one[0]!.leader).toBe(false)
+  })
+
+  it('shows a friendly zone only when there are friendlies, and each mark once', () => {
+    expect(casMapItems(OPEN_FIELD_CAS.tasks[0]).map(i => i.layer)).toEqual(['ip', 'target'])
+    const items = casMapItems(withFriendly().tasks[0])
+    expect(items.map(i => i.layer)).toEqual(['ip', 'target', 'friendly'])
+    expect(items[2]).toMatchObject({ label: 'FRIENDLY', north: 13000, east: -1000, radiusM: 150 })
+    briefingOf(altered({ tasks: withFriendly().tasks }))
+    expect(mapTexts().filter(t => t === 'FRIENDLY')).toHaveLength(1)
+  })
+
+  it.each([['equal', 0], ['adjacent', 5]])('keeps %s points readable, each anchored where it is', (_case, gapM) => {
+    // Given out of order: the layout places IP, then target, then friendlies by index.
+    const items = [
+      item('friendly', 1, 8000 + gapM, 0), item('target', 0, 8000, gapM), item('friendly', 0, 8000, 0),
+      item('ip', 0, 8000, 0), item('target', 1, 2000, 0),
+    ]
+    const view = fitView(items, 360, 320, 56)
+    const labels = placeCasLabels(items, view)
+
+    expect(labels.map(l => `${l.item.layer} ${l.item.index}`))
+      .toEqual(['ip 0', 'target 0', 'target 1', 'friendly 0', 'friendly 1'])
+    expect(overlapping(labels)).toBe(false)
+    for (const label of labels) {
+      expect(label.anchor).toEqual(view.toScreen(label.item))
+      expect(label.x).toBeGreaterThanOrEqual(0)
+      expect(label.x + label.width).toBeLessThanOrEqual(360)
+      expect(label.y).toBeGreaterThanOrEqual(0)
+      expect(label.y + label.height).toBeLessThanOrEqual(320)
+    }
+    expect(labels[0]!.leader).toBe(false)
+    expect(labels[1]!.leader).toBe(true)
+    expect(placeCasLabels([...items].reverse(), view)).toEqual(labels)
+  })
+
+  it('draws the same map on every visit', () => {
+    const scenario = altered({ tasks: withFriendly().tasks })
+    const first = briefingOf(scenario)
+    const texts = mapTexts()
+    first.screen.dispose()
+    briefingOf(scenario)
+    expect(mapTexts()).toEqual(texts)
   })
 })
