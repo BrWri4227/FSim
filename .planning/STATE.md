@@ -3,7 +3,7 @@ gsd_state_version: "1.0"
 current_phase: 13
 current_phase_name: Multiplayer Integration
 status: executing
-stopped_at: Phase 13 plan 04 complete, plan 05 task 1 complete
+stopped_at: Phase 13 plan 05 complete, next plan 13-06
 last_updated: "2026-12-23T16:16:26.546Z"
 last_activity: 2026-12-23
 last_activity_desc: Phase 13 execution resumed (wave continue)
@@ -12,8 +12,8 @@ progress:
   total_phases: 14
   completed_phases: 9
   total_plans: 91
-  completed_plans: 59
-  percent: 64
+  completed_plans: 60
+  percent: 65
 ---
 
 # Project State
@@ -28,16 +28,16 @@ See: .planning/PROJECT.md (updated 2026-12-21)
 ## Current Position
 
 Phase: 13 (Multiplayer Integration) — EXECUTING
-Plan: 5 of 19
+Plan: 6 of 19
 Status: Executing Phase 13
 Last activity: 2026-12-23 — Phase 13 execution resumed (wave continue)
 
-Progress: [██████░░░░] 64% of numbered plans (59/91). 9 of 14 phases implemented and merged (64%).
+Progress: [██████░░░░] 65% of numbered plans (60/91). 9 of 14 phases implemented and merged (64%).
 
 **Track positions**
 - Track 1 / Session A (Dogfighting) — Verify packaged radio calls in a sortie.
 - Track 2 / Session B (A-10 + CAS + JTAC) — Phase 10 (6/6) and Phase 11 (9/9) await simulator UAT, then Phase 12 (0/17). Phase 12 planning review passed for all seven requirements and 21 decisions.
-- Shared — Phase 13 is in progress (4/19). The A-10C is available in the lobby. Live-client tests cover lethal hits, protocol v3, respawn, remote stores, grouped hits, and shared Ground War placement. Plan 13-05 tests sustained hit traffic and replicates direct missile damage. Phase 13.1 (visible weapons, co-op CAS) follows Phases 10 to 12 and 13. Release Phases 13 and 13.1 together. Both tracks edit `FlightSession.ts`, so use separate checkouts for concurrent work.
+- Shared — Phase 13 is in progress (5/19). The A-10C is available in the lobby. Live-client tests cover lethal hits, protocol v3, respawn, remote stores, grouped hits, shared Ground War placement, sustained hit traffic and full missile damage. Phase 13.1 (visible weapons, co-op CAS) follows Phases 10 to 12 and 13. Release Phases 13 and 13.1 together. Both tracks edit `FlightSession.ts`, so use separate checkouts for concurrent work.
 
 **Simulator acceptance**
 - Phases 2, 3 and 8 passed UAT.
@@ -46,7 +46,7 @@ Progress: [██████░░░░] 64% of numbered plans (59/91). 9 of 1
 ## Performance Metrics
 
 **Velocity:**
-- Total numbered plans completed: 59 of 91 (excludes single-pass Phases 7 and 9)
+- Total numbered plans completed: 60 of 91 (excludes single-pass Phases 7 and 9)
 - Average duration: -
 - Total execution time: 0.0 hours
 
@@ -160,5 +160,5 @@ Items acknowledged and deferred at milestone close, most recent first:
 ## Session Continuity
 
 Last session: 2026-12-23T15:43:26.584Z
-Stopped at: Phase 13 plan 04 complete
-Resume file: .planning/phases/13-multiplayer-integration/13-05-PLAN.md
+Stopped at: Phase 13 plan 05 complete
+Resume file: .planning/phases/13-multiplayer-integration/13-06-PLAN.md
