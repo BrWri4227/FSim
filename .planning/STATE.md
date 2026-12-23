@@ -1,19 +1,19 @@
 ---
 gsd_state_version: "1.0"
-current_phase: 10
-current_phase_name: Targeting Pod & Precision Weapons
+current_phase: 11
+current_phase_name: CAS Missions
 status: executing
 stopped_at: Phase 10 plans implemented and automated verification passed, simulator UAT pending
-last_updated: "2026-12-22T23:56:27.000Z"
+last_updated: "2026-12-23T00:10:49.217Z"
 last_activity: 2026-12-22
-last_activity_desc: Verified all six Phase 10 plans and recorded simulator UAT
-state_head: f1690839f02badf62d5666a57b0f72c9960753b0
+last_activity_desc: Phase 11 execution started
+state_head: 354f2138d0925171a86df858ec7d4054d6b7fbd4
 progress:
   total_phases: 14
   completed_phases: 9
   total_plans: 91
-  completed_plans: 47
-  percent: 52
+  completed_plans: 48
+  percent: 53
 ---
 
 # Project State
@@ -23,16 +23,16 @@ progress:
 See: .planning/PROJECT.md (updated 2026-12-21)
 
 **Core value:** A 1v1 guns dogfight against the AI is fair and readable: hits that should land do land and register, the AI commits to a turning fight, and the player can tell what is happening. It is winnable and losable on skill.
-**Current focus:** Phase 10 — Targeting Pod & Precision Weapons
+**Current focus:** Phase 11 — CAS Missions
 
 ## Current Position
 
-Phase: 10 (Targeting Pod & Precision Weapons) — EXECUTING
-Plan: 6 of 6 executed
-Status: All Phase 10 plans are implemented and automated verification passed. Simulator UAT is pending.
-Last activity: 2026-12-22 — Completed review fixes and recorded the remaining simulator checks.
+Phase: 11 (CAS Missions) — EXECUTING
+Plan: 3 of 9
+Status: Executing Phase 11
+Last activity: 2026-12-22 — Phase 11 execution started
 
-Progress: [█████░░░░░] 52% of numbered plans (47/91). 9 of 14 phases implemented and merged (64%).
+Progress: [█████░░░░░] 53% of numbered plans (48/91). 9 of 14 phases implemented and merged (64%).
 
 **Track positions**
 - Track 1 / Session A (Dogfighting) — Verify packaged radio calls in a sortie.
