@@ -251,3 +251,33 @@ it('a reconnecting pilot sees the current field', async () => {
     link.close()
   }
 })
+
+it('a pilot who flies again from the lobby sees the current field', async () => {
+  const { blue, red } = await liveField()
+  const blueId = blue.getLocalPlayerId()!
+  const [first, second] = [unitId('RED', 'ural'), unitId('RED', 't90')]
+  const hurt = unitId('RED', 'ural', 1)
+
+  const sortie = groundGame(red)
+  await hit(blue, blue, bombHit(first))
+  await waitFor(() => {
+    sortie.tick()
+    return sortie.wrecks().includes(first)
+  }, 'the first sortie did not see the loss')
+  sortie.dispose()
+  red.returnToLobby()
+
+  const changes = await hit(blue, blue, bombHit(hurt, 5), bombHit(second))
+  await waitFor(() => red.getScore(blueId).groundKills === 2, 'the pilot in the lobby did not hear of the loss')
+
+  // Same connection, no new welcome: the next sortie builds a world with everything standing.
+  const game = groundGame(red)
+  try {
+    game.tick()
+    game.tick()
+    expectField(game, [first, second], [changes[0]!])
+    expectSilent(game)
+  } finally {
+    game.dispose()
+  }
+})
