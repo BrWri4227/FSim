@@ -106,7 +106,8 @@ function readWav(file: string) {
   }
 }
 
-const settle = () => new Promise<void>(done => setTimeout(done, 0))
+/** Lets the radio's promises run. A zero timeout would cost a Windows clock tick (15 ms) a step. */
+const settle = () => new Promise<void>(done => setImmediate(done))
 
 /** A radio on a clock the test drives, decoding the durations from the real WAV headers. */
 function radio(missing: (path: string) => boolean = () => false, stepSec = 0.5) {
