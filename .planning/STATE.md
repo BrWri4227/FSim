@@ -1,32 +1,19 @@
 ---
 gsd_state_version: "1.0"
-current_phase: 11
-current_phase_name: CAS Missions
+current_phase: 12
+current_phase_name: "JTAC Callouts & CAS Debrief"
 status: executing
-<<<<<<< HEAD
-stopped_at: Phase 13 plan 04 complete, next plan 13-05
+stopped_at: Phase 12 execution started, next plan 12-01
 last_updated: "2026-12-23T15:43:26.584Z"
 last_activity: 2026-12-23
-last_activity_desc: Verified shared Ground War placement, terrain, and spawn clearance in Phase 13 plan 04
+last_activity_desc: Phase 12 execution started
 state_head: dcf191bbfc921f7bca219dc214dd5ce4403ed0f2
-=======
-stopped_at: Phase 11 plans implemented, reviewed and automatically verified, simulator UAT pending
-last_updated: "2026-12-23T00:10:49.217Z"
-last_activity: 2026-12-23
-last_activity_desc: Phase 11 plans implemented, UAT pending
-state_head: 354f2138d0925171a86df858ec7d4054d6b7fbd4
->>>>>>> 06fe40787481a2e4eb7d8e1a27d3d6ada8683a45
 progress:
   total_phases: 14
   completed_phases: 9
   total_plans: 91
-<<<<<<< HEAD
-  completed_plans: 51
-  percent: 56
-=======
-  completed_plans: 55
-  percent: 60
->>>>>>> 06fe40787481a2e4eb7d8e1a27d3d6ada8683a45
+  completed_plans: 59
+  percent: 65
 ---
 
 # Project State
@@ -36,35 +23,21 @@ progress:
 See: .planning/PROJECT.md (updated 2026-12-21)
 
 **Core value:** A 1v1 guns dogfight against the AI is fair and readable: hits that should land do land and register, the AI commits to a turning fight, and the player can tell what is happening. It is winnable and losable on skill.
-**Current focus:** Phase 11 — CAS Missions
+**Current focus:** Phase 12 — JTAC Callouts & CAS Debrief
 
 ## Current Position
 
-<<<<<<< HEAD
-Phase: 10 (Targeting Pod & Precision Weapons) — EXECUTING
-Plan: 6 of 6 executed
-Status: All Phase 10 plans are implemented and automated verification passed. Simulator UAT is pending.
-Last activity: 2026-12-23 — Completed Phase 13 plan 04 on the shared track.
+Phase: 12 (JTAC Callouts & CAS Debrief) — EXECUTING
+Plan: 1 of 17
+Status: Executing Phase 12
+Last activity: 2026-12-23 — Phase 12 execution started
 
-Progress: [██████░░░░] 56% of numbered plans (51/91). 9 of 14 phases implemented and merged (64%).
+Progress: [██████░░░░] 65% of numbered plans (59/91). 9 of 14 phases implemented and merged (64%).
 
 **Track positions**
 - Track 1 / Session A (Dogfighting) — Verify packaged radio calls in a sortie.
-- Track 2 / Session B (A-10 + CAS + JTAC) — Phase 10 (6/6) awaits simulator UAT. Phase 11 (1/9) follows Phase 10, then Phase 12 (0/17). Phase 12 planning review passed for all seven requirements and 21 decisions.
+- Track 2 / Session B (A-10 + CAS + JTAC) — Phase 10 (6/6) awaits simulator UAT. Phase 11 (9/9) awaits simulator UAT, and Phase 12 (0/17) is executing on `claude/phase-12-jtac-debrief`. Phase 12 planning review passed for all seven requirements and 21 decisions.
 - Shared — Phase 13 is in progress (4/19). The A-10C is available in the lobby. Live-client tests cover lethal hits, protocol v3, respawn, remote stores, grouped hits, and shared Ground War placement. Plan 13-05 tests sustained hit traffic and replicates direct missile damage. Phase 13.1 (visible weapons, co-op CAS) follows Phases 10 to 12 and 13. Release Phases 13 and 13.1 together. Both tracks edit `FlightSession.ts`, so use separate checkouts for concurrent work.
-=======
-Phase: 11 (CAS Missions) — UAT PENDING
-Plan: 9 of 9
-Status: Phase 11 implemented, simulator UAT pending
-Last activity: 2026-12-23 — Phase 11 plans implemented, UAT pending
-
-Progress: [█████░░░░░] 60% of numbered plans (55/91). 9 of 14 phases implemented and merged (64%).
-
-**Track positions**
-- Track 1 / Session A (Dogfighting) — Verify packaged radio calls in a sortie.
-- Track 2 / Session B (A-10 + CAS + JTAC) — Phase 10 (6/6) awaits simulator UAT. Phase 11 (9/9) awaits simulator UAT, then Phase 12 (0/17). Phase 12 planning review passed for all seven requirements and 21 decisions.
-- Shared — Phase 13 is planned (0/19) and needs nothing from Phases 10 to 12. Phase 13.1 (visible weapons, co-op CAS) is planned after Phases 10 to 12 and 13 are built. Release both together. Do not build Phases 10 and 13 at once in one checkout; both edit `FlightSession.ts`.
->>>>>>> 06fe40787481a2e4eb7d8e1a27d3d6ada8683a45
 
 **Simulator acceptance**
 - Phases 2, 3 and 8 passed UAT.
