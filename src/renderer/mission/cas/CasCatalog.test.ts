@@ -1,0 +1,539 @@
+/**
+ * The CAS catalog against the world it spawns: what the 9-line and the map say
+ * has to be where the units actually are, from either start.
+ */
+import { describe, expect, it } from 'vitest'
+import { Scene } from 'three'
+import { A10C } from '../../data/aircraft/a10c'
+import { GROUND_TARGET_SPECS } from '../../data/groundTargets/catalog'
+import { Forest } from '../../scene/Forest'
+import { presetsFor } from '../../data/hardpoints/presets'
+import { EntityManager } from '../../entities/EntityManager'
+import { PlayerAircraft } from '../../entities/PlayerAircraft'
+import { getTerrainHeightAtNED, sampleTerrainHeightM } from '../../scene/TerrainHeight'
+import type { ScenarioDescriptor } from '../../types/mission'
+import { briefNavigation, drawBriefMap, taskingView } from '../../ui/BriefNavigation'
+import { nedToThree } from '../../utils/MathUtils'
+import { DEFAULT_LASER_CODE, stepLaserCode } from '../../battlefield/Marks'
+import { applyPlayerSpawn, spawnPhase, spawnScenario } from '../ScenarioSpawner'
+import { casMapItems } from '../../ui/CasBriefingScreen'
+import type { InstancedMesh, Mesh } from 'three'
+import { Matrix4, Vector3 } from 'three'
+import {
+  CAS_BRIEF_DEV, MULTIPLAYER_SCENARIOS, SCENARIO_CATALOG, STRIKE_PACKAGE, getScenarioById,
+} from '../scenarios'
+import { bearingDeg, briefLines, briefRestrictions, mapGrid, type MapPoint } from './Brief'
+import {
+  DEPOT_RIDGE_CAS, DEPOT_RIDGE_DEFINITION, OPEN_FIELD_DEFINITION, TIMBER_EDGE_CAS, buildCasMission,
+  type CasMissionDefinition, type CasTaskDefinition, type CasUnit,
+} from './CasCatalog'
+
+function openField(): ScenarioDescriptor {
+  const scenario = getScenarioById('cas_open_field')!
+  expect(scenario.cas, 'Open Field carries no catalog mission').toBeDefined()
+  return scenario
+}
+
+function world(playerSpawn: ScenarioDescriptor['playerSpawn'] = { positionNED: [0, 0, -3000], velocityNED: [150, 0, 0] }) {
+  const scene = new Scene()
+  const player = new PlayerAircraft(A10C, [], scene, true, false)
+  const manager = new EntityManager(scene, player)
+  applyPlayerSpawn(player, { ...openField(), playerSpawn })
+  return { player, manager }
+}
+
+/** Open Field spawned as a session spawns it, from one of its two starts. */
+function launched(start: 'air' | 'runway') {
+  const scenario = openField()
+  const made = world(scenario.cas!.starts[start])
+  spawnScenario(scenario, made.manager, made.player)
+  return made
+}
+
+const unit = (over: Partial<CasUnit> = {}): CasUnit => ({
+  targetId: 't90', role: 'TARGET', group: 'armour', headingDeg: 90, offsetM: { forward: 14000, right: -1000 }, ...over,
+})
+const task = (over: Partial<CasTaskDefinition> = {}): CasTaskDefinition => ({ ...OPEN_FIELD_DEFINITION.tasks[0]!, ...over })
+const mission = (...tasks: CasTaskDefinition[]): CasMissionDefinition => ({ ...OPEN_FIELD_DEFINITION, tasks })
+const units = (...list: CasUnit[]): CasMissionDefinition => mission(task({ units: list }))
+
+const centre = (points: readonly MapPoint[]): MapPoint => ({
+  north: points.reduce((sum, p) => sum + p.north, 0) / points.length,
+  east: points.reduce((sum, p) => sum + p.east, 0) / points.length,
+})
+
+describe('world coordinates and ground identities', () => {
+  it.each(['air', 'runway'] as const)('stands the roster where it is authored from the %s start', start => {
+    const { manager } = launched(start)
+    const roster = openField().cas!.tasks[0]!.roster
+    // Literal places: east of the airbase is positive, and all of these are west of it.
+    expect(roster.map(u => [u.id, u.targetId, u.role, u.team, u.group, Math.round(u.positionNED[0]), Math.round(u.positionNED[1])].join(' '))).toEqual([
+      'gt:cas_open_field:armour:0 t90 TARGET RED armour 14000 -1000',
+      'gt:cas_open_field:armour:1 t90 TARGET RED armour 14000 -1050',
+      'gt:cas_open_field:armour:2 ural TARGET RED armour 14000 -1100',
+      'gt:cas_open_field:armour:3 zu232 THREAT RED aaa 14480 -1000',
+    ])
+    const spawned = manager.getGroundTargets()
+    expect(spawned.map(u => u.entityId)).toEqual(roster.map(u => u.id))
+    for (const [index, u] of spawned.entries()) {
+      const authored = roster[index]!
+      expect([u.spec.id, u.role, u.team, u.groupId]).toEqual([authored.targetId, authored.role, authored.team, authored.group])
+      for (const axis of [0, 1, 2] as const) expect(u.state.positionNED[axis]).toBeCloseTo(authored.positionNED[axis], 6)
+      const drawn = nedToThree(authored.positionNED as [number, number, number])
+      expect(u.mesh.position.x).toBeCloseTo(drawn.x, 6)
+      expect(u.mesh.position.z).toBeCloseTo(drawn.z, 6)
+    }
+  })
+
+  it('puts a positive right offset to the east, whichever way the jet is flying', () => {
+    const built = buildCasMission(units(unit({ offsetM: { forward: 13000, right: 700 } })))
+    const { player, manager } = world({ positionNED: [2000, -4000, -3000], velocityNED: [0, -150, 0] })
+    spawnPhase(built.phases[0]!, manager, player, built.id)
+    const [north, east] = manager.getGroundTargets()[0]!.state.positionNED
+    expect([north, east]).toEqual([13000, 700])
+    expect(built.tasks[0]!.roster[0]!.positionNED.slice(0, 2)).toEqual([13000, 700])
+  })
+
+  it('keeps the roster after the units are destroyed, and will not let it be edited', () => {
+    const { manager, player } = launched('air')
+    const roster = openField().cas!.tasks[0]!.roster
+    const before = JSON.stringify(roster)
+    for (const u of manager.getGroundTargets()) u.applyDamage(1e9)
+    manager.update(1 / 60, player)
+    expect(manager.getGroundTargets()).toHaveLength(0)
+    expect(JSON.stringify(roster)).toBe(before)
+    expect(Object.isFrozen(roster)).toBe(true)
+    expect(roster.every(u => Object.isFrozen(u) && Object.isFrozen(u.positionNED))).toBe(true)
+  })
+
+  it('leaves units of the other missions without a role', () => {
+    const { manager, player } = world()
+    spawnScenario(STRIKE_PACKAGE, manager, player)
+    expect(manager.getGroundTargets().map(u => u.role)).toEqual(STRIKE_PACKAGE.groundTargets.map(() => null))
+  })
+})
+
+describe('the 9-line and map against the spawned units', () => {
+  it('briefs the count, place and ground height of the target vehicles only', () => {
+    const { manager } = launched('runway')
+    const brief = openField().brief!
+    const targets = manager.getGroundTargets().filter(u => u.role === 'TARGET')
+    const at = centre(targets.map(u => ({ north: u.state.positionNED[0], east: u.state.positionNED[1] })))
+    expect(brief.target.count).toBe(targets.length)
+    expect(brief.target.north).toBeCloseTo(at.north, 0)
+    expect(brief.target.east).toBeCloseTo(at.east, 0)
+    expect(Math.abs(getTerrainHeightAtNED([at.north, at.east, 0]) - brief.target.elevationFt * 0.3048)).toBeLessThan(5)
+    expect(briefLines(brief).map(line => line.value)).toEqual([
+      'Granite', '356°, offset right', '4.1 nm', '450 ft', '3 vehicles',
+      mapGrid(at), 'Red smoke', 'None nearby', 'South to IP Granite',
+    ])
+    expect(Math.round(bearingDeg(brief.ip, at))).toBe(356)
+  })
+
+  it('briefs friendlies from their own units, bearing from the target', () => {
+    const built = buildCasMission(mission(task({
+      brief: { ...OPEN_FIELD_DEFINITION.tasks[0]!.brief, friendlyZoneM: 120 },
+      units: [
+        unit(),
+        unit({ targetId: 'ural', role: 'FRIENDLY', team: 'BLUE', offsetM: { forward: 14000, right: -100 } }),
+        unit({ targetId: 'bmp2', role: 'NEUTRAL', team: 'BLUE', offsetM: { forward: 14000, right: -3000 } }),
+      ],
+    })))
+    const { brief, targetIds } = built.tasks[0]!
+    expect(targetIds).toEqual(['gt:cas_open_field:armour:0'])
+    expect(brief.target.count).toBe(1)
+    expect(brief.friendlies).toEqual({ north: 14000, east: -100, radiusM: 120 })
+    expect(briefLines(brief)[7]!.value).toBe('East 900 m')
+    expect(briefRestrictions(brief)).toEqual(['No restrictions'])
+  })
+
+  it('draws the tasking the way it lies, with no friendly zone or closed sector', () => {
+    const nav = briefNavigation(openField().brief!)
+    const view = taskingView(nav, 400, 420)
+    const ip = view.toScreen(nav.ip)
+    const target = view.toScreen(nav.target)
+    // The target is north and a little west of the IP; egress runs back to the IP.
+    expect(target.y).toBeLessThan(ip.y)
+    expect(target.x).toBeLessThan(ip.x)
+    expect(view.toScreen(nav.egress)).toEqual(ip)
+    for (const p of [ip, target]) {
+      expect(p.x).toBeGreaterThanOrEqual(0)
+      expect(p.x).toBeLessThanOrEqual(400)
+      expect(p.y).toBeGreaterThanOrEqual(0)
+      expect(p.y).toBeLessThanOrEqual(420)
+    }
+    const labels: string[] = []
+    const ctx = new Proxy({} as Record<string, unknown>, {
+      get: (made, key) => key === 'fillText'
+        ? (text: string) => { labels.push(text) }
+        : key in made ? made[key as string] : () => {},
+    })
+    drawBriefMap(ctx as unknown as CanvasRenderingContext2D, view, nav)
+    expect(labels).toEqual(expect.arrayContaining(['IP Granite', 'INGRESS', 'EGRESS', `TGT ${nav.grid}`]))
+    expect(labels).not.toContain('FRIENDLY')
+    expect(labels).not.toContain('NO OVERFLY')
+  })
+})
+
+describe('what the later screens read', () => {
+  it('offers both starts, the weather and the recommended load from the one definition', () => {
+    const scenario = openField()
+    const cas = scenario.cas!
+    expect(scenario.playerSpawn).toEqual(cas.starts.air)
+    expect(cas.starts.runway).toEqual({ onRunway: true })
+    expect(cas.recommended).toEqual({ aircraftId: 'a10c', preset: 'TANK_KILLER' })
+    expect(presetsFor(A10C).map(p => p.id)).toContain(cas.recommended.preset)
+    expect([scenario.timeOfDay, scenario.weather]).toEqual([cas.timeOfDay, cas.weather])
+    expect(scenario.brief).toBe(cas.tasks[0]!.brief)
+    expect(scenario.briefing).toContain(cas.situation)
+    expect(scenario.briefing).toContain(cas.threats)
+  })
+
+  it('adds no card for the development tasking and no CAS card to the lobby', () => {
+    expect(SCENARIO_CATALOG).not.toContain(CAS_BRIEF_DEV)
+    expect(SCENARIO_CATALOG.filter(s => s.cas || s.brief).map(s => s.id)).toEqual(
+      ['cas_open_field', 'cas_timber_edge', 'cas_depot_ridge'])
+    expect(MULTIPLAYER_SCENARIOS.filter(s => s.cas)).toEqual([])
+  })
+})
+
+describe('friendly vehicles', () => {
+  const panels = (u: { mesh: import('three').Group }) =>
+    u.mesh.children.filter(c => c.name === 'recognition-panel') as Mesh[]
+
+  function depot() {
+    const scenario = getScenarioById('cas_depot_ridge')!
+    const made = world(scenario.cas!.starts.air)
+    spawnScenario(scenario, made.manager, made.player)
+    return made.manager.getGroundTargets()
+  }
+
+  it('wear their own recognition panels, which no enemy truck of the same model does', () => {
+    const units = depot()
+    const friends = units.filter(u => u.role === 'FRIENDLY')
+    const enemies = units.filter(u => u.spec.id === 'ural' && u.role === 'TARGET')
+    expect([friends.length, enemies.length]).toEqual([2, 3])
+    for (const enemy of enemies) expect(panels(enemy)).toEqual([])
+    for (const friend of friends) {
+      expect(panels(friend).length).toBeGreaterThanOrEqual(3)
+      // The truck itself is the same model; the panels are added to it.
+      expect(friend.mesh.children.length - panels(friend).length).toBe(enemies[0]!.mesh.children.length)
+      for (const panel of panels(friend)) expect(panel.visible).toBe(true)
+    }
+    const owned = units.flatMap(u => u.mesh.children.flatMap(c => {
+      const mesh = c as Mesh
+      return mesh.isMesh ? [mesh.geometry, mesh.material] : []
+    }))
+    const sharedAcross = panels(friends[0]!).filter(panel =>
+      owned.filter(o => o === panel.geometry).length > 1)
+    expect(sharedAcross).toEqual([])
+    expect(panels(friends[0]!)[0]!.material).not.toBe(panels(friends[1]!)[0]!.material)
+  })
+
+  it('dispose of their panels with the truck', () => {
+    const friend = depot().find(u => u.role === 'FRIENDLY')!
+    let disposed = 0
+    for (const panel of panels(friend)) {
+      panel.geometry.addEventListener('dispose', () => { disposed++ })
+    }
+    const count = panels(friend).length
+    friend.dispose()
+    expect(disposed).toBe(count)
+    expect(count).toBeGreaterThan(0)
+  })
+
+  it('stand inside the zone the map draws, clear of the depot', () => {
+    const task = DEPOT_RIDGE_CAS.tasks[0]!
+    const zone = casMapItems(task).find(item => item.layer === 'friendly')!
+    expect(zone).toBeDefined()
+    expect(briefNavigation(task.brief).friendlies).toMatchObject({ north: zone.north, east: zone.east })
+    for (const u of depot().filter(u => u.role === 'FRIENDLY')) {
+      const [north, east] = u.state.positionNED
+      expect(Math.hypot(north - zone.north, east - zone.east)).toBeLessThan(zone.radiusM!)
+      // Well outside the reach of a bomb that is on the depot.
+      expect(Math.hypot(north - task.brief.target.north, east - task.brief.target.east)).toBeGreaterThan(400)
+    }
+  })
+
+  it('are not on Open Field, on the roster or the map', () => {
+    const task = openField().cas!.tasks[0]!
+    expect(task.roster.filter(u => u.team === 'BLUE')).toEqual([])
+    expect(casMapItems(task).map(i => i.layer)).toEqual(['ip', 'target'])
+  })
+})
+
+describe('the depot restrictions', () => {
+  const brief = DEPOT_RIDGE_CAS.tasks[0]!.brief
+  const M_PER_FT = 0.3048
+
+  it('are listed for the card', () => {
+    expect(briefRestrictions(brief)).toEqual(['Altitude 6000 to 15000 ft', 'Egress heading 240 to 300'])
+  })
+
+  it('clear the terrain from the air start through the target and out', () => {
+    const { floor, ceiling } = brief.altitudeLimitsFt!
+    const [north, east, down] = DEPOT_RIDGE_CAS.starts.air.positionNED!
+    const route: MapPoint[] = [{ north, east }, brief.ip, brief.target, brief.egress]
+    let highestM = 0
+    for (let leg = 1; leg < route.length; leg++) {
+      const from = route[leg - 1]!, to = route[leg]!
+      for (let t = 0; t <= 1; t += 0.01) {
+        highestM = Math.max(highestM, getTerrainHeightAtNED(
+          [from.north + (to.north - from.north) * t, from.east + (to.east - from.east) * t, 0]))
+      }
+    }
+    expect(floor * M_PER_FT - highestM).toBeGreaterThan(1000)
+    expect(-down).toBeGreaterThan(floor * M_PER_FT)
+    expect(-down).toBeLessThan(ceiling * M_PER_FT)
+  })
+
+  it('send the pilot out inside the egress headings, away from the friendlies', () => {
+    const { from, to } = brief.egressHeadingDeg!
+    const inside = (deg: number) => deg >= from && deg <= to
+    expect(inside(bearingDeg(brief.target, brief.egress))).toBe(true)
+    expect(inside(bearingDeg(brief.target, brief.friendlies!))).toBe(false)
+  })
+
+  it('are drawn on the map with the friendly zone', () => {
+    const nav = briefNavigation(brief)
+    const labels: string[] = []
+    const ctx = new Proxy({} as Record<string | symbol, unknown>, {
+      get: (made, key) => key === 'fillText'
+        ? (text: string) => { labels.push(text) }
+        : key in made ? made[key] : () => {},
+    })
+    drawBriefMap(ctx as unknown as CanvasRenderingContext2D, taskingView(nav, 400, 420), nav)
+    expect(labels).toEqual(expect.arrayContaining(['FRIENDLY', 'ALT 6000-15000 FT', 'EGRESS 240-300', 'Cobalt']))
+  })
+
+  it('keep the map labels on the canvas and off one another', () => {
+    const nav = briefNavigation(brief)
+    const view = taskingView(nav, 400, 420)
+    const boxes: { text: string; left: number; right: number; y: number }[] = []
+    const ctx = new Proxy({} as Record<string | symbol, unknown>, {
+      get: (made, key) => key === 'fillText'
+        ? (text: string, x: number, y: number) => {
+            // 11 px bold monospace.
+            const width = text.length * 6.6
+            const left = x - (made.textAlign === 'right' ? width : made.textAlign === 'center' ? width / 2 : 0)
+            boxes.push({ text, left, right: left + width, y })
+          }
+        : key in made ? made[key] : () => {},
+    })
+    drawBriefMap(ctx as unknown as CanvasRenderingContext2D, view, nav)
+    expect(boxes.filter(b => b.left < 0 || b.right > view.width)).toEqual([])
+    expect(boxes.flatMap((a, i) => boxes.slice(i + 1)
+      .filter(b => Math.abs(a.y - b.y) < 11 && a.left < b.right && b.left < a.right)
+      .map(b => `${a.text} over ${b.text}`))).toEqual([])
+  })
+
+  it.each<[string, Partial<CasTaskDefinition['brief']>, RegExp]>([
+    ['a floor above the ceiling', { altitudeLimitsFt: { floor: 9000, ceiling: 8000 } }, /altitude/i],
+    ['a ceiling without end', { altitudeLimitsFt: { floor: 9000, ceiling: Infinity } }, /altitude/i],
+    ['an egress heading that is not a number', { egressHeadingDeg: { from: Number.NaN, to: 300 } }, /finite/i],
+  ])('refuses %s', (_name, over, reason) => {
+    const first = DEPOT_RIDGE_DEFINITION.tasks[0]!
+    const definition = { ...DEPOT_RIDGE_DEFINITION, tasks: [{ ...first, brief: { ...first.brief, ...over } }] }
+    expect(() => buildCasMission(definition)).toThrow(reason)
+  })
+})
+
+describe('authoring faults stop the mission being built', () => {
+  it('gives each task its own objective and unit ids', () => {
+    const built = buildCasMission(mission(task(), task({ id: 'second' })))
+    const objectives = built.phases.flatMap(p => p.objectives)
+    expect(objectives.map(o => o.id)).toEqual(['cas_open_field_armour', 'cas_open_field_second'])
+    const ids = built.tasks.flatMap(t => t.roster.map(u => u.id))
+    expect(new Set(ids).size).toBe(ids.length)
+    expect(objectives[1]!.targetIds).toEqual(built.tasks[1]!.targetIds)
+  })
+
+  it.each<[string, CasMissionDefinition, RegExp]>([
+    ['an unknown unit', units(unit(), unit({ targetId: 'tank' })), /unknown unit/i],
+    ['a name that only an object has', units(unit(), unit({ targetId: 'toString' })), /unknown unit/i],
+    ['two tasks under one id', mission(task(), task()), /duplicate task/i],
+    ['an id that cannot be part of a unit id', mission(task({ id: 'a:b' })), /colon/i],
+    ['an unknown role', units(unit(), unit({ role: 'BOSS' as CasUnit['role'] })), /role/i],
+    ['a target on the friendly side', units(unit({ team: 'BLUE' })), /team/i],
+    ['a friendly on the enemy side', units(unit(), unit({ role: 'FRIENDLY' })), /team/i],
+    ['a position that is not a number', units(unit(), unit({ offsetM: { forward: Number.NaN, right: 0 } })), /finite/i],
+    ['a heading without end', units(unit({ headingDeg: Infinity })), /finite/i],
+    ['an IP that is nowhere', mission(task({ brief: { ...OPEN_FIELD_DEFINITION.tasks[0]!.brief, ip: { name: 'Granite', north: Infinity, east: 0 } } })), /finite/i],
+    ['friendlies with no zone', units(unit(), unit({ role: 'FRIENDLY', team: 'BLUE' })), /zone/i],
+    ['threats and no targets', units(unit({ role: 'THREAT' })), /no targets/i],
+    ['no units', units(), /no targets/i],
+    ['no tasks', mission(), /no tasks/i],
+  ])('refuses %s', (_name, definition, reason) => {
+    expect(() => buildCasMission(definition)).toThrow(reason)
+  })
+})
+
+/** Where the game's own tree scatter stands its trees, seen from `backM` south of `at`. */
+function treesAround(at: MapPoint, radiusM: number, backM: number): MapPoint[] {
+  const scene = new Scene()
+  const eye = new Vector3(at.east, sampleTerrainHeightM(at.north, at.east) + 300, -(at.north - backM))
+  const forest = new Forest(scene, { radiusM, shadows: false }, eye)
+  const trees: MapPoint[] = []
+  const matrix = new Matrix4()
+  const place = new Vector3()
+  scene.traverse(object => {
+    const mesh = object as InstancedMesh
+    if (!mesh.isInstancedMesh) return
+    for (let i = 0; i < mesh.count; i++) {
+      mesh.getMatrixAt(i, matrix)
+      place.setFromMatrixPosition(matrix)
+      const tree = { north: -place.z, east: place.x }
+      if (Math.abs(tree.north - at.north) < 600 && Math.abs(tree.east - at.east) < 600) trees.push(tree)
+    }
+  })
+  forest.dispose()
+  return trees
+}
+
+const distance = (a: MapPoint, b: MapPoint) => Math.hypot(a.north - b.north, a.east - b.east)
+const pointOf = (u: { positionNED: Readonly<[number, number, number]> | readonly number[] }): MapPoint =>
+  ({ north: u.positionNED[0]!, east: u.positionNED[1]! })
+
+describe('Timber Edge', () => {
+  const task = () => TIMBER_EDGE_CAS.tasks[0]!
+  const of = (role: string) => task().roster.filter(u => u.role === role)
+
+  it('is the second CAS card, by day under scattered cloud with the Mixed CAS load', () => {
+    const scenario = getScenarioById('cas_timber_edge')!
+    expect(scenario.name).toBe('Timber Edge')
+    expect([scenario.timeOfDay, scenario.weather]).toEqual(['DAY', 'SCATTERED'])
+    expect(scenario.cas!.recommended).toEqual({ aircraftId: 'a10c', preset: 'MIXED_CAS' })
+    expect(scenario.loseConditions).toContain('fratricide')
+    expect(SCENARIO_CATALOG.indexOf(scenario)).toBe(SCENARIO_CATALOG.indexOf(openField()) + 1)
+  })
+
+  it('has two tanks to destroy, missiles and AAA to avoid, no missile vehicle and two friendly trucks', () => {
+    expect(of('TARGET').map(u => u.targetId)).toEqual(['t90', 't90'])
+    const threats = of('THREAT').map(u => GROUND_TARGET_SPECS[u.targetId]!)
+    expect(threats.filter(s => s.id === 'manpads').length).toBeGreaterThan(0)
+    expect(threats.filter(s => s.category === 'AAA').length).toBeGreaterThan(0)
+    expect(threats.filter(s => s.category === 'SAM_SITE')).toEqual([])
+    const friends = of('FRIENDLY')
+    expect(friends.map(u => [u.targetId, u.team])).toEqual([['ural', 'BLUE'], ['ural', 'BLUE']])
+    const zone = task().brief.friendlies!
+    for (const friend of friends) expect(distance(pointOf(friend), zone)).toBeLessThan(zone.radiusM)
+    expect(briefLines(task().brief)[7]!.value).toBe('West 700 m')
+  })
+
+  it('briefs a laser on a valid code that is not the pod default', () => {
+    const { brief } = task()
+    expect(brief.mark).toBe('laser')
+    expect(brief.laserCode).not.toBe(DEFAULT_LASER_CODE)
+    // Every digit can be reached on the pod keys.
+    let code = DEFAULT_LASER_CODE
+    for (const digit of [2, 3, 4] as const) {
+      for (let i = 0; i < 8 && String(code)[digit - 1] !== String(brief.laserCode)[digit - 1]; i++) {
+        code = stepLaserCode(code, digit)
+      }
+    }
+    expect(code).toBe(brief.laserCode)
+    const line = briefLines(brief)[6]!
+    expect(line.value).toBe(`Laser, code ${brief.laserCode}`)
+    expect(line.phrase).toBe(`Line 7. Mark is laser, code ${brief.laserCode}`)
+    expect(line.spoken).toBe('Line seven. Mark is laser, code one fife six four.')
+  })
+
+  it('allows an attack heading that takes in the run from the IP and keeps off the friendlies', () => {
+    const { brief } = task()
+    const { from, to } = brief.finalAttackHeadingDeg!
+    const inside = (deg: number) => ((deg - from + 360) % 360) <= ((to - from + 360) % 360)
+    expect(inside(bearingDeg(brief.ip, brief.target))).toBe(true)
+    expect(inside(bearingDeg(brief.target, brief.friendlies!))).toBe(false)
+    expect(inside((bearingDeg(brief.target, brief.friendlies!) + 180) % 360)).toBe(false)
+    expect(briefRestrictions(brief)).toEqual(['Final attack heading 330 to 030'])
+  })
+
+  it('draws the heading sector on the map, with every label on the canvas and clear of the others', () => {
+    const nav = briefNavigation(task().brief)
+    expect(nav.finalAttackHeadingDeg).toEqual(task().brief.finalAttackHeadingDeg)
+    const view = taskingView(nav, 400, 420)
+    const boxes: { text: string; left: number; right: number; y: number }[] = []
+    const arcs: number[][] = []
+    const ctx = new Proxy({} as Record<string | symbol, unknown>, {
+      get: (made, key) => key === 'fillText'
+        ? (text: string, x: number, y: number) => {
+            const width = text.length * 6.6
+            const left = x - (made.textAlign === 'right' ? width : made.textAlign === 'center' ? width / 2 : 0)
+            boxes.push({ text, left, right: left + width, y })
+          }
+        : key === 'arc'
+          ? (...args: number[]) => { arcs.push(args) }
+          : key in made ? made[key] : () => {},
+    })
+    drawBriefMap(ctx as unknown as CanvasRenderingContext2D, view, nav)
+    expect(boxes.map(b => b.text)).toContain('ATTACK HDG 330-030')
+    // The wedge lies on the side the run comes from: bearings 150 to 210 from the target.
+    const target = view.toScreen(nav.target)
+    const canvasAngle = (bearing: number) => ((bearing - 90) * Math.PI) / 180
+    const wedge = arcs.find(a => a[0] === target.x && a[1] === target.y &&
+      Math.abs(a[3]! - canvasAngle(150)) < 1e-6 && Math.abs(a[4]! - canvasAngle(210)) < 1e-6)
+    expect(wedge).toBeDefined()
+    expect(boxes.filter(b => b.left < 0 || b.right > view.width)).toEqual([])
+    expect(boxes.flatMap((a, i) => boxes.slice(i + 1)
+      .filter(b => Math.abs(a.y - b.y) < 11 && a.left < b.right && b.left < a.right)
+      .map(b => `${a.text} over ${b.text}`))).toEqual([])
+  })
+
+  it.each([
+    ['high detail, overhead', 6000, 0],
+    ['low detail, from the run in', 2500, 2000],
+  ])('stands the tanks on the edge of the trees at %s', (_name, radiusM, backM) => {
+    const tanks = of('TARGET').map(pointOf)
+    const trees = treesAround(task().brief.target, radiusM, backM)
+    for (const tank of tanks) {
+      const strip = trees.filter(t => Math.abs(t.east - tank.east) <= 60)
+      const behind = strip.filter(t => t.north - tank.north > 10 && t.north - tank.north <= 150)
+      const before = strip.filter(t => tank.north - t.north > 10 && tank.north - t.north <= 500)
+      expect(behind.length).toBeGreaterThanOrEqual(8)
+      expect(before.length).toBeLessThanOrEqual(5)
+      // No trunk through the hull.
+      expect(Math.min(...trees.map(t => distance(t, tank)))).toBeGreaterThan(5)
+    }
+    for (const friend of of('FRIENDLY').map(pointOf)) {
+      expect(trees.filter(t => distance(t, friend) < 40).length).toBeLessThanOrEqual(1)
+    }
+  })
+
+  it('keeps the air start above the ground through to the target', () => {
+    const [north, east, down] = TIMBER_EDGE_CAS.starts.air.positionNED!
+    const { ip, target } = task().brief
+    expect(distance({ north, east }, ip)).toBeLessThan(3000)
+    let highestM = 0
+    for (let t = 0; t <= 1; t += 0.01) {
+      highestM = Math.max(highestM, getTerrainHeightAtNED(
+        [north + (target.north - north) * t, east + (target.east - east) * t, 0]))
+    }
+    expect(-down - highestM).toBeGreaterThan(1000)
+    expect(TIMBER_EDGE_CAS.starts.runway).toEqual({ onRunway: true })
+  })
+})
+
+describe('the three cards', () => {
+  const cards = SCENARIO_CATALOG.filter(s => s.cas)
+
+  it('are solo only, with four taskings and two starts each', () => {
+    expect(cards.map(s => s.name)).toEqual(['Open Field', 'Timber Edge', 'Depot Ridge'])
+    expect(cards.map(s => s.cas!.tasks.length)).toEqual([1, 2, 1])
+    expect(MULTIPLAYER_SCENARIOS.filter(s => cards.some(card => card.id === s.id))).toEqual([])
+    for (const { cas } of cards) expect(cas!.starts.runway).toEqual({ onRunway: true })
+    const airStarts = cards.map(s => String(s.cas!.starts.air.positionNED))
+    expect(new Set(airStarts).size).toBe(3)
+  })
+
+  it('get harder in order: the missiles, the friendlies and the restrictions', () => {
+    const measured = cards.map(({ cas }) => {
+      const { roster, brief } = cas!.tasks[0]!
+      const threats = roster.filter(u => u.role === 'THREAT').map(u => GROUND_TARGET_SPECS[u.targetId]!)
+      const missiles = threats.some(s => s.category === 'SAM_SITE') ? 'vehicle'
+        : threats.some(s => s.id === 'manpads') ? 'shoulder' : 'none'
+      const restrictions = briefRestrictions(brief).filter(text => text !== 'No restrictions').length
+      return [missiles, roster.filter(u => u.role === 'FRIENDLY').length, restrictions]
+    })
+    expect(measured).toEqual([['none', 0, 0], ['shoulder', 2, 1], ['vehicle', 2, 2]])
+  })
+})

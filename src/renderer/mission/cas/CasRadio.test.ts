@@ -1,0 +1,531 @@
+/**
+ * The bundled CAS speech: each catalog 9-line, the mark calls and the damage
+ * reports, played by the real radio from the committed clips, and the text that
+ * stands in when a clip cannot be played. Levels and lengths are checked; nobody
+ * has listened.
+ */
+import { createHash } from 'crypto'
+import { mkdtempSync, readFileSync, rmSync, writeFileSync } from 'fs'
+import { createRequire } from 'module'
+import { tmpdir } from 'os'
+import { join, resolve } from 'path'
+import { afterEach, describe, expect, it, vi } from 'vitest'
+
+vi.mock('../../scene/ExplosionEffect', async importOriginal => ({
+  ...await importOriginal<typeof import('../../scene/ExplosionEffect')>(),
+  stepExplosionPool: vi.fn(),
+}))
+vi.mock('../../scene/AircraftExplosion', async importOriginal => ({
+  ...await importOriginal<typeof import('../../scene/AircraftExplosion')>(),
+  stepAircraftExplosions: vi.fn(),
+}))
+vi.mock('../../ui/BriefKneeboard', () => ({
+  BriefKneeboard: class {
+    update = vi.fn()
+    toggle = vi.fn()
+    setSuppressed = vi.fn()
+    dispose = vi.fn()
+  },
+}))
+
+import { depotSortie } from '../../../test/casDepot'
+import { openFieldSortie } from '../../../test/casOpenField'
+import { stubBrowser } from '../../../test/casSession'
+import { CasMarks, MAX_MARK_OFFSET_M } from '../../battlefield/CasMarks'
+import { SCENARIO_CATALOG } from '../scenarios'
+import { RadioVoice, radioCalls, type RadioStart } from '../../audio/RadioVoice'
+import manifest from '../../audio/radioManifest.json'
+import { CombatEventBus } from '../../combat/CombatEventBus'
+import { briefLines, type MapPoint } from './Brief'
+import { CasBda, END_PAUSE_SEC, PASS_QUIET_SEC } from './CasBda'
+import { BriefSequencer } from './BriefSequencer'
+import {
+  CAS_CALL_PARTS, CHECK_FIRE, FROM_MARK, FROM_SMOKE, MARK_ON_THE_WAY, MARK_ON_TOP, jtacCall, offsetSentence, reportSentences,
+  sentence, type CasCall, type PassEffect, type TargetTally,
+} from './CasCalls'
+import { OPEN_FIELD_CAS, type CasTask } from './CasCatalog'
+
+const ROOT = resolve(__dirname, '../../../..')
+const SOUNDS = resolve(ROOT, 'src/renderer/public/sounds')
+
+type CatalogClip = { id: string; speaker: string; phrase: string; spoken: string }
+const catalogClips = (file: string): CatalogClip[] =>
+  JSON.parse(readFileSync(resolve(ROOT, 'tools/tts', file), 'utf8')).clips
+
+const BRIEF = OPEN_FIELD_CAS.tasks[0]!.brief
+const LINES = briefLines(BRIEF)
+
+/** The mark calls a mission can make: every compass point at every distance in reach. */
+const WAY = jtacCall(BRIEF.jtac, sentence(MARK_ON_THE_WAY))
+const ON_TOP: CasCall[] = [0, 45, 90, 135, 180, 225, 270, 315].flatMap(deg => [50, 100, 150].map(metres => {
+  const rad = (deg * Math.PI) / 180
+  const target = { north: Math.cos(rad) * metres, east: Math.sin(rad) * metres }
+  return jtacCall(BRIEF.jtac, sentence(MARK_ON_TOP), offsetSentence(FROM_MARK, { north: 0, east: 0 }, target))
+}))
+const MARK_CALLS = [WAY, ...ON_TOP, jtacCall(BRIEF.jtac, sentence(MARK_ON_TOP))]
+
+const words = (text: string) => text.replace(/[.,]/g, '').toLowerCase()
+
+/** Every report a tasking can give: each way of splitting its targets over earlier passes and this one. */
+function reportCalls(task: CasTask): CasCall[] {
+  const targets = task.roster.filter(u => u.role === 'TARGET')
+  const tally = (units: typeof targets): TargetTally[] => [...new Set(units.map(u => u.targetId))]
+    .map(targetId => ({ targetId, count: units.filter(u => u.targetId === targetId).length }))
+  const calls = new Map<string, CasCall>()
+  const add = (call: CasCall) => calls.set(call.text, call)
+  const point = (u: (typeof targets)[number]): MapPoint => ({ north: u.positionNED[0], east: u.positionNED[1] })
+  /** Each target is standing (0), gone earlier (1) or gone on this pass (2). */
+  for (let split = 0; split < 3 ** targets.length; split++) {
+    const fate = targets.map((_, i) => Math.floor(split / 3 ** i) % 3)
+    const left = targets.filter((_, i) => fate[i] === 0)
+    const fresh = targets.filter((_, i) => fate[i] === 2)
+    const gone = targets.filter((_, i) => fate[i] !== 0)
+    const effects: PassEffect[] = fresh.length ? ['destroyed'] : ['none', 'damaged', 'other']
+    for (const effect of effects) {
+      add(jtacCall(task.brief.jtac, ...reportSentences(effect, tally(fresh), tally(left))))
+      for (const wreck of gone) {
+        for (const next of left) {
+          add(jtacCall(task.brief.jtac, ...reportSentences(effect, tally(fresh), tally(left)),
+            offsetSentence(FROM_SMOKE, point(wreck), point(next))))
+        }
+      }
+    }
+    add(jtacCall(task.brief.jtac, ...reportSentences(null, tally(gone), tally(left))))
+  }
+  return [...calls.values()]
+}
+const TASKS = SCENARIO_CATALOG.flatMap(scenario => scenario.cas?.tasks ?? [])
+/** Every tasking's nine lines, not only Open Field's. */
+const ALL_LINES = TASKS.flatMap(task => briefLines(task.brief))
+
+function readWav(file: string) {
+  const bytes = readFileSync(resolve(SOUNDS, manifest.directory + file))
+  const samples = Array.from({ length: bytes.readUInt32LE(40) / 2 }, (_, i) => bytes.readInt16LE(44 + i * 2) / 32768)
+  return {
+    sha256: createHash('sha256').update(bytes).digest('hex'),
+    durationSec: samples.length / bytes.readUInt32LE(24),
+    peak: samples.reduce((peak, s) => Math.max(peak, Math.abs(s)), 0),
+    rms: Math.sqrt(samples.reduce((sum, s) => sum + s * s, 0) / samples.length),
+  }
+}
+
+/** Lets the radio's promises run. A zero timeout would cost a Windows clock tick (15 ms) a step. */
+const settle = () => new Promise<void>(done => setImmediate(done))
+
+/** A radio on a clock the test drives, decoding the durations from the real WAV headers. */
+function radio(missing: (path: string) => boolean = () => false, stepSec = 0.5) {
+  const sources: { duration: number; startAt: number; done: boolean; onended: (() => void) | null }[] = []
+  const context = {
+    currentTime: 0,
+    sampleRate: 24000,
+    state: 'running',
+    createBuffer: (_channels: number, frames: number, rate: number) => ({ duration: frames / rate }),
+    decodeAudioData: async (bytes: ArrayBuffer) => {
+      const view = Buffer.from(bytes)
+      return { duration: view.readUInt32LE(40) / view.readUInt32LE(28) }
+    },
+    createBufferSource: () => {
+      const source = {
+        buffer: null as { duration: number } | null,
+        duration: 0, startAt: 0, done: false,
+        onended: null as (() => void) | null,
+        connect() {},
+        disconnect() {},
+        start(when = 0) {
+          source.startAt = when
+          source.duration = source.buffer!.duration
+          sources.push(source)
+        },
+        stop() { source.done = true },
+      }
+      return source
+    },
+  }
+  const shown: RadioStart[] = []
+  /** Every clip file asked for, in order. */
+  const loaded: string[] = []
+  const voice = new RadioVoice({
+    context: context as unknown as AudioContext,
+    destination: {} as AudioNode,
+    present: start => shown.push(start),
+    loadClip: async path => {
+      loaded.push(path)
+      if (missing(path)) return null
+      const file = readFileSync(resolve(SOUNDS, path))
+      return file.buffer.slice(file.byteOffset, file.byteOffset + file.byteLength) as ArrayBuffer
+    },
+  })
+  /** Run the audio clock until `done`, ending each source as its time passes. */
+  const until = async (done: () => boolean) => {
+    for (let i = 0; i < 2000 && !done(); i++) {
+      await settle()
+      context.currentTime += stepSec
+      for (const source of sources) {
+        if (source.done || source.startAt + source.duration > context.currentTime) continue
+        source.done = true
+        source.onended?.()
+      }
+    }
+    await settle()
+    expect(done()).toBe(true)
+  }
+  const play = async (call: CasCall) => {
+    let outcome = ''
+    void voice.play({ speaker: 'jtac', ...call }).then(result => { outcome = result })
+    await until(() => outcome !== '')
+    return outcome
+  }
+  /** Move the audio clock on, ending the sources whose time has passed. */
+  const advance = async (sec: number) => {
+    context.currentTime += sec
+    for (const source of sources) {
+      if (source.done || source.startAt + source.duration > context.currentTime) continue
+      source.done = true
+      source.onended?.()
+    }
+    await settle()
+  }
+  return { voice, shown, loaded, until, play, advance }
+}
+
+describe('the CAS clips', () => {
+  const wanted = [...CAS_CALL_PARTS, ...ALL_LINES].map(
+    ({ clipId, phrase, spoken }) => ({ id: clipId, speaker: 'jtac', phrase, spoken }))
+
+  it('are authored in cas11.json as the game displays them, with no id shared or left over', () => {
+    const cas = catalogClips('cas11.json')
+    const byId = (a: CatalogClip, b: CatalogClip) => a.id.localeCompare(b.id)
+    expect([...cas].sort(byId)).toEqual([...wanted].sort(byId))
+    const ids = [...catalogClips('catalog.json'), ...cas].map(clip => clip.id)
+    expect(new Set(ids).size).toBe(ids.length)
+  })
+
+  it('are all generated, in the JTAC voice, at a usable length and level', () => {
+    for (const want of wanted) {
+      const clip = manifest.clips.find(c => c.id === want.id)
+      expect(clip, `radioManifest.json lacks ${want.id}`).toMatchObject({ ...want, voice: 'am_michael' })
+      expect(clip!.file).toBe(`${want.id}.wav`)
+      const wav = readWav(clip!.file)
+      expect(wav.sha256, want.id).toBe(clip!.sha256)
+      expect(wav.durationSec, want.id).toBeCloseTo(clip!.durationSec, 2)
+      expect(wav.durationSec, want.id).toBeGreaterThan(0.25)
+      expect(wav.durationSec, want.id).toBeLessThan(10)
+      expect(wav.peak, want.id).toBeLessThan(0.8)
+      expect(wav.rms, want.id).toBeGreaterThan(0.05)
+    }
+  })
+})
+
+const CHECK_FIRE_TEXT = 'Axe 21: Check fire, check fire, friendlies'
+
+describe('the check-fire call, from a hit to the loudspeaker', () => {
+  afterEach(() => {
+    vi.unstubAllGlobals()
+    vi.restoreAllMocks()
+  })
+
+  /** A bomb whose splash damages one friendly truck of the depot, heard on the real radio. */
+  async function splash(missing?: (path: string) => boolean) {
+    stubBrowser()
+    const r = radio(missing)
+    const s = await depotSortie({ voice: r.voice })
+    const truck = s.friends[0]!
+    const at = s.place(truck)
+    s.bomb('mk82', { north: at.north, east: at.east + 47 }, 150)
+    const heard = () => r.shown.find(start => start.text === CHECK_FIRE_TEXT)
+    /** The comms line as the call went out, and the sim seconds it took. */
+    let line = ''
+    let sec = 0
+    for (; sec < 12 && !heard(); sec += 0.25) {
+      await s.flySec(0.25)
+      await r.advance(0.25)
+      line = s.flight.radioText
+    }
+    expect(truck.state.hp).toBeGreaterThan(0)
+    expect(truck.state.hp).toBeLessThan(truck.spec.hpMax)
+    return { r, start: heard(), line, sec }
+  }
+
+  it('plays the committed clip with the same words on the comms line', async () => {
+    const { r, start, line } = await splash()
+    expect(start).toMatchObject({ speaker: 'jtac', audible: true })
+    expect(r.loaded).toContain('radio/jtac.check_fire.wav')
+    expect(line).toBe(CHECK_FIRE_TEXT)
+  })
+
+  it('puts the words up just as soon when the clip is missing', async () => {
+    vi.spyOn(console, 'warn').mockImplementation(() => {})
+    const voiced = await splash()
+    const silent = await splash(path => path.includes('check_fire'))
+    expect(silent.start).toMatchObject({ audible: false })
+    expect(silent.line).toBe(CHECK_FIRE_TEXT)
+    expect(silent.sec).toBe(voiced.sec)
+  })
+})
+
+describe('the package verifier', () => {
+  type Clip = (typeof manifest.clips)[number]
+  type Manifest = Omit<typeof manifest, 'clips'> & { clips: Clip[] }
+  const verifier = () => createRequire(resolve(ROOT, 'package.json'))('./scripts/verify-radio-package.cjs') as {
+    checkManifest(manifest: Manifest, errors: string[]): void
+    checkClips(manifest: Manifest, label: string, directory: string, errors: string[]): void
+  }
+  const shipped = (): Manifest => structuredClone(manifest)
+  const CHECK = 'jtac.check_fire'
+  const one = (m: Manifest): Clip => m.clips.find(c => c.id === CHECK)!
+
+  it('accepts the shipped catalog and its source clips', () => {
+    const errors: string[] = []
+    verifier().checkManifest(shipped(), errors)
+    verifier().checkClips(shipped(), 'source', resolve(SOUNDS, manifest.directory), errors)
+    expect(errors).toEqual([])
+  })
+
+  it.each<[string, (m: Manifest) => void, RegExp]>([
+    ['a CAS clip left out', m => { m.clips = m.clips.filter(c => c.id !== CHECK) }, /check_fire.*not in the manifest/],
+    ['an id listed twice', m => { m.clips.push({ ...one(m) }) }, /duplicate id jtac\.check_fire/],
+    ['a clip nobody authored', m => { m.clips.push({ ...one(m), id: 'jtac.extra', file: 'jtac.extra.wav' }) }, /jtac\.extra.*authored/],
+    ['a remote path', m => { one(m).file = 'https://example.com/check.wav' }, /invalid path/],
+    ['an absolute path', m => { one(m).file = 'C:/sounds/jtac.check_fire.wav' }, /invalid path/],
+    ['a path out of the folder', m => { one(m).file = '../jtac.check_fire.wav' }, /invalid path/],
+    ['display text other than authored', m => { one(m).phrase = 'Cleared hot' }, /jtac\.check_fire.*phrase/],
+    ['a spoken form other than authored', m => { one(m).spoken = 'Cleared hot!' }, /jtac\.check_fire.*spoken/],
+  ])('refuses %s', (_name, spoil, reason) => {
+    const bad = shipped()
+    spoil(bad)
+    const errors: string[] = []
+    verifier().checkManifest(bad, errors)
+    expect(errors.join('\n')).toMatch(reason)
+  })
+
+  it.each<[string, Buffer | null, RegExp]>([
+    ['a missing WAV', null, /jtac\.check_fire: missing/],
+    ['a file that is not a WAV', Buffer.alloc(64), /not a RIFF/],
+  ])('refuses %s', (_name, bytes, reason) => {
+    const folder = mkdtempSync(join(tmpdir(), 'fsim-radio-'))
+    try {
+      if (bytes) writeFileSync(join(folder, `${CHECK}.wav`), bytes)
+      const errors: string[] = []
+      verifier().checkClips({ ...shipped(), clips: [one(shipped())] }, 'package', folder, errors)
+      expect(errors.join('\n')).toMatch(reason)
+    } finally {
+      rmSync(folder, { recursive: true, force: true })
+    }
+  })
+})
+
+/** Read one tasking's brief from start to finish. */
+async function readBrief(task: CasTask, missing?: (path: string) => boolean) {
+  const r = radio(missing)
+  const brief = new BriefSequencer(r.voice)
+  brief.start(task.brief)
+  await r.until(() => brief.delivered.length === 9 && !brief.onAir)
+  return { ...r, brief }
+}
+
+describe('the four taskings', () => {
+  it('are the two legs of Timber Edge between Open Field and Depot Ridge', () => {
+    expect(TASKS.map(task => task.brief.id)).toEqual(['open_field', 'timber_edge', 'timber_column', 'depot_ridge'])
+  })
+
+  it.each(TASKS.map(task => [task.brief.id, task] as const))(
+    '%s reads all nine lines from its own clips', async (id, task) => {
+      const r = await readBrief(task)
+      expect(r.shown.map(s => [s.text, s.audible])).toEqual(briefLines(task.brief).map(line => [line.text, true]))
+      expect(r.loaded).toEqual(Array.from({ length: 9 }, (_, i) => `radio/jtac.brief_${id}_line${i + 1}.wav`))
+    })
+
+  it('cannot pass on the text fallback: one missing clip shows as a silent line', async () => {
+    vi.spyOn(console, 'warn').mockImplementation(() => {})
+    const r = await readBrief(TASKS[2]!, path => path.endsWith('timber_column_line6.wav'))
+    expect(r.shown.map(s => s.audible)).toEqual([true, true, true, true, true, false, true, true, true])
+    vi.restoreAllMocks()
+  })
+
+  it('replays a brief from line one when asked to say again part way through', async () => {
+    const task = TASKS[1]!
+    const lines = briefLines(task.brief).map(line => line.text)
+    const r = radio()
+    const brief = new BriefSequencer(r.voice)
+    brief.start(task.brief)
+    await r.until(() => brief.onAir?.number === 5)
+    brief.sayAgain()
+    await r.until(() => r.shown.length === 14 && !brief.onAir)
+    expect(r.shown.map(s => s.text)).toEqual([...lines.slice(0, 5), ...lines])
+    expect(r.shown.every(s => s.audible)).toBe(true)
+  })
+
+  it('has words for a correction from any bearing as far out as a mark can land', () => {
+    const unvoiced: string[] = []
+    for (let deg = 0; deg < 360; deg++) {
+      const rad = (deg * Math.PI) / 180
+      for (let metres = 0; metres <= MAX_MARK_OFFSET_M; metres++) {
+        const to = { north: Math.cos(rad) * metres, east: Math.sin(rad) * metres }
+        const offset = offsetSentence(FROM_MARK, { north: 0, east: 0 }, to)
+        if (offset && !offset.parts) unvoiced.push(offset.phrase)
+      }
+    }
+    expect(unvoiced).toEqual([])
+  })
+})
+
+describe('the bundled Open Field speech', () => {
+  it('speaks every mark call whole, saying what it shows', async () => {
+    const r = radio()
+    for (const call of MARK_CALLS) {
+      expect(call.clips.length, call.text).toBeGreaterThan(0)
+      const phrases = call.clips.map(id => manifest.clips.find(c => c.id === id)!.phrase)
+      expect(words(call.text)).toBe(words(`Axe 21: ${phrases.join(' ')}`))
+      expect(await r.play(call), call.text).toBe('completed')
+    }
+    expect(r.shown.every(s => s.audible)).toBe(true)
+  })
+
+  it('keeps the whole brief and the mark calls as text when the audio is missing', async () => {
+    const warn = vi.spyOn(console, 'warn').mockImplementation(() => {})
+    const r = radio(() => true)
+    const brief = new BriefSequencer(r.voice)
+    brief.start(BRIEF)
+    await r.until(() => brief.delivered.length === 9 && !brief.onAir)
+    expect(await r.play(ON_TOP[0]!)).toBe('unavailable')
+    expect(r.shown.map(s => [s.text, s.audible]))
+      .toEqual([...LINES.map(line => line.text), ON_TOP[0]!.text].map(text => [text, false]))
+    warn.mockRestore()
+  })
+
+  it('lets an urgent call cut a line off, then reads that line again', async () => {
+    const r = radio()
+    const brief = new BriefSequencer(r.voice)
+    brief.start(BRIEF)
+    await r.until(() => brief.onAir?.number === 2)
+    void r.voice.play(radioCalls.awacsIncomingMissile())
+    await r.until(() => brief.delivered.length === 9 && !brief.onAir)
+    expect(r.shown.map(s => s.text)).toEqual([
+      LINES[0]!.text, LINES[1]!.text, 'AWACS: Incoming missile', ...LINES.slice(1).map(line => line.text),
+    ])
+  })
+})
+
+describe('the bundled check-fire warning', () => {
+  it('speaks the check-fire call whole, saying what it shows', async () => {
+    const r = radio()
+    const call = jtacCall(BRIEF.jtac, sentence(CHECK_FIRE))
+    expect(call).toEqual({ text: 'Axe 21: Check fire, check fire, friendlies', clips: ['jtac.check_fire'] })
+    expect(await r.play(call)).toBe('completed')
+    expect(r.shown).toMatchObject([{ text: call.text, audible: true }])
+  })
+})
+
+describe('the bundled damage reports', () => {
+  it('speaks every report a catalog tasking can give, saying what it shows', async () => {
+    // Long steps: there are hundreds of reports, and each only has to play through.
+    const r = radio(undefined, 30)
+    const calls = TASKS.flatMap(reportCalls)
+    expect(calls.length).toBeGreaterThan(20)
+    for (const call of calls) {
+      expect(call.clips.length, call.text).toBeGreaterThan(0)
+      const phrases = call.clips.map(id => manifest.clips.find(c => c.id === id)?.phrase ?? id)
+      expect(words(call.text)).toBe(words(`${BRIEF.jtac}: ${phrases.join(' ')}`))
+    }
+    for (const call of calls) expect(await r.play(call), call.text).toBe('completed')
+    expect(r.shown.every(s => s.audible)).toBe(true)
+  }, 20000)
+
+  it('has a clip for the longer distances a wreck can be from the next target', () => {
+    for (let metres = 50; metres <= 500; metres += 50) {
+      const call = jtacCall(BRIEF.jtac, offsetSentence(FROM_SMOKE, { north: 0, east: 0 }, { north: metres, east: 0 }))
+      expect(call.clips.length, call.text).toBe(3)
+    }
+    expect(jtacCall(BRIEF.jtac, offsetSentence(FROM_SMOKE, { north: 0, east: 0 }, { north: 100, east: 0 })))
+      .toEqual({
+        text: 'Axe 21: From the smoke, north one hundred',
+        clips: ['jtac.from_smoke', 'jtac.dir_north', 'jtac.m_100'],
+      })
+  })
+
+  it('shares the radio with a mark call and an urgent warning, losing and repeating neither', async () => {
+    const r = radio()
+    const task = OPEN_FIELD_CAS.tasks[0]!
+    const scene = new (await import('three')).Scene()
+    const marks = new CasMarks(task, { scene, radio: r.voice, onText: () => {} })
+    const bus = new CombatEventBus(() => 0)
+    const bda = new CasBda({ bus, shooterId: 'player', radio: r.voice, onText: () => {} })
+    bda.startTask(task)
+
+    const live = task.roster.map(u => ({ entityId: u.id, state: { positionNED: [...u.positionNED] as [number, number, number], destroyed: false } }))
+    const { ip, target } = task.brief
+    const course = { north: target.north - ip.north, east: target.east - ip.east }
+    const speed = 150 / Math.hypot(course.north, course.east)
+    marks.update(1 / 60, {
+      positionNED: [ip.north, ip.east, -500], velocityNED: [course.north * speed, course.east * speed, 0], airborne: true,
+    }, live, true)
+    bus.emit({ kind: 'IMPACT', shooterId: 'player', weaponId: 'gau8', weaponClass: 'GUN', impactNED: [0, 0, 0] })
+    bda.update(PASS_QUIET_SEC, { outstanding: 0, live, wrecks: [] })
+    marks.transmit()
+
+    await r.until(() => r.shown.length === 1)
+    void r.voice.play(radioCalls.awacsIncomingMissile())
+    await r.until(() => r.shown.length >= 4 && bda.taskReported === false)
+    for (let i = 0; i < 40; i++) await r.advance(0.5)
+    expect(r.shown.map(s => s.text)).toEqual([
+      'Axe 21: No effect. Two tanks, one truck remaining',
+      'AWACS: Incoming missile',
+      'Axe 21: Mark on the way',
+      'Axe 21: No effect. Two tanks, one truck remaining',
+    ])
+  })
+})
+
+describe('the Open Field final report', () => {
+  afterEach(() => vi.unstubAllGlobals())
+
+  it('closes a sortie flown through brief, smoke, a miss, two tanks and the truck, then flies on', async () => {
+    stubBrowser()
+    const r = radio()
+    const s = await openFieldSortie({ judged: true, voice: r.voice })
+    const heard = () => r.shown.map(s => s.text)
+    /** The sim and the audio clock, together. `run` flies the jet on, `fly` holds it on its aim. */
+    const live = async (sec: number, step: (ticks: number) => Promise<void> = s.fly) => {
+      for (let t = 0; t < sec; t += 0.5) {
+        await step(30)
+        await r.advance(0.5)
+      }
+    }
+    const pass = async (...dead: typeof s.units) => {
+      await s.burst(s.clear)
+      s.kill(...dead)
+      await live(PASS_QUIET_SEC + 9)
+    }
+
+    // Heading in from the air start: the nine lines, then the smoke.
+    await live(45, s.run)
+    expect(heard().filter(text => text.includes('Line '))).toEqual(LINES.map(line => line.text))
+    expect(heard()).toContain('Axe 21: Mark on the way')
+    expect(heard().some(text => text.startsWith('Axe 21: Mark on top. From mark,'))).toBe(true)
+
+    await pass()
+    await pass(...s.tanks)
+    expect(s.onComplete).not.toHaveBeenCalled()
+    await pass(s.truck)
+    await live(END_PAUSE_SEC + 1)
+
+    const reports = () => heard().filter(text => text.includes('remaining'))
+    const wanted = [
+      'Axe 21: No effect. Two tanks, one truck remaining',
+      'Axe 21: Two tanks destroyed, one truck remaining. From the smoke, west one hundred',
+      'Axe 21: One truck destroyed, no targets remaining',
+    ]
+    expect(reports()).toEqual(wanted)
+    expect(r.shown.every(s => s.audible)).toBe(true)
+    expect(s.flight.casBda.history.map((h: { call: CasCall }) => h.call.text)).toEqual(wanted)
+    expect(s.onComplete).toHaveBeenCalledExactlyOnceWith(
+      expect.objectContaining({ outcome: 'success', objectivesCompleted: 1, canContinue: true }))
+
+    s.flight.continueFlying()
+    await s.burst(s.clear)
+    await live(PASS_QUIET_SEC + 8)
+    expect(reports()).toEqual(wanted)
+    expect(s.onComplete).toHaveBeenCalledOnce()
+    expect(s.player.state.ejected).toBe(false)
+  }, 30000)
+})

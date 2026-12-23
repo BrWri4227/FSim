@@ -6,6 +6,7 @@ import { PlayerAircraft } from '../entities/PlayerAircraft'
 import { DEV_TASKING, bearingDeg, briefLines, type CasBrief, type MapPoint } from '../mission/cas/Brief'
 import { Navigator } from '../mission/Excursion'
 import { applyPlayerSpawn, spawnScenario } from '../mission/ScenarioSpawner'
+import { TIMBER_EDGE_CAS } from '../mission/cas/CasCatalog'
 import { CAS_BRIEF_DEV } from '../mission/scenarios'
 import {
   briefNavigation, briefSteerpoints, drawBriefMap, mapView, targetHudLine, taskingView, unloadSteerpoints,
@@ -72,7 +73,7 @@ describe('the map view', () => {
   it('frames every point of the tasking on the canvas', () => {
     const nav = briefNavigation(ASYMMETRIC)
     const view = taskingView(nav, 400, 420)
-    for (const point of [nav.ip, nav.target, nav.friendlies, nav.egress]) {
+    for (const point of [nav.ip, nav.target, nav.friendlies!, nav.egress]) {
       const { x, y } = view.toScreen(point)
       expect(x).toBeGreaterThan(0)
       expect(x).toBeLessThan(400)
@@ -93,7 +94,8 @@ describe('the map cues', () => {
 
   it('labels every cue the tasking has', () => {
     expect(drawn.texts().map(c => c.text).sort()).toEqual([
-      'EGRESS', 'FRIENDLY', 'INGRESS', 'IP Iron', 'NO OVERFLY', 'OFFSET RIGHT', 'TGT FS 477 591', 'Zinc',
+      'ATTACK HDG 300-010', 'EGRESS', 'FRIENDLY', 'INGRESS', 'IP Iron', 'NO OVERFLY', 'OFFSET RIGHT', 'TGT FS 477 591',
+      'Zinc',
     ])
   })
 
@@ -112,19 +114,19 @@ describe('the map cues', () => {
 
   it('circles the target and the friendlies where the brief puts them', () => {
     const circles = drawn.calls.filter(c => c.method === 'arc')
-    expect(circles.some(c => near(c, screen(nav.friendlies)))).toBe(true)
-    expect(circles.filter(c => near(c, screen(nav.target)))).toHaveLength(2) // sector and area
+    expect(circles.some(c => near(c, screen(nav.friendlies!)))).toBe(true)
+    expect(circles.filter(c => near(c, screen(nav.target)))).toHaveLength(3) // sector, attack headings and area
     // Friendlies are south west of the target: left of it and below it on screen.
-    expect(screen(nav.friendlies).x).toBeLessThan(screen(nav.target).x)
-    expect(screen(nav.friendlies).y).toBeGreaterThan(screen(nav.target).y)
+    expect(screen(nav.friendlies!).x).toBeLessThan(screen(nav.target).x)
+    expect(screen(nav.friendlies!).y).toBeGreaterThan(screen(nav.target).y)
   })
 
   it('opens the restricted sector towards the friendlies', () => {
     const sector = drawn.calls.find(c => c.method === 'arc' && near(c, screen(nav.target)) && c.args.length === 5)!
     const [, , radius, from, to] = sector.args
-    expect(radius).toBeCloseTo(nav.restricted.radiusM / view.metresPerPx, 6)
+    expect(radius).toBeCloseTo(nav.restricted!.radiusM / view.metresPerPx, 6)
     // Canvas angles start at east and turn towards south; bearings start at north.
-    const canvas = ((bearingDeg(nav.target, nav.friendlies) - 90) * Math.PI) / 180
+    const canvas = ((bearingDeg(nav.target, nav.friendlies!) - 90) * Math.PI) / 180
     expect(canvas).toBeGreaterThan(from!)
     expect(canvas).toBeLessThan(to!)
   })
@@ -139,6 +141,18 @@ describe('the map cues', () => {
     expect(side({ x: offset[0]!, y: offset[1]! })).toBeGreaterThan(0)
     const egress = drawn.label('EGRESS').args
     expect(side({ x: egress[0]!, y: egress[1]! })).toBeGreaterThan(0)
+  })
+
+  it('names the run in and the way out on opposite sides of it, whichever side the offset is', () => {
+    for (const { brief } of TIMBER_EDGE_CAS.tasks) {
+      const cues = briefNavigation(brief)
+      const map = taskingView(cues, 400, 420)
+      const out = recorder()
+      drawBriefMap(out.ctx, map, cues)
+      const runInX = map.toScreen(cues.target).x // Both run in due north.
+      const side = (text: string) => Math.sign(out.label(text).args[0]! - runInX)
+      expect(side('INGRESS'), brief.id).toBe(-side('EGRESS'))
+    }
   })
 
   it('draws only the run in and the target on the theatre map', () => {
@@ -197,7 +211,7 @@ describe('the development tasking in the world', () => {
     const nav = briefNavigation(DEV_TASKING)
     const steerpoint = briefSteerpoints(nav)[1]!
     for (const [cue, spawned] of [
-      [nav.target, centre('brief_target')], [steerpoint, centre('brief_target')], [nav.friendlies, centre('brief_friendly')],
+      [nav.target, centre('brief_target')], [steerpoint, centre('brief_target')], [nav.friendlies!, centre('brief_friendly')],
     ] as const) {
       expect(cue.north).toBeCloseTo(spawned.north, 3)
       expect(cue.east).toBeCloseTo(spawned.east, 3)

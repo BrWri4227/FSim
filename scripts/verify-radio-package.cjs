@@ -10,6 +10,8 @@ const path = require('path')
 const root = path.resolve(__dirname, '..')
 const manifestPath = path.join(root, 'src/renderer/audio/radioManifest.json')
 const SPEAKERS = ['jtac', 'wingman', 'awacs', 'player']
+/** What the clips were generated from: the game's words, CAS missions included. */
+const CATALOGS = ['tools/tts/catalog.json', 'tools/tts/cas11.json']
 /** The clips the combat calls, the voice check and the development 9-line depend on. */
 const REQUIRED = [
   'jtac.sample',
@@ -71,6 +73,30 @@ function checkManifest(manifest, errors) {
   }
   const distinct = new Set(['jtac', 'wingman', 'awacs'].map(s => [...(voices.get(s) ?? [])][0]))
   if (distinct.size !== 3) errors.push('JTAC, wingman and AWACS must have three different voices')
+  checkAuthored(manifest, errors)
+}
+
+/** The manifest holds exactly the authored clips, saying and showing what was authored. */
+function checkAuthored(manifest, errors) {
+  const authored = new Map()
+  for (const name of CATALOGS) {
+    for (const clip of JSON.parse(fs.readFileSync(path.join(root, name), 'utf8')).clips) {
+      if (authored.has(clip.id)) errors.push(`duplicate id ${clip.id} in the catalogs`)
+      authored.set(clip.id, clip)
+    }
+  }
+  const listed = new Set()
+  for (const clip of manifest.clips) {
+    listed.add(clip.id)
+    const want = authored.get(clip.id)
+    if (!want) errors.push(`${clip.id} is in the manifest but was never authored`)
+    else {
+      for (const field of ['speaker', 'phrase', 'spoken']) {
+        if (clip[field] !== want[field]) errors.push(`${clip.id}: ${field} differs from the catalog`)
+      }
+    }
+  }
+  for (const id of authored.keys()) if (!listed.has(id)) errors.push(`authored clip ${id} is not in the manifest`)
 }
 
 function checkClips(manifest, label, directory, errors) {
@@ -132,4 +158,5 @@ function main() {
   console.log(`OK: ${manifest.clips.length} clips verified in source, build and package (${unpacked})`)
 }
 
-main()
+module.exports = { checkManifest, checkClips }
+if (require.main === module) main()

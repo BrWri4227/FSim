@@ -3,6 +3,7 @@ import type { RadioOutcome, RadioRequest } from '../audio/RadioVoice'
 import { DEV_TASKING, briefLines, briefRestrictions, type CasBrief } from '../mission/cas/Brief'
 import { BriefSequencer, type BriefRadio } from '../mission/cas/BriefSequencer'
 import { BriefKneeboard, kneeboardRows } from './BriefKneeboard'
+import { DEPOT_RIDGE_CAS } from '../mission/cas/CasCatalog'
 
 /** Just enough DOM for the card. Writing markup into it fails the test. */
 class FakeElement {
@@ -54,6 +55,13 @@ function card(brief: CasBrief = DEV_TASKING) {
 }
 
 const values = (s: BriefSequencer) => kneeboardRows(s).map(row => row.value)
+
+describe('restrictions', () => {
+  it('lists the depot altitude limits and egress heading', () => {
+    expect(card(DEPOT_RIDGE_CAS.tasks[0]!.brief).text())
+      .toContain('Altitude 6000 to 15000 ft\nEgress heading 240 to 300')
+  })
+})
 
 describe('progressive reveal', () => {
   it('lists all nine rows and fills each as its line goes on the air', async () => {

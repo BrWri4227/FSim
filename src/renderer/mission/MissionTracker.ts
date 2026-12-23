@@ -22,6 +22,8 @@ export interface MissionTickState {
   landedSafely?: boolean
   /** Player position, for `reach_waypoint`. */
   playerPositionNED?: readonly [number, number, number]
+  /** CAS: the current tasking has been reported and the pause after it is over. */
+  nextTaskReady?: boolean
 }
 
 export interface MissionEvaluation {
@@ -55,6 +57,11 @@ export class MissionTracker {
   private phaseDoneAtSec: number | null = null
   /** Objectives are latched once met: a later kill count cannot un-complete them. */
   private readonly latched = new Set<string>()
+  /** Named ground units confirmed destroyed, for `destroy_target_set`. */
+  private readonly destroyedTargets = new Set<string>()
+  /** Friendly vehicles of every leg started so far: an earlier leg's stay protected. */
+  private readonly friendlies = new Set<string>()
+  private friendlyDestroyed = false
 
   constructor(scenario: ScenarioDescriptor, spawnCounts: { enemies: number; groundTargets: number }) {
     this.scenario = scenario
@@ -66,6 +73,12 @@ export class MissionTracker {
       enemies: spawnCounts.enemies,
       groundTargets: spawnCounts.groundTargets,
     }
+    this.retainFriendlies()
+  }
+
+  /** A friendly vehicle has been destroyed. */
+  get friendlyLost(): boolean {
+    return this.friendlyDestroyed
   }
 
   /** The phase now being flown, or null for a mission without phases. */
@@ -90,6 +103,14 @@ export class MissionTracker {
     return this.latched.has(id)
   }
 
+  /** A ground unit is confirmed destroyed. Neither a friendly nor named by an active target set: ignored. */
+  recordGroundDestroyed(id: string): void {
+    if (this.friendlies.has(id)) this.friendlyDestroyed = true
+    else if (this.activeObjectives.some(o => o.type === 'destroy_target_set' && o.targetIds?.includes(id))) {
+      this.destroyedTargets.add(id)
+    }
+  }
+
   /** Begin phase `index` once the caller has spawned its entities. */
   startPhase(
     index: number,
@@ -104,6 +125,12 @@ export class MissionTracker {
       enemies: spawnCounts.enemies,
       groundTargets: spawnCounts.groundTargets,
     }
+    this.retainFriendlies()
+  }
+
+  private retainFriendlies(): void {
+    const task = this.scenario.cas?.tasks.find(t => t.id === this.currentPhase?.id)
+    for (const unit of task?.roster ?? []) if (unit.role === 'FRIENDLY') this.friendlies.add(unit.id)
   }
 
   evaluate(state: MissionTickState): MissionEvaluation {
@@ -111,7 +138,7 @@ export class MissionTracker {
     const completedObjectiveIds = this.scenario.objectives
       .filter(o => this.latched.has(o.id))
       .map(o => o.id)
-    const phaseToStart = this.nextPhaseDue(state.elapsedSec)
+    const phaseToStart = this.nextPhaseDue(state)
 
     if (this.scenario.loseConditions.length > 0) {
       if (this.scenario.loseConditions.includes('player_ejected') && state.playerEjected) {
@@ -119,6 +146,10 @@ export class MissionTracker {
       }
       if (this.scenario.loseConditions.includes('player_killed') && state.playerKilled) {
         return { outcome: 'killed', completedObjectiveIds, phaseToStart: null }
+      }
+      // Ahead of any win or next leg, even one the same blast earned.
+      if (this.scenario.loseConditions.includes('fratricide') && this.friendlyDestroyed) {
+        return { outcome: 'failure', completedObjectiveIds, phaseToStart: null }
       }
       if (
         this.scenario.loseConditions.includes('time_limit') &&
@@ -164,11 +195,13 @@ export class MissionTracker {
     }
   }
 
-  private nextPhaseDue(elapsedSec: number): number | null {
+  private nextPhaseDue({ elapsedSec, nextTaskReady }: MissionTickState): number | null {
     if (this.phaseDoneAtSec === null) return null
     const next = this.phaseIndex + 1
     const phase = this.phases[next]
     if (!phase) return null
+    // A CAS tasking follows the last one's damage report, not a timer.
+    if (this.scenario.cas) return nextTaskReady ? next : null
     const delay = phase.delaySec ?? DEFAULT_PHASE_DELAY_SEC
     return elapsedSec - this.phaseDoneAtSec >= delay ? next : null
   }
@@ -183,6 +216,11 @@ export class MissionTracker {
       case 'destroy_ground': {
         const need = obj.targetCount ?? b.groundTargets
         return state.groundKills - b.groundKills >= need
+      }
+      case 'destroy_target_set': {
+        // A missing or empty set is an authoring fault and never wins.
+        const ids = obj.targetIds ?? []
+        return ids.length > 0 && ids.every(id => this.destroyedTargets.has(id))
       }
       case 'all_enemies_destroyed':
         return b.enemies > 0 && state.enemiesRemaining === 0

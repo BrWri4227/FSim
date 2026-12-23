@@ -287,8 +287,8 @@ describe('a session with a tasking', () => {
 })
 
 describe('the development tasking', () => {
-  it('is offered in single player mission select', () => {
-    expect(SOLO_SCENARIOS).toContain(CAS_BRIEF_DEV)
+  it('is a test fixture only, not a mission card', () => {
+    expect(SOLO_SCENARIOS).not.toContain(CAS_BRIEF_DEV)
     expect(CAS_BRIEF_DEV.brief).toBe(DEV_TASKING)
   })
 

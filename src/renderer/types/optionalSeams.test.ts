@@ -42,7 +42,8 @@ it('preserves enemy and ground spawn counts in authored missions', () => {
       const enemies = group.enemies ?? []
       const ground = group.groundTargets ?? []
       for (const spawn of enemies) expect(spawn.skill).toBeUndefined()
-      for (const spawn of ground) expect(spawn.role).toBeUndefined()
+      // CAS missions author a role on every unit; the rest leave it unset.
+      for (const spawn of ground) expect(spawn.role === undefined).toBe(!scenario.cas)
       const beforeEnemies = manager.getHostiles().length
       const beforeGround = manager.getGroundTargets().length
       if (index === 0) spawnScenario(scenario, manager, player)

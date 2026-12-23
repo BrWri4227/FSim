@@ -51,35 +51,35 @@ Fly each mission from both starts. Check map alignment, ground visibility, audib
 
 ## Sign-off
 
-- [ ] All task tests collected and passing
-- [ ] Full suite and build green
-- [ ] Six starts and failure paths recorded
+- [x] All task tests collected and passing
+- [x] Full suite and build green
+- [x] Six starts and failure paths recorded (automated; flying them is in 11-UAT.md)
 
 ## Per-Task Verification Map
 
 | Task | Wave | Check | Status |
 |---|---|---|---|
-| 11-01-1 | 1 | npm run test -- a10cScenarios MissionTracker MissionPhases | pending |
-| 11-01-2 | 1 | npm run test -- CasCatalog ScenarioSpawner.groundIds a10cScenarios | pending |
+| 11-01-1 | 1 | npm run test -- a10cScenarios MissionTracker MissionPhases | pass |
+| 11-01-2 | 1 | npm run test -- CasCatalog ScenarioSpawner.groundIds a10cScenarios | pass |
 | 11-02-1 | 1 | npm run test -- GunSystem | pass |
 | 11-02-2 | 1 | npm run test -- combatFeedback | pass |
-| 11-03-1 | 2 | npm run test -- CasBriefing | pending |
-| 11-03-2 | 2 | npm run test -- CasBriefing LoadoutScreen presets | pending |
-| 11-03-3 | 2 | npm run test -- CasStarts ScenarioSpawner.groundIds BriefSequencer | pending |
-| 11-04-1 | 3 | npm run test -- CasMarks | pending |
-| 11-04-2 | 3 | npm run test -- CasMarks FlightSession.tickOrder | pending |
-| 11-04-3 | 3 | npm run test -- CasRadio RadioVoice | pending |
-| 11-05-1 | 4 | npm run test -- CasBda FlightSession.tickOrder | pending |
-| 11-05-2 | 4 | npm run test -- CasBda CasOutcome FlightSession.tickOrder MissionTracker | pending |
-| 11-05-3 | 4 | npm run test -- CasRadio CasBda CasOutcome | pending |
-| 11-06-1 | 5 | npm run test -- CasOutcome MissionTracker combatFeedback | pending |
-| 11-06-2 | 5 | npm run test -- CasOutcome CasCatalog CasBda | pending |
-| 11-06-3 | 5 | npm run test -- CasMarks CasStarts CasCatalog a10cScenarios | pending |
-| 11-07-1 | 5 | npm run test -- CasRearm Practice | pending |
-| 11-07-2 | 5 | npm run test -- CasRearm racks hardpointFit a10Weapons | pending |
-| 11-08-1 | 6 | npm run test -- CasMarks CasCatalog Marks MaverickSeeker laserGuidance | pending |
-| 11-08-2 | 6 | npm run test -- CasRetask MissionPhases | pending |
-| 11-08-3 | 6 | npm run test -- CasRetask CasMarks CasStarts MissionPhases a10cScenarios | pending |
-| 11-09-1 | 7 | npm run test -- CasRadio RadioVoice | pending |
-| 11-09-2 | 7 | npm run test -- CasRadio CasBda BriefSequencer RadioVoice | pending |
-| 11-09-3 | 7 | npm run test -- CasStarts CasBriefing CasCatalog CasOutcome CasRetask | pending |
+| 11-03-1 | 2 | npm run test -- CasBriefing | pass |
+| 11-03-2 | 2 | npm run test -- CasBriefing LoadoutScreen presets | pass |
+| 11-03-3 | 2 | npm run test -- CasStarts ScenarioSpawner.groundIds BriefSequencer | pass |
+| 11-04-1 | 3 | npm run test -- CasMarks | pass |
+| 11-04-2 | 3 | npm run test -- CasMarks FlightSession.tickOrder | pass |
+| 11-04-3 | 3 | npm run test -- CasRadio RadioVoice | pass |
+| 11-05-1 | 4 | npm run test -- CasBda FlightSession.tickOrder | pass |
+| 11-05-2 | 4 | npm run test -- CasBda CasOutcome FlightSession.tickOrder MissionTracker | pass |
+| 11-05-3 | 4 | npm run test -- CasRadio CasBda CasOutcome | pass |
+| 11-06-1 | 5 | npm run test -- CasOutcome MissionTracker combatFeedback | pass |
+| 11-06-2 | 5 | npm run test -- CasOutcome CasCatalog CasBda | pass |
+| 11-06-3 | 5 | npm run test -- CasMarks CasStarts CasCatalog a10cScenarios | pass |
+| 11-07-1 | 5 | npm run test -- CasRearm Practice | pass |
+| 11-07-2 | 5 | npm run test -- CasRearm racks hardpointFit a10Weapons | pass |
+| 11-08-1 | 6 | npm run test -- CasMarks CasCatalog Marks MaverickSeeker laserGuidance | pass |
+| 11-08-2 | 6 | npm run test -- CasRetask MissionPhases | pass |
+| 11-08-3 | 6 | npm run test -- CasRetask CasMarks CasStarts MissionPhases a10cScenarios | pass |
+| 11-09-1 | 7 | npm run test -- CasRadio RadioVoice | pass |
+| 11-09-2 | 7 | npm run test -- CasRadio CasBda BriefSequencer RadioVoice | pass |
+| 11-09-3 | 7 | npm run test -- CasStarts CasBriefing CasCatalog CasOutcome CasRetask | pass |

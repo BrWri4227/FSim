@@ -1,4 +1,4 @@
-import { aiDifficultyControl } from './PilotOptions'
+import { aiDifficultyControl, element } from './PilotOptions'
 import type { ScenarioDescriptor } from '../types/mission'
 import { SOLO_SCENARIOS, DEFAULT_SCENARIO } from '../mission/scenarios'
 
@@ -68,11 +68,15 @@ export class MissionSelectScreen {
       const selected = scenario === this.selectedScenario
       card.style.cssText =
         `border:1px solid ${selected ? '#00ff88' : '#226644'};padding:12px;cursor:pointer;background:${selected ? '#0f2a1a' : '#0a150a'};min-width:180px`
-      card.innerHTML = `
-        <div style="font-size:15px;font-weight:bold;color:#aaffcc">${scenario.name}</div>
-        <div style="font-size:11px;color:#88bb88;margin-top:6px;line-height:1.4">${scenario.description}</div>
-        ${scenario.phases ? `<div style="font-size:10px;color:#ffe66d;margin-top:6px;letter-spacing:1px">CHAINED · ${scenario.phases.length} PHASES</div>` : ''}
-      `
+      card.append(
+        element('div', scenario.name, 'font-size:15px;font-weight:bold;color:#aaffcc'),
+        element('div', scenario.description, 'font-size:11px;color:#88bb88;margin-top:6px;line-height:1.4'),
+      )
+      const legs = scenario.phases?.length ?? 0
+      if (legs > 1) {
+        card.appendChild(element('div', `CHAINED · ${legs} PHASES`,
+          'font-size:10px;color:#ffe66d;margin-top:6px;letter-spacing:1px'))
+      }
       card.onclick = () => {
         this.selectedScenario = scenario
         this.render()
@@ -83,41 +87,35 @@ export class MissionSelectScreen {
 
     const briefing = document.createElement('div')
     briefing.style.cssText = 'border:1px solid #226644;padding:12px;width:100%;box-sizing:border-box'
-    briefing.innerHTML =
-      `<div style="margin-bottom:8px;color:#aaffcc">BRIEFING — ${this.selectedScenario.name.toUpperCase()}</div>` +
-      `<div style="font-size:11px;color:#88bb88;line-height:1.6">${this.selectedScenario.briefing}</div>`
+    const line = (text: string, css: string): void => { briefing.appendChild(element('div', text, css)) }
+    const body = 'font-size:11px;color:#88bb88'
+    const heading = `margin-top:10px;color:#aaffcc;font-size:11px`
+    line(`BRIEFING — ${this.selectedScenario.name.toUpperCase()}`, 'margin-bottom:8px;color:#aaffcc')
+    line(this.selectedScenario.briefing, `${body};line-height:1.6`)
 
     const phases = this.selectedScenario.phases
     if (phases && phases.length > 0) {
-      const phaseList = phases
-        .map((ph, i) =>
-          `<div style="margin-top:6px;color:#aaffcc">${i + 1}. ${ph.name.toUpperCase()}</div>` +
-          ph.objectives
-            .map(o => `<div style="margin-left:14px">• ${o.description}${o.optional ? ' (optional)' : ''}</div>`)
-            .join(''))
-        .join('')
-      briefing.innerHTML +=
-        `<div style="margin-top:10px;color:#aaffcc;font-size:11px">MISSION PHASES</div>` +
-        `<div style="font-size:11px;color:#88bb88">${phaseList}</div>`
+      line('MISSION PHASES', heading)
+      phases.forEach((phase, i) => {
+        line(`${i + 1}. ${phase.name.toUpperCase()}`, `${body};margin-top:6px;color:#aaffcc`)
+        for (const o of phase.objectives) {
+          line(`• ${o.description}${o.optional ? ' (optional)' : ''}`, `${body};margin-left:14px`)
+        }
+      })
     } else if (this.selectedScenario.objectives.length > 0) {
-      const objList = this.selectedScenario.objectives
-        .map(o => `<div style="margin-top:4px">• ${o.description}</div>`)
-        .join('')
-      briefing.innerHTML +=
-        `<div style="margin-top:10px;color:#aaffcc;font-size:11px">OBJECTIVES</div>` +
-        `<div style="font-size:11px;color:#88bb88">${objList}</div>`
+      line('OBJECTIVES', heading)
+      for (const o of this.selectedScenario.objectives) line(`• ${o.description}`, `${body};margin-top:4px`)
     }
 
     if (this.selectedScenario.timeLimitSec) {
       const mins = Math.floor(this.selectedScenario.timeLimitSec / 60)
-      briefing.innerHTML +=
-        `<div style="margin-top:8px;font-size:11px;color:#ffaa44">Time limit: ${mins} minutes</div>`
+      line(`Time limit: ${mins} minutes`, 'margin-top:8px;font-size:11px;color:#ffaa44')
     }
 
     this.contentEl.appendChild(briefing)
 
     const btn = document.createElement('button')
-    btn.textContent = 'CONTINUE TO LOADOUT'
+    btn.textContent = this.selectedScenario.cas ? 'CONTINUE TO BRIEFING' : 'CONTINUE TO LOADOUT'
     btn.style.cssText =
       'padding:14px clamp(24px,6vw,48px);font:bold clamp(14px,2vw,16px) monospace;background:#0a2a0a;color:#00ff88;border:2px solid #00ff88;cursor:pointer;letter-spacing:3px;margin-bottom:8px'
     btn.onclick = () => this.onContinue(this.selectedScenario)

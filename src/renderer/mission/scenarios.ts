@@ -3,6 +3,9 @@ import type { MissionPhase, ScenarioDescriptor } from '../types/mission'
 import { hasOnboardRadar } from '../data/aircraft/capabilities'
 import { column, layeredDefence } from './airDefenceTemplates'
 import { DEV_TASKING, type MapPoint } from './cas/Brief'
+import {
+  DEPOT_RIDGE_CAS, OPEN_FIELD_CAS, TIMBER_EDGE_CAS, type CasMission,
+} from './cas/CasCatalog'
 
 /**
  * How far ahead a hostile fighter spawns in a PvE scenario.
@@ -625,6 +628,30 @@ export const VALLEY_SHIELD: ScenarioDescriptor = chainedMission({
   multiplayer: 'none',
 })
 
+/** A CAS mission from the catalog (`cas/CasCatalog`) as a solo card. */
+function casScenario(mission: CasMission): ScenarioDescriptor {
+  const hasFriendlies = mission.tasks.some(task => task.roster.some(u => u.role === 'FRIENDLY'))
+  return chainedMission({
+    id: mission.id,
+    name: mission.name,
+    description: mission.description,
+    briefing: `${mission.situation} ${mission.threats}`,
+    playerSpawn: mission.starts.air,
+    wingmen: [],
+    phases: mission.phases,
+    brief: mission.tasks[0]!.brief,
+    cas: mission,
+    loseConditions: ['player_killed', 'player_ejected', ...(hasFriendlies ? ['fratricide' as const] : [])],
+    timeOfDay: mission.timeOfDay,
+    weather: mission.weather,
+    multiplayer: 'none',
+  })
+}
+
+export const OPEN_FIELD: ScenarioDescriptor = casScenario(OPEN_FIELD_CAS)
+export const TIMBER_EDGE: ScenarioDescriptor = casScenario(TIMBER_EDGE_CAS)
+export const DEPOT_RIDGE: ScenarioDescriptor = casScenario(DEPOT_RIDGE_CAS)
+
 export const BARRIER_CAP: ScenarioDescriptor = chainedMission({
   id: 'barrier_cap',
   name: 'Barrier CAP',
@@ -792,6 +819,7 @@ function briefUnit(targetId: string, point: MapPoint, dNorth: number, dEast: num
   }
 }
 
+/** Phase 8's brief on four parked trucks. A test fixture: it is not in the catalog. */
 export const CAS_BRIEF_DEV: ScenarioDescriptor = {
   id: 'cas_brief_dev',
   name: 'CAS Brief (Development)',
@@ -842,7 +870,9 @@ export const SCENARIO_CATALOG: ScenarioDescriptor[] = [
   SEA_LANE,
   BASE_DEFENSE,
   BARRIER_CAP,
-  CAS_BRIEF_DEV,
+  OPEN_FIELD,
+  TIMBER_EDGE,
+  DEPOT_RIDGE,
 ]
 
 export function getScenarioById(id: string): ScenarioDescriptor | null {
