@@ -18,23 +18,36 @@ export const WHY_ORDNANCE_END: CallPart = {
   clipId: 'jtac.why_ordnance_end', phrase: 'Wrong ordnance.', spoken: 'Wrong ordnance.',
 }
 
-/** These are shown as text until they have clips; then they belong in JTAC_CALL_PARTS and reachableCalls. */
+export const WHY_HEADING_MID: CallPart = {
+  clipId: 'jtac.why_heading_mid', phrase: 'off heading', spoken: 'off heading,',
+}
 export const WHY_HEADING_END: CallPart = {
   clipId: 'jtac.why_heading_end', phrase: 'Off heading.', spoken: 'Off heading.',
+}
+export const WHY_MIN_MID: CallPart = {
+  clipId: 'jtac.why_min_mid', phrase: 'below minimum', spoken: 'below minimum,',
 }
 export const WHY_MIN_END: CallPart = {
   clipId: 'jtac.why_min_end', phrase: 'Below minimum.', spoken: 'Below minimum.',
 }
+export const WHY_MAX_MID: CallPart = {
+  clipId: 'jtac.why_max_mid', phrase: 'above maximum', spoken: 'above maximum,',
+}
 export const WHY_MAX_END: CallPart = {
   clipId: 'jtac.why_max_end', phrase: 'Above maximum.', spoken: 'Above maximum.',
 }
-
+export const WHY_SECTOR_MID: CallPart = {
+  clipId: 'jtac.why_sector_mid', phrase: 'restricted area', spoken: 'restricted area,',
+}
 export const WHY_SECTOR_END: CallPart = {
   clipId: 'jtac.why_sector_end', phrase: 'Restricted area.', spoken: 'Restricted area.',
 }
 
 /** Every part these calls are made of; tools/tts/cas11.json holds the same, as for CAS_CALL_PARTS. */
-export const JTAC_CALL_PARTS: readonly CallPart[] = [WHY_ORDNANCE_MID, WHY_ORDNANCE_END]
+export const JTAC_CALL_PARTS: readonly CallPart[] = [
+  WHY_ORDNANCE_MID, WHY_ORDNANCE_END, WHY_HEADING_MID, WHY_HEADING_END, WHY_MIN_MID, WHY_MIN_END,
+  WHY_MAX_MID, WHY_MAX_END, WHY_SECTOR_MID, WHY_SECTOR_END,
+]
 
 const REASONS: Record<DeviationKind, CallPart> = {
   WRONG_ORDNANCE: WHY_ORDNANCE_END,
@@ -57,5 +70,5 @@ export function deviationRequest(kind: DeviationKind, jtac: string): RadioReques
 
 /** Every call this module can put on the air. A new call is added here, so its clips are checked. */
 export function reachableCalls(jtac: string): readonly RadioRequest[] {
-  return [deviationRequest('WRONG_ORDNANCE', jtac)]
+  return (Object.keys(REASONS) as DeviationKind[]).map(kind => deviationRequest(kind, jtac))
 }

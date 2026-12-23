@@ -1110,6 +1110,86 @@
       "file": "jtac.why_ordnance_end.wav",
       "durationSec": 1.148,
       "sha256": "7e46df7d57b5b2b32de8f0cf5b5fdc39c1c6f089bbf97101d642d4ce2c54bae8"
+    },
+    {
+      "id": "jtac.why_heading_mid",
+      "speaker": "jtac",
+      "voice": "am_michael",
+      "phrase": "off heading",
+      "spoken": "off heading,",
+      "file": "jtac.why_heading_mid.wav",
+      "durationSec": 0.825,
+      "sha256": "20f33b5bdf2a66a46b2974995076e5ee2457771fed2a89f21635085c25e3b7c9"
+    },
+    {
+      "id": "jtac.why_heading_end",
+      "speaker": "jtac",
+      "voice": "am_michael",
+      "phrase": "Off heading.",
+      "spoken": "Off heading.",
+      "file": "jtac.why_heading_end.wav",
+      "durationSec": 0.818,
+      "sha256": "768feb7a2231e3642a4dd5befcd03f715747a0dbe6706c39021ab332f460fb64"
+    },
+    {
+      "id": "jtac.why_min_mid",
+      "speaker": "jtac",
+      "voice": "am_michael",
+      "phrase": "below minimum",
+      "spoken": "below minimum,",
+      "file": "jtac.why_min_mid.wav",
+      "durationSec": 1.024,
+      "sha256": "28d8362efacc7dcd1cb89c5599c35cc3f9c9e9f9c7d7285402da9d70d58dea73"
+    },
+    {
+      "id": "jtac.why_min_end",
+      "speaker": "jtac",
+      "voice": "am_michael",
+      "phrase": "Below minimum.",
+      "spoken": "Below minimum.",
+      "file": "jtac.why_min_end.wav",
+      "durationSec": 1.045,
+      "sha256": "dee098e3d1644e2789e9041c61c0c5aba0dece2d9c9d45a8b58b94d9a9090033"
+    },
+    {
+      "id": "jtac.why_max_mid",
+      "speaker": "jtac",
+      "voice": "am_michael",
+      "phrase": "above maximum",
+      "spoken": "above maximum,",
+      "file": "jtac.why_max_mid.wav",
+      "durationSec": 1.076,
+      "sha256": "550b9f49c2951e0ce363f8a9490caa6aa6ff81d4b1228abbfdcb1f61f7f8600d"
+    },
+    {
+      "id": "jtac.why_max_end",
+      "speaker": "jtac",
+      "voice": "am_michael",
+      "phrase": "Above maximum.",
+      "spoken": "Above maximum.",
+      "file": "jtac.why_max_end.wav",
+      "durationSec": 1.083,
+      "sha256": "8e134b650025b1f7ab32444d9b1745d75417d4ef4da2974a2f511f9694c16788"
+    },
+    {
+      "id": "jtac.why_sector_mid",
+      "speaker": "jtac",
+      "voice": "am_michael",
+      "phrase": "restricted area",
+      "spoken": "restricted area,",
+      "file": "jtac.why_sector_mid.wav",
+      "durationSec": 1.192,
+      "sha256": "01764d60b64e6eddda83b477fa5ea47ba4a733605808c9ce4b33f5615c5b8d04"
+    },
+    {
+      "id": "jtac.why_sector_end",
+      "speaker": "jtac",
+      "voice": "am_michael",
+      "phrase": "Restricted area.",
+      "spoken": "Restricted area.",
+      "file": "jtac.why_sector_end.wav",
+      "durationSec": 1.241,
+      "sha256": "de536cea19959af75239e3a19c79e7ed34b1d97b896547194f5e6d5352779910"
     }
   ]
 }

@@ -78,6 +78,14 @@
     {"id": "jtac.brief_timber_column_line8", "speaker": "jtac", "phrase": "Line 8. No friendlies nearby", "spoken": "Line eight. No friendlies nearby."},
     {"id": "jtac.brief_timber_column_line9", "speaker": "jtac", "phrase": "Line 9. Egress south to IP Amber", "spoken": "Line niner. Egress south, to I P Amber."},
     {"id": "jtac.why_ordnance_mid", "speaker": "jtac", "phrase": "wrong ordnance", "spoken": "wrong ordnance,"},
-    {"id": "jtac.why_ordnance_end", "speaker": "jtac", "phrase": "Wrong ordnance.", "spoken": "Wrong ordnance."}
+    {"id": "jtac.why_ordnance_end", "speaker": "jtac", "phrase": "Wrong ordnance.", "spoken": "Wrong ordnance."},
+    {"id": "jtac.why_heading_mid", "speaker": "jtac", "phrase": "off heading", "spoken": "off heading,"},
+    {"id": "jtac.why_heading_end", "speaker": "jtac", "phrase": "Off heading.", "spoken": "Off heading."},
+    {"id": "jtac.why_min_mid", "speaker": "jtac", "phrase": "below minimum", "spoken": "below minimum,"},
+    {"id": "jtac.why_min_end", "speaker": "jtac", "phrase": "Below minimum.", "spoken": "Below minimum."},
+    {"id": "jtac.why_max_mid", "speaker": "jtac", "phrase": "above maximum", "spoken": "above maximum,"},
+    {"id": "jtac.why_max_end", "speaker": "jtac", "phrase": "Above maximum.", "spoken": "Above maximum."},
+    {"id": "jtac.why_sector_mid", "speaker": "jtac", "phrase": "restricted area", "spoken": "restricted area,"},
+    {"id": "jtac.why_sector_end", "speaker": "jtac", "phrase": "Restricted area.", "spoken": "Restricted area."}
   ]
 }
