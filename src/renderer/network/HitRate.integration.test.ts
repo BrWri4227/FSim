@@ -85,7 +85,11 @@ async function exerciseHitRate(options: { withAI?: boolean; singleHitBatches?: b
           tick = second * TICKS_PER_SECOND + frame
           shooter.queueState(playerState(shooterPosition, { structuralFailure: second === 1 }))
           shooter.flushStateSend(dt)
-          if (options.withAI && frame % 3 === 2) shooter.sendAIState(ai)
+          if (options.withAI && frame % 3 === 2) {
+            shooter.sendAIState(ai)
+            // Its air defences are busy too: ground fire goes out with the AI.
+            shooter.sendGroundFire({ missiles: [], tracks: [] })
+          }
           for (const source of sources) {
             const roundsPerTick = source.rpm / 60 / TICKS_PER_SECOND
             const hits = Math.floor((frame + 1) * roundsPerTick) - Math.floor(frame * roundsPerTick)
