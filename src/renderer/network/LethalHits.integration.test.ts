@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest'
 import { Scene } from 'three'
 import { multiplayerClients, pushState, waitFor } from '../../test/multiplayerClients'
+import { MAX_HIT_SEVERITY } from '../../shared/network/validation'
 import { F16C } from '../data/aircraft/f16c'
 import { getStoreDragPenalty, MISSILE_SPECS } from '../data/weapons/catalog'
 import { PlayerAircraft } from '../entities/PlayerAircraft'
@@ -91,5 +92,12 @@ describe('multiplayer missile hits', () => {
     const hit = await deliverHit(0.6)
     expect(hit.severity).toBeGreaterThan(0)
     expect(hit.severity).toBeLessThan(missileHit('aim120b', 'shooter', 'victim').severity)
+  })
+
+  it('no missile in the catalog can exceed the accepted severity', () => {
+    for (const [id, spec] of Object.entries(MISSILE_SPECS)) {
+      if (spec.category === 'AGM_MISSILE') continue
+      expect(missileHit(id, 'shooter', 'victim').severity, id).toBeLessThanOrEqual(MAX_HIT_SEVERITY.MISSILE)
+    }
   })
 })

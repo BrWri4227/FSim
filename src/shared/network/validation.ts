@@ -7,7 +7,10 @@ import { DEFAULT_TEAM, MAX_NET_AI_ENTITIES, MAX_NET_RADAR_TRACKS, MAX_NET_STORES
 import { isAircraftId } from '../registry/ids'
 
 export const MAX_MESSAGE_BYTES = 64 * 1024
-export const MAX_INBOUND_DAMAGE_SEVERITY = 1.0
+export const MAX_HIT_SEVERITY: Readonly<Record<HitEvent['weapon'], number>> = Object.freeze({
+  GUN: 1.0,
+  MISSILE: 1.15,
+})
 export const VALID_DAMAGE_ZONES = new Set<string>([
   'ENGINE', 'WING_LEFT', 'WING_RIGHT', 'FUSELAGE', 'TAIL', 'COCKPIT',
 ])
@@ -92,13 +95,16 @@ export function sanitizeProfile(p: NetPlayerProfile): NetPlayerProfile {
 export function isWellFormedHit(h: unknown): h is HitEvent {
   if (typeof h !== 'object' || h === null) return false
   const o = h as Record<string, unknown>
+  const weapon = o['weapon']
+  if (typeof weapon !== 'string' || !Object.hasOwn(MAX_HIT_SEVERITY, weapon)) return false
+  const severity = o['severity']
   return (
     typeof o['sourceId'] === 'string' && o['sourceId'].length > 0 && o['sourceId'].length <= 96 &&
     typeof o['targetId'] === 'string' && o['targetId'].length > 0 && o['targetId'].length <= 96 &&
     o['targetId'] !== o['sourceId'] &&
     VALID_DAMAGE_ZONES.has(String(o['zone'])) &&
-    typeof o['severity'] === 'number' && o['severity'] >= 0 && o['severity'] <= MAX_INBOUND_DAMAGE_SEVERITY &&
-    (o['weapon'] === 'GUN' || o['weapon'] === 'MISSILE')
+    typeof severity === 'number' && Number.isFinite(severity) &&
+    severity >= 0 && severity <= MAX_HIT_SEVERITY[weapon as HitEvent['weapon']]
   )
 }
 

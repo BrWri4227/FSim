@@ -4,7 +4,7 @@ import { AIRCRAFT_IDS } from '../registry/ids'
 import {
   GUN_HIT_MAX_RANGE_M,
   HIT_RANGE_SLACK_M,
-  MAX_INBOUND_DAMAGE_SEVERITY,
+  MAX_HIT_SEVERITY,
   MAX_NET_FLARES,
   MAX_NET_MISSILES,
   MISSILE_HIT_MAX_RANGE_M,
@@ -187,7 +187,7 @@ describe('network validation', () => {
         sourceId: 'peer_1',
         targetId: 'peer_2',
         zone: 'ENGINE',
-        severity: MAX_INBOUND_DAMAGE_SEVERITY + 0.01,
+        severity: MAX_HIT_SEVERITY.MISSILE + 0.01,
         weapon: 'MISSILE',
       }, 'peer_1')).toBe(false)
     })
@@ -200,6 +200,18 @@ describe('network validation', () => {
         severity: 0.5,
         weapon: 'MISSILE',
       }, 'peer_1')).toBe(true)
+    })
+
+    it('accepts severity exactly at the limit for each weapon and refuses the next step above', () => {
+      for (const weapon of ['GUN', 'MISSILE'] as const) {
+        const limit = MAX_HIT_SEVERITY[weapon]
+        const hit: HitEvent = { sourceId: 'peer_1', targetId: 'peer_2', zone: 'ENGINE', weapon, severity: limit }
+        expect(isValidHitEvent(hit, hit.sourceId)).toBe(true)
+        for (const severity of [limit + Number.EPSILON, NaN, Infinity, -Infinity]) {
+          expect(isValidHitEvent({ ...hit, severity }, hit.sourceId)).toBe(false)
+        }
+        expect(isValidHitEvent({ ...hit, weapon: 'toString' }, hit.sourceId)).toBe(false)
+      }
     })
   })
 
