@@ -184,7 +184,7 @@ describe('GameServer', () => {
     // Opposite sides: a kill claimed against a teammate is refused outright.
     victim.send(JSON.stringify(joinMsg({ ...PROFILE, team: 'RED' })))
     const victimWelcome = await nextMessage(victim)
-    expect(victimWelcome['score']).toEqual({ kills: 0, deaths: 0 })
+    expect(victimWelcome['score']).toEqual({ kills: 0, deaths: 0, groundKills: 0 })
     killer.send(JSON.stringify(joinMsg({ ...PROFILE, team: 'BLUE' })))
     await nextMessage(killer)
     await nextMessage(victim) // peer-join for the killer
@@ -204,8 +204,8 @@ describe('GameServer', () => {
       expect(msg['type']).toBe('death')
       expect(msg['victimId']).toBe(victimWelcome['playerId'])
       expect(msg['killerId']).toBe(killerId)
-      expect(msg['victimScore']).toEqual({ kills: 0, deaths: 1 })
-      expect(msg['killerScore']).toEqual({ kills: 1, deaths: 0 })
+      expect(msg['victimScore']).toEqual({ kills: 0, deaths: 1, groundKills: 0 })
+      expect(msg['killerScore']).toEqual({ kills: 1, deaths: 0, groundKills: 0 })
     }
 
     victim.close(); killer.close()
@@ -226,7 +226,7 @@ describe('GameServer', () => {
     const selfDeath = await nextMessageOfType(b, 'death')
     expect(selfDeath['killerId']).toBeNull()
     expect(selfDeath['killerScore']).toBeNull()
-    expect(selfDeath['victimScore']).toEqual({ kills: 0, deaths: 1 })
+    expect(selfDeath['victimScore']).toEqual({ kills: 0, deaths: 1, groundKills: 0 })
 
     a.close(); b.close()
   })
@@ -248,7 +248,7 @@ describe('GameServer', () => {
     a.send(JSON.stringify({ type: 'death', killerId: null }))
 
     const first = await nextMessageOfType(b, 'death')
-    expect(first['victimScore']).toEqual({ kills: 0, deaths: 1 })
+    expect(first['victimScore']).toEqual({ kills: 0, deaths: 1, groundKills: 0 })
     // The debounce window swallows the other two outright.
     await expect(nextMessageOfType(b, 'death')).rejects.toThrow(/timed out/)
 
@@ -744,7 +744,7 @@ describe('GameServer match', () => {
     const death = await nextMessageOfType(other, 'ai-death')
     expect(death['aiId']).toBe('ai_1')
     expect(death['killerId']).toBe(otherId)
-    expect(death['killerScore']).toEqual({ kills: 1, deaths: 0 })
+    expect(death['killerScore']).toEqual({ kills: 1, deaths: 0, groundKills: 0 })
 
     // The score limit is the PvP race. An AI kill must not advance it, or a
     // match could be won without meeting anyone.
@@ -950,7 +950,7 @@ describe('GameServer match', () => {
     const death = await nextMessageOfType(ally, 'death')
     expect(death['killerId']).toBeNull()
     expect(death['killerScore']).toBeNull()
-    expect(death['victimScore']).toEqual({ kills: 0, deaths: 1 })
+    expect(death['victimScore']).toEqual({ kills: 0, deaths: 1, groundKills: 0 })
     await expect(nextMessageOfType(ally, 'match-state')).rejects.toThrow(/timed out/)
 
     host.close(); ally.close()
@@ -1047,8 +1047,8 @@ describe('GameServer match', () => {
     await new Promise(resolve => setTimeout(resolve, DEATH_DEBOUNCE_WINDOW_MS))
     other.send(JSON.stringify({ type: 'death', killerId: hostId }))
     const lateDeath = await nextMessageOfType(other, 'death')
-    expect(lateDeath['killerScore']).toEqual({ kills: 1, deaths: 0 })
-    expect(lateDeath['victimScore']).toEqual({ kills: 0, deaths: 1 })
+    expect(lateDeath['killerScore']).toEqual({ kills: 1, deaths: 0, groundKills: 0 })
+    expect(lateDeath['victimScore']).toEqual({ kills: 0, deaths: 1, groundKills: 0 })
 
     host.close(); other.close()
   })

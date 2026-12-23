@@ -209,7 +209,7 @@ describe('multiplayer session (client ↔ server, end to end)', () => {
     // tallying observed events per client.
     expect(carol.getScore(aliceId).kills).toBe(1)
     expect(carol.getScore(bob.getLocalPlayerId()!).deaths).toBe(1)
-    expect(carol.getScore(carol.getLocalPlayerId()!)).toEqual({ kills: 0, deaths: 0 })
+    expect(carol.getScore(carol.getLocalPlayerId()!)).toEqual({ kills: 0, deaths: 0, groundKills: 0 })
   })
 
   it('drops a departed player from the roster', async () => {
@@ -261,7 +261,7 @@ describe('multiplayer session (client ↔ server, end to end)', () => {
       () => alice.getScore(alice.getLocalPlayerId()!).kills === 1,
       'Alice was never credited on Alpha',
     )
-    expect(carol.getScore(carol.getLocalPlayerId()!)).toEqual({ kills: 0, deaths: 0 })
+    expect(carol.getScore(carol.getLocalPlayerId()!)).toEqual({ kills: 0, deaths: 0, groundKills: 0 })
 
     // And each still identifies itself independently.
     await waitFor(() => carol.getRemoteSnapshots().length === 0, 'Bravo should still be empty')

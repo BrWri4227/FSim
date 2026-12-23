@@ -372,6 +372,8 @@ export interface GroundDelta {
 export interface NetScore {
   kills: number
   deaths: number
+  /** Ground units this pilot destroyed. */
+  groundKills: number
 }
 
 export type ClientMessage =
@@ -510,7 +512,11 @@ export type ServerMessage =
   /** Server only. Delivers accepted hits to the peer that applies their damage. */
   | { type: 'combat-hits'; hits: AirHit[] }
   /** Server only, to everyone: a ground unit lost health. */
-  | ({ type: 'ground-delta' } & GroundDelta)
+  | ({
+      type: 'ground-delta'
+      /** The killer's new totals when this hit destroyed the unit. */
+      killerScore: NetScore | null
+    } & GroundDelta)
   /** Relayed from the host, unchanged. */
   | { type: 'ai-state'; entities: NetAIEntity[] }
   /** An AI was destroyed. `killerScore` is the killer's new authoritative total. */

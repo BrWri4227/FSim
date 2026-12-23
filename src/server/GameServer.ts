@@ -8,6 +8,7 @@ import type {
   JoinRejectionReason,
   NetAIEntity,
   NetPlayerProfile,
+  NetScore,
   MatchConfig,
   MatchState,
   NetPlayerState,
@@ -26,7 +27,7 @@ import {
   lobbyMatchState,
 } from '../shared/network/MultiplayerTypes'
 import { isValidMatchConfig } from '../shared/network/validation'
-import { scenarioRules } from '../shared/combat/groundRules'
+import { GROUND_WAR_POINTS, scenarioRules } from '../shared/combat/groundRules'
 import { GroundLedger } from './GroundLedger'
 import {
   MAX_MESSAGE_BYTES,
@@ -108,6 +109,11 @@ interface PeerRecord {
   /** Server-authoritative score, so every client shows the same standings. */
   kills: number
   deaths: number
+  groundKills: number
+}
+
+function scoreOf({ kills, deaths, groundKills }: PeerRecord): NetScore {
+  return { kills, deaths, groundKills }
 }
 
 /**
@@ -142,7 +148,7 @@ export function createGameServer(opts: GameServerOptions): Promise<GameServer> {
 
   const peers = new Map<string, PeerRecord>()
   const reservations = new Map<string, {
-    id: string; pilot: string; team: Team; kills: number; deaths: number; until: number; timer: ReturnType<typeof setTimeout>
+    id: string; pilot: string; team: Team; kills: number; deaths: number; groundKills: number; until: number; timer: ReturnType<typeof setTimeout>
   }>()
   function clearReservations(): void {
     for (const seat of reservations.values()) clearTimeout(seat.timer)
@@ -243,6 +249,11 @@ export function createGameServer(opts: GameServerOptions): Promise<GameServer> {
     return best && !tied ? best.id : null
   }
 
+  /** The rules of the scenario the host picked. */
+  function rules(): ReturnType<typeof scenarioRules> {
+    return scenarioRules(matchConfig.scenarioId ?? DEFAULT_MATCH_SCENARIO_ID)
+  }
+
   function isFFA(): boolean {
     return matchConfig.mode === 'FFA'
   }
@@ -270,6 +281,7 @@ export function createGameServer(opts: GameServerOptions): Promise<GameServer> {
     for (const peer of peers.values()) {
       peer.kills = 0
       peer.deaths = 0
+      peer.groundKills = 0
     }
     // Whatever the previous match left behind is not this match's.
     clearAI()
@@ -295,6 +307,7 @@ export function createGameServer(opts: GameServerOptions): Promise<GameServer> {
     for (const peer of peers.values()) {
       peer.kills = 0
       peer.deaths = 0
+      peer.groundKills = 0
     }
     emit('Rematch — back to the lobby')
     broadcastMatchState()
@@ -420,6 +433,7 @@ export function createGameServer(opts: GameServerOptions): Promise<GameServer> {
       combatBatchCount: 0,
       kills: 0,
       deaths: 0,
+      groundKills: 0,
     }
     const resumeToken = randomUUID()
     let lastDeathAtMs = 0
@@ -554,6 +568,7 @@ export function createGameServer(opts: GameServerOptions): Promise<GameServer> {
           peer.id = peerId = saved.id
           peer.kills = saved.kills
           peer.deaths = saved.deaths
+          peer.groundKills = saved.groundKills
           profile.team = saved.team
           peers.set(peerId, peer)
         }
@@ -576,9 +591,9 @@ export function createGameServer(opts: GameServerOptions): Promise<GameServer> {
               state: p.state,
               // Included so a late joiner sees the real standings rather than
               // a table of zeroes that only fills in as people die.
-              score: { kills: p.kills, deaths: p.deaths },
+              score: scoreOf(p),
             })),
-          score: { kills: peer.kills, deaths: peer.deaths },
+          score: scoreOf(peer),
           hostId: hostId ?? peerId,
           config: matchConfig,
           match,
@@ -586,8 +601,7 @@ export function createGameServer(opts: GameServerOptions): Promise<GameServer> {
         // First to join owns the rules. Sent after the welcome so the new peer
         // already knows who the host is before anyone is told it changed.
         electHost(false)
-        broadcast({ type: 'peer-join', playerId: peerId, profile: peer.profile,
-          score: { kills: peer.kills, deaths: peer.deaths } }, peerId)
+        broadcast({ type: 'peer-join', playerId: peerId, profile: peer.profile, score: scoreOf(peer) }, peerId)
         if (saved) broadcast({ type: 'notice', message: (peer.profile.callsign || peerId) + ' reconnected. Score restored.' })
         return
       }
@@ -685,7 +699,7 @@ export function createGameServer(opts: GameServerOptions): Promise<GameServer> {
           type: 'ai-death',
           aiId,
           killerId: scoring ? scoring.id : null,
-          killerScore: scoring ? { kills: scoring.kills, deaths: scoring.deaths } : null,
+          killerScore: scoring ? scoreOf(scoring) : null,
         })
         return
       }
@@ -703,13 +717,25 @@ export function createGameServer(opts: GameServerOptions): Promise<GameServer> {
         }
         for (const [recipient, hits] of byRecipient) send(recipient.socket, { type: 'combat-hits', hits })
         if (match.phase !== 'LIVE') return
-        const shooter = { id: peerId, team: teamOf(peer), positionNED: peer.state?.positionNED ?? null }
-        const { friendlyGroundHits } = scenarioRules(matchConfig.scenarioId ?? DEFAULT_MATCH_SCENARIO_ID)
+        const side = teamOf(peer)
+        const shooter = { id: peerId, team: side, positionNED: peer.state?.positionNED ?? null }
+        const { kind, friendlyGroundHits } = rules()
+        let scored = false
         for (const hit of batch.ground ?? []) {
           const change = ground.applyHit(hit, shooter, friendlyGroundHits)
+          if (!change) continue
+          // A unit is destroyed once, so this pays once.
+          if (change.destroyed) {
+            peer.groundKills++
+            if (kind === 'GROUND_WAR') {
+              match.teamScores[side] += GROUND_WAR_POINTS[ground.get(change.id)!.rule.worth]
+              scored = true
+            }
+          }
           // The sender included: nobody's game changes a unit on its own.
-          if (change) broadcast({ type: 'ground-delta', ...change })
+          broadcast({ type: 'ground-delta', ...change, killerScore: change.destroyed ? scoreOf(peer) : null })
         }
+        if (scored) broadcastMatchState()
         return
       }
 
@@ -764,10 +790,8 @@ export function createGameServer(opts: GameServerOptions): Promise<GameServer> {
           type: 'death',
           victimId: peerId,
           killerId,
-          victimScore: { kills: peer.kills, deaths: peer.deaths },
-          killerScore: killerPeer?.profile
-            ? { kills: killerPeer.kills, deaths: killerPeer.deaths }
-            : null,
+          victimScore: scoreOf(peer),
+          killerScore: killerPeer?.profile ? scoreOf(killerPeer) : null,
         })
 
         // Team score, and the only thing that ever ends a match on points.
@@ -777,7 +801,7 @@ export function createGameServer(opts: GameServerOptions): Promise<GameServer> {
           if (killerPeer.kills >= matchConfig.scoreLimit) endMatch(null, killerPeer.id)
         } else if (match.phase === 'LIVE' && killerPeer?.profile) {
           const side = teamOf(killerPeer)
-          match.teamScores[side]++
+          match.teamScores[side] += rules().kind === 'GROUND_WAR' ? GROUND_WAR_POINTS.aircraft : 1
           broadcastMatchState()
           if (match.teamScores[side] >= matchConfig.scoreLimit) endMatch(side)
         }
@@ -796,7 +820,7 @@ export function createGameServer(opts: GameServerOptions): Promise<GameServer> {
           const ms = opts.reconnectGraceMs ?? 60_000
           const timer = setTimeout(() => expire(resumeToken), ms)
           reservations.set(resumeToken, { id: peerId, pilot, team: teamOf(leaving), kills: leaving.kills,
-            deaths: leaving.deaths, until: Date.now() + ms, timer })
+            deaths: leaving.deaths, groundKills: leaving.groundKills, until: Date.now() + ms, timer })
           broadcast({ type: 'notice', message: pilot + ' dropped. Seat held for ' + Math.ceil(ms / 1000) + 's.' })
         } else {
           if (match.phase === 'LIVE') broadcast({ type: 'notice', message: pilot + ' left the session.' })

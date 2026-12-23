@@ -64,27 +64,32 @@ export const MAX_GROUND_RANGE_M: Readonly<Record<GroundDamageKind, number>> = Ob
   GUN_HEI: 4000, GUN_API: 4000, AAM_FRAG: 70_000, AGM: 40_000, BOMB: 40_000, CLUSTER: 40_000, ROCKET: 10_000,
 })
 
+/** Team points in Ground War for each kind of loss. */
+export const GROUND_WAR_POINTS = Object.freeze({ truck: 1, armour: 2, airDefence: 3, aircraft: 3 })
+
 export interface GroundUnitRule {
   hpMax: number
   armour: ArmourClass
+  /** Which of the points destroying it earns; ships and structures count as armour. */
+  worth: Exclude<keyof typeof GROUND_WAR_POINTS, 'aircraft'>
   /** Missiles a SAM carries. Absent for other units and for unlimited launchers. */
   samRounds?: number
 }
 
 /** The server's copy of the ground unit catalog; a test keeps the two equal. */
 export const GROUND_UNIT_RULES: Readonly<Record<GroundTargetId, Readonly<GroundUnitRule>>> = Object.freeze({
-  sa10: { hpMax: 100, armour: 'LIGHT' },
-  t90: { hpMax: 100, armour: 'HEAVY' },
-  frigate: { hpMax: 250, armour: 'SHIP' },
-  shelter: { hpMax: 200, armour: 'STRUCTURE' },
-  sa8: { hpMax: 70, armour: 'LIGHT', samRounds: 6 },
-  sa15: { hpMax: 80, armour: 'LIGHT', samRounds: 8 },
-  sa13: { hpMax: 60, armour: 'LIGHT', samRounds: 4 },
-  manpads: { hpMax: 10, armour: 'SOFT', samRounds: 2 },
-  zsu234: { hpMax: 50, armour: 'LIGHT' },
-  zu232: { hpMax: 20, armour: 'SOFT' },
-  bmp2: { hpMax: 60, armour: 'LIGHT' },
-  ural: { hpMax: 25, armour: 'SOFT' },
+  sa10: { hpMax: 100, armour: 'LIGHT', worth: 'airDefence' },
+  t90: { hpMax: 100, armour: 'HEAVY', worth: 'armour' },
+  frigate: { hpMax: 250, armour: 'SHIP', worth: 'armour' },
+  shelter: { hpMax: 200, armour: 'STRUCTURE', worth: 'armour' },
+  sa8: { hpMax: 70, armour: 'LIGHT', worth: 'airDefence', samRounds: 6 },
+  sa15: { hpMax: 80, armour: 'LIGHT', worth: 'airDefence', samRounds: 8 },
+  sa13: { hpMax: 60, armour: 'LIGHT', worth: 'airDefence', samRounds: 4 },
+  manpads: { hpMax: 10, armour: 'SOFT', worth: 'airDefence', samRounds: 2 },
+  zsu234: { hpMax: 50, armour: 'LIGHT', worth: 'airDefence' },
+  zu232: { hpMax: 20, armour: 'SOFT', worth: 'airDefence' },
+  bmp2: { hpMax: 60, armour: 'LIGHT', worth: 'armour' },
+  ural: { hpMax: 25, armour: 'SOFT', worth: 'truck' },
 })
 
 export interface ScenarioRules {

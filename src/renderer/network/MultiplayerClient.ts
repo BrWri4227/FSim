@@ -304,7 +304,7 @@ export class MultiplayerClient {
           profile: msg.profile,
           state: null,
         })
-        this.scores.set(msg.playerId, msg.score ?? { kills: 0, deaths: 0 })
+        this.scores.set(msg.playerId, msg.score ?? { kills: 0, deaths: 0, groundKills: 0 })
         this.notifyRosterChanged()
         return
       }
@@ -351,6 +351,10 @@ export class MultiplayerClient {
       if (msg.type === 'ground-delta') {
         const { id, hp, destroyed, killerId, kind } = msg
         if (this.inboundGround.length < MAX_INBOUND_GROUND) this.inboundGround.push({ id, hp, destroyed, killerId, kind })
+        if (msg.killerId && msg.killerScore) {
+          this.scores.set(msg.killerId, msg.killerScore)
+          this.notifyRosterChanged()
+        }
         return
       }
 
@@ -689,7 +693,7 @@ export class MultiplayerClient {
 
   /** Server-authoritative standings for one player. Zeroes if not yet known. */
   getScore(playerId: string): NetScore {
-    return this.scores.get(playerId) ?? { kills: 0, deaths: 0 }
+    return this.scores.get(playerId) ?? { kills: 0, deaths: 0, groundKills: 0 }
   }
 
   getScores(): ReadonlyMap<string, NetScore> {
