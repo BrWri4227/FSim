@@ -133,8 +133,9 @@ function isBoundedList<T>(v: unknown, max: number, isEntry: (entry: unknown) => 
 /** Either list may be left out, but not both, and a list that is sent holds something. */
 export function isValidCombatBatch(batch: unknown): batch is CombatBatch {
   if (typeof batch !== 'object' || batch === null) return false
-  const { air, ground } = batch as Record<string, unknown>
+  const { air, ground, epoch } = batch as Record<string, unknown>
   if (air === undefined && ground === undefined) return false
+  if (epoch !== undefined && !(Number.isInteger(epoch) && (epoch as number) >= 0)) return false
   return (air === undefined || isBoundedList(air, MAX_BATCH_AIR, isAirHit)) &&
     (ground === undefined || isBoundedList(ground, MAX_BATCH_GROUND, isGroundHit))
 }

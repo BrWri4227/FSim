@@ -146,8 +146,8 @@ export class MultiplayerClient {
    */
   private lastStateArrivalMs = 0
   /**
-   * AI the host is simulating, as of its last frame. Empty on the host itself —
-   * it owns the real aircraft and never renders its own replicas.
+   * AI the simulator is running, as of its last frame. Empty on the simulator
+   * itself — it owns the real aircraft and never renders its own replicas.
    */
   private remoteAI: NetAIEntity[] = []
   private inboundAIDeaths: AIDeathEvent[] = []
@@ -624,7 +624,12 @@ export class MultiplayerClient {
     if (!this.isConnected()) return
     const { startedAtMs } = this.matchState
     const ground = batch.ground?.map(hit => ({ ...hit, startedAtMs }))
-    this.send({ type: 'combat-batch', batch: ground ? { ...batch, ground } : batch })
+    // A hit that is not our own is an AI's, which only the battlefield's owner may send.
+    const fromAI = batch.air?.some(hit => hit.sourceId !== this.localPlayerId)
+    this.send({
+      type: 'combat-batch',
+      batch: { ...batch, ...(ground && { ground }), ...(fromAI && { epoch: this.simEpoch }) },
+    })
   }
 
   consumeInboundHits(): AirHit[] {
@@ -648,9 +653,9 @@ export class MultiplayerClient {
     return out
   }
 
-  // ── AI (host-simulated) ────────────────────────────────────────────────────
+  // ── AI (simulator-run) ─────────────────────────────────────────────────────
 
-  /** The host's live AI set. Empty on the host, which has the real aircraft. */
+  /** The simulator's live AI set. Empty on the simulator, which has the real aircraft. */
   getRemoteAI(): readonly NetAIEntity[] {
     return this.remoteAI
   }
@@ -661,25 +666,26 @@ export class MultiplayerClient {
     return out
   }
 
-  /** Host only — the server drops these from anyone else. */
+  /** Simulator only — the server drops these from anyone else. */
   sendAIState(entities: NetAIEntity[]): void {
     if (!this.isConnected()) return
-    this.send({ type: 'ai-state', entities })
+    this.send({ type: 'ai-state', epoch: this.simEpoch, entities })
   }
 
-  /** Host only. Reports an AI destroyed, and who to credit. */
+  /** Simulator only. Reports an AI destroyed, and who to credit. */
   sendAIDeath(aiId: string, killerId: string | null): void {
     if (!this.isConnected()) return
-    this.send({ type: 'ai-death', aiId, killerId })
+    this.send({ type: 'ai-death', epoch: this.simEpoch, aiId, killerId })
   }
 
   // ── Ground units (server-owned) ────────────────────────────────────────────
 
-  /** Host only, once per match. The server drops it from anyone else. */
+  /** Simulator only, once per match. The server drops it from anyone else. */
   sendGroundManifest(units: readonly GroundManifestUnit[]): void {
     if (!this.isConnected()) return
     this.send({
       type: 'ground-manifest',
+      epoch: this.simEpoch,
       units: units.map(({ id, unitType, team, positionNED, phaseId }) => ({ id, unitType, team, positionNED, phaseId })),
     })
   }

@@ -179,7 +179,7 @@ export function createGameServer(opts: GameServerOptions): Promise<GameServer> {
   let relayScorer: RelayScorer | null = null
   /** The last match's start stamp. Changes are told apart by it, so no two may share one. */
   let lastStartedAtMs = 0
-  /** Ground health for the match in progress, loaded from the host's unit list. */
+  /** Ground health for the match in progress, loaded from the simulator's unit list. */
   const ground = new GroundLedger()
   /** Whose settings the server accepts. The first joined peer, re-elected on leave. */
   let hostId: string | null = null
@@ -189,7 +189,7 @@ export function createGameServer(opts: GameServerOptions): Promise<GameServer> {
   let timeLimitTimer: ReturnType<typeof setTimeout> | null = null
 
   /**
-   * Last known team and position of each AI, from the host's `ai-state`.
+   * Last known team and position of each AI, from the simulator's `ai-state`.
    *
    * The server does not simulate, but it still has to range- and team-check
    * hits involving AI. Without this the AI half of every engagement would be
@@ -202,6 +202,14 @@ export function createGameServer(opts: GameServerOptions): Promise<GameServer> {
 
   function clearAI(): void {
     aiEntities.clear()
+  }
+
+  /**
+   * Whether a message that only the battlefield's owner may send is his, and
+   * from since the latest handover.
+   */
+  function fromSimulator(senderId: string, epoch: unknown): boolean {
+    return senderId === simulatorId && epoch === simEpoch
   }
 
   function clearTimeLimit(): void {
@@ -388,20 +396,19 @@ export function createGameServer(opts: GameServerOptions): Promise<GameServer> {
     return peer.profile?.team ?? DEFAULT_TEAM
   }
 
-  function combatRecipient(sender: PeerRecord, hit: AirHit): PeerRecord | undefined {
-    const simulator = hostId ? peers.get(hostId) : undefined
+  function combatRecipient(sender: PeerRecord, hit: AirHit, epoch: unknown): PeerRecord | undefined {
     const targetAI = aiEntities.get(hit.targetId)
     if (targetAI) {
       if (hit.sourceId !== sender.id || !sender.state || teamOf(sender) === targetAI.team ||
           nedDistanceM(sender.state.positionNED, targetAI.positionNED) > AI_HIT_MAX_RANGE_M) return
-      return simulator
+      return simulatorId ? peers.get(simulatorId) : undefined
     }
 
     const victim = peers.get(hit.targetId)
     if (!victim?.state || !victim.profile) return
     const sourceAI = aiEntities.get(hit.sourceId)
     if (sourceAI) {
-      if (sender !== simulator || teamOf(victim) === sourceAI.team || victim.state.ejected ||
+      if (!fromSimulator(sender.id, epoch) || teamOf(victim) === sourceAI.team || victim.state.ejected ||
           nedDistanceM(sourceAI.positionNED, victim.state.positionNED) > AI_HIT_MAX_RANGE_M) return
       return victim
     }
@@ -703,9 +710,9 @@ export function createGameServer(opts: GameServerOptions): Promise<GameServer> {
       }
 
       if (msg['type'] === 'ai-state') {
-        // Only the host simulates AI. Anyone else claiming to would be spawning
+        // Only the simulator runs AI. Anyone else claiming to would be spawning
         // aircraft on everyone's screen.
-        if (peerId !== hostId) return
+        if (!fromSimulator(peerId, msg['epoch'])) return
         if (!isValidAIStateFrame(msg['entities'])) return
         const entities = (msg['entities'] as NetAIEntity[]).map(sanitizeAIEntity)
 
@@ -720,8 +727,8 @@ export function createGameServer(opts: GameServerOptions): Promise<GameServer> {
       }
 
       if (msg['type'] === 'ground-manifest') {
-        // One list per match, from the host; hits that arrive before it are dropped.
-        if (peerId !== hostId || match.phase !== 'LIVE' || ground.loaded) return
+        // One list per match, from the simulator; hits that arrive before it are dropped.
+        if (!fromSimulator(peerId, msg['epoch']) || match.phase !== 'LIVE' || ground.loaded) return
         const units = msg['units']
         if (!isValidGroundManifest(units, matchConfig.scenarioId ?? DEFAULT_MATCH_SCENARIO_ID)) return
         ground.load(units)
@@ -729,7 +736,7 @@ export function createGameServer(opts: GameServerOptions): Promise<GameServer> {
       }
 
       if (msg['type'] === 'ai-death') {
-        if (peerId !== hostId) return
+        if (!fromSimulator(peerId, msg['epoch'])) return
         const aiId = msg['aiId']
         if (typeof aiId !== 'string' || !aiEntities.has(aiId)) return
         const rawKillerId = msg['killerId']
@@ -758,7 +765,7 @@ export function createGameServer(opts: GameServerOptions): Promise<GameServer> {
         if (!peer.profile || ++peer.combatBatchCount > COMBAT_BATCH_RATE_LIMIT || !isValidCombatBatch(batch)) return
         const byRecipient = new Map<PeerRecord, AirHit[]>()
         for (const hit of batch.air ?? []) {
-          const recipient = combatRecipient(peer, hit)
+          const recipient = combatRecipient(peer, hit, batch.epoch)
           if (!recipient) continue
           const hits = byRecipient.get(recipient)
           if (hits) hits.push(hit)
@@ -892,10 +899,6 @@ export function createGameServer(opts: GameServerOptions): Promise<GameServer> {
       // If the host left, someone has to own the rules or the session can never
       // start another match.
       if (peerId === hostId) {
-        // The AI lived in that client's process. A new host starts with none
-        // rather than inheriting aircraft it never simulated.
-        clearAI()
-        broadcast({ type: 'ai-state', entities: [] })
         hostId = null
         electHost(true)
       }

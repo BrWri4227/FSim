@@ -349,9 +349,11 @@ export interface GroundHit {
 export interface CombatBatch {
   air?: AirHit[]
   ground?: GroundHit[]
+  /** The handover count, present with hits from an AI; the client adds it as it sends. */
+  epoch?: number
 }
 
-/** One ground unit as the host's game placed it. */
+/** One ground unit as the simulator's game placed it. */
 export interface GroundManifestUnit {
   id: string
   unitType: string
@@ -429,22 +431,23 @@ export type ClientMessage =
   /** Host only. Clears the scores and returns everyone to LOBBY. */
   | { type: 'request-rematch' }
   /**
-   * Host only. The full set of live AI this tick; anything absent has died or
-   * despawned. Sent as a set rather than as deltas so a client that missed a
-   * frame self-corrects on the next one.
+   * Simulator only, like every message with an `epoch`: the server drops it from
+   * anyone else, or from before the latest handover. The full set of live AI
+   * this tick; anything absent has died or despawned. Sent as a set rather than
+   * as deltas so a client that missed a frame self-corrects on the next one.
    */
-  | { type: 'ai-state'; entities: NetAIEntity[] }
+  | { type: 'ai-state'; epoch: number; entities: NetAIEntity[] }
   /**
-   * Host only. An AI came apart, and who to credit. Separate from `death`,
+   * Simulator only. An AI came apart, and who to credit. Separate from `death`,
    * which is a peer reporting its own destruction — an AI cannot report itself,
    * and there is no peer whose death count should rise.
    */
-  | { type: 'ai-death'; aiId: string; killerId: string | null }
+  | { type: 'ai-death'; epoch: number; aiId: string; killerId: string | null }
   /**
-   * Host only, once per live match. The ground units everyone fights over;
+   * Simulator only, once per live match. The ground units everyone fights over;
    * the server takes their health and armour from its own table.
    */
-  | { type: 'ground-manifest'; units: GroundManifestUnit[] }
+  | { type: 'ground-manifest'; epoch: number; units: GroundManifestUnit[] }
 
 export type ServerMessage =
   /** Reply to `query`. The socket closes straight after. */
@@ -532,7 +535,7 @@ export type ServerMessage =
       /** The killer's new totals when this hit destroyed the unit. */
       killerScore: NetScore | null
     } & GroundDelta)
-  /** Relayed from the host, unchanged. */
+  /** Relayed from the simulator; empty on a handover. */
   | { type: 'ai-state'; entities: NetAIEntity[] }
   /** An AI was destroyed. `killerScore` is the killer's new authoritative total. */
   | {
