@@ -240,6 +240,7 @@ Never seen in the running game:
 - The server believes the claimed number of rounds (up to 30 an entry), so a forged client can overstate damage.
 - A bomb still falling into the next match, in a flight that was left up, counts there. A pilot who stays on the end screen into the next match keeps his weapons safe.
 - The respawn card ignores ground kills, and the free-for-all end table still groups by team.
+- Before a match starts (LAUNCH PRACTICE) Ground War units cannot be destroyed and hold their fire.
 - Outside Ground War, destroying own-side units counts as a ground kill. `respawnSharedGroundTargets` restores first-phase units only. Both are for 13.1.
 - A co-op AI wingman does not come back after a handover, and co-op has no AI until the next wave. A silently dead link keeps the role for up to about 30 s.
 - Drawn gun rounds are limited to 512, about 0.3 s of fire from 30 guns, so tracers are cut short under very heavy fire (13.1).
@@ -247,7 +248,6 @@ Never seen in the running game:
 - The server does not check a ground hit's weapon against the unit's type, or a gun or missile count against the unit.
 - A drawn gun round is not the battlefield owner's round. A remote missile leaving a frame within 60 m of an aircraft shows a burst. IR sites send no tracks. A frame carries at most 32 missiles.
 - A jet crippled by a SAM that then crashes is still credited to a pilot who scratched it up to 90 s earlier.
-- The lobby still tells the host "You run the AI for everyone", which is not always true since 13-12.
 
 ## Known Stubs
 

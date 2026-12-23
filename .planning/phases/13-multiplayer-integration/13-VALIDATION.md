@@ -1,9 +1,9 @@
 ---
 phase: "13"
 slug: "multiplayer-integration"
-status: draft
+status: validated
 nyquist_compliant: true
-wave_0_complete: false
+wave_0_complete: true
 created: "2026-12-21"
 ---
 
@@ -97,12 +97,12 @@ Commands run from the repository root. Add `--reporter=verbose` to see the test 
 
 Each task writes its tests first, so there is no separate Wave 0 plan. The shared pieces and the task that creates them:
 
-- [ ] `src/test/multiplayerClients.ts`, a multi-client helper taken from `MultiplayerSession.integration.test.ts` (join, launch, leave, late join): 13-01-01
-- [ ] `src/renderer/network/CombatBatcher.test.ts`: 13-03-02
-- [ ] `src/renderer/network/HitRate.integration.test.ts`, a rate-limit test with `msgRateLimit` at its default: 13-05-01
-- [ ] `src/shared/combat/groundRules.test.ts` (rules match the renderer catalogs): 13-06-01, 13-06-02
-- [ ] `src/renderer/network/BattlefieldSync.test.ts`: 13-07-03
-- [ ] `src/server/GroundLedger.test.ts`: 13-08-03
+- [x] `src/test/multiplayerClients.ts`, a multi-client helper taken from `MultiplayerSession.integration.test.ts` (join, launch, leave, late join): 13-01-01
+- [x] `src/renderer/network/CombatBatcher.test.ts`: 13-03-02
+- [x] `src/renderer/network/HitRate.integration.test.ts`, a rate-limit test with `msgRateLimit` at its default: 13-05-01
+- [x] `src/shared/combat/groundRules.test.ts` (rules match the renderer catalogs): 13-06-01, 13-06-02
+- [x] `src/renderer/network/BattlefieldSync.test.ts`: 13-07-03
+- [x] `src/server/GroundLedger.test.ts`: 13-08-03
 
 ---
 
