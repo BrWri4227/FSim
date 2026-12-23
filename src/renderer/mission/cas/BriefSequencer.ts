@@ -7,14 +7,27 @@
  *   radio is free, and the brief carries on in order.
  * - "Say again" abandons the run and reads the whole brief from line 1.
  * - A line with no usable audio is shown as text once and the brief moves on.
+ *
+ * A tasking is either read at once (`start`) or taken on in silence (`hold`)
+ * until the jet is at the IP, which `tick` watches on sim time.
  */
 import type { RadioVoice } from '../../audio/RadioVoice'
-import { briefLines, type BriefLine, type CasBrief } from './Brief'
+import { briefLines, distanceM, type BriefLine, type CasBrief, type MapPoint } from './Brief'
 
 export type BriefRadio = Pick<RadioVoice, 'play' | 'whenIdle'>
 
 /** How often a line the radio refused to air is offered again before it is skipped. */
 export const MAX_REFUSALS = 3
+
+/** Sim seconds before line 1 for a jet that starts airborne at the IP. */
+export const AIR_BRIEF_DELAY_SEC = 3
+/** Horizontal range from the IP that counts as arriving. */
+export const IP_ARRIVAL_M = 3000
+
+/** Where the jet is. `airborne`: it started in the air or has since left the ground. */
+export interface BriefApproach extends MapPoint {
+  airborne: boolean
+}
 
 export class BriefSequencer {
   private tasking: CasBrief | null = null
@@ -23,6 +36,8 @@ export class BriefSequencer {
   private current: BriefLine | null = null
   /** The replay generation: aborting it withdraws its line and ends its loop. */
   private run: AbortController | null = null
+  /** Set while line 1 waits: seconds of grace left, or null to wait for arrival. */
+  private waiting: { graceSec: number | null } | null = null
 
   constructor(
     private readonly radio: BriefRadio,
@@ -41,18 +56,41 @@ export class BriefSequencer {
   /** Lines that have gone out at least once, in line order. Survives "say again". */
   get delivered(): readonly BriefLine[] { return this.script.filter(line => this.heard.has(line.number)) }
 
-  /** Brief a new tasking, forgetting everything about the previous one. */
+  /** Whether the current tasking's first read has begun. */
+  get started(): boolean { return this.tasking !== null && this.waiting === null }
+
+  /** Brief a new tasking now, forgetting everything about the previous one. */
   start(brief: CasBrief): void {
-    this.reset()
-    this.tasking = brief
-    this.script = briefLines(brief)
+    this.take(brief)
     this.onChange()
     this.readFromTop()
   }
 
-  /** Read the whole brief again from line 1. Does nothing without a tasking. */
+  /** Take on a new tasking without reading it: `tick` releases line 1, once. */
+  hold(brief: CasBrief, launch: BriefApproach): void {
+    this.take(brief)
+    const atIP = launch.airborne && distanceM(launch, brief.ip) <= IP_ARRIVAL_M
+    this.waiting = { graceSec: atIP ? AIR_BRIEF_DELAY_SEC : null }
+    this.onChange()
+  }
+
+  /** One sim step of a held tasking; does nothing once it has been read. */
+  tick(dtSec: number, jet: BriefApproach): void {
+    const waiting = this.waiting
+    if (!waiting || !this.tasking) return
+    if (waiting.graceSec !== null) {
+      waiting.graceSec -= dtSec
+      if (waiting.graceSec > 1e-9) return // the margin absorbs rounding in the summed steps
+    } else if (!jet.airborne || distanceM(jet, this.tasking.ip) > IP_ARRIVAL_M) {
+      return
+    }
+    this.waiting = null
+    this.readFromTop()
+  }
+
+  /** Read the whole brief again from line 1. Does nothing before the first read. */
   sayAgain(): void {
-    if (!this.tasking) return
+    if (!this.started) return
     this.run?.abort()
     this.show(null)
     this.readFromTop()
@@ -65,6 +103,12 @@ export class BriefSequencer {
     this.onChange()
   }
 
+  private take(brief: CasBrief): void {
+    this.reset()
+    this.tasking = brief
+    this.script = briefLines(brief)
+  }
+
   private reset(): void {
     this.run?.abort()
     this.run = null
@@ -72,6 +116,7 @@ export class BriefSequencer {
     this.script = []
     this.heard.clear()
     this.current = null
+    this.waiting = null
   }
 
   private readFromTop(): void {

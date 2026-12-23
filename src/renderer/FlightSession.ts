@@ -1,5 +1,5 @@
 import { TEXT_HOLD_SEC, radioCalls, type RadioRequest, type RadioStart, type RadioVoice } from './audio/RadioVoice'
-import { BriefSequencer } from './mission/cas/BriefSequencer'
+import { BriefSequencer, type BriefApproach } from './mission/cas/BriefSequencer'
 import type { AISkill } from './types/mission'
 import { viewReplay } from './ui/ReplayViewer'
 import { FlightDesk } from './ui/FlightDesk'
@@ -871,7 +871,14 @@ export class FlightSession {
       kneeboard.update(sequencer)
     })
     this.briefing = sequencer
-    sequencer.start(brief)
+    // A CAS mission's 9-line is read at the IP; the cues above are up already.
+    if (this.scenario.cas) sequencer.hold(brief, this.briefApproach())
+    else sequencer.start(brief)
+  }
+
+  private briefApproach(): BriefApproach {
+    const [north, east] = this.player.state.positionNED
+    return { north, east, airborne: !this.startedOnRunway || this.hasBeenAirborne }
   }
 
   private loadSteerpoints(): void {
@@ -1250,6 +1257,7 @@ export class FlightSession {
     }
     // [8] Insertion point: JtacDirector.tick / CommsSequencer.tick (Track 2,
     //     Phase 8). They consume this tick's CombatEvents.
+    if (!this.completionScheduled && !this.missionAccomplished) this.briefing?.tick(dt, this.briefApproach())
     // [9] Audio and the SHOOT cue.
     this.audioManager.update(this.player, controls, this.entityManager.getHostiles(),
       [...this.entityManager.getAllAircraft(), ...this.entityManager.getWingmen()])
@@ -1391,7 +1399,8 @@ export class FlightSession {
       `PHASE ${tracker.currentPhaseIndex + 1}/${tracker.phaseCount} — ${phase.name.toUpperCase()}`,
       message,
     )
-    this.audioManager.speakUtterance(message, { rate: 1.0, pitch: 0.95 })
+    // In a CAS mission the only voice is the JTAC's, and it must not be talked over.
+    if (!this.scenario.cas) this.audioManager.speakUtterance(message, { rate: 1.0, pitch: 0.95 })
   }
 
   private missionStatusForHud(): MissionHudStatus | null {
