@@ -213,15 +213,37 @@ describe('network validation', () => {
     })
     const track = (unitId = 'gt:site') => ({ unitId, targetId: 'peer_2', engaging: true })
     const list = <T>(length: number, entry: () => T) => Array.from({ length }, entry)
+    const burst = (unitId = 'gt:gun') => ({ unitId, direction: [0, 0, -1], rounds: 3 })
+    const frame = (part: object) => ({ missiles: [], tracks: [], bursts: [], ...part })
+
+    it('accepts bursts at every limit and refuses one past it', () => {
+      const long = 'x'.repeat(96)
+      const ok = (entry: object) => isValidGroundFire(frame({ bursts: [burst(), { ...burst(), ...entry }] }))
+      expect(isValidGroundFire(frame({ bursts: list(64, () => burst(long)) }))).toBe(true)
+      expect(isValidGroundFire(frame({ bursts: list(65, burst) }))).toBe(false)
+      for (const entry of [{ rounds: 1 }, { rounds: 200 }, { direction: [1.009, 0, 0] }, { direction: [0.991, 0, 0] }]) {
+        expect(ok(entry)).toBe(true)
+      }
+      for (const entry of [
+        { rounds: 0 }, { rounds: 201 }, { rounds: 1.5 }, { rounds: NaN }, { rounds: '3' },
+        { direction: [1.011, 0, 0] }, { direction: [0.989, 0, 0] }, { direction: [0, 0, 0] },
+        { direction: [Infinity, 0, 0] }, { direction: [NaN, 0, 1] }, { direction: [1, 0] },
+        { unitId: '' }, { unitId: long + 'x' },
+      ]) {
+        expect(ok(entry)).toBe(false)
+      }
+      expect(isValidGroundFire(frame({ bursts: [null] }))).toBe(false)
+      expect(isValidGroundFire({ missiles: [], tracks: [] })).toBe(false)
+    })
 
     it('accepts ground fire at every limit and refuses one past it', () => {
       const long = 'x'.repeat(96)
-      expect(isValidGroundFire({ missiles: list(32, () => missile(long)), tracks: list(64, () => track(long)) })).toBe(true)
-      expect(isValidGroundFire({ missiles: [], tracks: [] })).toBe(true)
-      expect(isValidGroundFire({ missiles: list(33, missile), tracks: [] })).toBe(false)
-      expect(isValidGroundFire({ missiles: [], tracks: list(65, track) })).toBe(false)
-      expect(isValidGroundFire({ missiles: [missile(long + 'x')], tracks: [] })).toBe(false)
-      expect(isValidGroundFire({ missiles: [], tracks: [track(long + 'x')] })).toBe(false)
+      expect(isValidGroundFire(frame({ missiles: list(32, () => missile(long)), tracks: list(64, () => track(long)) }))).toBe(true)
+      expect(isValidGroundFire(frame({}))).toBe(true)
+      expect(isValidGroundFire(frame({ missiles: list(33, missile) }))).toBe(false)
+      expect(isValidGroundFire(frame({ tracks: list(65, track) }))).toBe(false)
+      expect(isValidGroundFire(frame({ missiles: [missile(long + 'x')] }))).toBe(false)
+      expect(isValidGroundFire(frame({ tracks: [track(long + 'x')] }))).toBe(false)
     })
 
     it('refuses the whole frame on one malformed entry', () => {
@@ -230,11 +252,11 @@ describe('network validation', () => {
         { ...missile(), shooterId: '' }, { ...missile(), shooterId: undefined }, { ...missile(), id: '' }, null,
       ]
       for (const bad of badMissiles) {
-        expect(isValidGroundFire({ missiles: [missile(), bad], tracks: [] })).toBe(false)
+        expect(isValidGroundFire(frame({ missiles: [missile(), bad] }))).toBe(false)
       }
       const badTracks = [{ ...track(), unitId: '' }, { ...track(), targetId: 7 }, { ...track(), engaging: 'yes' }, null]
       for (const bad of badTracks) {
-        expect(isValidGroundFire({ missiles: [], tracks: [track(), bad] })).toBe(false)
+        expect(isValidGroundFire(frame({ tracks: [track(), bad] }))).toBe(false)
       }
       for (const bad of [null, {}, { missiles: [] }, { tracks: [] }]) expect(isValidGroundFire(bad)).toBe(false)
     })
