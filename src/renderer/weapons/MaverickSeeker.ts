@@ -2,6 +2,9 @@ import type { GroundTarget } from '../entities/GroundTarget'
 import { maverickMode, type MaverickMode } from '../data/weapons/agm65'
 import { LAUNCH_REFUSAL, type LaunchRefusal } from '../combat/CombatEvents'
 
+/** A vehicle this close to a held ground point or laser spot is what the pilot means. */
+export const MAVERICK_POINT_RADIUS_M = 30
+
 export interface MaverickSeeker {
   weaponId: string
   mode: MaverickMode

@@ -13,8 +13,8 @@ import { GunSight } from '../weapons/GunSight'
 import { irSeekerTarget } from '../weapons/SeekerCue'
 import { MissileSystem } from '../weapons/MissileSystem'
 import { BombSystem } from '../weapons/BombSystem'
-import { acquireBoresightGroundTarget, releaseAirToGround as releaseGroundStore } from '../weapons/AirToGroundRelease'
-import { resolveMaverickSeeker, type MaverickSeeker } from '../weapons/MaverickSeeker'
+import { acquireBoresightGroundTarget, nearestGroundTarget, releaseAirToGround as releaseGroundStore } from '../weapons/AirToGroundRelease'
+import { MAVERICK_POINT_RADIUS_M, resolveMaverickSeeker, type MaverickSeeker } from '../weapons/MaverickSeeker'
 import { maverickMode } from '../data/weapons/agm65'
 import { RocketSystem } from '../weapons/RocketSystem'
 import { ROCKET_SPECS } from '../data/weapons/rockets'
@@ -726,21 +726,27 @@ export class PlayerAircraft extends Aircraft {
     return this.resolveSelectedWeaponId()?.toUpperCase() ?? 'NONE'
   }
 
+  /**
+   * What the selected Maverick would launch at. A pod track cues it on every
+   * jet, and a held ground point counts as the vehicle standing at it; with no
+   * track it looks along the nose.
+   */
   getMaverickSeeker(): MaverickSeeker | null {
-    if (this.spec.id !== 'a10c' || this.state.ejected) return null
+    if (this.state.ejected) return null
     const weaponId = this.resolveSelectedWeaponId()
     if (!weaponId || !maverickMode(weaponId)) return null
     const { active, track, masked, laserCode } = this.targetingPod.state
-    const liveTrack = active && track?.kind === 'VEHICLE' && !masked
-      ? this.maverickMarkers.find(g => g.entityId === track.entityId && !g.state.destroyed) ?? null
-      : null
+    const liveTrack = !active || !track || masked ? null
+      : track.kind === 'VEHICLE'
+        ? this.maverickMarkers.find(g => g.entityId === track.entityId && !g.state.destroyed) ?? null
+        : nearestGroundTarget(track.pointNED, this.maverickMarkers, MAVERICK_POINT_RADIUS_M)
     const usePodView = active && track !== null
     const boresight = usePodView
       ? null
       : acquireBoresightGroundTarget(this.state, this.maverickMarkers)
     return resolveMaverickSeeker({
       weaponId, night: this.maverickNight, boresight, podTrack: liveTrack, usePodView, code: laserCode,
-      matchesMark: target => this.marks.hasCodeAt(laserCode, target.state.positionNED),
+      matchesMark: target => this.marks.hasCodeNear(laserCode, target.state.positionNED, MAVERICK_POINT_RADIUS_M),
     })
   }
 

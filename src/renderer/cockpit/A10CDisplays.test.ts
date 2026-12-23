@@ -548,6 +548,37 @@ describe('the pod picture on a cockpit display', () => {
     expect(rig.cockpit.pickPodImage(atScreen(rig, 'left'))).toBe(false)
   })
 
+  it('gives the left display to the pod picture while the pod is flown with a Maverick selected', () => {
+    const rig = sortie(A10C, [{ ...MAVERICK_STORE, hardpointId: 'W3', weaponId: 'agm65d' }])
+    const pod = rig.player.targetingPod
+    rig.player.cycleWeapon()
+    rig.frame()
+    expect(rig.cockpit.getMFDPages()).toEqual({ left: 'MAVERICK', right: 'EW' })
+
+    pod.toggle()
+    pod.setControlMode(true)
+    rig.frame()
+    expect(rig.cockpit.getMFDPages()).toEqual({ left: 'FLIR', right: 'EW' })
+    expect(rig.cockpit.pickPodImage(atScreen(rig, 'left'))).toBe(true)
+
+    pod.setControlMode(false)
+    rig.frame()
+    expect(rig.cockpit.getMFDPages()).toEqual({ left: 'MAVERICK', right: 'EW' })
+    rig.player.cycleWeapon()
+    rig.frame()
+    expect(rig.cockpit.getMFDPages()).toEqual({ left: 'STORES', right: 'EW' })
+  })
+
+  it('leaves the Maverick page up when the right display already has the pod picture', () => {
+    const rig = sortie(A10C, [{ ...MAVERICK_STORE, hardpointId: 'W3', weaponId: 'agm65d' }])
+    rig.cockpit.pickBezel(rig.rayAt('right', 'T3'))
+    rig.player.cycleWeapon()
+    rig.player.targetingPod.toggle()
+    rig.player.targetingPod.setControlMode(true)
+    rig.frame()
+    expect(rig.cockpit.getMFDPages()).toEqual({ left: 'MAVERICK', right: 'FLIR' })
+  })
+
   it('steps the laser code digits from the left keys on the FLIR page only', () => {
     const rig = sortie()
     const pod = rig.player.targetingPod

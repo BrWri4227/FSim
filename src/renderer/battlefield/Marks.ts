@@ -56,10 +56,10 @@ export class Marks {
 
   clear(): void { this.spots.clear() }
 
-  /** Whether a virtual marker at this point carries the requested code. */
-  hasCodeAt(code: number, pointNED: Vec3): boolean {
+  /** Whether a spot within `withinM` of this point carries the requested code. */
+  hasCodeNear(code: number, pointNED: Vec3, withinM: number): boolean {
     for (const mark of this.spots.values()) {
-      if (mark.code === code && mark.positionNED.every((value, i) => value === pointNED[i])) return true
+      if (mark.code === code && v3len(v3sub(mark.positionNED, pointNED)) <= withinM) return true
     }
     return false
   }

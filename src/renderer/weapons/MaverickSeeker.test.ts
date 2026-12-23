@@ -3,12 +3,15 @@ import { describe, expect, it } from 'vitest'
 import { GroundTarget } from '../entities/GroundTarget'
 import { PlayerAircraft } from '../entities/PlayerAircraft'
 import { A10C } from '../data/aircraft/a10c'
+import { F16C } from '../data/aircraft/f16c'
 import { stationStore } from '../data/weapons/stationLoadout'
 import { T90 } from '../data/groundTargets/catalog'
 import { getLoadoutStore } from '../data/weapons/groundStores'
+import { getTerrainHeightAtNED } from '../scene/TerrainHeight'
 import { neutralControls } from '../input/neutralControls'
 import { computeAttackCues } from '../ui/HUDElements/AttackCues'
 import { hasMissileModel, missileModelRadius } from './MissileModels'
+import { acquireBoresightGroundTarget } from './AirToGroundRelease'
 import { resolveMaverickSeeker } from './MaverickSeeker'
 import { maverickRounds } from '../cockpit/MFDPages/MaverickPage'
 
@@ -105,5 +108,70 @@ describe('A-10 game release and HUD', () => {
     ]
     expect(maverickRounds(stores, 'agm65h')).toBe(2)
     expect(maverickRounds(stores)).toBe(5)
+  })
+})
+
+describe('a targeting pod track cues the missile', () => {
+  /** On the terrain, where the pod can see it. */
+  const onGround = (n: number, e: number): [number, number, number] => [n, e, -getTerrainHeightAtNED([n, e, 0])]
+  const groundedSortie = (id: string) => {
+    const rig = sortie(id)
+    rig.marker.state.positionNED = onGround(9500, 0)
+    return rig
+  }
+
+  /** Hold a ground point `offM` metres short of the marker. */
+  const holdPoint = (rig: ReturnType<typeof sortie>, offM: number) => {
+    const pod = rig.player.targetingPod
+    pod.toggle()
+    const [n, e, d] = rig.marker.state.positionNED
+    pod.snap({ ...rig.player.podSight([rig.marker]), cueNED: [n - offM, e, d] })
+    expect(pod.state.track?.kind).toBe('POINT')
+  }
+
+  it.each(['agm65d', 'agm65h', 'agm65e'])('locks and launches %s on a vehicle beside a held ground point', id => {
+    const rig = groundedSortie(id)
+    holdPoint(rig, 12)
+    if (id === 'agm65e') rig.player.targetingPod.toggleLaser()
+    rig.step(false)
+    expect(rig.player.getMaverickSeeker()).toMatchObject({ source: 'POD', text: 'LOCK', target: rig.marker })
+    rig.step(true)
+    expect(rig.rounds()).toBe(0)
+    expect(rig.player.missiles.getMissiles().map(m => m.targetEntityId)).toEqual([rig.marker.entityId])
+  })
+
+  it('still refuses a ground point with no vehicle near it', () => {
+    const rig = groundedSortie('agm65d')
+    holdPoint(rig, 200)
+    rig.step(true)
+    expect(rig.player.getMaverickSeeker()?.text).toBe('NO LOCK')
+    expect(rig.rounds()).toBe(1)
+  })
+
+  it('keeps the laser variant locked while a lased vehicle drives', () => {
+    const rig = groundedSortie('agm65e')
+    const pod = rig.player.targetingPod
+    pod.toggle()
+    pod.lockEntity(rig.marker.entityId, [rig.marker])
+    pod.toggleLaser()
+    rig.step(false)
+    // Vehicles move after the player each tick, so the spot trails by one step.
+    rig.marker.state.positionNED = onGround(9500.3, 0)
+    expect(rig.player.getMaverickSeeker()?.text).toBe('LOCK')
+  })
+
+  it('takes the pod track over a nearer vehicle on a jet other than the A-10', () => {
+    const scene = new Scene()
+    const player = new PlayerAircraft(F16C, [stationStore(F16C, 'W3', 'agm65').store!], scene, true, false)
+    const near = new GroundTarget(T90, scene, [9200, 0, 0], 0, 'near')
+    const far = new GroundTarget(T90, scene, [9500, 300, 0], 0, 'far')
+    near.state.positionNED = onGround(9200, 0)
+    far.state.positionNED = onGround(9500, 300)
+    expect(acquireBoresightGroundTarget(player.state, [near, far])).toBe(near)
+    while (player.getSelectedWeaponName() !== 'AGM65') player.cycleWeapon()
+    player.targetingPod.toggle()
+    player.targetingPod.lockEntity('far', [near, far])
+    player.update(1 / 60, neutralControls({ fireMissile: true, throttle: 0.75 }), [], undefined, [near, far])
+    expect(player.missiles.getMissiles().map(m => m.targetEntityId)).toEqual([far.entityId])
   })
 })

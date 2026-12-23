@@ -84,6 +84,21 @@ export interface AirToGroundReleaseArgs {
   maverick?: MaverickSeeker | null
 }
 
+/** The live ground target closest to a point on the ground, within `radiusM` of it. */
+export function nearestGroundTarget(
+  pointNED: Vec3, targets: readonly GroundTarget[], radiusM: number,
+): GroundTarget | null {
+  let best: GroundTarget | null = null
+  let bestM = radiusM
+  for (const gt of targets) {
+    if (gt.state.destroyed) continue
+    const p = gt.state.positionNED
+    const d = Math.hypot(p[0] - pointNED[0], p[1] - pointNED[1], p[2] - pointNED[2])
+    if (d <= bestM) { best = gt; bestM = d }
+  }
+  return best
+}
+
 /** Find the forward marker with the pre-existing game acquisition rule. */
 export function acquireBoresightGroundTarget(
   state: AircraftState, groundTargets: readonly GroundTarget[],

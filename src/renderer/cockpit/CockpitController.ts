@@ -227,7 +227,12 @@ export class CockpitController {
     this.mfdRight?.setMaverickImage(image)
   }
 
-  syncMaverickPage(seeker: MaverickSeeker | null): void {
+  /**
+   * A selected Maverick borrows the left display. While the pilot is flying the
+   * pod that display shows the pod picture instead, unless the right one already
+   * does: without it there is nothing to aim the pod by.
+   */
+  private syncMaverickPage(seeker: MaverickSeeker | null, podControl: boolean): void {
     const left = this.mfdLeft
     if (!left?.pageList.includes('MAVERICK')) return
     if (seeker) {
@@ -237,7 +242,7 @@ export class CockpitController {
           ?? this.mfdRight.pageList.find(page => page !== 'MAVERICK' && page !== this.maverickPreviousPage)
         if (safePage) this.mfdRight.setPage(safePage)
       }
-      left.setPage('MAVERICK')
+      left.setPage(podControl && this.mfdRight?.page !== 'FLIR' ? 'FLIR' : 'MAVERICK')
     } else if (this.maverickPreviousPage) {
       left.setPage(this.maverickPreviousPage)
       this.maverickPreviousPage = null
@@ -316,6 +321,11 @@ export class CockpitController {
     return Boolean(this.pod) && (this.mfdLeft?.page === 'FLIR' || this.mfdRight?.page === 'FLIR')
   }
 
+  /** Whether either display is on the Maverick page. */
+  showsMaverickPage(): boolean {
+    return this.mfdLeft?.page === 'MAVERICK' || this.mfdRight?.page === 'MAVERICK'
+  }
+
   /** True when the ray meets a face that is showing the pod picture. */
   pickPodImage(raycaster: THREE.Raycaster): boolean {
     if (!this.cockpitGroup.visible || !this.pod) return false
@@ -369,7 +379,7 @@ export class CockpitController {
     maverick = player.getMaverickSeeker(),
   ): void {
     this.pod = player.spec.id === 'a10c' && !hasTargetingPod(player.spec, player.state.loadedStores) ? null : player.targetingPod
-    this.syncMaverickPage(maverick)
+    this.syncMaverickPage(maverick, this.pod?.state.controlMode ?? false)
     this.cockpitGroup.visible = this.visible && cockpitViewActive
     this.setFloodLit(this.cockpitGroup.visible)
     if (!this.cockpitGroup.visible) return

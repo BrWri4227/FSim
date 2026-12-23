@@ -168,6 +168,8 @@ export class FlightSession {
   private cockpit: CockpitController
   private readonly bezelRay = new THREE.Raycaster()
   private podCamera = new PodCamera()
+  /** The Maverick page's own camera, so it never takes the picture off the FLIR page. */
+  private maverickCamera = new PodCamera()
 
   private rafId = 0
   private lastTime = 0
@@ -335,7 +337,9 @@ export class FlightSession {
     this.podDrag = null
     this.podWheelPx = 0
     if (!on) return
-    const hidden = this.cameraManager.getMode() === 'COCKPIT' && !this.cockpit.showsPodPage()
+    // With a Maverick selected the left display turns to the pod picture by itself.
+    const hidden = this.cameraManager.getMode() === 'COCKPIT' && !this.cockpit.showsPodPage() &&
+      !(this.player.getMaverickSeeker() && this.cockpit.showsMaverickPage())
     this.hud.showCaption(hidden ? 'TGP CONTROL · F1 FOR THE FLIR PAGE' : 'TGP CONTROL', 1)
   }
 
@@ -2263,14 +2267,16 @@ export class FlightSession {
 
     // In-cockpit 3D HUD / MFD pages
     const maverick = this.player.getMaverickSeeker()
-    const cameraMaverick = cockpitView ? maverick : null
-    const sensorImage = this.podCamera.render(
-      this.sceneManager.renderer, this.sceneManager.scene, this.player, this.entityManager.getGroundTargets(), cameraMaverick,
-    )
-    const flir = cameraMaverick ? null : sensorImage
+    const { renderer, scene } = this.sceneManager
+    const groundTargets = this.entityManager.getGroundTargets()
+    // Outside the cockpit the HUD draws the pod picture; inside, only an open page needs one.
+    const flir = !cockpitView || this.cockpit.showsPodPage()
+      ? this.podCamera.render(renderer, scene, this.player, groundTargets) : null
+    const maverickImage = cockpitView && maverick && this.cockpit.showsMaverickPage()
+      ? this.maverickCamera.render(renderer, scene, this.player, groundTargets, maverick) : null
     this.hud.setFlirImage(flir)
     this.cockpit.setFlirImage(flir)
-    this.cockpit.setMaverickImage(cameraMaverick ? sensorImage : null)
+    this.cockpit.setMaverickImage(maverickImage)
     this.cockpit.setCinematic(this.desk.cinematic)
     this.cockpit.update(this.player, this.entityManager, this.awacs.picture, cockpitView,
       this.simTimeSec, this.sceneManager.sunDir, this.sceneManager.sunlightIntensity, maverick)
@@ -2448,6 +2454,7 @@ export class FlightSession {
     disposeTrailFields(this.sceneManager.scene)
     this.cockpit.dispose()
     this.podCamera.dispose()
+    this.maverickCamera.dispose()
     this.postFX.dispose()
     this.sceneManager.dispose()
     this.audioManager.dispose()
