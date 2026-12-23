@@ -333,13 +333,13 @@ Plans:
   3. After every attack pass and at mission end, the JTAC gives BDA with counts and the targets remaining.
   4. A mission completes when its target set is destroyed and fails on fratricide or player death.
   5. In at least one mission, the JTAC re-tasks the player in flight with a second 9-line.
-**Plans**: 4/9 plans executed across seven waves. Start after Phases 7, 8 and 10 land. Track 1 owns the isolated 11-02 handoff.
+**Plans**: 5/9 plans executed across seven waves. Start after Phases 7, 8 and 10 land. Track 1 owns the isolated 11-02 handoff.
 
 - [x] 11-01-PLAN.md — Wave 1 — Open Field and target-specific objectives
 - [x] 11-02-PLAN.md — Wave 1 — Track 1 gun events and friendly casualty feedback
 - [x] 11-03-PLAN.md — Wave 2 — Briefing, editable loadout and both starts
 - [x] 11-04-PLAN.md — Wave 3 — Inbound smoke, renewal and spoken corrections
-- [ ] 11-05-PLAN.md — Wave 4 — Pass reports, final BDA and Continue Flying
+- [x] 11-05-PLAN.md — Wave 4 — Pass reports, final BDA and Continue Flying
 - [ ] 11-06-PLAN.md — Wave 5 — Depot Ridge, coordinates and protected friendlies
 - [ ] 11-07-PLAN.md — Wave 5 — Rearm at home and resume the sortie
 - [ ] 11-08-PLAN.md — Wave 6 — Timber Edge, coded laser and WP re-task
@@ -528,7 +528,7 @@ Phase 1 first (serial). Then Track 1 (2 → 3 → 4 → 5) and Track 2 (6 → 7 
 | 8. JTAC 9-Line Brief & Radio Voice | 3/3 | Merged, UAT passed (#86) | 2026-12-21 |
 | 9. A-10 Gun, Bombs & Rockets | Single pass | Merged, UAT pending (#83 via #82) | 2026-12-20 |
 | 10. Targeting Pod & Precision Weapons | 6/6 | UAT pending | - |
-| 11. CAS Missions | 4/9 | In Progress | - |
+| 11. CAS Missions | 5/9 | In Progress | - |
 | 12. JTAC Callouts & CAS Debrief | 0/17 | Planned | - |
 | 13. Multiplayer Integration | 0/19 | Planned | - |
 | 13.1. Multiplayer Weapons and Co-op CAS | 0/TBD | Context gathered | - |
