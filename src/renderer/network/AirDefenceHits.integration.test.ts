@@ -1,7 +1,7 @@
 /** A ground unit's hit, from the game that runs the battlefield through a real server to the pilot it struck. */
 import { Scene } from 'three'
-import { afterEach, expect, it, vi } from 'vitest'
-import { DT, defenceGames, type Game, type Hit } from '../../test/defenceGame'
+import { expect, it, vi } from 'vitest'
+import { defenceGames, type Game, type Hit } from '../../test/defenceGame'
 import { MAX_HIT_SEVERITY } from '../../shared/network/validation'
 import { F16C } from '../data/aircraft/f16c'
 import { GROUND_TARGET_SPECS } from '../data/groundTargets/catalog'
@@ -18,7 +18,7 @@ vi.mock('../ui/RespawnOverlay', () => ({
   }),
 }))
 
-const { game, groundWar, unit, onlyUnits, place, arrive, engage, sendBatches, tickUntil } = defenceGames()
+const { groundWar, unit, onlyUnits, place, arrive, engage, sendBatches, tickUntil } = defenceGames()
 
 /** What a jet looks like after taking these hits as the one flying on the defences' own machine does. */
 function damageFrom(hits: Hit[]) {
