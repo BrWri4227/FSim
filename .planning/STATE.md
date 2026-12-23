@@ -3,10 +3,10 @@ gsd_state_version: "1.0"
 current_phase: 13
 current_phase_name: Multiplayer Integration
 status: executing
-stopped_at: Phase 13 plan 19 complete; all 19 plans done, phase awaits review and manual checks
+stopped_at: Phase 13 plan 19 complete; all 19 plans done and reviewed, phase awaits the 11 checks in 13-UAT.md
 last_updated: "2026-12-23T21:55:29.505Z"
 last_activity: 2026-12-23
-last_activity_desc: Phase 13 plan 19 complete, review and manual checks pending
+last_activity_desc: Phase 13 plan 19 complete, review done, manual checks pending
 state_head: 90f83a9ad594310f696f41c6dfe49911213205d2
 progress:
   total_phases: 14
@@ -27,17 +27,17 @@ See: .planning/PROJECT.md (updated 2026-12-21)
 
 ## Current Position
 
-Phase: 13 (Multiplayer Integration) — EXECUTING
+Phase: 13 (Multiplayer Integration) — AWAITING MANUAL CHECKS
 Plan: 19 of 19
-Status: All 19 plans executed; phase review and manual checks pending
-Last activity: 2026-12-23 — Phase 13 plan 19 complete, review and manual checks pending
+Status: All 19 plans executed; reviewed and secured; the 11 checks in 13-UAT.md are pending
+Last activity: 2026-12-23 — Phase 13 plan 19 complete, review done, manual checks pending
 
 Progress: [████████░░] 81% of numbered plans (74/91). 9 of 14 phases implemented and merged (64%).
 
 **Track positions**
 - Track 1 / Session A (Dogfighting) — Verify packaged radio calls in a sortie.
 - Track 2 / Session B (A-10 + CAS + JTAC) — Phase 10 (6/6) and Phase 11 (9/9) await simulator UAT, then Phase 12 (0/17). Phase 12 planning review passed for all seven requirements and 21 decisions.
-- Shared — Phase 13 has all plans executed (19/19) and is not yet marked complete: review, the manual checks in 13-19-SUMMARY.md and its judgment-only prohibitions are open. The A-10C is available in the lobby. Live-client tests cover lethal hits, protocol v3, respawn, remote stores, grouped hits, shared Ground War placement, sustained hit traffic and full missile damage. Ground War can be picked in the lobby as a team-only match, and the server has the unit health and armour table. The server holds ground health: every air-to-ground weapon leaves the same wrecks in every game, and the server limits each claim by damage, range and side. Destroyed units and shot-down aircraft score Ground War points, each pilot has a ground-kill count, and the match ends by points, time or a cleared field; and every destroyed unit shows in each kill feed, with a ground-kill column on the held board and end-of-match table. Whoever joins, reconnects or flies again mid-match sees the current wrecks and damage without announcements, and a new match starts with every unit standing and every score at zero. One flying pilot at a time runs the battlefield (AI, ground units, air defences), named by the server apart from the room host; when he drops out or returns to the lobby another takes it over with the wrecks and scores kept, and co-op missions open with the same AI as before. The host keeps the lobby controls while he is out of the air, the old owner's AI goes without credit before a fresh wave, and a handover clears ground fire and holds it for 5 seconds (a new match starts with fresh sites). The new owner's units keep the SAM and gun rounds they had left, which the server counts and which only go down during a match. Both sides' air defences run on that pilot's machine and engage the nearest enemy pilot they can see; AAA and SAM hits reach the pilot they struck, and the server takes them only from that machine, against the other side and within the unit's reach. A jet lost to the ground or a crash scores nothing for the other team, while one an enemy crippled still counts for him. The other pilots see its surface-to-air missiles, with the radar and missile warnings for whoever they are on, and can defeat them with their own flares and chaff; they also see and hear the guns' tracers, which each machine draws for itself and which hurt nobody. One test file plays a Dogfight, a Ground War, a late join and a handover against one server, and the server guide describes the result. Open: rockets and missiles in flight are still lost when their pilot is shot down (bombs are kept). Nothing of this phase has been seen in the running game. Phase 13.1 (visible weapons, co-op CAS) follows Phases 10 to 12 and 13. Release Phases 13 and 13.1 together. Both tracks edit `FlightSession.ts`, so use separate checkouts for concurrent work.
+- Shared — Phase 13 has all plans executed (19/19) and is not yet marked complete: code review and security audit are done, and the 11 manual checks in 13-UAT.md are open. The A-10C is available in the lobby. Live-client tests cover lethal hits, protocol v3, respawn, remote stores, grouped hits, shared Ground War placement, sustained hit traffic and full missile damage. Ground War can be picked in the lobby as a team-only match, and the server has the unit health and armour table. The server holds ground health: every air-to-ground weapon leaves the same wrecks in every game, and the server limits each claim by damage, range and side. Destroyed units and shot-down aircraft score Ground War points, each pilot has a ground-kill count, and the match ends by points, time or a cleared field; and every destroyed unit shows in each kill feed, with a ground-kill column on the held board and end-of-match table. Whoever joins, reconnects or flies again mid-match sees the current wrecks and damage without announcements, and a new match starts with every unit standing and every score at zero. One flying pilot at a time runs the battlefield (AI, ground units, air defences), named by the server apart from the room host; when he drops out or returns to the lobby another takes it over with the wrecks and scores kept, and co-op missions open with the same AI as before. The host keeps the lobby controls while he is out of the air, the old owner's AI goes without credit before a fresh wave, and a handover clears ground fire and holds it for 5 seconds (a new match starts with fresh sites). The new owner's units keep the SAM and gun rounds they had left, which the server counts and which only go down during a match. Both sides' air defences run on that pilot's machine and engage the nearest enemy pilot they can see; AAA and SAM hits reach the pilot they struck, and the server takes them only from that machine, against the other side and within the unit's reach. A jet lost to the ground or a crash scores nothing for the other team, while one an enemy crippled still counts for him. The other pilots see its surface-to-air missiles, with the radar and missile warnings for whoever they are on, and can defeat them with their own flares and chaff; they also see and hear the guns' tracers, which each machine draws for itself and which hurt nobody. One test file plays a Dogfight, a Ground War, a late join and a handover against one server, and the server guide describes the result. Open: rockets and missiles in flight are still lost when their pilot is shot down (bombs are kept). Nothing of this phase has been seen in the running game. Phase 13.1 (visible weapons, co-op CAS) follows Phases 10 to 12 and 13. Release Phases 13 and 13.1 together. Both tracks edit `FlightSession.ts`, so use separate checkouts for concurrent work.
 
 **Simulator acceptance**
 - Phases 2, 3 and 8 passed UAT.
@@ -197,5 +197,5 @@ Items acknowledged and deferred at milestone close, most recent first:
 ## Session Continuity
 
 Last session: 2026-12-23T21:55:27.718Z
-Stopped at: Phase 13 plan 19 complete; all 19 plans done, phase awaits review and manual checks
+Stopped at: Phase 13 plan 19 complete; all 19 plans done and reviewed, phase awaits the 11 checks in 13-UAT.md
 Resume file: None
