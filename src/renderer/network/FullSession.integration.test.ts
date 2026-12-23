@@ -4,7 +4,7 @@
  * screens and the sound are stubbed.
  */
 import { Scene } from 'three'
-import { afterEach, describe, expect, it, vi } from 'vitest'
+import { afterEach, describe, expect, it, vi, type Mock } from 'vitest'
 import { multiplayerClients, waitFor } from '../../test/multiplayerClients'
 import { A10C } from '../data/aircraft/a10c'
 import { F16C } from '../data/aircraft/f16c'
@@ -42,7 +42,18 @@ const STEP_TIMEOUT_MS = 10_000
 /** The A-10C's lobby presets carry no air-to-ground stores yet. */
 const A10_LOAD = { W1: 'aim9x', W4: 'mk82', E4: 'mk82' }
 
-type Flight = Awaited<ReturnType<typeof fly>>
+interface Flight {
+  client: MultiplayerClient
+  player: PlayerAircraft
+  manager: EntityManager
+  session: FlightSession
+  hud: { notifyKillScored: Mock }
+  id: string
+  left(): boolean
+  step(): void
+  leaveCockpit(): void
+  dispose(): void
+}
 
 const flights: Flight[] = []
 
@@ -52,7 +63,7 @@ afterEach(() => {
 })
 
 /** One pilot's sortie in the session's mission, in the jet his profile names. */
-async function fly(client: MultiplayerClient) {
+async function fly(client: MultiplayerClient): Promise<Flight> {
   const scenario = getMultiplayerScenario(client.getMatchConfig().scenarioId)
   const spec = client.getProfile().aircraftId === 'a10c' ? A10C : F16C
   const scene = new Scene()
@@ -89,7 +100,7 @@ async function fly(client: MultiplayerClient) {
   } finally {
     vi.unstubAllGlobals()
   }
-  const flight = {
+  const flight: Flight = {
     client, player, manager, session, hud,
     id: client.getLocalPlayerId()!,
     left: () => left,
@@ -298,22 +309,12 @@ async function playGroundWar(clients: MultiplayerClient[]): Promise<void> {
   expect(store.remainingRounds).toBe(rounds - 1)
   bravo.player.state.positionNED = home
 
-  let waiting = others
-  for (let pass = 0; pass < 4; pass++) {
-    for (const unit of waiting) {
-      const [n, e] = unit.state.positionNED
-      const height = getTerrainHeightAtNED(unit.state.positionNED)
-      bravo.player.bombs.drop(BOMB_SPECS['mk82']!, [n, e, -(height + 150)], [0, 0, 0], [1, 0, 0, 0],
-        undefined, null)
-    }
-    for (let frame = 0; frame < 300; frame++) bravo.player.bombs.update(1 / 30, units)
-    // Long enough for the batch to leave and the server's answer to come back.
-    for (let frame = 0; frame < 12; frame++) bravo.step()
-    await tickUntil([alpha, bravo], () => bravo.client.getMatchState().phase === 'ENDED' ||
-      waiting.every(u => u.state.destroyed || u.state.damageTaken > 0), 'the bombs did not count')
-    waiting = targets.filter(u => !u.state.destroyed)
-    if (waiting.length === 0) break
+  for (const unit of others) {
+    const [n, e] = unit.state.positionNED
+    const height = getTerrainHeightAtNED(unit.state.positionNED)
+    bravo.player.bombs.drop(BOMB_SPECS['mk82']!, [n, e, -(height + 150)], [0, 0, 0], [1, 0, 0, 0], undefined, null)
   }
+  for (let frame = 0; frame < 300; frame++) bravo.player.bombs.update(1 / 30, units)
   await tickUntil([alpha, bravo], () => [alpha, bravo].every(f =>
     f.client.getMatchState().phase === 'ENDED' && f.manager.getGroundWrecks().length === 15),
   'the wipeout did not end the Ground War on both machines')
@@ -393,8 +394,8 @@ describe('a whole session on one server', () => {
       const { clients } = await pair('BLUE')
       await begin(clients, scenario.id, 25)
       const [alpha, bravo] = await takeOff(clients) as [Flight, Flight]
-      const bandits = (): string[] => alpha.manager.getSimulatedAI().filter(ai => ai.side !== 'WINGMAN').map(ai => ai.entityId)
-      const shown = (): string[] => bravo.manager.getAllAircraft().map(a => a.entityId)
+      const bandits = () => alpha.manager.getSimulatedAI().filter(ai => ai.side !== 'WINGMAN').map(ai => ai.entityId)
+      const shown = () => bravo.manager.getAllAircraft().map(a => a.entityId)
       await tickUntil([alpha, bravo], () => bandits().length > 0 && bandits().every(id => shown().includes(id)),
         `the opening AI of ${scenario.id} did not reach the guest`)
       const opening = bandits()
