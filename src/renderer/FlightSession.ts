@@ -33,6 +33,7 @@ import { MultiplayerClient } from './network/MultiplayerClient'
 import type { CombatEvent, ExtraHit } from './combat/CombatEvents'
 import { CombatBatcher } from './network/CombatBatcher'
 import { BattlefieldSync, type GroundLoss } from './network/BattlefieldSync'
+import { scenarioRules } from '../shared/combat/groundRules'
 import type { AirHit, MultiplayerConfig } from './network/MultiplayerTypes'
 import { DEFAULT_TEAM, MAX_NET_RADAR_TRACKS, opposingTeam } from './network/MultiplayerTypes'
 import type { NetAIEntity, NetCountermeasureState } from './network/MultiplayerTypes'
@@ -1886,6 +1887,7 @@ export class FlightSession {
         name: this.multiplayer.getProfile().callsign || 'You',
         aircraft: this.player.spec.displayName,
         kills: score.kills,
+        groundKills: score.groundKills,
         deaths: score.deaths,
         isLocal: true,
         team: this.multiplayer.getProfile().team ?? DEFAULT_TEAM,
@@ -1899,12 +1901,18 @@ export class FlightSession {
         name: snap.profile.callsign || snap.playerId,
         aircraft: spec?.displayName ?? snap.profile.aircraftId.toUpperCase(),
         kills: score.kills,
+        groundKills: score.groundKills,
         deaths: score.deaths,
         isLocal: false,
         team: snap.profile.team ?? DEFAULT_TEAM,
       })
     }
-    return rows
+    // Join order, so that pilots level on every count rank the same on every screen.
+    return rows.sort((a, b) => a.playerId.localeCompare(b.playerId, undefined, { numeric: true }))
+  }
+
+  private groundScoring(): boolean {
+    return scenarioRules(this.scenario.id).kind === 'GROUND_WAR'
   }
 
   private scheduleMissionEnd(outcome: MissionOutcome, delaySec: number): void {
@@ -2112,7 +2120,7 @@ export class FlightSession {
     if (!this.localNetworkId) return
     const groundLosses = this.syncBattlefield(this.multiplayer)
     this.hud.setLocalNetworkId(this.localNetworkId)
-    this.hud.setScoreboard(this.collectStandings())
+    this.hud.setScoreboard(this.collectStandings(), this.groundScoring())
 
     for (const hit of this.multiplayer.consumeInboundHits()) this.applyInboundAirHit(hit)
 
@@ -2349,6 +2357,7 @@ export class FlightSession {
         ownStats: stats,
         isHost: this.multiplayer.isHost(),
         freeForAll: this.isFreeForAll(),
+        groundScoring: this.groundScoring(),
       },
       {
         onRematch: () => {

@@ -117,6 +117,7 @@ export class HUD {
   /** Lines for practice activities: formation relay, crosswind, runway status. */
   private practiceLines: string[] = []
   private scoreboardRows: ScoreboardRow[] = []
+  private scoreboardGround = false
   private scoreboardHeld = false
   /** Team score while a match is LIVE; null in single-player or in the lobby. */
   private matchScores: TeamScores | null = null
@@ -262,8 +263,9 @@ export class HUD {
     this.localNetworkId = id
   }
 
-  setScoreboard(rows: ScoreboardRow[]): void {
+  setScoreboard(rows: ScoreboardRow[], groundScoring = false): void {
     this.scoreboardRows = rows
+    this.scoreboardGround = groundScoring
   }
 
   /**
@@ -815,7 +817,7 @@ export class HUD {
     if (this.scoreboardHeld) {
       drawScoreboard(
         ctx, cx, edgePadY + headingBandH + Math.round(48 * uiScale), this.scoreboardRows, uiScale,
-        this.ffaScore !== null,
+        this.ffaScore !== null, this.scoreboardGround,
       )
     }
 

@@ -115,7 +115,7 @@ describe('standings', () => {
     // Both views draw in that order.
     const board = texts(draw(rows, true)).slice(1).map(line => line[0]!.split(/\s+/)[1])
     expect(board).toEqual([...ground, 'bandit'])
-    const table = endScreen(rows, true).filter(text => text.includes('—')).map(text => text.split(' ')[1])
+    const table = endScreen(rows, true).filter(text => /^[◆◇] /.test(text)).map(text => text.split(' ')[1])
     expect(table).toEqual([...ground, 'bandit'])
 
     const level = rows.filter(r => r.kills === 2)
