@@ -341,7 +341,7 @@ export class AttackAssessor {
     // Nothing is said once the targets are down, or to a pilot known to be going for a defence.
     if (task.targetIds.every(id => this.dead.has(id)) || this.isThreat(podTargetId)) return
     for (const kind of brokenRestrictions(pose, task.brief, restrictionMargin(this.deps.skill))) {
-      if (this.run.told.has(kind)) continue
+      if (this.run.told.has(kind) || (kind !== 'ATTACK_HEADING' && rangeM > RUN_IN.altitudeMaxM)) continue
       this.run.told.add(kind)
       void this.transmit(deviationRequest(kind, task.brief.jtac))
     }

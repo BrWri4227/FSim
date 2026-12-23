@@ -18,9 +18,15 @@ export const WHY_ORDNANCE_END: CallPart = {
   clipId: 'jtac.why_ordnance_end', phrase: 'Wrong ordnance.', spoken: 'Wrong ordnance.',
 }
 
-/** Shown as text until it has a clip; then it belongs in JTAC_CALL_PARTS and reachableCalls. */
+/** These are shown as text until they have clips; then they belong in JTAC_CALL_PARTS and reachableCalls. */
 export const WHY_HEADING_END: CallPart = {
   clipId: 'jtac.why_heading_end', phrase: 'Off heading.', spoken: 'Off heading.',
+}
+export const WHY_MIN_END: CallPart = {
+  clipId: 'jtac.why_min_end', phrase: 'Below minimum.', spoken: 'Below minimum.',
+}
+export const WHY_MAX_END: CallPart = {
+  clipId: 'jtac.why_max_end', phrase: 'Above maximum.', spoken: 'Above maximum.',
 }
 
 /** Every part these calls are made of; tools/tts/cas11.json holds the same, as for CAS_CALL_PARTS. */
@@ -29,6 +35,8 @@ export const JTAC_CALL_PARTS: readonly CallPart[] = [WHY_ORDNANCE_MID, WHY_ORDNA
 const REASONS: Record<DeviationKind, CallPart> = {
   WRONG_ORDNANCE: WHY_ORDNANCE_END,
   ATTACK_HEADING: WHY_HEADING_END,
+  MIN_ALTITUDE: WHY_MIN_END,
+  MAX_ALTITUDE: WHY_MAX_END,
 }
 
 /**

@@ -9,6 +9,7 @@ import { BOMB_SPECS } from '../../data/weapons/bombs'
 import { ROCKET_SPECS } from '../../data/weapons/rockets'
 import type { Vec3 } from '../../types/common'
 import type { AISkill } from '../../types/mission'
+import { mToFt } from '../../utils/Units'
 import { bearingDeg, distanceM, type CasBrief, type MapPoint } from './Brief'
 
 export const WEAPON_FAMILIES = [
@@ -59,6 +60,8 @@ export const RUN_IN = {
   exitDeg: 35,
   maxBankDeg: 30,
   holdSec: 1.5,
+  /** Altitude is warned of only this close in. */
+  altitudeMaxM: 3000,
   /** A run-in with no release that opens past this is over, and the next is a new run. */
   breakOffM: 3000,
 } as const
@@ -83,7 +86,7 @@ export function restrictionMargin(skill: AISkill | undefined): Readonly<Restrict
   return RESTRICTION_MARGINS[skill ?? 'REGULAR']
 }
 
-export type RestrictionKind = 'ATTACK_HEADING'
+export type RestrictionKind = 'ATTACK_HEADING' | 'MIN_ALTITUDE' | 'MAX_ALTITUDE'
 
 /** Where the jet is and where it is going; a RELEASE event's shooterState is one. */
 export interface Flight {
@@ -135,13 +138,30 @@ export function headingOutside(track: number, window: { from: number; to: number
   return ((Math.round(track) - window.from + marginDeg + 720) % 360) > span
 }
 
+/**
+ * Which limit an altitude above sea level is outside by more than the margin.
+ * It is taken to the nearest 10 ft, and the limit plus margin is inside.
+ */
+export function altitudeOutside(
+  altitudeFt: number, limits: { floor: number; ceiling: number }, marginFt: number,
+): 'MIN_ALTITUDE' | 'MAX_ALTITUDE' | null {
+  const ft = Math.round(altitudeFt / 10) * 10
+  if (ft < limits.floor - marginFt) return 'MIN_ALTITUDE'
+  return ft > limits.ceiling + marginFt ? 'MAX_ALTITUDE' : null
+}
+
 /** The tasking's limits this flight is outside; one the tasking does not set is never broken. */
 export function brokenRestrictions(
-  flight: Flight, brief: Pick<CasBrief, 'finalAttackHeadingDeg'>, margin: Readonly<RestrictionMargin>,
+  flight: Flight, brief: Pick<CasBrief, 'finalAttackHeadingDeg' | 'altitudeLimitsFt'>,
+  margin: Readonly<RestrictionMargin>,
 ): RestrictionKind[] {
   const broken: RestrictionKind[] = []
+  if (![...flight.positionNED, ...flight.velocityNED].every(Number.isFinite)) return broken
   const window = brief.finalAttackHeadingDeg
   const track = trackDeg(flight.velocityNED)
   if (window && track !== null && headingOutside(track, window, margin.headingDeg)) broken.push('ATTACK_HEADING')
+  const limits = brief.altitudeLimitsFt
+  const altitude = limits && altitudeOutside(mToFt(-flight.positionNED[2]), limits, margin.altitudeFt)
+  if (altitude) broken.push(altitude)
   return broken
 }

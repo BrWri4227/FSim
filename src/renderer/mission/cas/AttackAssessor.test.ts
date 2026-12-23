@@ -32,6 +32,7 @@ import type { AISkill, ScenarioDescriptor } from '../../types/mission'
 import { ftToM } from '../../utils/Units'
 import { DEPOT_RIDGE, OPEN_FIELD, getScenarioById } from '../scenarios'
 import type { AttackAssessor } from './AttackAssessor'
+import { releasedTowards } from './attackRules'
 import { distanceM, type MapPoint } from './Brief'
 import type { CasTask } from './CasCatalog'
 
@@ -144,8 +145,17 @@ describe('a wrong weapon on a briefed target', () => {
   })
 })
 
+/** Depot Ridge without its altitude limits, for releases made low that are not about restrictions. */
+const UNLIMITED_DEPOT: ScenarioDescriptor = {
+  ...DEPOT_RIDGE,
+  cas: {
+    ...DEPOT_RIDGE.cas!,
+    tasks: DEPOT_RIDGE.cas!.tasks.map(task => ({ ...task, brief: { ...task.brief, altitudeLimitsFt: undefined } })),
+  },
+}
+
 describe('delayed, reversed and multiple effects', () => {
-  const depot = (load: StationSelection) => sortie(load, DEPOT_RIDGE)
+  const depot = (load: StationSelection) => sortie(load, UNLIMITED_DEPOT)
   const named = (s: Awaited<ReturnType<typeof sortie>>, targetId: string, role: string) =>
     s.units.find(u => u.spec.id === targetId && u.role === role)!
   /** The gun burst and the selected Maverick both leave on one tick. */
@@ -499,8 +509,10 @@ describe('the final attack heading on Timber Edge', () => {
     await breakOff(s, 90)
     s.player.targetingPod.toggle()
 
-    await s.drop('gbu12', gun, { headingDeg: 90 })
-    await s.quiet()
+    // North west over the gun: off heading, and flown close enough to the target to count.
+    await s.drop('gbu12', gun, { headingDeg: 300 })
+    await s.flySec(15)
+    expect(releasedTowards(s.of('RELEASE')[0]!.shooterState, s.place(s.tank))).toBe(true)
     expect(saidOf(s)).toEqual([])
     expect(kindsOf(s)).toEqual([[]])
   })
@@ -602,6 +614,8 @@ describe('the altitude limits', () => {
 
     await runIn(s, 0, { altitudeFt: 5000 })
     await runIn(s, 0, { altitudeFt: 7000 })
+    // Wait for the bomb far past the target: the harness otherwise holds the jet low and pointed at it.
+    s.aim.at = { north: s.place(truck).north + 15_000, east: s.place(truck).east }
     await s.drop('mk82', truck, { heightM: heightFor(s, truck, 7000) })
     await s.quiet()
 
