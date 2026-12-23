@@ -1,0 +1,171 @@
+/** The battlefield changes hands: real clients, a real server and the real session sync. */
+import { afterEach, expect, it, vi } from 'vitest'
+import { droppableLink } from '../../test/droppableLink'
+import { groundGame } from '../../test/groundGame'
+import { multiplayerClients, pushState, waitFor } from '../../test/multiplayerClients'
+import { groundPlacements } from '../mission/groundPlacement'
+import { GROUND_WAR } from '../mission/groundWar'
+import { spawnEnemies } from '../mission/ScenarioSpawner'
+import { HEAD_ON_BVR } from '../mission/scenarios'
+import type { Vec3 } from '../types/common'
+import type { MultiplayerClient } from './MultiplayerClient'
+import type { GroundHit } from './MultiplayerTypes'
+
+const { startServer, joinClient } = multiplayerClients()
+const UNITS = groundPlacements(GROUND_WAR)
+const NOTICE = 'Host left. Battlefield handed over.'
+const BLUE_LINE: Vec3 = [-15000, 0, -5000]
+const RED_LINE: Vec3 = [15000, 0, -5000]
+
+type Game = ReturnType<typeof groundGame>
+
+const games: Game[] = []
+const links: Array<Awaited<ReturnType<typeof droppableLink>>> = []
+
+afterEach(() => {
+  for (const game of games.splice(0)) game.dispose()
+  for (const link of links.splice(0)) link.close()
+})
+
+function unitId(side: 'BLUE' | 'RED', unitType: string): string {
+  return UNITS.find(unit => unit.team === side && unit.unitType === unitType)!.id
+}
+
+const bombHit = (targetId: string): GroundHit => ({ targetId, kind: 'BOMB', raw: 150, rounds: 1 })
+
+const tickUntil = (flying: Game[], predicate: () => boolean, message: string) => waitFor(() => {
+  for (const game of flying) game.tick()
+  return predicate()
+}, message)
+
+const aircraftIds = (game: Game) => game.manager.getAllAircraft().map(a => a.entityId)
+
+/**
+ * Three pilots in a live Ground War on a server of its own. The first runs the
+ * battlefield, has destroyed two units and has two bandits in the air.
+ */
+async function battle() {
+  const link = await droppableLink()
+  links.push(link)
+  const server = await startServer()
+  const a = await joinClient(link.to(server.port), 'Alpha', 'f16c', 'BLUE')
+  const b = await joinClient(server.port, 'Bravo', 'f16c', 'RED')
+  const c = await joinClient(server.port, 'Charlie', 'f16c', 'BLUE')
+  const pilots = [a, b, c]
+  a.setMatchConfig({ ...a.getMatchConfig(), mode: 'TDM', scenarioId: GROUND_WAR.id, scoreLimit: 500 })
+  await waitFor(() => pilots.every(p => p.getMatchConfig().scoreLimit === 500), 'the rules did not reach everyone')
+  a.startMatch()
+  await waitFor(() => pilots.every(p => p.getMatchState().phase === 'LIVE'), 'Ground War did not start')
+  const flying = pilots.map(client => groundGame(client))
+  games.push(...flying)
+
+  pushState(a, BLUE_LINE)
+  await waitFor(() => a.isSimulator(), 'the first pilot to fly did not get the battlefield')
+  pushState(b, RED_LINE)
+  pushState(c, BLUE_LINE)
+  await waitFor(() => b.getRemoteSnapshots().every(p => p.state), 'not everyone is flying')
+
+  const lost = [unitId('RED', 'ural'), unitId('RED', 't90')].sort()
+  flying[0]!.tick()
+  a.sendCombatBatch({ ground: lost.map(bombHit) })
+  await tickUntil(flying, () => flying.every(g => g.wrecks().length === 2), 'the two units were not lost')
+
+  spawnEnemies(HEAD_ON_BVR, flying[0]!.manager, [0, 0, -5000], [250, 0, 0])
+  const bandits = flying[0]!.manager.getSimulatedAI().map(ai => ai.entityId)
+  expect(bandits.length).toBeGreaterThan(0)
+  await tickUntil(flying, () => flying.every(g => bandits.every(id => aircraftIds(g).includes(id))),
+    'the bandits did not reach everyone')
+  return { link, server, a, b, c, flying, lost, bandits }
+}
+
+/** What a handover must leave as it was, as one remaining pilot sees it. */
+function standing(client: MultiplayerClient, pilots: MultiplayerClient[]) {
+  const { phase, startedAtMs, teamScores } = client.getMatchState()
+  return { phase, startedAtMs, teamScores, scores: pilots.map(p => client.getScore(p.getLocalPlayerId()!)) }
+}
+
+it('another pilot takes over when the owner\'s connection drops', async () => {
+  const { link, b, c, flying: [, bravo, charlie], lost, bandits } = await battle()
+  const epoch = b.getSimEpoch()
+  const before = [standing(b, [b, c]), standing(c, [b, c])]
+  const manifest = vi.spyOn(b, 'sendGroundManifest')
+
+  link.drop()
+  await tickUntil([bravo!, charlie!], () => b.isSimulator() && b.getNotice() === NOTICE && c.getNotice() === NOTICE,
+    'the battlefield was not handed over')
+
+  expect(c.isSimulator()).toBe(false)
+  expect(b.getSimEpoch()).toBeGreaterThan(epoch)
+  expect(c.getSimEpoch()).toBe(b.getSimEpoch())
+  for (const game of [bravo!, charlie!]) {
+    game.tick()
+    expect(game.wrecks().sort()).toEqual(lost)
+    expect(aircraftIds(game).filter(id => bandits.includes(id))).toEqual([])
+  }
+  expect([standing(b, [b, c]), standing(c, [b, c])]).toEqual(before)
+  expect(manifest).toHaveBeenCalledOnce()
+})
+
+it('a returning owner does not take the battlefield back', async () => {
+  const { link, server, a, b } = await battle()
+  const aId = a.getLocalPlayerId()!
+  link.drop()
+  await waitFor(() => !a.isConnected() && b.isSimulator(), 'the battlefield was not handed over')
+  const epoch = b.getSimEpoch()
+
+  const back = await joinClient(link.to(server.port), 'Alpha', 'f16c', 'BLUE')
+  expect(back.getLocalPlayerId()).toBe(aId)
+  expect(back.getScore(aId).groundKills).toBe(2)
+  expect(back.getSimEpoch()).toBe(epoch)
+  pushState(back, BLUE_LINE)
+  back.updateProfile({ ready: true })
+  await waitFor(() => b.getRemoteSnapshots().some(p => p.playerId === aId && p.profile.ready),
+    'the returning pilot was not heard')
+
+  expect(b.isSimulator()).toBe(true)
+  expect(back.isSimulator()).toBe(false)
+  expect([b.getSimEpoch(), back.getSimEpoch()]).toEqual([epoch, epoch])
+})
+
+it('a pilot who flies again from the lobby does not take the battlefield back', async () => {
+  const { a, b, c } = await battle()
+  a.returnToLobby()
+  await waitFor(() => b.isSimulator() && a.getNotice() === NOTICE && c.getNotice() === NOTICE,
+    'the battlefield was not handed over')
+  expect(a.isSimulator()).toBe(false)
+  const epoch = b.getSimEpoch()
+
+  pushState(a, BLUE_LINE)
+  a.updateProfile({ ready: true })
+  await waitFor(() => b.getRemoteSnapshots().some(p => p.profile.ready && p.state), 'the pilot did not fly again')
+
+  expect(b.isSimulator()).toBe(true)
+  expect(a.isSimulator()).toBe(false)
+  expect([a.getSimEpoch(), b.getSimEpoch()]).toEqual([epoch, epoch])
+})
+
+it('with nobody flying the battlefield waits unchanged', async () => {
+  const { server, a, b, c, lost } = await battle()
+  b.returnToLobby()
+  c.returnToLobby()
+  await waitFor(() => a.getRemoteSnapshots().every(p => !p.state), 'the others did not leave the air')
+  const epoch = a.getSimEpoch()
+  a.returnToLobby()
+  await waitFor(() => [a, b, c].every(p => p.getSimEpoch() > epoch), 'the battlefield was not released')
+  expect([a, b, c].map(p => p.isSimulator())).toEqual([false, false, false])
+  expect([a, b, c].map(p => p.getNotice())).toEqual(['', '', ''])
+
+  const late = await joinClient(server.port, 'Late', 'f16c', 'RED')
+  expect(late.isSimulator()).toBe(false)
+  expect(late.getGroundSnapshot().filter(([, , destroyed]) => destroyed).map(([id]) => id).sort()).toEqual(lost)
+
+  pushState(b, RED_LINE)
+  await waitFor(() => b.isSimulator(), 'the next pilot to fly did not get the battlefield')
+  b.updateProfile({ ready: true })
+  await waitFor(() => c.getRemoteSnapshots().some(p => p.profile.ready), 'the pilot was not heard')
+  expect([a, b, c, late].map(p => p.getNotice())).toEqual(['', '', '', ''])
+  const next = groundGame(b)
+  games.push(next)
+  next.tick()
+  expect(next.wrecks().sort()).toEqual(lost)
+})
