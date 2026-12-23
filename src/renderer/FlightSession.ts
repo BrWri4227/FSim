@@ -54,7 +54,7 @@ import { MissionTracker } from './mission/MissionTracker'
 import { NO_RADAR_KEY_MESSAGE, hasOnboardRadar, phaseMessageFor } from './mission/scenarios'
 import type { MissionHudStatus } from './ui/HUD'
 import {
-  applyPlayerSpawn, respawnSharedGroundTargets, spawnEnemies, spawnPhase, spawnScenario,
+  applyPlayerSpawn, respawnSharedGroundTargets, spawnEnemies, spawnPhase, spawnScenario, type SpawnOptions,
 } from './mission/ScenarioSpawner'
 import { groundPlacements } from './mission/groundPlacement'
 import {
@@ -441,6 +441,8 @@ export class FlightSession {
   private reportedAIDeaths = new Set<string>()
   /** The handover count at which this flight last took over the battlefield. */
   private simEpochHeld: number | null = null
+  /** Where this flight would lay out the session's opening AI; null once that is settled. */
+  private openingOrigin: SpawnOptions['origin'] | null = null
   /**
    * Who last damaged each local AI, so a kill can be credited when the AI
    * finally comes apart. Hits and deaths are separate events: an aircraft that
@@ -813,13 +815,16 @@ export class FlightSession {
       return
     }
     // initMultiplayer has resolved by here, so `multiplayer` is settled.
-    // AI is placed relative to the player's position, so it goes in while the
-    // pilot still sits on the scenario start, before the session spawn moves it.
     const multiplayer = this.isMultiplayerLive()
+    // In a session the server names who runs the AI only after this pilot's first
+    // state, by when the session spawn has moved him. Keep the scenario start,
+    // which the AI is placed around.
+    if (multiplayer) {
+      const { positionNED, velocityNED } = this.player.state
+      this.openingOrigin = { positionNED: [...positionNED], velocityNED: [...velocityNED] }
+    }
     const spawnCounts = spawnScenario(this.scenario, this.entityManager, this.player, {
-      // Only the simulator runs AI in a session. Everyone else receives it, so
-      // the world is one set of bandits rather than a private copy each.
-      suppressAI: multiplayer && !this.isSimulator(),
+      suppressAI: multiplayer,
       multiplayer,
     })
     const mpSpawn = this.multiplayerSpawnInput()
@@ -1076,12 +1081,21 @@ export class FlightSession {
   }
 
   /** The role can arrive mid-flight: drop the copies of the last owner's AI and speak for the field. */
-  private takeOverBattlefield(): void {
+  private takeOverBattlefield(handover: boolean): void {
     for (const id of this.trackedAIIds) this.entityManager.removeRemotePlayer(id)
     this.trackedAIIds.clear()
     this.reportedAIDeaths.clear()
     this.aiLastDamageBy.clear()
     this.manifestSentFor = null
+
+    const origin = this.openingOrigin
+    this.openingOrigin = null
+    // A battlefield taken from another pilot has already opened.
+    if (handover || !origin) return
+    const { enemies } = spawnScenario(this.scenario, this.entityManager, this.player, {
+      multiplayer: true, aiOnly: true, origin,
+    })
+    this.missionTracker?.recordOpeningEnemies(enemies)
   }
 
   /** True only when a LAN session was requested *and* the socket is up. */
@@ -2129,7 +2143,7 @@ export class FlightSession {
       const epoch = this.multiplayer.getSimEpoch()
       if (epoch !== this.simEpochHeld) {
         this.simEpochHeld = epoch
-        this.takeOverBattlefield()
+        this.takeOverBattlefield(this.multiplayer.wasHandedOver())
       }
       this.publishAI(dt)
     } else this.receiveAI()

@@ -195,7 +195,7 @@ it('a takeover does not repeat the opening AI', async () => {
 
     expect(bravo.ai()).toEqual([])
     expect(bravo.mirrored()).toEqual([])
-    expect(bravo.manager.getAllAircraft().filter(x => x !== bravo.player)).toHaveLength(1)
+    expect(bravo.manager.getAllAircraft().filter(x => x !== bravo.player)).toEqual([])
   } finally {
     alpha.dispose()
     bravo.dispose()

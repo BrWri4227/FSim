@@ -132,6 +132,7 @@ export class MultiplayerClient {
   /** Who runs AI, ground units and air defences, and how often that has changed. */
   private simulatorId: string | null = null
   private simEpoch = 0
+  private simHandover = false
   private matchConfig: MatchConfig = { ...DEFAULT_MATCH_CONFIG }
   private matchState: MatchState = lobbyMatchState()
   /** Set once when the match ends; drained by the session. */
@@ -293,6 +294,7 @@ export class MultiplayerClient {
         this.hostId = msg.hostId
         this.simulatorId = msg.simulatorId
         this.simEpoch = msg.simEpoch
+        this.simHandover = false
         this.matchConfig = msg.config
         this.matchState = msg.match
         this.scores.set(msg.playerId, msg.score)
@@ -397,6 +399,7 @@ export class MultiplayerClient {
       if (msg.type === 'sim-changed') {
         this.simulatorId = msg.playerId
         this.simEpoch = msg.epoch
+        this.simHandover = msg.handover
         return
       }
 
@@ -448,6 +451,7 @@ export class MultiplayerClient {
       this.localPlayerId = null
       this.simulatorId = null
       this.simEpoch = 0
+      this.simHandover = false
       this.rttMs = null
       this.remoteAI = []
       this.notifyRosterChanged()
@@ -717,6 +721,9 @@ export class MultiplayerClient {
 
   getSimEpoch(): number { return this.simEpoch }
 
+  /** True when the latest change took the battlefield straight from one pilot to another. */
+  wasHandedOver(): boolean { return this.simHandover }
+
   /** Drain the one-shot "the match just ended" signal. */
   consumeMatchEnd(): MatchState | null {
     const out = this.pendingMatchEnd
@@ -766,6 +773,7 @@ export class MultiplayerClient {
     this.hostId = null
     this.simulatorId = null
     this.simEpoch = 0
+    this.simHandover = false
     this.matchConfig = { ...DEFAULT_MATCH_CONFIG }
     this.matchState = lobbyMatchState()
     this.pendingMatchEnd = null

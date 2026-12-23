@@ -111,6 +111,11 @@ export class MissionTracker {
     }
   }
 
+  /** A session pilot's opening bandits arrive after the mission began, once he is named to run them. */
+  recordOpeningEnemies(enemies: number): void {
+    this.baseline.enemies = enemies
+  }
+
   /** Begin phase `index` once the caller has spawned its entities. */
   startPhase(
     index: number,

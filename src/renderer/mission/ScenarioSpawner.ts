@@ -160,10 +160,14 @@ function offsetToWorld(
 }
 
 export interface SpawnOptions {
-  /** Only the host spawns aircraft AI in multiplayer. */
+  /** Only the simulator spawns aircraft AI in multiplayer. */
   suppressAI?: boolean
   /** Every peer spawns the same server-owned ground units in the scenario frame. */
   multiplayer?: boolean
+  /** The aircraft alone, for a world whose ground units are already in it. */
+  aiOnly?: boolean
+  /** Lay out from this pose instead of the player's, who may have moved since. */
+  origin?: { positionNED: Vec3; velocityNED: Vec3 }
 }
 
 /** Spawn all scenario entities relative to the player's current position/heading. */
@@ -173,8 +177,8 @@ export function spawnScenario(
   player: PlayerAircraft,
   options: SpawnOptions = {}
 ): SpawnCounts {
-  const ps = player.state.positionNED
-  const vel = player.state.velocityNED
+  const ps = options.origin?.positionNED ?? player.state.positionNED
+  const vel = options.origin?.velocityNED ?? player.state.velocityNED
   const basis = horizontalBasis(vel)
   const phase0 = scenario.phases?.[0]
   const multiplayerScenario = options.multiplayer ? scenario : undefined
@@ -206,9 +210,13 @@ export function spawnScenario(
     entityManager.spawnWingman(spec, [], spawnPos, [...vel] as Vec3)
   }
 
-  if (phase0) return spawnPhase(phase0, entityManager, player, scenario.id, { multiplayerScenario })
+  if (phase0) {
+    const { aiOnly, origin } = options
+    return spawnPhase(phase0, entityManager, player, scenario.id, { multiplayerScenario, aiOnly, origin })
+  }
 
   spawnEnemies(scenario, entityManager, ps, vel)
+  if (options.aiOnly) return { enemies: scenario.enemies.length, groundTargets: 0 }
   if (multiplayerScenario) {
     return { enemies: scenario.enemies.length, groundTargets: spawnSharedGroundTargets(multiplayerScenario, null, entityManager) }
   }
@@ -234,18 +242,19 @@ export function spawnPhase(
   entityManager: EntityManager,
   player: PlayerAircraft,
   scenarioId = 'adhoc',
-  options: { multiplayerScenario?: ScenarioDescriptor; suppressAI?: boolean } = {},
+  options: Pick<SpawnOptions, 'suppressAI' | 'aiOnly' | 'origin'> & { multiplayerScenario?: ScenarioDescriptor } = {},
 ): SpawnCounts {
   const world = phase.anchor === 'world'
-  const ps = player.state.positionNED
+  const ps = options.origin?.positionNED ?? player.state.positionNED
   const origin: Vec3 = world ? [WORLD_ORIGIN[0], WORLD_ORIGIN[1], ps[2]] : [...ps] as Vec3
-  const pv = player.state.velocityNED
+  const pv = options.origin?.velocityNED ?? player.state.velocityNED
   // Sitting on the ramp there is no direction of travel to lay a phase along.
   const moving = Math.hypot(pv[0], pv[1]) > 30
   const vel: Vec3 = world || !moving ? WORLD_HEADING : [...pv] as Vec3
   const enemies = options.suppressAI ? [] : phase.enemies ?? []
   const ground = phase.groundTargets ?? []
   spawnEnemyList(enemies, entityManager, origin, vel)
+  if (options.aiOnly) return { enemies: enemies.length, groundTargets: 0 }
   if (options.multiplayerScenario) {
     return { enemies: enemies.length, groundTargets: spawnSharedGroundTargets(options.multiplayerScenario, phase.id, entityManager) }
   }
