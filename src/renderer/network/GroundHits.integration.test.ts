@@ -46,6 +46,7 @@ async function startGroundWar() {
   blue.startMatch()
   await waitFor(() => [blue, red].every(c => c.getMatchState().phase === 'LIVE'), 'Ground War did not start')
   pushState(blue, [-15000, 0, -5000])
+  await waitFor(() => blue.isSimulator(), 'the host never got the battlefield')
   return { server, blue, red }
 }
 

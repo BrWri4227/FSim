@@ -187,6 +187,14 @@ describe('network validation', () => {
       expect(isValidCombatBatch({ air: [{ ...airHit, parts: [['ENGINE', 0.05, 31]] }] })).toBe(false)
     })
 
+    it('takes a handover count only as a whole number from zero', () => {
+      expect(isValidCombatBatch({ air: [airHit], epoch: 0 })).toBe(true)
+      expect(isValidCombatBatch({ air: [airHit], epoch: 7 })).toBe(true)
+      for (const epoch of [-1, 1.5, NaN, Infinity, '1', null]) {
+        expect(isValidCombatBatch({ air: [airHit], epoch })).toBe(false)
+      }
+    })
+
     it('rejects an empty batch or a malformed part anywhere in the batch', () => {
       expect(isValidCombatBatch({ air: [] })).toBe(false)
       expect(isValidCombatBatch({})).toBe(false)

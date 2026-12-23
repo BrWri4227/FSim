@@ -379,6 +379,7 @@ describe('multiplayer session (client ↔ server, end to end)', () => {
       const host = await joinClient(srv.port, 'Host', 'f16c', 'BLUE')
       const guest = await joinClient(srv.port, 'Guest', 'mig29', 'RED')
       await waitFor(() => host.isHost(), 'the first joiner should own the session')
+      await takeOff(host)
 
       host.sendAIState([aiEntity('ai_1', 'RED', [500, 0, -6000])])
       await waitFor(() => guest.getRemoteAI().length === 1, 'AI never reached the guest')
@@ -391,6 +392,8 @@ describe('multiplayer session (client ↔ server, end to end)', () => {
       expect(host.getRemoteAI()).toHaveLength(0)
 
       // A guest claiming to run AI would be spawning aircraft on every screen.
+      // Stamped with the current handover count, so only the sender is wrong.
+      await waitFor(() => guest.getSimEpoch() === host.getSimEpoch(), 'the guest never heard who runs it')
       guest.sendAIState([aiEntity('ai_evil', 'BLUE', [0, 0, -6000])])
       await new Promise(r => setTimeout(r, 150))
       expect(host.getRemoteAI()).toHaveLength(0)
@@ -400,6 +403,7 @@ describe('multiplayer session (client ↔ server, end to end)', () => {
       const srv = await startServer()
       const host = await joinClient(srv.port, 'Host', 'f16c', 'BLUE')
       const guest = await joinClient(srv.port, 'Guest', 'mig29', 'RED')
+      await takeOff(host)
 
       host.sendAIState([aiEntity('ai_1', 'RED', [0, 0, -6000]), aiEntity('ai_2', 'RED', [0, 100, -6000])])
       await waitFor(() => guest.getRemoteAI().length === 2, 'both AI never arrived')
@@ -414,6 +418,7 @@ describe('multiplayer session (client ↔ server, end to end)', () => {
       const srv = await startServer()
       const host = await joinClient(srv.port, 'Host', 'f16c', 'BLUE')
       const guest = await joinClient(srv.port, 'Guest', 'mig29', 'RED')
+      await takeOff(host)
 
       host.sendAIState([aiEntity('ai_1', 'BLUE', [0, 0, -6000])])
       await waitFor(() => guest.getRemoteAI().length === 1, 'AI never reached the guest')
@@ -431,6 +436,7 @@ describe('multiplayer session (client ↔ server, end to end)', () => {
       const srv = await startServer()
       const host = await joinClient(srv.port, 'Host', 'f16c', 'BLUE')
       const guest = await joinClient(srv.port, 'Guest', 'mig29', 'RED')
+      await takeOff(host)
 
       host.sendAIState([aiEntity('ai_1', 'RED', [0, 0, -6000])])
       await waitFor(() => guest.getRemoteAI().length === 1, 'AI never reached the guest')

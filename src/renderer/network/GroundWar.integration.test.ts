@@ -135,6 +135,7 @@ async function liveField(through: (port: number) => number = port => port) {
   await waitFor(() => [blue, red].every(c => c.getMatchState().phase === 'LIVE'), 'Ground War did not start')
   pushState(blue, [-15000, 0, -5000])
   pushState(red, [15000, 0, -5000])
+  await waitFor(() => blue.isSimulator(), 'the host never got the battlefield')
   blue.sendGroundManifest(UNITS)
   // Sent behind the list, so the list has been handled once the guest hears it.
   blue.updateProfile({ ready: true })

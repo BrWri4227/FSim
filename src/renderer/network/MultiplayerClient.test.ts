@@ -281,3 +281,23 @@ describe('describeJoinRejection', () => {
     expect(describeJoinRejection('build', '0.2.0+abc1234')).toContain('0.2.0+abc1234')
   })
 })
+
+describe('MultiplayerClient battlefield messages', () => {
+  it('stamps the handover count on what only the battlefield\'s owner may send', () => {
+    const { client, sent, internals } = wireConnectedClient()
+    Object.assign(internals, { localPlayerId: 'peer_1', simEpoch: 3 })
+    const hit = (sourceId: string) => ({ sourceId, targetId: 'peer_2', weapon: 'GUN' as const, parts: [['ENGINE', 0.1, 1] as ['ENGINE', number, number]] })
+
+    client.sendAIState([])
+    client.sendAIDeath('ai_1', null)
+    client.sendGroundManifest([])
+    client.sendCombatBatch({ air: [hit('peer_1'), hit('ai_1')] })
+    client.sendCombatBatch({ air: [hit('peer_1')] })
+
+    const epochs = sent.map(message => {
+      const { epoch, batch } = message as SentMessage & { epoch?: number; batch?: { epoch?: number } }
+      return batch ? batch.epoch : epoch
+    })
+    expect(epochs).toEqual([3, 3, 3, 3, undefined])
+  })
+})

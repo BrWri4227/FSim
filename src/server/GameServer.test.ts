@@ -87,6 +87,11 @@ function sendHits(socket: WebSocket, ...air: AirHit[]): void {
   socket.send(JSON.stringify({ type: 'combat-batch', batch: { air } }))
 }
 
+/** A batch with an AI's hits, which carries the handover count it was sent under. */
+function sendAIHits(socket: WebSocket, epoch: unknown, ...air: AirHit[]): void {
+  socket.send(JSON.stringify({ type: 'combat-batch', batch: { epoch, air } }))
+}
+
 function airHit(sourceId: string, targetId: string, weapon: AirHit['weapon'] = 'GUN'): AirHit {
   return { sourceId, targetId, weapon, parts: [['ENGINE', 0.1, 1]] }
 }
@@ -116,6 +121,16 @@ function playerState(pos: [number, number, number]): Record<string, unknown> {
     missiles: [],
     countermeasures: null,
   }
+}
+
+/**
+ * The first pilot to fly runs the battlefield. Returns the handover count once
+ * every listener has heard who that is.
+ */
+async function takeOff(socket: WebSocket, listeners: WebSocket[], position: [number, number, number] = [0, 0, -5000]) {
+  socket.send(JSON.stringify({ type: 'state', state: playerState(position) }))
+  const heard = await Promise.all(listeners.map(listener => nextMessageOfType(listener, 'sim-changed')))
+  return heard[0]!['epoch'] as number
 }
 
 describe('GameServer', () => {
@@ -484,16 +499,6 @@ describe('GameServer match', () => {
     await nextMessageOfType(listener, 'state')
   }
 
-  /**
-   * The first pilot to fly runs the battlefield. Returns the handover count once
-   * every listener has heard who that is.
-   */
-  async function takeOff(socket: WebSocket, listeners: WebSocket[], position: [number, number, number] = [0, 0, -5000]) {
-    socket.send(JSON.stringify({ type: 'state', state: playerState(position) }))
-    const heard = await Promise.all(listeners.map(listener => nextMessageOfType(listener, 'sim-changed')))
-    return heard[0]!['epoch'] as number
-  }
-
   async function chooseGroundWar(host: WebSocket, listener: WebSocket, mode: 'TDM' | 'FFA') {
     host.send(JSON.stringify({
       type: 'set-match-config',
@@ -531,12 +536,12 @@ describe('GameServer match', () => {
     await chooseGroundWar(host, other, 'TDM')
     host.send(JSON.stringify({ type: 'start-match' }))
     const { startedAtMs } = (await nextMessageOfType(other, 'match-state'))['match'] as { startedAtMs: number }
-    await sendFlyingState(host, other, [0, 0, -5000])
+    const epoch = await takeOff(host, [host, other])
     const units = (['BLUE', 'RED'] as const).map((team, index) => ({
       id: `gt:ground_war:main:${index}`, unitType: 'ural', team, positionNED: [1000, index * 200, 0], phaseId: null,
     }))
     const ground = units.map(unit => ({ targetId: unit.id, kind: 'BOMB', raw: 100, rounds: 1, startedAtMs }))
-    host.send(JSON.stringify({ type: 'ground-manifest', units }))
+    host.send(JSON.stringify({ type: 'ground-manifest', epoch, units }))
     host.send(JSON.stringify({ type: 'combat-batch', batch: { ground } }))
     // The first change to arrive is the second entry: the pilot's own truck was left alone.
     expect(await nextMessageOfType(other, 'ground-delta')).toMatchObject({ id: units[1]!.id, destroyed: true })
@@ -549,10 +554,11 @@ describe('GameServer match', () => {
     const units = [0, 1].map(index => ({
       id: `gt:ground_war:main:${index}`, unitType: 'ural', team: 'RED', positionNED: [1000, index * 200, 0], phaseId: null,
     }))
+    const epoch = await takeOff(host, [host, other])
     const start = async () => {
       host.send(JSON.stringify({ type: 'start-match' }))
       const { match } = await nextMessageOfType(other, 'match-state')
-      host.send(JSON.stringify({ type: 'ground-manifest', units }))
+      host.send(JSON.stringify({ type: 'ground-manifest', epoch, units }))
       return (match as { startedAtMs: number }).startedAtMs
     }
     const bomb = (index: number, startedAtMs?: number) => host.send(JSON.stringify({
@@ -660,14 +666,15 @@ describe('GameServer match', () => {
   it('relays AI from the host and from nobody else', async () => {
     const srv = await startServer()
     const { host, other } = await twoSides(srv.port)
+    const epoch = await takeOff(host, [host, other])
 
-    host.send(JSON.stringify({ type: 'ai-state', entities: [aiEntity('ai_1', 'RED', [0, 0, -5000])] }))
+    host.send(JSON.stringify({ type: 'ai-state', epoch, entities: [aiEntity('ai_1', 'RED', [0, 0, -5000])] }))
     const relayed = await nextMessageOfType(other, 'ai-state')
     expect((relayed['entities'] as unknown[]).length).toBe(1)
 
     // The non-host claiming to run AI would be spawning aircraft on everyone's
     // screen; the server drops it silently.
-    other.send(JSON.stringify({ type: 'ai-state', entities: [aiEntity('ai_evil', 'BLUE', [0, 0, -5000])] }))
+    other.send(JSON.stringify({ type: 'ai-state', epoch, entities: [aiEntity('ai_evil', 'BLUE', [0, 0, -5000])] }))
     await expect(nextMessageOfType(host, 'ai-state')).rejects.toThrow(/never received|timed out/)
 
     host.close(); other.close()
@@ -676,9 +683,11 @@ describe('GameServer match', () => {
   it('rejects a malformed AI frame whole rather than in part', async () => {
     const srv = await startServer()
     const { host, other } = await twoSides(srv.port)
+    const epoch = await takeOff(host, [host, other])
 
     host.send(JSON.stringify({
       type: 'ai-state',
+      epoch,
       entities: [aiEntity('ai_1', 'RED', [0, 0, -5000]), { id: 'ai_2', aircraftId: 'mig29' }],
     }))
     // Accepting the valid half would silently despawn everything after the bad
@@ -694,9 +703,9 @@ describe('GameServer match', () => {
     const observer = await connect(srv.port)
     observer.send(JSON.stringify(joinMsg(RED)))
     await nextMessageOfType(observer, 'welcome')
-    await takeOff(host, [host, other, observer])
+    const epoch = await takeOff(host, [host, other, observer])
 
-    host.send(JSON.stringify({ type: 'ai-state', entities: [aiEntity('ai_1', 'BLUE', [0, 0, -5000])] }))
+    host.send(JSON.stringify({ type: 'ai-state', epoch, entities: [aiEntity('ai_1', 'BLUE', [0, 0, -5000])] }))
     await nextMessageOfType(other, 'ai-state')
     await sendFlyingState(other, host, [100, 0, -5000])
 
@@ -710,9 +719,10 @@ describe('GameServer match', () => {
   it('refuses a hit on an AI of the shooter\'s own side', async () => {
     const srv = await startServer()
     const { host, other, otherId } = await twoSides(srv.port)
+    const epoch = await takeOff(host, [host, other])
 
     // A RED AI, shot at by the RED player.
-    host.send(JSON.stringify({ type: 'ai-state', entities: [aiEntity('ai_1', 'RED', [0, 0, -5000])] }))
+    host.send(JSON.stringify({ type: 'ai-state', epoch, entities: [aiEntity('ai_1', 'RED', [0, 0, -5000])] }))
     await nextMessageOfType(other, 'ai-state')
     other.send(JSON.stringify({ type: 'state', state: playerState([100, 0, -5000]) }))
     await nextMessageOfType(host, 'state')
@@ -727,8 +737,9 @@ describe('GameServer match', () => {
   it('refuses a hit on an AI from impossibly far away', async () => {
     const srv = await startServer()
     const { host, other, otherId } = await twoSides(srv.port)
+    const epoch = await takeOff(host, [host, other])
 
-    host.send(JSON.stringify({ type: 'ai-state', entities: [aiEntity('ai_1', 'BLUE', [0, 0, -5000])] }))
+    host.send(JSON.stringify({ type: 'ai-state', epoch, entities: [aiEntity('ai_1', 'BLUE', [0, 0, -5000])] }))
     await nextMessageOfType(other, 'ai-state')
     other.send(JSON.stringify({ type: 'state', state: playerState([500_000, 0, -5000]) }))
     await nextMessageOfType(host, 'state')
@@ -743,15 +754,15 @@ describe('GameServer match', () => {
   it('relays a missile hit from a host AI to the right pilot', async () => {
     const srv = await startServer()
     const { host, other, otherId } = await twoSides(srv.port)
-    await takeOff(host, [host, other])
+    const epoch = await takeOff(host, [host, other])
 
-    host.send(JSON.stringify({ type: 'ai-state', entities: [aiEntity('ai_1', 'BLUE', [0, 0, -5000])] }))
+    host.send(JSON.stringify({ type: 'ai-state', epoch, entities: [aiEntity('ai_1', 'BLUE', [0, 0, -5000])] }))
     await nextMessageOfType(other, 'ai-state')
     other.send(JSON.stringify({ type: 'state', state: playerState([200, 0, -5000]) }))
     await nextMessageOfType(host, 'state')
 
     const hit = { ...airHit('ai_1', otherId, 'MISSILE'), parts: [['WING_LEFT', 0.5, 1]] } satisfies AirHit
-    sendHits(host, hit)
+    sendAIHits(host, epoch, hit)
     expect((await nextMessageOfType(other, 'combat-hits'))['hits']).toEqual([hit])
 
     host.close(); other.close()
@@ -760,13 +771,14 @@ describe('GameServer match', () => {
   it("a guest cannot claim an AI's hit", async () => {
     const server = await startServer()
     const { host, other, hostId, otherId } = await twoSides(server.port)
-    host.send(JSON.stringify({ type: 'ai-state', entities: [aiEntity('ai_1', 'RED', [0, 0, -5000])] }))
+    const epoch = await takeOff(host, [host, other])
+    host.send(JSON.stringify({ type: 'ai-state', epoch, entities: [aiEntity('ai_1', 'RED', [0, 0, -5000])] }))
     await nextMessageOfType(other, 'ai-state')
     await sendFlyingState(host, other, [100, 0, -5000])
     await sendFlyingState(other, host, [200, 0, -5000])
     const valid = airHit(otherId, hostId)
 
-    sendHits(other, airHit('ai_1', hostId), valid)
+    sendAIHits(other, epoch, airHit('ai_1', hostId), valid)
     other.send(JSON.stringify({ type: 'profile-update', profile: RED }))
     expect(await hitsBeforeRosterUpdate(host, otherId)).toEqual([valid])
   })
@@ -778,10 +790,12 @@ describe('GameServer match', () => {
     await nextMessageOfType(host, 'match-state')
     await nextMessageOfType(other, 'match-state')
 
-    host.send(JSON.stringify({ type: 'ai-state', entities: [aiEntity('ai_1', 'BLUE', [0, 0, -5000])] }))
+    const epoch = await takeOff(host, [host, other])
+
+    host.send(JSON.stringify({ type: 'ai-state', epoch, entities: [aiEntity('ai_1', 'BLUE', [0, 0, -5000])] }))
     await nextMessageOfType(other, 'ai-state')
 
-    host.send(JSON.stringify({ type: 'ai-death', aiId: 'ai_1', killerId: otherId }))
+    host.send(JSON.stringify({ type: 'ai-death', epoch, aiId: 'ai_1', killerId: otherId }))
     const death = await nextMessageOfType(other, 'ai-death')
     expect(death['aiId']).toBe('ai_1')
     expect(death['killerId']).toBe(otherId)
@@ -797,27 +811,167 @@ describe('GameServer match', () => {
   it('ignores an AI death for something that was never alive', async () => {
     const srv = await startServer()
     const { host, other, otherId } = await twoSides(srv.port)
+    const epoch = await takeOff(host, [host, other])
 
-    host.send(JSON.stringify({ type: 'ai-death', aiId: 'ai_ghost', killerId: otherId }))
+    host.send(JSON.stringify({ type: 'ai-death', epoch, aiId: 'ai_ghost', killerId: otherId }))
     await expect(nextMessageOfType(other, 'ai-death')).rejects.toThrow(/never received|timed out/)
 
     host.close(); other.close()
   })
 
-  it('clears the AI when the host leaves, rather than orphaning it', async () => {
+  it('clears the AI when the running player leaves, rather than orphaning it', async () => {
     const srv = await startServer()
     const { host, other } = await twoSides(srv.port)
+    const epoch = await takeOff(host, [host, other])
 
-    host.send(JSON.stringify({ type: 'ai-state', entities: [aiEntity('ai_1', 'RED', [0, 0, -5000])] }))
+    host.send(JSON.stringify({ type: 'ai-state', epoch, entities: [aiEntity('ai_1', 'RED', [0, 0, -5000])] }))
     await nextMessageOfType(other, 'ai-state')
 
-    // Those aircraft lived in the host's process. A new host never simulated
+    // Those aircraft lived in the host's process. A new owner never simulated
     // them, so everyone is told they are gone.
     host.close()
     const cleared = await nextMessageOfType(other, 'ai-state')
     expect(cleared['entities']).toEqual([])
 
     other.close()
+  })
+
+  /** The types that arrived before the sender's next roster change, which the server forwards in order. */
+  async function typesBeforeRosterUpdate(socket: WebSocket, senderId: string): Promise<unknown[]> {
+    const types: unknown[] = []
+    for (;;) {
+      const message = await nextMessage(socket)
+      if (message['type'] === 'peer-profile-update' && message['playerId'] === senderId) return types
+      types.push(message['type'])
+    }
+  }
+
+  it('messages from an old epoch or another player change nothing', async () => {
+    const server = await startServer()
+    const { host, other, hostId, otherId } = await twoSides(server.port)
+    await chooseGroundWar(host, other, 'TDM')
+    host.send(JSON.stringify({ type: 'start-match' }))
+    const { startedAtMs } = (await nextMessageOfType(other, 'match-state'))['match'] as { startedAtMs: number }
+    const old = await takeOff(host, [host, other])
+    await sendFlyingState(other, host, [400, 0, -5000])
+    // The host goes to the lobby and comes back: the other pilot now runs the battlefield.
+    host.send(JSON.stringify({ type: 'return-to-lobby' }))
+    const epoch = (await nextMessageOfType(other, 'sim-changed'))['epoch'] as number
+    await nextMessageOfType(host, 'sim-changed')
+    await sendFlyingState(host, other, [0, 0, -5000])
+
+    const units = [0, 1].map(index => ({
+      id: `gt:ground_war:main:${index}`, unitType: 'ural', team: 'RED', positionNED: [1000, index * 200, 0], phaseId: null,
+    }))
+    const send = (socket: WebSocket, message: Record<string, unknown>) => socket.send(JSON.stringify(message))
+    send(other, { type: 'ai-state', epoch, entities: [
+      aiEntity('ai_blue', 'BLUE', [0, 0, -5000]), aiEntity('ai_red', 'RED', [0, 0, -5000]),
+    ] })
+    await nextMessageOfType(host, 'ai-state')
+
+    const stale: Array<[WebSocket, unknown]> = [
+      [host, epoch], [other, old], [other, undefined], [other, -1], [other, epoch + 0.5],
+    ]
+    for (const [socket, claimed] of stale) {
+      send(socket, { type: 'ai-state', epoch: claimed, entities: [] })
+      send(socket, { type: 'ai-death', epoch: claimed, aiId: 'ai_blue', killerId: hostId })
+      send(socket, { type: 'ground-manifest', epoch: claimed, units: [units[0]] })
+    }
+    sendAIHits(host, epoch, airHit('ai_blue', otherId))
+    sendAIHits(other, old, airHit('ai_red', hostId))
+    send(host, { type: 'profile-update', profile: BLUE })
+    send(other, { type: 'profile-update', profile: RED })
+    expect(await typesBeforeRosterUpdate(other, hostId)).toEqual([])
+    expect(await typesBeforeRosterUpdate(host, otherId)).toEqual([])
+
+    // The AI are still there, and none of the stale unit lists was loaded.
+    sendAIHits(other, epoch, airHit('ai_red', hostId))
+    expect((await nextMessageOfType(host, 'combat-hits'))['hits']).toEqual([airHit('ai_red', hostId)])
+    send(other, { type: 'ground-manifest', epoch, units: [units[1]] })
+    send(host, { type: 'combat-batch', batch: {
+      ground: units.map(unit => ({ targetId: unit.id, kind: 'BOMB', raw: 100, rounds: 1, startedAtMs })),
+    } })
+    expect(await nextMessageOfType(other, 'ground-delta')).toMatchObject({ id: units[1]!.id })
+  })
+
+  it('the host is preferred, then the longest connected pilot', async () => {
+    const server = await startServer()
+    // Connected in this order, so that socket order and admission order differ.
+    const host = await connect(server.port)
+    const late = await connect(server.port)
+    const early = await connect(server.port)
+    const first = await connect(server.port)
+    const join = async (socket: WebSocket) => {
+      socket.send(JSON.stringify(joinMsg(PROFILE)))
+      return (await nextMessageOfType(socket, 'welcome'))['playerId'] as string
+    }
+    await join(first)
+    const earlyId = await join(early)
+    await join(late)
+    const hostId = await join(host)
+    first.close()
+    expect(await nextMessageOfType(early, 'host-changed')).toMatchObject({ hostId })
+
+    const fly = (socket: WebSocket) => socket.send(JSON.stringify({ type: 'state', state: playerState([0, 0, -5000]) }))
+    const land = (socket: WebSocket) => socket.send(JSON.stringify({ type: 'return-to-lobby' }))
+    const change = () => nextMessageOfType(early, 'sim-changed')
+    /** Returns once the server has handled everything this pilot sent. */
+    const handled = async (socket: WebSocket) => {
+      socket.send(JSON.stringify({ type: 'ping', t: 1 }))
+      await nextMessageOfType(socket, 'pong')
+    }
+
+    fly(late)
+    const lateId = (await change())['playerId']
+    fly(early)
+    await handled(early)
+    fly(host)
+    await handled(host)
+    expect(lateId).not.toBe(hostId)
+
+    land(late)
+    expect(await change()).toMatchObject({ playerId: hostId, handover: true })
+    fly(late)
+    await handled(late)
+    land(host)
+    expect(await change()).toMatchObject({ playerId: earlyId, handover: true })
+  })
+
+  it('a hit on an AI goes to the player who runs it', async () => {
+    const server = await startServer()
+    const { host, other } = await twoSides(server.port)
+    const shooter = await connect(server.port)
+    shooter.send(JSON.stringify(joinMsg(RED)))
+    const shooterId = (await nextMessageOfType(shooter, 'welcome'))['playerId'] as string
+    // The host never takes off, so the next pilot to fly runs the battlefield.
+    const epoch = await takeOff(other, [host, other, shooter])
+    other.send(JSON.stringify({ type: 'ai-state', epoch, entities: [aiEntity('ai_1', 'BLUE', [0, 0, -5000])] }))
+    await nextMessageOfType(shooter, 'ai-state')
+    await sendFlyingState(shooter, other, [100, 0, -5000])
+
+    const hit = airHit(shooterId, 'ai_1')
+    sendHits(shooter, hit)
+    shooter.send(JSON.stringify({ type: 'profile-update', profile: RED }))
+    expect(await Promise.all([other, host].map(socket => hitsBeforeRosterUpdate(socket, shooterId))))
+      .toEqual([[hit], []])
+  })
+
+  it('an old epoch does not lose the player\'s own hits', async () => {
+    const server = await startServer()
+    const { host, other, hostId, otherId } = await twoSides(server.port)
+    const epoch = await takeOff(host, [host, other])
+    await sendFlyingState(other, host, [400, 0, -5000])
+    host.send(JSON.stringify({ type: 'ai-state', epoch, entities: [aiEntity('ai_1', 'BLUE', [0, 0, -5000])] }))
+    await nextMessageOfType(other, 'ai-state')
+
+    const [fromAI, own] = [airHit('ai_1', otherId), airHit(hostId, otherId)]
+    for (const claimed of [epoch - 1, undefined]) {
+      sendAIHits(host, claimed, fromAI, own)
+      host.send(JSON.stringify({ type: 'profile-update', profile: BLUE }))
+      expect(await hitsBeforeRosterUpdate(other, hostId)).toEqual([own])
+    }
+    sendAIHits(host, epoch, fromAI, own)
+    expect((await nextMessageOfType(other, 'combat-hits'))['hits']).toEqual([fromAI, own])
   })
 
   it('names the first joined peer as host and ships the rules in the welcome', async () => {
@@ -1162,6 +1316,7 @@ describe('GameServer — reconnect grace period', () => {
     const pilot = await connect(srv.port)
     pilot.send(JSON.stringify(joinMsg({ ...PROFILE, team: 'RED' })))
     const { playerId, resumeToken } = await nextMessageOfType(pilot, 'welcome')
+    const epoch = await takeOff(host, [host, pilot])
     host.send(JSON.stringify({
       type: 'set-match-config', config: { mode: 'TDM', scoreLimit: 40, timeLimitSec: 0, scenarioId: 'ground_war' },
     }))
@@ -1169,7 +1324,7 @@ describe('GameServer — reconnect grace period', () => {
     const { startedAtMs } = (await nextMessageOfType(pilot, 'match-state'))['match'] as { startedAtMs: number }
     const unit = { id: 'gt:ground_war:main:0', unitType: 'ural', team: 'BLUE', positionNED: [0, 0, 0], phaseId: null }
     // A second unit keeps BLUE in the match after the first is gone.
-    host.send(JSON.stringify({ type: 'ground-manifest', units: [unit, { ...unit, id: 'gt:ground_war:main:1' }] }))
+    host.send(JSON.stringify({ type: 'ground-manifest', epoch, units: [unit, { ...unit, id: 'gt:ground_war:main:1' }] }))
     // The host hears the state only after the server has handled the unit list.
     host.send(JSON.stringify({ type: 'ping', t: 1 }))
     await nextMessageOfType(host, 'pong')

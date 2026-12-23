@@ -59,6 +59,7 @@ async function exerciseHitRate(options: { withAI?: boolean; singleHitBatches?: b
     })) : []
     pushState(shooter, shooterPosition)
     pushState(victim, victimPosition)
+    await waitFor(() => shooter.isSimulator(), 'the shooter never got the battlefield')
     if (options.withAI) shooter.sendAIState(ai)
     await waitFor(() => shooter.getRemoteSnapshots()[0]?.state?.positionNED[0] === 400 &&
       victim.getRemoteSnapshots()[0]?.state?.positionNED[0] === 0 && victim.getRemoteAI().length === ai.length,
