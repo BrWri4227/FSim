@@ -263,7 +263,7 @@ export class FlightSession {
   /** The tasking's IP and target, as they were put on the route. */
   private taskingPoints: Point[] = []
   private kneeboard: BriefKneeboard | null = null
-  /** Coded laser spots in this session: the pod writes now, a JTAC later. */
+  /** Coded laser spots in this session: the pod's and the JTAC's. */
   private readonly marks = new Marks()
   private towerCalls = new Set<string>()
   /** Called once, after the first flight frame is drawn (loading screen hand-off). */
@@ -918,6 +918,7 @@ export class FlightSession {
         scene: this.sceneManager.scene,
         radio: this.radioVoice,
         onText: start => this.presentJtacCall(start),
+        marks: this.player.marks,
       })
       this.casBda ??= new CasBda({
         bus: this.combatEvents,

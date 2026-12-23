@@ -79,6 +79,7 @@ beforeEach(() => {
   resetWeather()
 })
 afterEach(() => {
+  vi.useRealTimers()
   vi.unstubAllGlobals()
   resetWeather()
 })
@@ -683,6 +684,8 @@ const LASER_OUT_SEC = MARK_TRANSIT_SEC + LASER_SEC + 1
 
 /** Fly the real Timber Edge sortie with the Mixed CAS load up to a jet ready to run in. */
 async function timberSortie() {
+  // Each settle is then immediate, not a Windows clock tick.
+  vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] })
   const stores = buildStationLoadout(A10C, buildPreset(A10C, 'MIXED_CAS')).stores
   const s = await casSortie(getScenarioById('cas_timber_edge')!, { stores })
   const { ip } = LASER_TASK.brief
@@ -727,6 +730,7 @@ describe('the coded JTAC mark on Timber Edge', () => {
 
     // A code the pilot has changed finds nothing, and Say Again leaves it changed.
     pod.state.active = true
+    pod.lockEntity(marked.entityId, s.em.getGroundTargets())
     pod.stepCodeDigit(4)
     const edited = pod.state.laserCode
     s.controls.sayAgain = true
@@ -753,7 +757,7 @@ describe('the coded JTAC mark on Timber Edge', () => {
     await s.listen(10)
     expect(s.jtacSpot()).toMatchObject({ code: CODE })
     expect(s.heard().filter(text => text === ON_THE_WAY)).toHaveLength(2)
-  }, 30_000)
+  })
 
   it('guides a laser bomb onto the tank it has marked', async () => {
     const hit = async (code: number) => {
@@ -769,7 +773,7 @@ describe('the coded JTAC mark on Timber Edge', () => {
     }
     expect(await hit(CODE)).toBeLessThanOrEqual(0)
     expect(await hit(DEFAULT_LASER_CODE)).toBeGreaterThan(0)
-  }, 30_000)
+  })
 
   it.each([
     ['the tasking ends', (s: Sortie) => s.flight.endTasking()],
@@ -782,7 +786,7 @@ describe('the coded JTAC mark on Timber Edge', () => {
     expect(s.jtacSpot()).toBeDefined()
     end(s)
     expect(s.jtacSpot()).toBeUndefined()
-  }, 30_000)
+  })
 })
 
 describe('a laser mark on its own', () => {

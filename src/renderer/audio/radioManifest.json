@@ -910,6 +910,96 @@
       "file": "jtac.brief_depot_ridge_line9.wav",
       "durationSec": 3.29,
       "sha256": "03b5b036f1f258390918a13a651e874baff5baea8c745bcb31be5d37c7c3dc99"
+    },
+    {
+      "id": "jtac.brief_timber_edge_line1",
+      "speaker": "jtac",
+      "voice": "am_michael",
+      "phrase": "Line 1. IP Flint",
+      "spoken": "Line one. I P Flint.",
+      "file": "jtac.brief_timber_edge_line1.wav",
+      "durationSec": 1.77,
+      "sha256": "9bcebd9522ba24bbad656c6e6f8526b5990136223058ec108cd15c8331e5003e"
+    },
+    {
+      "id": "jtac.brief_timber_edge_line2",
+      "speaker": "jtac",
+      "voice": "am_michael",
+      "phrase": "Line 2. Heading 360, offset right",
+      "spoken": "Line two. Heading three six zero, offset right.",
+      "file": "jtac.brief_timber_edge_line2.wav",
+      "durationSec": 3.455,
+      "sha256": "afb703de592c24ff2d9428019e65f779bd2e1a67ea7c6aa2cd6f5c9f7a84004e"
+    },
+    {
+      "id": "jtac.brief_timber_edge_line3",
+      "speaker": "jtac",
+      "voice": "am_michael",
+      "phrase": "Line 3. Distance 3.6 miles",
+      "spoken": "Line three. Distance three point six miles.",
+      "file": "jtac.brief_timber_edge_line3.wav",
+      "durationSec": 3.282,
+      "sha256": "fe09cc538f81468f940d59f0c5dbd1ad60eb5a212277f5d275f680fd464e8c68"
+    },
+    {
+      "id": "jtac.brief_timber_edge_line4",
+      "speaker": "jtac",
+      "voice": "am_michael",
+      "phrase": "Line 4. Elevation 300 feet",
+      "spoken": "Line four. Elevation three zero zero feet.",
+      "file": "jtac.brief_timber_edge_line4.wav",
+      "durationSec": 3.463,
+      "sha256": "283a39b34d39de79d99e473e5a15cfafa5f2335a1c1313b3074e606bfc2d0577"
+    },
+    {
+      "id": "jtac.brief_timber_edge_line5",
+      "speaker": "jtac",
+      "voice": "am_michael",
+      "phrase": "Line 5. Target is 2 tanks",
+      "spoken": "Line fife. Target is two tanks.",
+      "file": "jtac.brief_timber_edge_line5.wav",
+      "durationSec": 2.437,
+      "sha256": "681049294a726c092e59976a1973de90e64fb4a69388815bf8b6c1e665447400"
+    },
+    {
+      "id": "jtac.brief_timber_edge_line6",
+      "speaker": "jtac",
+      "voice": "am_michael",
+      "phrase": "Line 6. Grid FS 566 615",
+      "spoken": "Line six. Grid, Foxtrot Sierra, fife six six, six one fife.",
+      "file": "jtac.brief_timber_edge_line6.wav",
+      "durationSec": 5.014,
+      "sha256": "ea15c34bff3b2c8787fc3f19c85fce5aa26c0c90ea2f0e0fba22fe2fa0a86634"
+    },
+    {
+      "id": "jtac.brief_timber_edge_line7",
+      "speaker": "jtac",
+      "voice": "am_michael",
+      "phrase": "Line 7. Mark is laser, code 1564",
+      "spoken": "Line seven. Mark is laser, code one fife six four.",
+      "file": "jtac.brief_timber_edge_line7.wav",
+      "durationSec": 4.009,
+      "sha256": "cb38797a3f2b80d50dc98e543fd61e87672878804128a72a97ec546366ca721e"
+    },
+    {
+      "id": "jtac.brief_timber_edge_line8",
+      "speaker": "jtac",
+      "voice": "am_michael",
+      "phrase": "Line 8. Friendlies west 700 metres",
+      "spoken": "Line eight. Friendlies west, seven hundred metres.",
+      "file": "jtac.brief_timber_edge_line8.wav",
+      "durationSec": 3.473,
+      "sha256": "453e428515e9ff8226c24a77add12f04ac586d3a3c6378e9868dc1f7ea5d26aa"
+    },
+    {
+      "id": "jtac.brief_timber_edge_line9",
+      "speaker": "jtac",
+      "voice": "am_michael",
+      "phrase": "Line 9. Egress south to IP Flint",
+      "spoken": "Line niner. Egress south, to I P Flint.",
+      "file": "jtac.brief_timber_edge_line9.wav",
+      "durationSec": 3.193,
+      "sha256": "ce0bf92801afdef6850cffb65dda25a21d81c61dea52a964603945e0ac4a12d0"
     }
   ]
 }

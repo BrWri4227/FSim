@@ -93,7 +93,8 @@ describe('the map cues', () => {
 
   it('labels every cue the tasking has', () => {
     expect(drawn.texts().map(c => c.text).sort()).toEqual([
-      'EGRESS', 'FRIENDLY', 'INGRESS', 'IP Iron', 'NO OVERFLY', 'OFFSET RIGHT', 'TGT FS 477 591', 'Zinc',
+      'ATTACK HDG 300-010', 'EGRESS', 'FRIENDLY', 'INGRESS', 'IP Iron', 'NO OVERFLY', 'OFFSET RIGHT', 'TGT FS 477 591',
+      'Zinc',
     ])
   })
 
@@ -113,7 +114,7 @@ describe('the map cues', () => {
   it('circles the target and the friendlies where the brief puts them', () => {
     const circles = drawn.calls.filter(c => c.method === 'arc')
     expect(circles.some(c => near(c, screen(nav.friendlies!)))).toBe(true)
-    expect(circles.filter(c => near(c, screen(nav.target)))).toHaveLength(2) // sector and area
+    expect(circles.filter(c => near(c, screen(nav.target)))).toHaveLength(3) // sector, attack headings and area
     // Friendlies are south west of the target: left of it and below it on screen.
     expect(screen(nav.friendlies!).x).toBeLessThan(screen(nav.target).x)
     expect(screen(nav.friendlies!).y).toBeGreaterThan(screen(nav.target).y)

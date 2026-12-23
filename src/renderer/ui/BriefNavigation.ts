@@ -27,6 +27,7 @@ export interface BriefNavigation {
   restricted?: { fromDeg: number; toDeg: number; radiusM: number }
   altitudeLimitsFt?: CasBrief['altitudeLimitsFt']
   egressHeadingDeg?: CasBrief['egressHeadingDeg']
+  finalAttackHeadingDeg?: CasBrief['finalAttackHeadingDeg']
 }
 
 export function briefNavigation(brief: CasBrief): BriefNavigation {
@@ -43,6 +44,7 @@ export function briefNavigation(brief: CasBrief): BriefNavigation {
     restricted: restrictedBearings(brief) ?? undefined,
     altitudeLimitsFt: brief.altitudeLimitsFt && { ...brief.altitudeLimitsFt },
     egressHeadingDeg: brief.egressHeadingDeg && { ...brief.egressHeadingDeg },
+    finalAttackHeadingDeg: brief.finalAttackHeadingDeg && { ...brief.finalAttackHeadingDeg },
   }
 }
 
@@ -233,6 +235,19 @@ export function drawBriefMap(
     ctx.stroke()
   }
 
+  // Attack headings allowed: a wedge on the side of the target the run comes from.
+  const attack = nav.finalAttackHeadingDeg
+  if (attack) {
+    ctx.beginPath()
+    ctx.moveTo(target.x, target.y)
+    ctx.arc(target.x, target.y, Math.max(px(1500), 30),
+      toCanvasAngle((attack.from + 180) % 360), toCanvasAngle((attack.to + 180) % 360))
+    ctx.closePath()
+    line(MAP_COLOURS.restricted, 1, [4, 3])
+    ctx.stroke()
+    ctx.setLineDash([])
+  }
+
   // Egress: a dashed curve back out, on the offset side.
   const { control } = egressCurve(nav)
   const bend = view.toScreen(control)
@@ -309,6 +324,10 @@ export function drawBriefMap(
   const headings = nav.egressHeadingDeg
   label(headings ? `EGRESS ${briefedBearing(headings.from)}-${briefedBearing(headings.to)}` : 'EGRESS',
     out.x + 6, out.y, MAP_COLOURS.egress)
+  if (attack) {
+    label(`ATTACK HDG ${briefedBearing(attack.from)}-${briefedBearing(attack.to)}`,
+      8, view.height - (nav.altitudeLimitsFt ? 24 : 10), MAP_COLOURS.restricted)
+  }
   if (nav.altitudeLimitsFt) {
     // A note on the whole area, in the corner nothing else is drawn in.
     const { floor, ceiling } = nav.altitudeLimitsFt

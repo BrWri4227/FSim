@@ -3,7 +3,9 @@ import type { MissionPhase, ScenarioDescriptor } from '../types/mission'
 import { hasOnboardRadar } from '../data/aircraft/capabilities'
 import { column, layeredDefence } from './airDefenceTemplates'
 import { DEV_TASKING, type MapPoint } from './cas/Brief'
-import { DEPOT_RIDGE_CAS, OPEN_FIELD_CAS, type CasMission } from './cas/CasCatalog'
+import {
+  DEPOT_RIDGE_CAS, OPEN_FIELD_CAS, TIMBER_EDGE_CAS, type CasMission,
+} from './cas/CasCatalog'
 
 /**
  * How far ahead a hostile fighter spawns in a PvE scenario.
@@ -647,6 +649,7 @@ function casScenario(mission: CasMission): ScenarioDescriptor {
 }
 
 export const OPEN_FIELD: ScenarioDescriptor = casScenario(OPEN_FIELD_CAS)
+export const TIMBER_EDGE: ScenarioDescriptor = casScenario(TIMBER_EDGE_CAS)
 export const DEPOT_RIDGE: ScenarioDescriptor = casScenario(DEPOT_RIDGE_CAS)
 
 export const BARRIER_CAP: ScenarioDescriptor = chainedMission({
@@ -868,6 +871,7 @@ export const SCENARIO_CATALOG: ScenarioDescriptor[] = [
   BASE_DEFENSE,
   BARRIER_CAP,
   OPEN_FIELD,
+  TIMBER_EDGE,
   DEPOT_RIDGE,
 ]
 

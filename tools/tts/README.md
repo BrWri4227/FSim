@@ -46,6 +46,7 @@ noise) is at the top of `generate.py`.
 | Voice check only | fictional JTAC line | `jtac.sample` | caller's choice |
 | JTAC 9-line, development tasking | `Axe 21: Line <n>. ...` | `jtac.brief_dev_line1` to `line9` | routine |
 | JTAC 9-line, Open Field | `Axe 21: Line <n>. ...` | `jtac.brief_open_field_line1` to `line9` | routine |
+| JTAC 9-line, Timber Edge | `Axe 21: Line <n>. ...` | `jtac.brief_timber_edge_line1` to `line9` | routine |
 | JTAC 9-line, Depot Ridge | `Axe 21: Line <n>. ...` | `jtac.brief_depot_ridge_line1` to `line9` | routine |
 | JTAC check fire | `Axe 21: Check fire, check fire, friendlies` | `jtac.check_fire` | urgent |
 | JTAC mark on its way | `Axe 21: Mark on the way` | `jtac.mark_on_the_way` | routine |

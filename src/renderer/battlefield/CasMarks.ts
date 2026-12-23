@@ -1,10 +1,10 @@
 /**
  * The JTAC's mark for one CAS tasking. `update` runs at the session's Marks
- * step: it watches for runs heading in, times the round's flight and lays the
- * smoke. `transmit` runs at the comms step and puts the calls on the radio. A
- * run that finds no smoke up, or loses it on the way, gets a new mark.
+ * step: it watches for runs heading in, times the mark's arrival and keeps it
+ * up. `transmit` runs at the comms step and puts the calls on the radio. A run
+ * that finds no mark up, or loses it on the way, gets a new one.
  * Timers are sim time and geometry is map north and east; only the puffs are in
- * scene axes. Red smoke is not a laser spot, so nothing goes into `Marks`.
+ * scene axes. Smoke is not a laser spot: only a laser mark goes into `Marks`.
  */
 import type * as THREE from 'three'
 import type { RadioStart } from '../audio/RadioVoice'
@@ -20,11 +20,16 @@ import { getTerrainHeightAtNED } from '../scene/TerrainHeight'
 import { getTrailFields } from '../scene/TrailSmoke'
 import type { Vec3 } from '../types/common'
 import { nedToThree } from '../utils/MathUtils'
+import type { Marks } from './Marks'
 
 /** Sim seconds from "on the way" to smoke on the ground. */
 export const MARK_TRANSIT_SEC = 4
 /** Sim seconds the smoke burns once it is down. */
 export const SMOKE_SEC = 60
+/** Sim seconds the laser stays on once it is called. */
+export const LASER_SEC = 60
+/** The source id of the JTAC's laser. */
+export const JTAC_LASER_SOURCE = 'jtac'
 /** How far from its aimpoint a mark may land. */
 export const MAX_MARK_OFFSET_M = 150
 /** Far enough off that there is always a correction to give. */
@@ -56,6 +61,8 @@ export interface CasMarksDeps {
   onText: (start: RadioStart) => void
   /** Where a mark aimed at `aim` lands. The same seed gives the same point. */
   scatter?: (aim: MapPoint, seed: string) => MapPoint
+  /** Where the JTAC's laser spot goes; a laser tasking marks nothing without it. */
+  marks?: Pick<Marks, 'set'>
 }
 
 function hash(text: string): number {
@@ -71,13 +78,20 @@ function scatterAround(aim: MapPoint, seed: string): MapPoint {
   return { north: aim.north + Math.cos(angle) * range, east: aim.east + Math.sin(angle) * range }
 }
 
-interface Aim extends MapPoint { id: string }
+const standing = (live: readonly MarkableUnit[] | null | undefined, id: string): boolean =>
+  !!live?.some(u => u.entityId === id && !u.state.destroyed)
 
-interface Smoke {
+interface Aim extends MapPoint {
+  id: string
+  positionNED: Vec3
+}
+
+/** A mark on its way or up. A laser's origin is the unit it is on. */
+interface Mark {
   aim: Aim
   originNED: Vec3
   transitSec: number
-  /** Seconds burning. */
+  /** Seconds up. */
   ageSec: number
   /** Puffs due but not yet laid. */
   owed: number
@@ -89,7 +103,7 @@ export class CasMarks {
   /** A run is waiting for its mark. One at a time. */
   private requested = false
   private count = 0
-  private smoke: Smoke | null = null
+  private mark: Mark | null = null
   private readonly outbox: CasCall[] = []
   /** The last call made; an older one cut off is not repeated. */
   private latest: CasCall | null = null
@@ -105,11 +119,13 @@ export class CasMarks {
    * `line7Delivered`: the pilot has been told what the mark will be.
    */
   update(dt: number, jet: CasJet | null, live: readonly MarkableUnit[] | null | undefined, line7Delivered: boolean): void {
-    if (this.disposed || this.task.brief.mark !== 'red smoke') return
+    if (this.disposed || this.task.brief.mark === 'none') return
     if (jet) this.watchRun(jet)
-    if (this.smoke) this.burn(this.smoke, dt, live)
-    if (!jet) this.silence()
-    else if (this.requested && line7Delivered && !this.smoke) this.dispatch(live)
+    if (this.mark) this.burn(this.mark, dt, live)
+    if (!jet) {
+      this.silence()
+      if (this.laser) this.clear()
+    } else if (this.requested && line7Delivered && !this.mark) this.dispatch(live)
   }
 
   /** Put the calls made this step on the radio. */
@@ -121,12 +137,22 @@ export class CasMarks {
     }
   }
 
-  /** The tasking is over: no more smoke, and nothing left to say. */
+  /** The tasking is over: no more mark, and nothing left to say. */
   dispose(): void {
     this.disposed = true
-    this.smoke = null
+    this.clear()
     this.requested = false
     this.silence()
+  }
+
+  private get laser(): boolean {
+    return this.task.brief.mark === 'laser'
+  }
+
+  /** Take the mark down, and the laser spot with it. */
+  private clear(): void {
+    this.mark = null
+    if (this.laser) this.deps.marks?.set(JTAC_LASER_SOURCE, null)
   }
 
   private silence(): void {
@@ -164,10 +190,10 @@ export class CasMarks {
     }
   }
 
-  /** A run that found smoke up was served; one that never got any keeps its request. */
+  /** A run that found a mark up was served; one that never got any keeps its request. */
   private endRun(): void {
     this.inbound = false
-    if (this.smoke) this.requested = false
+    if (this.mark) this.requested = false
   }
 
   /** Degrees between the jet's course and the bearing to the target; null when there is neither. */
@@ -187,10 +213,10 @@ export class CasMarks {
     for (const id of this.task.targetIds) {
       const unit = live?.find(u => u.entityId === id)
       if (!unit || unit.state.destroyed) continue
-      const [north, east] = unit.state.positionNED
+      const [north, east, down] = unit.state.positionNED
       const m = distanceM(this.task.brief.target, { north, east })
       if (m < bestM) {
-        best = { id, north, east }
+        best = { id, north, east, positionNED: [north, east, down] }
         bestM = m
       }
     }
@@ -201,9 +227,9 @@ export class CasMarks {
     const aim = this.aimpoint(live)
     if (!aim) return
     this.requested = false
-    const originNED = this.landingPoint(aim)
-    if (!originNED) return
-    this.smoke = { aim, originNED, transitSec: MARK_TRANSIT_SEC, ageSec: 0, owed: 1 }
+    const originNED = this.laser ? aim.positionNED : this.landingPoint(aim)
+    if (!originNED || (this.laser && !this.deps.marks)) return
+    this.mark = { aim, originNED, transitSec: MARK_TRANSIT_SEC, ageSec: 0, owed: 1 }
     this.outbox.push(jtacCall(this.task.brief.jtac, sentence(MARK_ON_THE_WAY)))
   }
 
@@ -218,41 +244,45 @@ export class CasMarks {
     return [north, east, -getTerrainHeightAtNED([north, east, 0])]
   }
 
-  private burn(smoke: Smoke, dt: number, live: readonly MarkableUnit[] | null | undefined): void {
-    if (smoke.transitSec > 0) {
-      smoke.transitSec -= dt
-      if (smoke.transitSec > 1e-9) return // the margin absorbs rounding in the summed steps
-      smoke.transitSec = 0
-      if (!this.land(smoke, live)) {
-        this.smoke = null
-        return
-      }
+  private burn(mark: Mark, dt: number, live: readonly MarkableUnit[] | null | undefined): void {
+    if (mark.transitSec > 0) {
+      mark.transitSec -= dt
+      if (mark.transitSec > 1e-9) return // the margin absorbs rounding in the summed steps
+      mark.transitSec = 0
+      if (!this.land(mark, live)) return this.clear()
     }
-    smoke.ageSec += dt
-    if (smoke.ageSec > SMOKE_SEC) this.smoke = null
-    else this.puff(smoke, dt)
+    mark.ageSec += dt
+    if (mark.ageSec > (this.laser ? LASER_SEC : SMOKE_SEC)) this.clear()
+    else if (!this.laser) this.puff(mark, dt)
+    else if (!standing(live, mark.aim.id)) this.clear() // a spot on a wreck is no use to anyone
   }
 
-  /** The round arrives and is called. False when there is nothing left to mark. */
-  private land(smoke: Smoke, live: readonly MarkableUnit[] | null | undefined): boolean {
-    let from = { north: smoke.originNED[0], east: smoke.originNED[1] }
-    if (!live?.some(u => u.entityId === smoke.aim.id && !u.state.destroyed)) {
+  /** The mark arrives and is called. False when there is nothing left to mark. */
+  private land(mark: Mark, live: readonly MarkableUnit[] | null | undefined): boolean {
+    let from = { north: mark.originNED[0], east: mark.originNED[1] }
+    if (!standing(live, mark.aim.id)) {
       const aim = this.aimpoint(live)
       if (!aim) return false
-      smoke.aim = aim
-      if (distanceM(from, aim) > MAX_MARK_OFFSET_M) {
+      mark.aim = aim
+      if (this.laser) mark.originNED = aim.positionNED
+      else if (distanceM(from, aim) > MAX_MARK_OFFSET_M) {
         const originNED = this.landingPoint(aim)
         if (!originNED) return false
-        smoke.originNED = originNED
+        mark.originNED = originNED
         from = { north: originNED[0], east: originNED[1] }
       }
     }
-    this.outbox.push(jtacCall(this.task.brief.jtac, sentence(MARK_ON_TOP), offsetSentence(FROM_MARK, from, smoke.aim)))
+    if (this.laser) {
+      // Exactly the unit's own point: what a laser Maverick matches.
+      this.deps.marks!.set(JTAC_LASER_SOURCE, { code: this.task.brief.laserCode, positionNED: mark.aim.positionNED })
+    }
+    const correction = this.laser ? null : offsetSentence(FROM_MARK, from, mark.aim)
+    this.outbox.push(jtacCall(this.task.brief.jtac, sentence(MARK_ON_TOP), correction))
     return true
   }
 
   /** Red puffs from a fixed point on the ground, carried off by the wind. */
-  private puff(smoke: Smoke, dt: number): void {
+  private puff(smoke: Mark, dt: number): void {
     const fields = getTrailFields(this.deps.scene)
     if (dt <= 0 || fields.frozen) return
     smoke.owed += dt * PUFFS_PER_SEC

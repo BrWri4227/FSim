@@ -21,7 +21,7 @@ export interface NamedPoint extends MapPoint {
 }
 
 /** Line 7. `none` leaves the grid as all there is. */
-export type BriefMark = 'none' | 'red smoke'
+export type BriefMark = 'none' | 'red smoke' | 'laser'
 
 export interface CasBrief {
   /** Names the tasking and its clips. */
@@ -37,7 +37,7 @@ export interface CasBrief {
   mark: BriefMark
   /**
    * The code the JTAC's laser and the pod work on. On the kneeboard card and
-   * preset into the pod; it has no line of its own and no clip.
+   * preset into the pod; said in Line 7 when the mark is a laser.
    */
   laserCode: number
   /** Line 8. `radiusM` is the friendly zone drawn on the map. Left out when there are none nearby. */
@@ -96,10 +96,14 @@ const DIGITS = ['zero', 'one', 'two', 'three', 'four', 'fife', 'six', 'seven', '
 export const COMPASS = ['north', 'north east', 'east', 'south east', 'south', 'south west', 'west', 'north west']
 const METRES_PER_NM = 1852
 
-/** Line 7 as the card shows it and as it is said. */
-const MARK_LINES: Record<BriefMark, [value: string, phrase: string]> = {
-  none: ['None, grid only', 'No mark, grid only'],
-  'red smoke': ['Red smoke', 'Mark is red smoke'],
+/** Line 7 as the card shows it, as comms text and as it is said. */
+function markLine({ mark, laserCode }: CasBrief): [value: string, phrase: string, spoken: string] {
+  switch (mark) {
+    case 'none': return ['None, grid only', 'No mark, grid only', 'No mark, grid only']
+    case 'red smoke': return ['Red smoke', 'Mark is red smoke', 'Mark is red smoke']
+    case 'laser': return [`Laser, code ${laserCode}`, `Mark is laser, code ${laserCode}`,
+      `Mark is laser, code ${sayDigits(String(laserCode))}`]
+  }
 }
 
 /** The 100 km grid square centred on the airbase. */
@@ -203,7 +207,6 @@ export function briefLines(brief: CasBrief): BriefLine[] {
   const distance = (distanceM(ip, target) / METRES_PER_NM).toFixed(1)
   const elevation = String(target.elevationFt)
   const [easting, northing] = gridDigits(target)
-  const [markValue, markPhrase] = MARK_LINES[brief.mark]
   // Line 8: where they are from the target, or that there is nobody to brief.
   let friendlyRow = ['None nearby', 'No friendlies nearby', 'No friendlies nearby'] as [string, string, string]
   if (friendlies) {
@@ -235,7 +238,7 @@ export function briefLines(brief: CasBrief): BriefLine[] {
     ['Location', mapGrid(target),
       `Grid ${mapGrid(target)}`,
       `Grid, ${GRID_SQUARE.spoken}, ${sayDigits(easting)}, ${sayDigits(northing)}`],
-    ['Mark', markValue, markPhrase, markPhrase],
+    ['Mark', ...markLine(brief)],
     ['Friendlies', ...friendlyRow],
     ['Egress', `${capitalise(egressDirection)} to IP ${egress.name}`,
       `Egress ${egressDirection} to IP ${egress.name}`,

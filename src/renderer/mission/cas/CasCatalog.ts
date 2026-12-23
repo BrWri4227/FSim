@@ -122,6 +122,8 @@ function buildTask(missionId: string, task: CasTaskDefinition): CasTask {
   requireFinite(where, authored.ip.north, authored.ip.east, authored.egress.north, authored.egress.east)
   const { altitudeLimitsFt: altitude, egressHeadingDeg: egress } = authored
   if (egress) requireFinite(where, egress.from, egress.to)
+  const attack = authored.finalAttackHeadingDeg
+  if (attack) requireFinite(where, attack.from, attack.to)
   if (altitude && !(altitude.floor < altitude.ceiling && Number.isFinite(altitude.ceiling - altitude.floor))) {
     throw new Error(`${where}: the altitude floor must be below the ceiling`)
   }
@@ -221,6 +223,63 @@ export const OPEN_FIELD_DEFINITION: CasMissionDefinition = {
 }
 
 export const OPEN_FIELD_CAS = buildCasMission(OPEN_FIELD_DEFINITION)
+
+// ── Mission 2: armour on a tree line ──────────────────────────────────────────
+
+const FLINT = { name: 'Flint', north: 5000, east: 6600 }
+/** The southern edge of a wood: trees close behind the tanks, open ground before them. */
+const TREE_LINE = { forward: 11590, right: 6620 }
+
+export const TIMBER_EDGE_DEFINITION: CasMissionDefinition = {
+  id: 'cas_timber_edge',
+  name: 'Timber Edge',
+  description: 'Tanks on a tree line, marked by laser. Shoulder-launched missiles, AAA and friendlies close by.',
+  situation:
+    'Two T-90 tanks are parked along the edge of a wood north east of the field. Destroy both. ' +
+    'Friendly trucks with orange panels are parked 700 m west of them: do not hit them. ' +
+    'Attack on a heading between 330 and 030. The JTAC marks with a laser, code 1564. ' +
+    'Be ready for further tasking.',
+  threats:
+    'A ZSU-23-4 and two shoulder-launched missile teams cover the wood from the south. ' +
+    'No missile vehicles have been seen. Killing the defences is optional.',
+  weather: 'SCATTERED',
+  timeOfDay: 'DAY',
+  recommended: { aircraftId: 'a10c', preset: 'MIXED_CAS' },
+  starts: {
+    air: { positionNED: [2500, 6600, -1500], velocityNED: [150, 0, 0] },
+    runway: { onRunway: true },
+  },
+  tasks: [{
+    id: 'treeline',
+    name: 'Attack',
+    message: 'Cleared to engage the tanks.',
+    objective: 'Destroy the tanks on the tree line',
+    brief: {
+      id: 'timber_edge',
+      jtac: 'Axe 21',
+      ip: FLINT,
+      offset: 'right',
+      target: { kind: 'tanks', radiusM: 100 },
+      mark: 'laser',
+      laserCode: 1564,
+      friendlyZoneM: 150,
+      egress: FLINT,
+      finalAttackHeadingDeg: { from: 330, to: 30 },
+      remarks: ['ZSU-23-4 and missile teams south of the target', 'Friendly trucks wear orange panels'],
+    },
+    units: [
+      ...withRole('TARGET', column(TREE_LINE, 90, ['t90', 't90'], 'armour', 40)
+        .map(unit => ({ ...unit, offsetM: { ...unit.offsetM, right: unit.offsetM.right + 20 } }))),
+      ...withRole('THREAT', layeredDefence(TREE_LINE, {
+        group: 'air_defence', sam: null, aaa: 1, towedAaa: 0, manpads: 2, aaaRingM: 500, manpadsRingM: 1500,
+      })),
+      ...withRole('FRIENDLY', column({ forward: 11590, right: 5920 }, 0, ['ural', 'ural'], 'friendly')
+        .map(unit => ({ ...unit, team: 'BLUE' as const }))),
+    ],
+  }],
+}
+
+export const TIMBER_EDGE_CAS = buildCasMission(TIMBER_EDGE_DEFINITION)
 
 // ── Mission 3: a defended depot ───────────────────────────────────────────────
 

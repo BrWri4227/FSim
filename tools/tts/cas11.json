@@ -58,6 +58,15 @@
     {"id": "jtac.brief_depot_ridge_line6", "speaker": "jtac", "phrase": "Line 6. Grid FS 440 655", "spoken": "Line six. Grid, Foxtrot Sierra, four four zero, six fife fife."},
     {"id": "jtac.brief_depot_ridge_line7", "speaker": "jtac", "phrase": "Line 7. No mark, grid only", "spoken": "Line seven. No mark, grid only."},
     {"id": "jtac.brief_depot_ridge_line8", "speaker": "jtac", "phrase": "Line 8. Friendlies east 700 metres", "spoken": "Line eight. Friendlies east, seven hundred metres."},
-    {"id": "jtac.brief_depot_ridge_line9", "speaker": "jtac", "phrase": "Line 9. Egress west to IP Cobalt", "spoken": "Line niner. Egress west, to I P Cobalt."}
+    {"id": "jtac.brief_depot_ridge_line9", "speaker": "jtac", "phrase": "Line 9. Egress west to IP Cobalt", "spoken": "Line niner. Egress west, to I P Cobalt."},
+    {"id": "jtac.brief_timber_edge_line1", "speaker": "jtac", "phrase": "Line 1. IP Flint", "spoken": "Line one. I P Flint."},
+    {"id": "jtac.brief_timber_edge_line2", "speaker": "jtac", "phrase": "Line 2. Heading 360, offset right", "spoken": "Line two. Heading three six zero, offset right."},
+    {"id": "jtac.brief_timber_edge_line3", "speaker": "jtac", "phrase": "Line 3. Distance 3.6 miles", "spoken": "Line three. Distance three point six miles."},
+    {"id": "jtac.brief_timber_edge_line4", "speaker": "jtac", "phrase": "Line 4. Elevation 300 feet", "spoken": "Line four. Elevation three zero zero feet."},
+    {"id": "jtac.brief_timber_edge_line5", "speaker": "jtac", "phrase": "Line 5. Target is 2 tanks", "spoken": "Line fife. Target is two tanks."},
+    {"id": "jtac.brief_timber_edge_line6", "speaker": "jtac", "phrase": "Line 6. Grid FS 566 615", "spoken": "Line six. Grid, Foxtrot Sierra, fife six six, six one fife."},
+    {"id": "jtac.brief_timber_edge_line7", "speaker": "jtac", "phrase": "Line 7. Mark is laser, code 1564", "spoken": "Line seven. Mark is laser, code one fife six four."},
+    {"id": "jtac.brief_timber_edge_line8", "speaker": "jtac", "phrase": "Line 8. Friendlies west 700 metres", "spoken": "Line eight. Friendlies west, seven hundred metres."},
+    {"id": "jtac.brief_timber_edge_line9", "speaker": "jtac", "phrase": "Line 9. Egress south to IP Flint", "spoken": "Line niner. Egress south, to I P Flint."}
   ]
 }
