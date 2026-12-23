@@ -38,7 +38,7 @@ export function stationStore(
   const tank = getFuelTankSpec(weaponId)
   const info = getLoadoutStore(weaponId)
   const category = tank ? 'FUEL_TANK' : info?.category
-  if (!category) return refusal('Unknown store')
+  if (!category) return refusal(`Unknown store ${weaponId}`)
   const label = tank?.displayName ?? info?.label ?? weaponId
   const nation = tank?.nation ?? info?.nation
   if (!hp.compatibleTypes.includes(category) || (nation && nation !== spec.nation)) {
