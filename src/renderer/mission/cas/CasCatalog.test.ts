@@ -2,6 +2,8 @@
  * The CAS catalog against the world it spawns: what the 9-line and the map say
  * has to be where the units actually are, from either start.
  */
+import { existsSync, readFileSync } from 'fs'
+import { resolve } from 'path'
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import { Scene } from 'three'
 import { A10C } from '../../data/aircraft/a10c'
@@ -27,13 +29,16 @@ import {
 } from '../scenarios'
 import { launchSortie, stubBrowser } from '../../../test/casSession'
 import { casStartScenario } from '../../ui/CasBriefingScreen'
-import { bearingDeg, briefLines, briefRestrictions, mapGrid, type MapPoint } from './Brief'
+import { bearingDeg, briefLines, briefRestrictions, mapGrid, type CasBrief, type MapPoint } from './Brief'
 import {
   DEPOT_RIDGE_CAS, DEPOT_RIDGE_DEFINITION, OPEN_FIELD_CAS, OPEN_FIELD_DEFINITION, TIMBER_EDGE_CAS,
   TIMBER_EDGE_DEFINITION, buildCasMission, requestedWeaponsRemark,
   type CasMissionDefinition, type CasTaskDefinition, type CasUnit,
 } from './CasCatalog'
 import { weaponFamily, type WeaponFamily } from './attackRules'
+import { BriefSequencer } from './BriefSequencer'
+import type { RadioRequest } from '../../audio/RadioVoice'
+import manifest from '../../audio/radioManifest.json'
 
 function openField(): ScenarioDescriptor {
   const scenario = getScenarioById('cas_open_field')!
@@ -655,5 +660,51 @@ describe('requested weapons', () => {
       { ...OPEN_FIELD_DEFINITION, recommended: { aircraftId: 'a10z', preset: 'TANK_KILLER' } }, /unknown aircraft "a10z"/],
   ])('refuses %s before anything is spawned', (_case, definition, message) => {
     expect(() => buildCasMission(definition)).toThrow(message)
+  })
+})
+
+describe('the spoken brief', () => {
+  const ROOT = resolve(__dirname, '../../../..')
+  /** Both phrase files the generator reads. */
+  const catalog = ['catalog.json', 'cas11.json'].flatMap(file =>
+    (JSON.parse(readFileSync(resolve(ROOT, 'tools/tts', file), 'utf8')) as {
+      clips: { id: string; phrase: string; spoken: string }[]
+    }).clips)
+
+  /** Every call the real sequencer puts on the air for a tasking. */
+  async function readOut(brief: CasBrief): Promise<RadioRequest[]> {
+    const calls: RadioRequest[] = []
+    const sequencer = new BriefSequencer({
+      play: async request => {
+        calls.push(request)
+        return 'completed'
+      },
+      whenIdle: async () => {},
+    })
+    sequencer.start(brief)
+    await new Promise(done => setTimeout(done, 0))
+    return calls
+  }
+
+  it('every spoken task remark resolves against the full catalog', async () => {
+    const tasks = [OPEN_FIELD_CAS, TIMBER_EDGE_CAS, DEPOT_RIDGE_CAS].flatMap(cas => cas.tasks)
+    expect(tasks).toHaveLength(4)
+    for (const { brief } of tasks) {
+      const calls = await readOut(brief)
+      expect(calls).toHaveLength(9)
+      for (const id of calls.flatMap(call => call.clips)) {
+        const authored = catalog.find(clip => clip.id === id)
+        const built = manifest.clips.find(clip => clip.id === id)
+        expect(built, id).toMatchObject({ phrase: authored!.phrase, spoken: authored!.spoken })
+        expect(existsSync(resolve(ROOT, 'src/renderer/public/sounds', manifest.directory + built!.file)), id).toBe(true)
+      }
+      // Remarks are on the card only. One that is ever spoken needs a clip like any line.
+      for (const remark of brief.remarks) expect(calls.filter(call => call.text.includes(remark))).toEqual([])
+    }
+  })
+
+  it('loses no line the phrase files list', () => {
+    expect(manifest.clips.map(clip => clip.id).sort()).toEqual(catalog.map(clip => clip.id).sort())
+    expect(new Set(catalog.map(clip => clip.id)).size).toBe(catalog.length)
   })
 })
