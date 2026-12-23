@@ -18,6 +18,12 @@ import { MissileSystem } from '../weapons/MissileSystem'
 import type { MultiplayerClient } from './MultiplayerClient'
 import type { AirHit, Team } from './MultiplayerTypes'
 
+vi.mock('../ui/RespawnOverlay', () => ({
+  RespawnOverlay: vi.fn(class {
+    dispose = vi.fn()
+  }),
+}))
+
 const { startServer, joinClient } = multiplayerClients()
 const UNITS = groundPlacements(GROUND_WAR)
 const DT = 1 / 60
@@ -204,6 +210,61 @@ it('no ground weapon in the catalog exceeds its accepted severity', () => {
   const blasts = [...new Set(specs.flatMap(spec => spec.samMissileId ?? []))].flatMap(deadCentre)
   expect(Math.max(...blasts)).toBeCloseTo(MAX_HIT_SEVERITY.SAM)
   for (const severity of blasts) expect(severity).toBeLessThanOrEqual(MAX_HIT_SEVERITY.SAM)
+})
+
+/** The guest goes down, as his own session reports it; the respawn itself is not waited for. */
+function goDown(pilot: Game): void {
+  pilot.session['beginRespawn']('killed')
+  clearTimeout(pilot.session['respawnTimer']!)
+}
+
+/** The host, as a pilot, hits the guest's jet, and the guest's game takes it. */
+async function hitByHost(host: Game, guest: Game, zone: 'FUSELAGE' | 'WING_LEFT', severity: number) {
+  const received = inbound(guest)
+  host.session['creditAndReplicateLocalHit'](guest.client.getLocalPlayerId()!, zone, severity, 'MISSILE')
+  sendBatches(host)
+  await tickUntil([guest], () => received.mock.calls.length > 0, 'the pilot\'s hit did not arrive')
+  received.mockClear()
+  return received
+}
+
+it('a jet lost to a SAM is a loss and nothing else', async () => {
+  const { host, guest } = await groundWar()
+  const [hostId, guestId] = [host, guest].map(pilot => pilot.client.getLocalPlayerId()!)
+  const site = unit(host, 'RED', 'sa8')
+  place(guest, site, -6000, 2500)
+  await arrive(host, guest)
+  // Badly holed, but flying: the SAM finishes it.
+  const received = await hitByHost(host, guest, 'FUSELAGE', 0.8)
+  expect(isAirframeLost(guest.player.damage)).toBe(false)
+
+  engage(host, hits => hits.length > 0)
+  sendBatches(host)
+  await tickUntil([guest], () => received.mock.calls.length > 0, 'the SAM hit did not arrive')
+  expect(isAirframeLost(guest.player.damage)).toBe(true)
+  goDown(guest)
+
+  await tickUntil([], () => host.client.getScore(guestId!).deaths === 1, 'the loss was not counted')
+  expect(host.client.getScore(hostId!).kills).toBe(0)
+  expect(host.client.getMatchState().teamScores).toEqual({ BLUE: 0, RED: 0 })
+})
+
+it('a crippled jet still counts for the pilot after ground fire', async () => {
+  const { host, guest } = await groundWar()
+  const hostId = host.client.getLocalPlayerId()!
+  const gun = unit(host, 'RED', 'zsu234')
+  onlyUnits(host, gun)
+  place(guest, gun, -1500, 600)
+  await arrive(host, guest)
+  const received = await hitByHost(host, guest, 'WING_LEFT', 1)
+
+  engage(host, hits => hits.length > 0)
+  sendBatches(host)
+  await tickUntil([guest], () => received.mock.calls.length > 0, 'the flak did not arrive')
+  goDown(guest)
+
+  await tickUntil([], () => host.client.getMatchState().teamScores.RED === 3, 'the kill scored nothing')
+  expect(host.client.getScore(hostId).kills).toBe(1)
 })
 
 it('a hit on the running player is applied once', async () => {

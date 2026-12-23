@@ -3,6 +3,7 @@ import { Scene } from 'three'
 import { FlightSession } from './FlightSession'
 import { radioCalls } from './audio/RadioVoice'
 import { F16C } from './data/aircraft/f16c'
+import { CombatEventBus } from './combat/CombatEventBus'
 import { AIM120B } from './data/weapons/aim120b'
 import { getStoreDragPenalty } from './data/weapons/catalog'
 import { spendStoreRound } from './data/weapons/racks'
@@ -12,7 +13,8 @@ import { CAP_WITH_WINGMAN, DOGFIGHT } from './mission/scenarios'
 import { EntityManager } from './entities/EntityManager'
 import { CombatBatcher } from './network/CombatBatcher'
 import { MultiplayerClient } from './network/MultiplayerClient'
-import type { NetPlayerState } from './network/MultiplayerTypes'
+import type { AirHit, NetPlayerState } from './network/MultiplayerTypes'
+import type { DamageZone } from './types/damage'
 import { RespawnOverlay } from './ui/RespawnOverlay'
 
 vi.mock('./ui/RespawnOverlay', () => ({
@@ -222,6 +224,92 @@ describe('multiplayer respawn', () => {
       expect(sendCombatBatch).toHaveBeenCalledBefore(sendDeath)
     } finally {
       player.dispose()
+      vi.useRealTimers()
+    }
+  })
+
+  /** A jet in the fight, hit from over the network or by the defences on its own machine. */
+  function underFire() {
+    const { session, player, sendDeath } = respawnSession()
+    Object.assign(session['entityManager'], { recordHit: vi.fn(), getSimulatedAI: () => [] })
+    Object.assign(session['multiplayer']!, { getRemoteAI: () => [] })
+    const combatEvents = new CombatEventBus(() => 0)
+    Object.assign(session, { combatEvents, lastDamageSourceId: null, lastDamageAtMs: 0 })
+    session['wireHitReports']()
+    return {
+      session,
+      player,
+      remote(sourceId: string, weapon: AirHit['weapon'], zone: DamageZone, severity: number) {
+        session['applyInboundAirHit']({ sourceId, targetId: 'peer_2', weapon, parts: [[zone, severity, 1]] })
+      },
+      /** As the defences here do it: the damage first, then the report. */
+      local(weaponClass: 'AAA' | 'SAM', zone: DamageZone, severity: number) {
+        player.applyIncomingHit(zone, severity)
+        combatEvents.emit({
+          kind: 'HIT', shooterId: SITE, targetId: player.entityId, targetKind: 'AIR', weaponId: 'site_weapon',
+          weaponClass, zone, damage: severity, impactNED: [0, 0, 0],
+        })
+      },
+      /** Who the death report names. */
+      reportedKiller() {
+        vi.useFakeTimers()
+        session['beginRespawn']('killed')
+        vi.useRealTimers()
+        return sendDeath.mock.lastCall?.[0]
+      },
+    }
+  }
+  const SITE = 'gt:ground_war:main:7'
+
+  it('a jet destroyed by a ground unit gives nobody points', () => {
+    for (const from of ['remote', 'local'] as const) {
+      const jet = underFire()
+      jet.remote('peer_1', 'GUN', 'ENGINE', 0.1)
+      if (from === 'remote') jet.remote(SITE, 'SAM', 'FUSELAGE', 1.15)
+      else jet.local('SAM', 'FUSELAGE', 1.15)
+      expect(jet.reportedKiller(), from).toBeNull()
+      jet.player.dispose()
+    }
+  })
+
+  it('a crippling hit by a pilot still counts after ground fire', () => {
+    const clock = vi.spyOn(performance, 'now')
+    try {
+      for (const from of ['remote', 'local'] as const) {
+        clock.mockReturnValue(1000)
+        const jet = underFire()
+        jet.remote('peer_1', 'MISSILE', 'WING_LEFT', 1)
+        // He rides it down for a minute, and the guns graze him on the way.
+        clock.mockReturnValue(61_000)
+        if (from === 'remote') jet.remote(SITE, 'AAA', 'ENGINE', 0.045)
+        else jet.local('AAA', 'ENGINE', 0.045)
+        expect(jet.reportedKiller(), from).toBe('peer_1')
+        jet.player.dispose()
+      }
+    } finally {
+      clock.mockRestore()
+    }
+  })
+
+  it('ground fire into a jet a pilot has already destroyed takes nothing from him', () => {
+    const jet = underFire()
+    jet.remote('peer_1', 'MISSILE', 'FUSELAGE', 1)
+    jet.remote(SITE, 'SAM', 'FUSELAGE', 1.15)
+    expect(jet.reportedKiller()).toBe('peer_1')
+    jet.player.dispose()
+  })
+
+  it('a new jet forgets the ground fire that took the last one', () => {
+    vi.useFakeTimers()
+    const jet = underFire()
+    try {
+      jet.local('SAM', 'FUSELAGE', 1.15)
+      jet.session['beginRespawn']('killed')
+      vi.advanceTimersByTime(5000)
+      jet.remote('peer_1', 'GUN', 'ENGINE', 0.1)
+      expect(jet.session['resolveKillerId']()).toBe('peer_1')
+    } finally {
+      jet.player.dispose()
       vi.useRealTimers()
     }
   })

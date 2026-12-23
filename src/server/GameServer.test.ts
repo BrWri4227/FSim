@@ -585,6 +585,13 @@ describe('GameServer match', () => {
     expect(await passedOn(host, hostId, BLUE, other, epoch, hit)).toEqual([hit])
   })
 
+  it('a ground unit is never stored as a killer', async () => {
+    const { host, other, otherId, ids } = await groundFire(['sa8', 'BLUE'])
+    other.send(JSON.stringify({ type: 'death', killerId: ids[0] }))
+    expect(await nextMessageOfType(host, 'death'))
+      .toMatchObject({ victimId: otherId, killerId: null, killerScore: null })
+  })
+
   it('Ground War is always a team match', async () => {
     const server = await startServer()
     const { host, other } = await twoSides(server.port)
