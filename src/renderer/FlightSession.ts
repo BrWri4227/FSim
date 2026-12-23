@@ -922,6 +922,7 @@ export class FlightSession {
   /** The tasking is over: silence the brief and take its cues off every view. */
   private endTasking(): void {
     this.briefing?.stop()
+    this.casMarks?.dispose()
     this.casMarks = null
     if (!this.taskingNav) return
     this.taskingNav = null

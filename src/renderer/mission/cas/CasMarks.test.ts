@@ -437,6 +437,7 @@ describe('a mark that is no longer wanted', () => {
     turnTo(first, HEAD_IN)
     await fly(first, AIR_BRIEF_DELAY_SEC / DT)
     await hearBriefTo(first, 9)
+    await fly(first, 1)
     end(first)
     expect(markCalls(first)[0]!.signal!.aborted).toBe(true)
     await fly(first, TRANSIT_TICKS * 2)

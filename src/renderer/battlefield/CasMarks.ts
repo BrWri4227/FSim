@@ -1,7 +1,8 @@
 /**
  * The JTAC's mark for one CAS tasking. `update` runs at the session's Marks
- * step: it watches for a run heading in, times the round's flight and lays the
- * smoke. `transmit` runs at the comms step and puts the calls on the radio.
+ * step: it watches for runs heading in, times the round's flight and lays the
+ * smoke. `transmit` runs at the comms step and puts the calls on the radio. A
+ * run that finds no smoke up, or loses it on the way, gets a new mark.
  * Timers are sim time and geometry is map north and east; only the puffs are in
  * scene axes. Red smoke is not a laser spot, so nothing goes into `Marks`.
  */
@@ -9,7 +10,7 @@ import type * as THREE from 'three'
 import type { RadioStart } from '../audio/RadioVoice'
 import { createSeededRng } from '../combat/rng'
 import { bearingDeg, distanceM, type MapPoint } from '../mission/cas/Brief'
-import { IP_ARRIVAL_M, type BriefRadio } from '../mission/cas/BriefSequencer'
+import { IP_ARRIVAL_M, MAX_REFUSALS, type BriefRadio } from '../mission/cas/BriefSequencer'
 import {
   FROM_MARK, MARK_ON_THE_WAY, MARK_ON_TOP, jtacCall, offsetSentence, sentence, type CasCall,
 } from '../mission/cas/CasCalls'
@@ -22,12 +23,16 @@ import { nedToThree } from '../utils/MathUtils'
 
 /** Sim seconds from "on the way" to smoke on the ground. */
 export const MARK_TRANSIT_SEC = 4
+/** Sim seconds the smoke burns once it is down. */
+export const SMOKE_SEC = 60
 /** How far from its aimpoint a mark may land. */
 export const MAX_MARK_OFFSET_M = 150
 /** Far enough off that there is always a correction to give. */
 const MIN_MARK_OFFSET_M = 60
 /** Heading this close to the target counts as heading in. */
 export const INGRESS_ENTER_DEG = 30
+/** A run is over once the nose is this far off; the gap stops it repeating. */
+export const INGRESS_RESET_DEG = 50
 /** Slower than this is not a run. */
 const MIN_RUN_SPEED_MS = 30
 const PUFFS_PER_SEC = 8
@@ -72,6 +77,8 @@ interface Smoke {
   aim: Aim
   originNED: Vec3
   transitSec: number
+  /** Seconds burning. */
+  ageSec: number
   /** Puffs due but not yet laid. */
   owed: number
 }
@@ -84,35 +91,83 @@ export class CasMarks {
   private count = 0
   private smoke: Smoke | null = null
   private readonly outbox: CasCall[] = []
+  /** The last call made; an older one cut off is not repeated. */
+  private latest: CasCall | null = null
+  /** Withdraws every call handed to the radio. */
+  private onAir: AbortController | null = null
+  private disposed = false
 
   constructor(private readonly task: CasTask, private readonly deps: CasMarksDeps) {}
 
-  /** One sim step. `line7Delivered`: the pilot has been told what the mark will be. */
+  /**
+   * One sim step. A null `jet` means there is nobody to mark for: smoke already
+   * down burns on, but no run is watched and nothing more is said.
+   * `line7Delivered`: the pilot has been told what the mark will be.
+   */
   update(dt: number, jet: CasJet | null, live: readonly MarkableUnit[] | null | undefined, line7Delivered: boolean): void {
-    if (this.task.brief.mark !== 'red smoke') return
+    if (this.disposed || this.task.brief.mark !== 'red smoke') return
     if (jet) this.watchRun(jet)
-    if (this.smoke) this.burn(this.smoke, dt)
-    if (this.requested && line7Delivered && !this.smoke) this.dispatch(live)
+    if (this.smoke) this.burn(this.smoke, dt, live)
+    if (!jet) this.silence()
+    else if (this.requested && line7Delivered && !this.smoke) this.dispatch(live)
   }
 
   /** Put the calls made this step on the radio. */
   transmit(): void {
     for (const call of this.outbox.splice(0)) {
-      void this.deps.radio.play({
-        speaker: 'jtac', text: call.text, clips: call.clips, onStart: this.deps.onText,
-      })
+      this.latest = call
+      this.onAir ??= new AbortController()
+      void this.say(call, this.onAir.signal)
     }
   }
 
-  /** Ask for a mark as a run begins: heading in, once the jet has been to the IP. */
+  /** The tasking is over: no more smoke, and nothing left to say. */
+  dispose(): void {
+    this.disposed = true
+    this.smoke = null
+    this.requested = false
+    this.silence()
+  }
+
+  private silence(): void {
+    this.outbox.length = 0
+    this.onAir?.abort()
+    this.onAir = null
+  }
+
+  private async say(call: CasCall, signal: AbortSignal): Promise<void> {
+    for (let refusals = 0; refusals < MAX_REFUSALS;) {
+      const outcome = await this.deps.radio.play({
+        speaker: 'jtac', text: call.text, clips: call.clips, signal, onStart: this.deps.onText,
+      })
+      if (signal.aborted || outcome === 'completed' || outcome === 'unavailable' || outcome === 'cancelled') return
+      // Only an urgent call interrupts, so that cannot repeat without a new one.
+      if (outcome !== 'interrupted') refusals++
+      await this.deps.radio.whenIdle()
+      if (signal.aborted || call !== this.latest) return
+    }
+  }
+
+  /** A run begins heading in, once the jet has been to the IP, and ends turned well away. */
   private watchRun(jet: CasJet): void {
     const [north, east] = jet.positionNED
     if (jet.airborne && distanceM({ north, east }, this.task.brief.ip) <= IP_ARRIVAL_M) this.reachedIP = true
-    if (!this.reachedIP || !jet.airborne) return
+    if (!jet.airborne) return this.endRun()
+    if (!this.reachedIP) return
     const off = this.headingOffDeg(jet)
-    if (off === null || this.inbound || off > INGRESS_ENTER_DEG + 1e-6) return
-    this.inbound = true
-    this.requested = true
+    if (off === null) return
+    if (this.inbound) {
+      if (off > INGRESS_RESET_DEG) this.endRun()
+    } else if (off <= INGRESS_ENTER_DEG + 1e-6) { // the margin absorbs rounding at the limit
+      this.inbound = true
+      this.requested = true
+    }
+  }
+
+  /** A run that found smoke up was served; one that never got any keeps its request. */
+  private endRun(): void {
+    this.inbound = false
+    if (this.smoke) this.requested = false
   }
 
   /** Degrees between the jet's course and the bearing to the target; null when there is neither. */
@@ -146,28 +201,54 @@ export class CasMarks {
     const aim = this.aimpoint(live)
     if (!aim) return
     this.requested = false
-    this.smoke = { aim, originNED: this.landingPoint(aim), transitSec: MARK_TRANSIT_SEC, owed: 1 }
+    const originNED = this.landingPoint(aim)
+    if (!originNED) return
+    this.smoke = { aim, originNED, transitSec: MARK_TRANSIT_SEC, ageSec: 0, owed: 1 }
     this.outbox.push(jtacCall(this.task.brief.jtac, sentence(MARK_ON_THE_WAY)))
   }
 
-  private landingPoint(aim: Aim): Vec3 {
-    const { north, east } = (this.deps.scatter ?? scatterAround)(aim, `${aim.id}:${++this.count}`)
+  /** A spot on the ground within reach of the aimpoint; null for a point that is nowhere. */
+  private landingPoint(aim: Aim): Vec3 | null {
+    const spot = (this.deps.scatter ?? scatterAround)(aim, `${aim.id}:${++this.count}`)
+    const off = distanceM(aim, spot)
+    if (!Number.isFinite(off)) return null
+    const k = off > MAX_MARK_OFFSET_M ? MAX_MARK_OFFSET_M / off : 1
+    const north = aim.north + (spot.north - aim.north) * k
+    const east = aim.east + (spot.east - aim.east) * k
     return [north, east, -getTerrainHeightAtNED([north, east, 0])]
   }
 
-  private burn(smoke: Smoke, dt: number): void {
+  private burn(smoke: Smoke, dt: number, live: readonly MarkableUnit[] | null | undefined): void {
     if (smoke.transitSec > 0) {
       smoke.transitSec -= dt
       if (smoke.transitSec > 1e-9) return // the margin absorbs rounding in the summed steps
       smoke.transitSec = 0
-      this.callOnTop(smoke)
+      if (!this.land(smoke, live)) {
+        this.smoke = null
+        return
+      }
     }
-    this.puff(smoke, dt)
+    smoke.ageSec += dt
+    if (smoke.ageSec > SMOKE_SEC) this.smoke = null
+    else this.puff(smoke, dt)
   }
 
-  private callOnTop({ aim, originNED }: Smoke): void {
-    const from = { north: originNED[0], east: originNED[1] }
-    this.outbox.push(jtacCall(this.task.brief.jtac, sentence(MARK_ON_TOP), offsetSentence(FROM_MARK, from, aim)))
+  /** The round arrives and is called. False when there is nothing left to mark. */
+  private land(smoke: Smoke, live: readonly MarkableUnit[] | null | undefined): boolean {
+    let from = { north: smoke.originNED[0], east: smoke.originNED[1] }
+    if (!live?.some(u => u.entityId === smoke.aim.id && !u.state.destroyed)) {
+      const aim = this.aimpoint(live)
+      if (!aim) return false
+      smoke.aim = aim
+      if (distanceM(from, aim) > MAX_MARK_OFFSET_M) {
+        const originNED = this.landingPoint(aim)
+        if (!originNED) return false
+        smoke.originNED = originNED
+        from = { north: originNED[0], east: originNED[1] }
+      }
+    }
+    this.outbox.push(jtacCall(this.task.brief.jtac, sentence(MARK_ON_TOP), offsetSentence(FROM_MARK, from, smoke.aim)))
+    return true
   }
 
   /** Red puffs from a fixed point on the ground, carried off by the wind. */
