@@ -292,10 +292,16 @@ export function drawBriefMap(
   line(MAP_COLOURS.ingress, 2)
   ctx.strokeRect(ip.x - 5, ip.y - 5, 10, 10)
 
-  label(`TGT ${nav.grid}`, target.x + area + 5, target.y - 7, MAP_COLOURS.target)
+  // The target and the friendlies are labelled on opposite sides, so neither covers the other.
+  const friendsEast = !!friendlies && friendlies.x > target.x
+  label(`TGT ${nav.grid}`, target.x + (friendsEast ? -1 : 1) * (area + 5), target.y - 7, MAP_COLOURS.target,
+    friendsEast ? 'right' : 'left')
   label(`IP ${nav.ip.name}`, ip.x + 9, ip.y + 4, MAP_COLOURS.ingress)
   if (nav.egress.name !== nav.ip.name) label(nav.egress.name, egress.x + 9, egress.y - 6, MAP_COLOURS.egress)
-  if (friendlies) label('FRIENDLY', friendlies.x - zone - 5, friendlies.y, MAP_COLOURS.friendly, 'right')
+  if (friendlies) {
+    label('FRIENDLY', friendlies.x + (friendsEast ? 1 : -1) * (zone + 5), friendlies.y, MAP_COLOURS.friendly,
+      friendsEast ? 'left' : 'right')
+  }
   const middle = view.toScreen(between(nav.ip, nav.target, 0.5))
   label('INGRESS', middle.x - 8, middle.y + 6, MAP_COLOURS.ingress, 'right')
   label(`OFFSET ${nav.offset.toUpperCase()}`, tip.x + 5, tip.y, MAP_COLOURS.ingress)
@@ -304,8 +310,9 @@ export function drawBriefMap(
   label(headings ? `EGRESS ${briefedBearing(headings.from)}-${briefedBearing(headings.to)}` : 'EGRESS',
     out.x + 6, out.y, MAP_COLOURS.egress)
   if (nav.altitudeLimitsFt) {
+    // A note on the whole area, in the corner nothing else is drawn in.
     const { floor, ceiling } = nav.altitudeLimitsFt
-    label(`ALT ${floor}-${ceiling} FT`, target.x + area + 5, target.y + 7, MAP_COLOURS.restricted)
+    label(`ALT ${floor}-${ceiling} FT`, 8, view.height - 10, MAP_COLOURS.restricted)
   }
   if (nav.restricted) {
     // Below the sector's far edge, clear of the friendly zone inside it.
