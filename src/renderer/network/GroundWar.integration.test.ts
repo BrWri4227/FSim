@@ -281,3 +281,94 @@ it('a pilot who flies again from the lobby sees the current field', async () => 
     game.dispose()
   }
 })
+
+/** The host sends everyone back to the lobby and starts the next match. */
+async function rematch(blue: MultiplayerClient, others: MultiplayerClient[], between: () => Promise<void> = async () => {}) {
+  const all = [blue, ...others]
+  blue.requestRematch()
+  await waitFor(() => all.every(c => c.getMatchState().phase === 'LOBBY'), 'the rematch did not reach everyone')
+  await between()
+  blue.startMatch()
+  await waitFor(() => all.every(c => c.getMatchState().phase === 'LIVE'), 'the next match did not start')
+}
+
+it('a rematch starts with every unit alive and no points', async () => {
+  const { server, blue, red } = await liveField()
+  const ids = [blue.getLocalPlayerId()!, red.getLocalPlayerId()!]
+  const games = [groundGame(blue), groundGame(red)]
+  const tickUntil = (predicate: () => boolean, message: string) => waitFor(() => {
+    for (const game of games) game.tick()
+    return predicate()
+  }, message)
+  try {
+    const [theirs, own] = [unitId('RED', 'ural'), unitId('BLUE', 'ural')]
+    const hurt = unitId('RED', 'ural', 1)
+    await hit(blue, blue, bombHit(theirs), bombHit(hurt, 5))
+    await hit(red, red, bombHit(own))
+    await tickUntil(() => games.every(g => g.wrecks().length === 2), 'the first match left no wrecks')
+
+    const manifests = vi.spyOn(blue, 'sendGroundManifest')
+    await rematch(blue, [red], async () => {
+      const between = await joinClient(server.port, 'Between', 'f16c', 'RED')
+      expect(between.getGroundSnapshot()).toEqual([])
+      const joined = groundGame(between)
+      games.push(joined)
+      joined.tick()
+      expectField(joined, [], [])
+    })
+    for (const game of games) {
+      game.destroyed.length = 0
+      game.hud.notifyKill.mockClear()
+      game.tick()
+      game.tick()
+      expectField(game, [], [])
+      expect(game.destroyed).toEqual([])
+      expect(game.hud.notifyKill).not.toHaveBeenCalled()
+      expect(game.client.getMatchState().teamScores).toEqual({ BLUE: 0, RED: 0 })
+      for (const id of ids) expect(game.client.getScore(id).groundKills).toBe(0)
+    }
+    expect(manifests).toHaveBeenCalledOnce()
+
+    // The new field is live: the same unit can be lost again, and is announced once.
+    await hit(blue, blue, bombHit(theirs))
+    await tickUntil(() => games.every(g => g.wrecks().includes(theirs)), 'no loss in the next match')
+    for (const game of games) {
+      expectField(game, [theirs], [])
+      expect(game.hud.notifyKill).toHaveBeenCalledOnce()
+    }
+  } finally {
+    for (const game of games) game.dispose()
+  }
+})
+
+it('a change from the previous match is ignored', async () => {
+  const { blue, red } = await liveField()
+  const blueId = blue.getLocalPlayerId()!
+  const truck = unitId('RED', 'ural')
+  const previous = red.getMatchState().startedAtMs
+  const game = groundGame(red)
+  /** A change that was still on its way, as the server stamped it. */
+  const arrive = (startedAtMs: number) => red['ws']!.dispatchEvent(new MessageEvent('message', { data: JSON.stringify({
+    type: 'ground-delta', startedAtMs, id: truck, hp: 0, destroyed: true, killerId: blueId, kind: 'BOMB',
+    killerScore: { kills: 0, deaths: 0, groundKills: 7 },
+  }) }))
+  try {
+    game.tick()
+    await rematch(blue, [red])
+    game.tick()
+    arrive(previous)
+    game.tick()
+    game.tick()
+    expectField(game, [], [])
+    expectSilent(game)
+    expect(red.getScore(blueId).groundKills).toBe(0)
+    expect(red.getGroundSnapshot()).toEqual([])
+
+    arrive(red.getMatchState().startedAtMs)
+    game.tick()
+    game.tick()
+    expectField(game, [truck], [])
+  } finally {
+    game.dispose()
+  }
+})

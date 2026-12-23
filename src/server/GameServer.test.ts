@@ -520,16 +520,45 @@ describe('GameServer match', () => {
     const { host, other } = await twoSides(server.port)
     await chooseGroundWar(host, other, 'TDM')
     host.send(JSON.stringify({ type: 'start-match' }))
-    await nextMessageOfType(other, 'match-state')
+    const { startedAtMs } = (await nextMessageOfType(other, 'match-state'))['match'] as { startedAtMs: number }
     await sendFlyingState(host, other, [0, 0, -5000])
     const units = (['BLUE', 'RED'] as const).map((team, index) => ({
       id: `gt:ground_war:main:${index}`, unitType: 'ural', team, positionNED: [1000, index * 200, 0], phaseId: null,
     }))
-    const ground = units.map(unit => ({ targetId: unit.id, kind: 'BOMB', raw: 100, rounds: 1 }))
+    const ground = units.map(unit => ({ targetId: unit.id, kind: 'BOMB', raw: 100, rounds: 1, startedAtMs }))
     host.send(JSON.stringify({ type: 'ground-manifest', units }))
     host.send(JSON.stringify({ type: 'combat-batch', batch: { ground } }))
     // The first change to arrive is the second entry: the pilot's own truck was left alone.
     expect(await nextMessageOfType(other, 'ground-delta')).toMatchObject({ id: units[1]!.id, destroyed: true })
+  })
+
+  it('a hit from the previous match is refused', async () => {
+    const server = await startServer()
+    const { host, other } = await twoSides(server.port)
+    await chooseGroundWar(host, other, 'TDM')
+    const units = [0, 1].map(index => ({
+      id: `gt:ground_war:main:${index}`, unitType: 'ural', team: 'RED', positionNED: [1000, index * 200, 0], phaseId: null,
+    }))
+    const start = async () => {
+      host.send(JSON.stringify({ type: 'start-match' }))
+      const { match } = await nextMessageOfType(other, 'match-state')
+      host.send(JSON.stringify({ type: 'ground-manifest', units }))
+      return (match as { startedAtMs: number }).startedAtMs
+    }
+    const bomb = (index: number, startedAtMs?: number) => host.send(JSON.stringify({
+      type: 'combat-batch', batch: { ground: [{ targetId: units[index]!.id, kind: 'BOMB', raw: 100, rounds: 1, startedAtMs }] },
+    }))
+    const previous = await start()
+    host.send(JSON.stringify({ type: 'request-rematch' }))
+    await nextMessageOfType(other, 'match-state')
+    const current = await start()
+    await sendFlyingState(host, other, [0, 0, -5000])
+    // The old match's hit, then one that names no match at all.
+    bomb(0, previous)
+    bomb(0)
+    bomb(1, current)
+    expect(await nextMessageOfType(other, 'ground-delta'))
+      .toMatchObject({ id: units[1]!.id, destroyed: true, startedAtMs: current })
   })
 
   it('one refused entry does not lose the others', async () => {
@@ -1125,7 +1154,7 @@ describe('GameServer — reconnect grace period', () => {
       type: 'set-match-config', config: { mode: 'TDM', scoreLimit: 40, timeLimitSec: 0, scenarioId: 'ground_war' },
     }))
     host.send(JSON.stringify({ type: 'start-match' }))
-    await nextMessageOfType(pilot, 'match-state')
+    const { startedAtMs } = (await nextMessageOfType(pilot, 'match-state'))['match'] as { startedAtMs: number }
     const unit = { id: 'gt:ground_war:main:0', unitType: 'ural', team: 'BLUE', positionNED: [0, 0, 0], phaseId: null }
     // A second unit keeps BLUE in the match after the first is gone.
     host.send(JSON.stringify({ type: 'ground-manifest', units: [unit, { ...unit, id: 'gt:ground_war:main:1' }] }))
@@ -1134,7 +1163,7 @@ describe('GameServer — reconnect grace period', () => {
     await nextMessageOfType(host, 'pong')
     pilot.send(JSON.stringify({ type: 'state', state: playerState([0, 0, -5000]) }))
     pilot.send(JSON.stringify({
-      type: 'combat-batch', batch: { ground: [{ targetId: unit.id, kind: 'BOMB', raw: 100, rounds: 1 }] },
+      type: 'combat-batch', batch: { ground: [{ targetId: unit.id, kind: 'BOMB', raw: 100, rounds: 1, startedAtMs }] },
     }))
     expect((await nextMessageOfType(host, 'ground-delta'))['killerScore'])
       .toEqual({ kills: 0, deaths: 0, groundKills: 1 })
