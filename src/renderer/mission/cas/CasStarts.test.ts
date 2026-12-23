@@ -25,8 +25,14 @@ vi.mock('../../ui/BriefKneeboard', () => ({
 import type { ScenarioDescriptor } from '../../types/mission'
 import { casStartScenario, type CasStart } from '../../ui/CasBriefingScreen'
 import { DT, fakeRadio, launchSortie, settle, stubBrowser, type Sortie } from '../../../test/casSession'
-import { OPEN_FIELD } from '../scenarios'
-import { briefLines } from './Brief'
+import { DEPOT_RIDGE, OPEN_FIELD } from '../scenarios'
+import { recommendedLoadout } from '../../ui/CasBriefingScreen'
+import { depotSortie } from '../../../test/casDepot'
+import { A10C } from '../../data/aircraft/a10c'
+import { buildStationLoadout } from '../../data/weapons/stationLoadout'
+import type { FlightResult } from '../../types/mission'
+import { briefLines, mapGrid } from './Brief'
+import { END_PAUSE_SEC, PASS_QUIET_SEC } from './CasBda'
 import { AIR_BRIEF_DELAY_SEC, BriefSequencer, IP_ARRIVAL_M } from './BriefSequencer'
 
 const BRIEF = OPEN_FIELD.brief!
@@ -204,4 +210,60 @@ it('places the same units under the same sky for both starts', async () => {
   expect(runway.flight.scenario.weather).toBe(air.flight.scenario.weather)
   expect(runway.flight.scenario.timeOfDay).toBe(air.flight.scenario.timeOfDay)
   expect(air.player.state.positionNED).not.toEqual(runway.player.state.positionNED)
+})
+
+describe('Depot Ridge from either start', () => {
+  const where = (s: Sortie) => s.em.getGroundTargets().map(u => [u.entityId, u.role, [...u.state.positionNED]])
+
+  it('places the same units, with the steerpoints up and Line 6 on the depot', async () => {
+    const air = await launchSortie(casStartScenario(DEPOT_RIDGE, 'air'))
+    const runway = await launchSortie(casStartScenario(DEPOT_RIDGE, 'runway'))
+    expect(where(air)).toHaveLength(9)
+    expect(where(runway)).toEqual(where(air))
+
+    const targets = air.em.getGroundTargets().filter(u => u.role === 'TARGET')
+    const mean = (axis: 0 | 1) => targets.reduce((sum, u) => sum + u.state.positionNED[axis]!, 0) / targets.length
+    for (const s of [air, runway]) {
+      expect(s.nav.route.map(p => p.name)).toEqual(['IP Slate', 'TGT'])
+      const lines = briefLines(s.flight.briefing.brief)
+      expect(lines[5]!.value).toBe(mapGrid({ north: mean(0), east: mean(1) }))
+      expect(lines[6]!.value).toBe('None, grid only')
+      expect(lines[7]!.value).toBe('East 700 m')
+      expect(lines[8]!.value).toBe('West to IP Cobalt')
+      expect(s.heard()).toEqual([])
+    }
+    expect(air.player.state.positionNED).not.toEqual(runway.player.state.positionNED)
+  })
+
+  it('is finished by the recommended Bombs load, with the air defences still alive', async () => {
+    const stores = buildStationLoadout(A10C, recommendedLoadout(DEPOT_RIDGE.cas!).stations).stores
+    const rounds = (id: string) =>
+      stores.filter(st => st.weaponId === id).reduce((sum, st) => sum + st.remainingRounds, 0)
+    expect([rounds('mk82'), rounds('gbu12'), rounds('gbu38')]).toEqual([6, 2, 1])
+    const s = await depotSortie({ judged: true, stores })
+    vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] })
+
+    // The JDAM goes to the briefed coordinates, not to where the test knows the shelter is.
+    const jdam = s.player.state.loadedStores.find(st => st.weaponId === 'gbu38')!
+    const briefed = s.player.attackPoint(jdam)!.pointNED
+    s.bomb('gbu38', { north: briefed[0], east: briefed[1] }, 150, briefed)
+    await s.flySec(7)
+    expect(s.shelter.state.hp).toBeGreaterThan(0)
+    expect(s.shelter.state.hp).toBeLessThan(s.shelter.spec.hpMax / 2)
+
+    s.bomb('gbu12', s.place(s.shelter), 150)
+    for (const truck of s.trucks) s.bomb('mk82', s.place(truck), 150)
+    await s.flySec(7 + PASS_QUIET_SEC)
+    await vi.advanceTimersByTimeAsync(0)
+    for (const call of s.radio.calls) s.radio.end(call)
+    await settle()
+    await s.flySec(END_PAUSE_SEC + 1)
+    await vi.advanceTimersByTimeAsync(1000)
+
+    expect(s.targets.every(u => u.state.destroyed)).toBe(true)
+    expect(s.threats.every(u => !u.state.destroyed)).toBe(true)
+    expect(s.friends.map(u => u.state.hp)).toEqual(s.friends.map(u => u.spec.hpMax))
+    expect(s.onComplete.mock.calls.map(c => (c[0] as FlightResult).outcome)).toEqual(['success'])
+    vi.useRealTimers()
+  })
 })

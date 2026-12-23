@@ -31,8 +31,12 @@ import { resetWeather, setWeather } from '../../physics/WeatherState'
 import { getTerrainHeightAtNED } from '../../scene/TerrainHeight'
 import { getTrailFields } from '../../scene/TrailSmoke'
 import type { Vec3 } from '../../types/common'
-import { casStartScenario } from '../../ui/CasBriefingScreen'
-import { OPEN_FIELD } from '../scenarios'
+import { casStartScenario, recommendedLoadout, type CasStart } from '../../ui/CasBriefingScreen'
+import { DEPOT_RIDGE, OPEN_FIELD } from '../scenarios'
+import { A10C } from '../../data/aircraft/a10c'
+import { buildStationLoadout } from '../../data/weapons/stationLoadout'
+import { releaseAirToGround } from '../../weapons/AirToGroundRelease'
+import { Navigator } from '../Excursion'
 import { bearingDeg, distanceM, type MapPoint } from './Brief'
 import { AIR_BRIEF_DELAY_SEC } from './BriefSequencer'
 import { OPEN_FIELD_CAS } from './CasCatalog'
@@ -583,5 +587,85 @@ describe('the correction from where the smoke landed', () => {
     const h = await onTop(at(Number.NaN, 0))
     expect(h.heard()).toEqual([])
     expect(h.red()).toEqual([])
+  })
+})
+
+// ── Depot Ridge: coordinates only ────────────────────────────────────────────
+
+const DEPOT = DEPOT_RIDGE.cas!.tasks[0]!
+const DEPOT_TARGET = DEPOT.brief.target
+
+async function depotStart(start: CasStart) {
+  const stores = buildStationLoadout(A10C, recommendedLoadout(DEPOT_RIDGE.cas!).stations).stores
+  const s = await launchSortie(casStartScenario(DEPOT_RIDGE, start), { stores })
+  // The session's own navigator, so steerpoints sequence as they do in flight.
+  const navigator = new Navigator()
+  navigator.route = [...s.nav.route] as Navigator['route']
+  s.flight.nav = navigator
+  return { ...s, navigator }
+}
+
+describe.each(['air', 'runway'] as const)('the coordinates-only depot from the %s start', start => {
+  it('keeps the target steerpoint through every run, with no mark seen or heard', async () => {
+    const s = await depotStart(start)
+    const red = watchSmoke(s.scene)
+    const target = () => s.navigator.route.find(p => p.name === 'TGT')
+    expect(target()).toMatchObject({ north: DEPOT_TARGET.north, east: DEPOT_TARGET.east, hold: true })
+
+    const { ip } = DEPOT.brief
+    const inbound = bearingDeg(ip, DEPOT_TARGET)
+    const run = async (headingDeg: number, ticks: number) => {
+      turnTo(s, headingDeg)
+      for (let i = 0; i < ticks; i++) {
+        await fly(s, 1)
+        s.navigator.step(s.player.state, 1000, DT)
+      }
+    }
+    s.placeAt(ip.north, ip.east)
+    await run(inbound, AIR_BRIEF_DELAY_SEC / DT + 2)
+    await hearBriefTo(s, 9)
+    s.radio.finish()
+    for (let pass = 0; pass < 3; pass++) {
+      s.placeAt(ip.north, ip.east)
+      await run(inbound, TRANSIT_TICKS + 60)
+      // Overhead: a steerpoint without `hold` is dropped here.
+      s.placeAt(DEPOT_TARGET.north, DEPOT_TARGET.east)
+      await run(inbound, 2)
+      await run(inbound + 180, 30)
+      expect(target()).toBeDefined()
+    }
+
+    expect(s.heard().filter(text => !text.includes('Line '))).toEqual([])
+    expect(s.heard().filter(text => text.includes('Line 7.'))).toEqual(['Axe 21: Line 7. No mark, grid only'])
+    expect(red()).toEqual([])
+    expect(s.player.marks['spots'].size).toBe(0)
+  }, 30_000)
+})
+
+describe('the GBU-38 on the depot coordinates', () => {
+  it('takes the 9-line point by default, the pod over it, and keeps what it was released with', async () => {
+    const s = await depotStart('air')
+    const store = s.player.state.loadedStores.find(st => st.weaponId === 'gbu38')!
+    expect(s.player.attackPoint(store)).toEqual({
+      source: '9-LINE',
+      pointNED: [DEPOT_TARGET.north, DEPOT_TARGET.east,
+        -getTerrainHeightAtNED([DEPOT_TARGET.north, DEPOT_TARGET.east, 0])],
+    })
+
+    expect(releaseAirToGround({
+      store, state: s.player.state, groundTargets: s.em.getGroundTargets(), bombs: s.player.bombs,
+      missiles: s.player.missiles, shooterId: 'player', aimPointNED: s.player.attackPoint(store)!.pointNED,
+    })).toEqual({ kind: 'RELEASED' })
+    const released = () => s.player.bombs['bombs'].map(b => [...b.aimNED!])
+    const briefed = released()[0]!
+    expect(briefed.slice(0, 2)).toEqual([DEPOT_TARGET.north, DEPOT_TARGET.east])
+
+    const pod = s.player.targetingPod!.state
+    pod.active = true
+    pod.designatedNED = [DEPOT_TARGET.north + 60, DEPOT_TARGET.east - 40, 0]
+    expect(s.player.attackPoint(store)).toEqual({ source: 'POD', pointNED: pod.designatedNED })
+    // Neither a new designation nor a moved cue changes a bomb already gone.
+    s.player.podCueNED![0] += 500
+    expect(released()).toEqual([briefed])
   })
 })

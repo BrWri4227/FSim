@@ -20,7 +20,7 @@ import {
 } from '../scenarios'
 import { bearingDeg, briefLines, briefRestrictions, mapGrid, type MapPoint } from './Brief'
 import {
-  DEPOT_RIDGE_CAS, OPEN_FIELD_DEFINITION, buildCasMission,
+  DEPOT_RIDGE_CAS, DEPOT_RIDGE_DEFINITION, OPEN_FIELD_DEFINITION, buildCasMission,
   type CasMissionDefinition, type CasTaskDefinition, type CasUnit,
 } from './CasCatalog'
 
@@ -254,6 +254,61 @@ describe('friendly vehicles', () => {
     const task = openField().cas!.tasks[0]!
     expect(task.roster.filter(u => u.team === 'BLUE')).toEqual([])
     expect(casMapItems(task).map(i => i.layer)).toEqual(['ip', 'target'])
+  })
+})
+
+describe('the depot restrictions', () => {
+  const brief = DEPOT_RIDGE_CAS.tasks[0]!.brief
+  const M_PER_FT = 0.3048
+
+  it('are listed for the card', () => {
+    expect(briefRestrictions(brief)).toEqual(['Altitude 6000 to 15000 ft', 'Egress heading 240 to 300'])
+  })
+
+  it('clear the terrain from the air start through the target and out', () => {
+    const { floor, ceiling } = brief.altitudeLimitsFt!
+    const [north, east, down] = DEPOT_RIDGE_CAS.starts.air.positionNED!
+    const route: MapPoint[] = [{ north, east }, brief.ip, brief.target, brief.egress]
+    let highestM = 0
+    for (let leg = 1; leg < route.length; leg++) {
+      const from = route[leg - 1]!, to = route[leg]!
+      for (let t = 0; t <= 1; t += 0.01) {
+        highestM = Math.max(highestM, getTerrainHeightAtNED(
+          [from.north + (to.north - from.north) * t, from.east + (to.east - from.east) * t, 0]))
+      }
+    }
+    expect(floor * M_PER_FT - highestM).toBeGreaterThan(1000)
+    expect(-down).toBeGreaterThan(floor * M_PER_FT)
+    expect(-down).toBeLessThan(ceiling * M_PER_FT)
+  })
+
+  it('send the pilot out inside the egress headings, away from the friendlies', () => {
+    const { from, to } = brief.egressHeadingDeg!
+    const inside = (deg: number) => deg >= from && deg <= to
+    expect(inside(bearingDeg(brief.target, brief.egress))).toBe(true)
+    expect(inside(bearingDeg(brief.target, brief.friendlies!))).toBe(false)
+  })
+
+  it('are drawn on the map with the friendly zone', () => {
+    const nav = briefNavigation(brief)
+    const labels: string[] = []
+    const ctx = new Proxy({} as Record<string | symbol, unknown>, {
+      get: (made, key) => key === 'fillText'
+        ? (text: string) => { labels.push(text) }
+        : key in made ? made[key] : () => {},
+    })
+    drawBriefMap(ctx as unknown as CanvasRenderingContext2D, taskingView(nav, 400, 420), nav)
+    expect(labels).toEqual(expect.arrayContaining(['FRIENDLY', 'ALT 6000-15000 FT', 'EGRESS 240-300', 'IP Cobalt']))
+  })
+
+  it.each<[string, Partial<CasTaskDefinition['brief']>, RegExp]>([
+    ['a floor above the ceiling', { altitudeLimitsFt: { floor: 9000, ceiling: 8000 } }, /altitude/i],
+    ['a ceiling without end', { altitudeLimitsFt: { floor: 9000, ceiling: Infinity } }, /altitude/i],
+    ['an egress heading that is not a number', { egressHeadingDeg: { from: Number.NaN, to: 300 } }, /finite/i],
+  ])('refuses %s', (_name, over, reason) => {
+    const first = DEPOT_RIDGE_DEFINITION.tasks[0]!
+    const definition = { ...DEPOT_RIDGE_DEFINITION, tasks: [{ ...first, brief: { ...first.brief, ...over } }] }
+    expect(() => buildCasMission(definition)).toThrow(reason)
   })
 })
 

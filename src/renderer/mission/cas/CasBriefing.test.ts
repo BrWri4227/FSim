@@ -565,3 +565,18 @@ describe('the briefing map', () => {
     expect(mapTexts()).toEqual(texts)
   })
 })
+
+describe('the Depot Ridge briefing', () => {
+  it('lists its restrictions, which Open Field has none of', () => {
+    const app = openMissionSelect()
+    card('Depot Ridge').onclick!()
+    click('CONTINUE TO BRIEFING')
+    find('RESTRICTIONS')
+    expect(reads('Altitude 6000 to 15000 ft')).toBe(true)
+    expect(reads('Egress heading 240 to 300')).toBe(true)
+    app['enterMissionSelect']()
+    card('Open Field').onclick!()
+    click('CONTINUE TO BRIEFING')
+    expect(maybe('RESTRICTIONS')).toBeUndefined()
+  })
+})
