@@ -24,7 +24,7 @@ import { nedToThree, nedQuatToThree, MESH_BIAS_QUAT } from '../utils/MathUtils'
 import { GroundTarget } from './GroundTarget'
 import { AirDefence, type AirTarget } from '../battlefield/AirDefence'
 import { RemoteGroundFire } from '../network/RemoteGroundFire'
-import type { NetGroundFire } from '../network/MultiplayerTypes'
+import type { NetGroundAmmo, NetGroundFire } from '../network/MultiplayerTypes'
 import {
   MAX_NET_GROUND_BURSTS, MAX_NET_GROUND_MISSILES, MAX_NET_GROUND_TRACKS,
 } from '../../shared/network/validation'
@@ -970,6 +970,22 @@ export class EntityManager {
       })),
       tracks: this.airDefence.takeTracks().slice(0, MAX_NET_GROUND_TRACKS),
       bursts: this.airDefence.takeBursts().slice(0, MAX_NET_GROUND_BURSTS),
+      // Kept until confirmGroundAmmo: a count must not be lost with a frame that never left.
+      ammo: this.airDefence.peekAmmo(),
+    }
+  }
+
+  confirmGroundAmmo(sent: readonly NetGroundAmmo[]): void {
+    this.airDefence.confirmAmmo(sent)
+  }
+
+  /** A new owner of the battlefield carries on with what each unit has left. */
+  restoreGroundAmmo(ammo: readonly NetGroundAmmo[]): void {
+    for (const { unitId, sam, gun } of ammo) {
+      const gt = this.groundTargets.find(u => u.entityId === unitId)
+      if (!gt || gt.state.destroyed) continue
+      if (sam !== undefined) gt.samRoundsRemaining = Math.min(gt.samRoundsRemaining, sam)
+      if (gun !== undefined) this.airDefence.limitGunRounds(gt, gun)
     }
   }
 

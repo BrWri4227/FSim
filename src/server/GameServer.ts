@@ -254,7 +254,9 @@ export function createGameServer(opts: GameServerOptions): Promise<GameServer> {
     // The last owner's aircraft lived in his game.
     clearAI()
     broadcast({ type: 'ai-state', entities: [] })
-    broadcast({ type: 'sim-changed', playerId: next, epoch: simEpoch, handover })
+    // The next owner carries on with what each unit has left.
+    const ammo = next === null ? [] : ground.ammo()
+    broadcast({ type: 'sim-changed', playerId: next, epoch: simEpoch, handover, ...(ammo.length > 0 && { ammo }) })
     if (handover && match.phase === 'LIVE') {
       broadcast({ type: 'notice', message: 'Host left. Battlefield handed over.' })
     }
@@ -749,7 +751,9 @@ export function createGameServer(opts: GameServerOptions): Promise<GameServer> {
       if (msg['type'] === 'ground-fire') {
         // Drawn and announced in every other game, so only the battlefield's owner says what flies.
         if (!fromSimulator(peerId, msg['epoch']) || !isValidGroundFire(msg)) return
-        const { missiles, tracks, bursts } = msg
+        const { missiles, tracks, bursts, ammo } = msg
+        // Counted before anyone hears of the shot, so a handover right after it has the number.
+        if (ammo) ground.reportAmmo(ammo)
         broadcast({ type: 'ground-fire', missiles, tracks, bursts }, peerId)
         return
       }

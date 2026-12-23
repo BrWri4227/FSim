@@ -282,6 +282,15 @@ export interface NetGroundFire {
   missiles: NetGroundMissile[]
   tracks: NetGroundTrack[]
   bursts: NetGunBurst[]
+  /** Magazines that changed since the last frame, for the server; it relays none of them. */
+  ammo?: NetGroundAmmo[]
+}
+
+/** What a ground unit has left. A count that is absent is a full store, or one the unit does not have. */
+export interface NetGroundAmmo {
+  unitId: string
+  sam?: number
+  gun?: number
 }
 
 export interface NetFlareState {
@@ -530,7 +539,7 @@ export type ServerMessage =
   /** Host changed, e.g. because the previous one left. */
   | { type: 'host-changed'; hostId: string }
   /** The battlefield changed hands. `handover` when one pilot took it straight from another. */
-  | { type: 'sim-changed'; playerId: string | null; epoch: number; handover: boolean }
+  | { type: 'sim-changed'; playerId: string | null; epoch: number; handover: boolean; ammo?: NetGroundAmmo[] }
   | { type: 'match-config'; config: MatchConfig }
   /**
    * Authoritative match state. The server owns this so two clients can never

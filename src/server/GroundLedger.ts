@@ -6,7 +6,9 @@
 import {
   armouredDamage, GROUND_UNIT_RULES, MAX_GROUND_RANGE_M, MAX_RAW_DAMAGE, type GroundUnitRule,
 } from '../shared/combat/groundRules'
-import type { GroundDelta, GroundHit, GroundManifestUnit, GroundSnapshotUnit, Team } from '../shared/network/MultiplayerTypes'
+import type {
+  GroundDelta, GroundHit, GroundManifestUnit, GroundSnapshotUnit, NetGroundAmmo, Team,
+} from '../shared/network/MultiplayerTypes'
 import { HIT_RANGE_SLACK_M } from '../shared/network/validation'
 import type { GroundTargetId } from '../shared/registry/ids'
 
@@ -20,6 +22,10 @@ export interface LedgerUnit {
   hp: number
   destroyed: boolean
   killerId: string | null
+  /** SAM rounds left; undefined for a unit that carries no limited number. */
+  sam?: number
+  /** Gun rounds left; undefined until reported, which means full. */
+  gun?: number
 }
 
 /** Who claims a hit, as the server knows him. */
@@ -43,7 +49,8 @@ export class GroundLedger {
     this.reset()
     for (const { id, unitType, team, positionNED } of units) {
       const rule = GROUND_UNIT_RULES[unitType as GroundTargetId]
-      this.units.set(id, { rule, team, positionNED, hp: rule.hpMax, destroyed: false, killerId: null })
+      const sam = rule.samRounds
+      this.units.set(id, { rule, team, positionNED, hp: rule.hpMax, destroyed: false, killerId: null, sam })
     }
   }
 
@@ -64,6 +71,26 @@ export class GroundLedger {
       unit.killerId = shooter.id
     }
     return { id: targetId, hp: unit.hp, destroyed: unit.destroyed, killerId: unit.killerId, kind }
+  }
+
+  /** What the battlefield's owner says its units have left. The list must have passed isValidGroundFire. */
+  reportAmmo(ammo: readonly NetGroundAmmo[]): void {
+    for (const { unitId, sam, gun } of ammo) {
+      const unit = this.units.get(unitId)
+      if (!unit) continue
+      if (sam !== undefined && unit.rule.samRounds !== undefined) unit.sam = sam
+      if (gun !== undefined) unit.gun = gun
+    }
+  }
+
+  /** Every unit that is not full, for the next owner. */
+  ammo(): NetGroundAmmo[] {
+    const out: NetGroundAmmo[] = []
+    for (const [unitId, { rule, sam, gun }] of this.units) {
+      const spent = sam !== rule.samRounds
+      if (spent || gun !== undefined) out.push({ unitId, ...(spent && { sam }), ...(gun !== undefined && { gun }) })
+    }
+    return out
   }
 
   get(id: string): Readonly<LedgerUnit> | undefined {

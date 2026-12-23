@@ -70,8 +70,9 @@ export function quantizeCountermeasures(cm: NetCountermeasureState): NetCounterm
 }
 
 /** Ground fire as it is sent; the machine flying the missiles keeps its own values. */
-export function quantizeGroundFire({ missiles, tracks, bursts }: NetGroundFire): NetGroundFire {
+export function quantizeGroundFire({ missiles, tracks, bursts, ammo }: NetGroundFire): NetGroundFire {
   return {
+    ...(ammo?.length && { ammo }),
     missiles: missiles.map(m => ({
       ...m,
       positionNED: roundVec3(m.positionNED, GROUND_FIRE_DP),

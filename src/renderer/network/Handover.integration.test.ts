@@ -376,12 +376,16 @@ function gunLeft(game: Defender, type: string): number {
 /** Where the target is held, north of the unit and above its ground, for each type to engage him. */
 const UNDER = { sa8: [-6000, 2500], sa13: [-3000, 1500], zu232: [-700, 400] } as const
 
-/** Run `step` with every other unit taken out of this game's field. */
+/** Run `step` with every other unit taken out of this game's field for the while. */
 function alone(game: Defender, site: Unit, step: () => void): void {
   const all = [...game.manager.getGroundTargets()]
+  // The battlefield forgets the sites of units that are gone, magazines and all.
+  const sites = game.manager.airDefence['sites']
+  const kept = [...sites]
   defences.onlyUnits(game, site)
   step()
   defences.onlyUnits(game, ...all)
+  for (const [id, state] of kept) if (!sites.has(id)) sites.set(id, state)
 }
 
 /**
@@ -394,7 +398,7 @@ async function fire(owner: Defender, target: Defender, type: keyof typeof UNDER,
   defences.place(target, site, northM, aglM)
   if (owner !== target) await defences.arrive(owner, target)
   alone(owner, site, () => { defences.engage(owner, () => done(site), 400) })
-  owner.session['combatBatcher'] = new CombatBatcher()
+  Object.assign(owner.session, { combatBatcher: new CombatBatcher() })
   expect(done(site), `${type} did not fire enough`).toBe(true)
 }
 
@@ -419,9 +423,9 @@ async function takesOver(next: Defender): Promise<void> {
 it('a new owner continues with the ammunition that was left', async () => {
   const { server, host, guest } = await defences.groundWar()
   await fire(host, guest, 'sa8', site => site.samRoundsRemaining === 3)
+  const late = await joinInFlight(server.port, host, [guest])
   await fire(host, guest, 'zu232', site => halfSpent(site, host))
   const left = gunLeft(host, 'zu232')
-  const late = await joinInFlight(server.port, host, [guest])
 
   // Nothing has been synced since the last rounds: they go out as the host leaves the cockpit.
   host.leaveCockpit()
@@ -494,4 +498,31 @@ it('a match starts with full magazines', async () => {
   guest.tick()
   // His field is rebuilt for the new match on the very step he takes over.
   expect(full(guest)).toEqual([6, 2, magazines[2]])
+})
+
+it('a count goes out though its unit is lost and the first frame did not leave', async () => {
+  const { host, guest } = await defences.groundWar()
+  const site = defences.unit(host, 'RED', 'sa8')
+  await fire(host, guest, 'sa8', s => s.samRoundsRemaining === 5)
+  const send = vi.spyOn(host.client, 'sendGroundFire').mockReturnValue(false)
+  for (let step = 0; step < 6; step++) host.tick()
+  expect(send).toHaveBeenCalled()
+  send.mockRestore()
+
+  // The unit goes and nothing is left in the air: the count is all there is to say.
+  site.state.destroyed = true
+  host.manager.airDefence.clearInFlight()
+  host.manager.update(1 / 60, host.player)
+  expect(host.manager.getGroundTargets().map(u => u.entityId)).not.toContain(site.entityId)
+  for (let step = 0; step < 6; step++) host.tick()
+  expect(host.manager.takeGroundFire().ammo).toEqual([])
+  host.client.returnToLobby()
+  await waitFor(() => guest.client.isSimulator(), 'the battlefield was not handed over')
+  expect(guest.client.getGroundAmmo()).toEqual([{ unitId: site.entityId, sam: 5 }])
+
+  // A new owner who has lost the unit leaves it be.
+  const copy = defences.unit(guest, 'RED', 'sa8')
+  copy.state.destroyed = true
+  guest.tick()
+  expect(copy.samRoundsRemaining).toBe(6)
 })

@@ -38,7 +38,7 @@ import type { Aircraft } from '../entities/Aircraft'
 import type { AircraftState } from '../types/aircraft'
 import type { AAASpec, GroundTeam } from '../types/groundTarget'
 import type { Vec3 } from '../types/common'
-import type { NetGroundTrack, NetGunBurst } from '../network/MultiplayerTypes'
+import type { NetGroundAmmo, NetGroundTrack, NetGunBurst } from '../network/MultiplayerTypes'
 import { MAX_NET_BURST_ROUNDS } from '../../shared/network/validation'
 import type { CombatEventSink } from '../combat/CombatEvents'
 import { defaultRng, type Rng } from '../combat/rng'
@@ -275,6 +275,8 @@ export class AirDefence {
   private readonly launched = new Set<string>()
   /** Gun rounds fired since they were last taken, by unit. */
   private readonly bursts = new Map<string, NetGunBurst>()
+  /** Magazines that changed and are not yet reported, as they then stood: the unit may be gone by then. */
+  private readonly ammo = new Map<string, NetGroundAmmo>()
 
   constructor(private readonly samMissiles: MissileSystem, opts: AirDefenceOptions = {}) {
     this.rng = opts.rng ?? defaultRng
@@ -306,6 +308,7 @@ export class AirDefence {
   reset(): void {
     this.clearInFlight()
     this.sites.clear()
+    this.ammo.clear()
     this.holdSec = 0
   }
 
@@ -329,6 +332,32 @@ export class AirDefence {
     const out = [...this.bursts.values()]
     this.bursts.clear()
     return out
+  }
+
+  /** Each magazine that changed and has not been confirmed as sent. */
+  peekAmmo(): NetGroundAmmo[] {
+    return [...this.ammo.values()]
+  }
+
+  /** These went out. One that changed again since it was read stays. */
+  confirmAmmo(sent: readonly NetGroundAmmo[]): void {
+    for (const entry of sent) if (this.ammo.get(entry.unitId) === entry) this.ammo.delete(entry.unitId)
+  }
+
+  /** What another machine's gun had left. The site need not have looked at anyone yet. */
+  limitGunRounds(gt: GroundTarget, rounds: number): void {
+    const { aaa } = this.siteState(gt)
+    if (aaa) aaa.roundsLeft = Math.min(aaa.roundsLeft, rounds)
+  }
+
+  private noteAmmo(gt: GroundTarget): void {
+    const sam = gt.samRoundsRemaining
+    const gun = this.sites.get(gt.entityId)?.aaa?.roundsLeft
+    this.ammo.set(gt.entityId, {
+      unitId: gt.entityId,
+      ...(Number.isFinite(sam) && { sam }),
+      ...(gun !== undefined && { gun }),
+    })
   }
 
   /** The pilot a site is on (null before it has seen one). */
@@ -536,6 +565,7 @@ export class AirDefence {
       [...target.velocityNED] as [number, number, number],
     )
     gt.triggerSamCooldown()
+    this.noteAmmo(gt)
   }
 
   private stepGun(
@@ -580,6 +610,7 @@ export class AirDefence {
       sol.dir[1] + u[1] * s.biasU + v[1] * s.biasV,
       sol.dir[2] + u[2] * s.biasU + v[2] * s.biasV,
     ])
+    const before = s.roundsLeft
     s.fireTimer -= dt
     while (s.fireTimer <= 1e-9 && s.burstLeft > 0 && s.roundsLeft > 0) {
       const lag = Math.min(dt, Math.max(0, -s.fireTimer))
@@ -609,6 +640,7 @@ export class AirDefence {
       s.burstLeft--
       s.fireTimer += interval
     }
+    if (s.roundsLeft < before) this.noteAmmo(gt)
     if (s.fireTimer < 0) s.fireTimer = 0
     if (s.burstLeft <= 0) s.pauseSec = lerpRange(this.rng, aaa.burstPauseSec)
     if (this.scene) muzzleFlash(this.scene, muzzle)
@@ -696,6 +728,7 @@ export class AirDefence {
   dispose(): void {
     this.rounds.length = 0
     this.bursts.clear()
+    this.ammo.clear()
     this.sites.clear()
     this.tracers?.dispose()
     this.tracers = null

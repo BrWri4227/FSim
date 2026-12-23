@@ -2190,9 +2190,11 @@ export class FlightSession {
 
   private syncSessionEvents(dt: number): void {
     if (!this.multiplayer) return
+    let tookOver = false
     if (this.isSimulator()) {
       const epoch = this.multiplayer.getSimEpoch()
       if (epoch !== this.simEpochHeld) {
+        tookOver = true
         this.simEpochHeld = epoch
         this.takeOverBattlefield(this.multiplayer.wasHandedOver())
       }
@@ -2206,6 +2208,8 @@ export class FlightSession {
 
     if (!this.localNetworkId) return
     const groundLosses = this.syncBattlefield(this.multiplayer)
+    // Once the field is in place: a new match rebuilds it with full magazines.
+    if (tookOver) this.entityManager.restoreGroundAmmo(this.multiplayer.getGroundAmmo())
     this.receiveGroundFire(this.multiplayer)
     // One machine runs the air defences. A fresh field comes with them off.
     this.entityManager.setGroundDefenceEnabled(this.isSimulator())
@@ -2302,8 +2306,7 @@ export class FlightSession {
     // Our own aircraft is 'player' locally but has a network id everywhere
     // else. Sent untranslated, an AI missile at the host read as inbound on
     // every client — each one is 'player' to itself.
-    const toNetId = (id: string | null): string | null =>
-      id === this.player.entityId ? this.localNetworkId : id
+    const toNetId = (id: string | null): string | null => this.toNetId(id)
     const entities: NetAIEntity[] = []
     for (const ai of this.entityManager.getSimulatedAI()) {
       if (ai.state.ejected || ai.damage.structuralFailure) continue
@@ -2344,7 +2347,7 @@ export class FlightSession {
       })
     }
     this.multiplayer.sendAIState(entities)
-    this.publishGroundFire(toNetId)
+    this.publishGroundFire()
     if (this.aiCmSync.size > entities.length) {
       const live = new Set(entities.map(e => e.id))
       for (const id of this.aiCmSync.keys()) if (!live.has(id)) this.aiCmSync.delete(id)
@@ -2365,16 +2368,23 @@ export class FlightSession {
   }
 
   /** Ground fire at the same rate as the AI, and one empty frame when it is over. */
-  private publishGroundFire(toNetId: (id: string) => string | null): void {
-    const { missiles, tracks, bursts } = this.entityManager.takeGroundFire()
+  private publishGroundFire(): void {
+    const { missiles, tracks, bursts, ammo = [] } = this.entityManager.takeGroundFire()
     const active = missiles.length > 0 || tracks.length > 0 || bursts.length > 0
-    if (!active && !this.groundFireSent) return
+    if (!active && !this.groundFireSent && ammo.length === 0) return
     this.groundFireSent = active
-    this.multiplayer!.sendGroundFire({
-      missiles: missiles.map(m => ({ ...m, targetEntityId: toNetId(m.targetEntityId) ?? m.targetEntityId })),
-      tracks: tracks.map(t => ({ ...t, targetId: toNetId(t.targetId) ?? t.targetId })),
+    const sent = this.multiplayer!.sendGroundFire({
+      missiles: missiles.map(m => ({ ...m, targetEntityId: this.toNetId(m.targetEntityId) ?? m.targetEntityId })),
+      tracks: tracks.map(t => ({ ...t, targetId: this.toNetId(t.targetId) ?? t.targetId })),
       bursts,
+      ammo,
     })
+    if (sent) this.entityManager.confirmGroundAmmo(ammo)
+  }
+
+  /** Our own aircraft is 'player' here and has a network id everywhere else. */
+  private toNetId(id: string | null): string | null {
+    return id === this.player.entityId ? this.localNetworkId : id
   }
 
   /** Show what the simulator's ground units are firing; the last owner's goes with the role. */
@@ -2701,6 +2711,8 @@ export class FlightSession {
 
   dispose(options?: { preserveMultiplayer?: boolean }): LobbyRestoreBundle | undefined {
     this.flushPendingCombat()
+    // A shot since the last frame still has to be counted, while the role is ours.
+    if (this.isSimulator()) this.publishGroundFire()
     this.disposed = true
     this.player.aimingPicture.clear()
     this.cameraManager.setPadlockTarget(null)
