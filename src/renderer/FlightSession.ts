@@ -53,7 +53,9 @@ import type { FlightResult, MissionOutcome, ScenarioDescriptor } from './types/m
 import { MissionTracker } from './mission/MissionTracker'
 import { NO_RADAR_KEY_MESSAGE, hasOnboardRadar, phaseMessageFor } from './mission/scenarios'
 import type { MissionHudStatus } from './ui/HUD'
-import { applyPlayerSpawn, spawnEnemies, spawnPhase, spawnScenario } from './mission/ScenarioSpawner'
+import {
+  applyPlayerSpawn, respawnSharedGroundTargets, spawnEnemies, spawnPhase, spawnScenario,
+} from './mission/ScenarioSpawner'
 import { groundPlacements } from './mission/groundPlacement'
 import {
   initialSpawn,
@@ -2532,6 +2534,8 @@ export class FlightSession {
     }
     const current = this.battlefield
     if (current?.startedAtMs !== startedAtMs) {
+      // Unit ids repeat from match to match, so the next one starts on a fresh field.
+      if (current && phase === 'LIVE') respawnSharedGroundTargets(this.scenario, this.entityManager)
       const sync = new BattlefieldSync(this.entityManager, LOCAL_PLAYER_SOURCE_ID)
       // A world just built has to be told what happened before it.
       if (!current) sync.restore(client.getGroundSnapshot())

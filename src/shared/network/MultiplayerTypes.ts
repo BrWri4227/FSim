@@ -342,6 +342,8 @@ export interface GroundHit {
   kind: import('../combat/groundRules').GroundDamageKind
   raw: number
   rounds: number
+  /** The match it was fired in; the client adds it as it sends. */
+  startedAtMs?: number
 }
 
 export interface CombatBatch {
@@ -519,6 +521,8 @@ export type ServerMessage =
   /** Server only, to everyone: a ground unit lost health. */
   | ({
       type: 'ground-delta'
+      /** The match the change belongs to; unit ids repeat from one to the next. */
+      startedAtMs: number
       /** The killer's new totals when this hit destroyed the unit. */
       killerScore: NetScore | null
     } & GroundDelta)

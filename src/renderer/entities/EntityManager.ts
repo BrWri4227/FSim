@@ -383,6 +383,16 @@ export class EntityManager {
     return this.groundTargets
   }
 
+  /** Every ground unit and wreck goes, ahead of a new match on a fresh field. */
+  clearGroundUnits(): void {
+    for (const gt of this.groundTargets) {
+      this.lastHitBy.delete(gt.entityId)
+      gt.dispose()
+    }
+    this.groundTargets.length = 0
+    this.wrecks.dispose()
+  }
+
   setGroundDefenceEnabled(enabled: boolean): void {
     this.groundDefenceEnabled = enabled
   }

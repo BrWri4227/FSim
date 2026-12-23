@@ -732,6 +732,8 @@ export function createGameServer(opts: GameServerOptions): Promise<GameServer> {
         let scored = false
         let winner: Team | undefined
         for (const hit of batch.ground ?? []) {
+          // Fired in an earlier match, at units that have since been replaced.
+          if (hit.startedAtMs !== match.startedAtMs) continue
           const change = ground.applyHit(hit, shooter, friendlyGroundHits)
           if (!change) continue
           // A unit is destroyed once, so this pays once.
@@ -744,7 +746,10 @@ export function createGameServer(opts: GameServerOptions): Promise<GameServer> {
             }
           }
           // The sender included: nobody's game changes a unit on its own.
-          broadcast({ type: 'ground-delta', ...change, killerScore: change.destroyed ? scoreOf(peer) : null })
+          broadcast({
+            type: 'ground-delta', ...change, startedAtMs: match.startedAtMs,
+            killerScore: change.destroyed ? scoreOf(peer) : null,
+          })
           // Whatever follows the deciding hit is too late.
           if (winner) break
         }

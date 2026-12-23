@@ -355,6 +355,7 @@ export class MultiplayerClient {
       }
 
       if (msg.type === 'ground-delta') {
+        if (msg.startedAtMs !== this.matchState.startedAtMs) return
         const { id, hp, destroyed, killerId, kind } = msg
         // Kept for a later sortie on this connection, which gets no new welcome.
         this.groundField.set(id, [id, hp, destroyed])
@@ -605,7 +606,9 @@ export class MultiplayerClient {
 
   sendCombatBatch(batch: CombatBatch): void {
     if (!this.isConnected()) return
-    this.send({ type: 'combat-batch', batch })
+    const { startedAtMs } = this.matchState
+    const ground = batch.ground?.map(hit => ({ ...hit, startedAtMs }))
+    this.send({ type: 'combat-batch', batch: ground ? { ...batch, ground } : batch })
   }
 
   consumeInboundHits(): AirHit[] {

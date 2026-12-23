@@ -253,6 +253,12 @@ export function spawnPhase(
   return { enemies: enemies.length, groundTargets: ground.length }
 }
 
+/** A new match in a flight that stays up: the session's units again, all standing. */
+export function respawnSharedGroundTargets(scenario: ScenarioDescriptor, entityManager: EntityManager): void {
+  entityManager.clearGroundUnits()
+  spawnSharedGroundTargets(scenario, scenario.phases?.[0]?.id ?? null, entityManager)
+}
+
 function spawnSharedGroundTargets(scenario: ScenarioDescriptor, phaseId: string | null, entityManager: EntityManager): number {
   entityManager.setGroundDefenceEnabled(false)
   const placements = groundPlacements(scenario).filter(placement => placement.phaseId === phaseId)
