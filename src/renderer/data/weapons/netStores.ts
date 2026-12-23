@@ -4,12 +4,13 @@ import type { NetStore } from '../../../shared/network/MultiplayerTypes'
 import { isStoreAttached, restoreMountedRounds } from './racks'
 import { stationStore } from './stationLoadout'
 
-const CATEGORIES: readonly WeaponCategory[] = [
-  'IR_MISSILE', 'ARH_MISSILE', 'AGM_MISSILE', 'LGB', 'BOMB', 'ROCKET_POD', 'TGP_POD', 'GUN_POD', 'FUEL_TANK', 'EMPTY',
-]
+const CATEGORIES = new Set(Object.keys({
+  IR_MISSILE: true, ARH_MISSILE: true, AGM_MISSILE: true, LGB: true, BOMB: true,
+  ROCKET_POD: true, TGP_POD: true, GUN_POD: true, FUEL_TANK: true, EMPTY: true,
+} satisfies Record<WeaponCategory, true>))
 
 export function isWeaponCategory(v: string): v is WeaponCategory {
-  return (CATEGORIES as readonly string[]).includes(v)
+  return CATEGORIES.has(v)
 }
 
 /** Stores still on a rail, in wire form, so peers draw the jet as loaded. */
