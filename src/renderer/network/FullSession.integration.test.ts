@@ -5,6 +5,9 @@
  */
 import { Scene } from 'three'
 import { afterEach, describe, expect, it, vi, type Mock } from 'vitest'
+import { WebSocket as ServerSocket } from 'ws'
+import { MAX_MESSAGE_BYTES } from '../../shared/network/validation'
+import { droppableLink } from '../../test/droppableLink'
 import { multiplayerClients, waitFor } from '../../test/multiplayerClients'
 import { A10C } from '../data/aircraft/a10c'
 import { F16C } from '../data/aircraft/f16c'
@@ -13,6 +16,7 @@ import { BOMB_SPECS } from '../data/weapons/bombs'
 import { EntityManager, LOCAL_PLAYER_SOURCE_ID } from '../entities/EntityManager'
 import { PlayerAircraft } from '../entities/PlayerAircraft'
 import { FlightSession } from '../FlightSession'
+import { groundPlacements } from '../mission/groundPlacement'
 import { GROUND_WAR } from '../mission/groundWar'
 import { applyPlayerSpawn } from '../mission/ScenarioSpawner'
 import { CAP_WITH_WINGMAN, getMultiplayerScenario, HEAD_ON_BVR } from '../mission/scenarios'
@@ -39,6 +43,11 @@ vi.mock('../ui/RespawnOverlay', () => ({
 const { startServer, joinClient } = multiplayerClients()
 const DT = 1 / 60
 const STEP_TIMEOUT_MS = 10_000
+/** The server's own limits: messages from one client in a second, and combat batches among them. */
+const MESSAGES_PER_SEC = 150
+const BATCHES_PER_SEC = 20
+const NOTICE = 'Host left. Battlefield handed over.'
+const UNITS = groundPlacements(GROUND_WAR)
 /** The A-10C's lobby presets carry no air-to-ground stores yet. */
 const A10_LOAD = { W1: 'aim9x', W4: 'mk82', E4: 'mk82' }
 
@@ -56,9 +65,11 @@ interface Flight {
 }
 
 const flights: Flight[] = []
+const links: Array<Awaited<ReturnType<typeof droppableLink>>> = []
 
 afterEach(() => {
   for (const flight of flights.splice(0)) flight.dispose()
+  for (const link of links.splice(0)) link.close()
   vi.restoreAllMocks()
 })
 
@@ -229,6 +240,22 @@ function score(client: MultiplayerClient, flight: Flight) {
   return { kills, deaths, groundKills }
 }
 
+/** A Mk-82 from this pilot's bomb system onto each of these units. */
+function bomb(flight: Flight, ids: readonly string[]): void {
+  const units = flight.manager.getGroundTargets()
+  for (const id of ids) {
+    const unit = units.find(u => u.entityId === id)!
+    const [n, e] = unit.state.positionNED
+    const height = getTerrainHeightAtNED(unit.state.positionNED)
+    flight.player.bombs.drop(BOMB_SPECS['mk82']!, [n, e, -(height + 150)], [0, 0, 0], [1, 0, 0, 0], undefined, null)
+  }
+  for (let frame = 0; frame < 300; frame++) flight.player.bombs.update(1 / 30, units)
+}
+
+function unitId(side: Team, unitType: string): string {
+  return UNITS.find(u => u.team === side && u.unitType === unitType)!.id
+}
+
 /** Everything a match can leave behind, as one machine has it. */
 function leftovers(flight: Flight, everyone: Flight[]) {
   const { client, manager } = flight
@@ -309,12 +336,7 @@ async function playGroundWar(clients: MultiplayerClient[]): Promise<void> {
   expect(store.remainingRounds).toBe(rounds - 1)
   bravo.player.state.positionNED = home
 
-  for (const unit of others) {
-    const [n, e] = unit.state.positionNED
-    const height = getTerrainHeightAtNED(unit.state.positionNED)
-    bravo.player.bombs.drop(BOMB_SPECS['mk82']!, [n, e, -(height + 150)], [0, 0, 0], [1, 0, 0, 0], undefined, null)
-  }
-  for (let frame = 0; frame < 300; frame++) bravo.player.bombs.update(1 / 30, units)
+  bomb(bravo, others.map(u => u.entityId))
   await tickUntil([alpha, bravo], () => [alpha, bravo].every(f =>
     f.client.getMatchState().phase === 'ENDED' && f.manager.getGroundWrecks().length === 15),
   'the wipeout did not end the Ground War on both machines')
@@ -416,4 +438,265 @@ describe('a whole session on one server', () => {
         `the next wave of ${scenario.id} did not reach the guest`)
     }
   }, 30_000)
+})
+
+/**
+ * A simulated clock for a session: the server's windows and every client's
+ * messages run on it and a frame is a sixtieth of it. Each frame waits until
+ * what was sent has arrived, both ways, so that no machine falls behind it.
+ */
+function meter() {
+  let simMs = Date.now()
+  vi.spyOn(Date, 'now').mockImplementation(() => simMs)
+  const sent: Array<{ who: string; atMs: number; bytes: number; type: string }> = []
+  const pings = { sent: 0, answered: 0 }
+  /** Messages the server took in, sent out, and that the pilots' clients took in. */
+  const count = { atServer: 0, out: 0, atClients: 0 }
+  /** What of those is not the test's to wait for: joins and messages lost with a link. */
+  const not = { atServer: 0, out: 0 }
+  let frames = 0
+  const emit = ServerSocket.prototype.emit
+  vi.spyOn(ServerSocket.prototype, 'emit').mockImplementation(function (this: ServerSocket, event, ...args) {
+    const handled = emit.call(this, event, ...args)
+    if (event === 'message') count.atServer++
+    return handled
+  })
+  const send = ServerSocket.prototype.send as (...args: unknown[]) => void
+  vi.spyOn(ServerSocket.prototype, 'send').mockImplementation(function (this: ServerSocket, ...args: unknown[]) {
+    count.out++
+    send.apply(this, args)
+  })
+  const arrived = () => count.atServer - not.atServer >= sent.length && count.atClients >= count.out - not.out
+
+  /** Once the line is quiet, count from here. */
+  async function settle(): Promise<void> {
+    for (let before = ''; before !== JSON.stringify(count);) {
+      before = JSON.stringify(count)
+      await new Promise(resolve => setTimeout(resolve, 50))
+    }
+    not.atServer = count.atServer - sent.length
+    not.out = count.out - count.atClients
+  }
+
+  async function watch(client: MultiplayerClient, who: string): Promise<void> {
+    // Pings go by the simulated clock instead, one a second.
+    client['stopPinging']()
+    const socket = client['ws']!
+    const write = socket.send.bind(socket)
+    socket.send = data => {
+      const text = String(data)
+      sent.push({ who, atMs: simMs, bytes: Buffer.byteLength(text), type: JSON.parse(text).type })
+      write(text)
+    }
+    socket.addEventListener('message', event => {
+      count.atClients++
+      if (JSON.parse(String(event.data)).type === 'pong') pings.answered++
+    })
+    await settle()
+  }
+
+  async function frame(flying: Flight[]): Promise<void> {
+    simMs += 1000 / 60
+    for (const flight of flying) flight.step()
+    // Last in its second: a client over the limit would get no answer.
+    if (++frames % 60 === 0) {
+      for (const flight of flying) if (flight.client['send']({ type: 'ping', t: simMs })) pings.sent++
+    }
+    const deadline = performance.now() + STEP_TIMEOUT_MS
+    do {
+      await new Promise(resolve => setImmediate(resolve))
+    } while (!arrived() && performance.now() < deadline)
+    expect(arrived(), 'a message never arrived').toBe(true)
+  }
+
+  async function until(flying: Flight[], predicate: () => boolean, message: string): Promise<void> {
+    const deadline = performance.now() + STEP_TIMEOUT_MS
+    while (!predicate()) {
+      if (performance.now() > deadline) throw new Error(`timed out: ${message}`)
+      await frame(flying)
+    }
+  }
+
+  async function run(flying: Flight[], seconds: number, each: () => void = () => {}): Promise<void> {
+    for (let step = 0; step < seconds * 60; step++) {
+      await frame(flying)
+      each()
+    }
+  }
+
+  /** The most messages of one client within any second, and of one kind if given. */
+  function busiest(who: string, type?: string): number {
+    const times = sent.filter(m => m.who === who && (!type || m.type === type)).map(m => m.atMs)
+    let most = 0
+    for (let from = 0, to = 0; to < times.length; to++) {
+      while (times[to]! - times[from]! >= 1000) from++
+      most = Math.max(most, to - from + 1)
+    }
+    return most
+  }
+
+  return { sent, pings, settle, watch, frame, until, run, busiest }
+}
+
+/** The field and the score as one machine has them. */
+function world(flight: Flight, pilots: Flight[]) {
+  return {
+    // Every unit of the match: standing with its health, or a wreck.
+    units: [...flight.manager.getGroundTargets().map(u => `${u.entityId} ${u.state.hp}`),
+      ...destroyed(flight).map(id => `${id} wreck`)].sort(),
+    teamScores: flight.client.getMatchState().teamScores,
+    scores: pilots.map(p => score(flight.client, p)),
+  }
+}
+
+/** The units this machine shows as wrecks. */
+const destroyed = (flight: Flight): string[] => flight.manager.getGroundWrecks().map(w => w.entityId).sort()
+const drawn = (flight: Flight): number =>
+  flight.manager.remoteGroundFire.getMissiles().length + flight.manager.remoteGroundFire.getRounds().length
+const flying = (flight: Flight): number =>
+  flight.manager.airDefence.getRounds().length + flight.manager['samMissiles'].getMissiles().length
+
+/**
+ * One Ground War: Alpha runs the battlefield, Charlie joins late, Alpha's link
+ * drops and Bravo takes over, Alpha comes back and the match is decided.
+ */
+async function playHandover() {
+  const clock = meter()
+  const link = await droppableLink()
+  links.push(link)
+  const server = await startServer()
+  const a = await joinClient(link.to(server.port), 'Alpha', 'f16c', 'BLUE')
+  const b = await joinClient(server.port, 'Bravo', 'a10c', 'RED')
+  await clock.watch(a, 'Alpha')
+  await clock.watch(b, 'Bravo')
+  await begin([a, b], GROUND_WAR.id, 6)
+  const moments: Array<{ moment: string; views: Array<ReturnType<typeof world>> }> = []
+
+  const alpha = await fly(a)
+  await clock.until([alpha], () => a.isSimulator(), 'Alpha never got the battlefield')
+  const bravo = await fly(b)
+  await clock.until([alpha, bravo], () => [alpha, bravo].every(f => f.manager.getGroundTargets().length === 30),
+    'the field did not reach everyone')
+  // Held where they are put and never brought down, so the defences keep firing.
+  for (const flight of [alpha, bravo]) flight.player.state.invincible = true
+
+  const wrecks = [unitId('RED', 'ural'), unitId('RED', 't90'), unitId('BLUE', 'ural')].sort()
+  bomb(alpha, [unitId('RED', 'ural'), unitId('RED', 't90')])
+  bomb(bravo, [unitId('BLUE', 'ural')])
+  await clock.until([alpha, bravo], () => [alpha, bravo].every(f => destroyed(f).length === 3),
+    'three units were not lost')
+
+  const site = (side: Team, type: string): Vec3 =>
+    alpha.manager.getGroundTargets().find(u => u.entityId === unitId(side, type))!.state.positionNED
+  place(alpha, site('RED', 'sa8'), -2500, 900)
+  place(bravo, site('BLUE', 'sa8'), 2500, 900)
+  const firing = () => [...new Set(alpha.manager.airDefence.getRounds().map(r => r.side))].sort()
+  await clock.until([alpha, bravo], () => firing().length === 2 && drawn(bravo) > 0, 'not both sides fired')
+  const sidesFiring = firing()
+
+  const c = await joinClient(server.port, 'Charlie', 'f16c', 'BLUE')
+  await clock.watch(c, 'Charlie')
+  const charlie = await fly(c)
+  charlie.player.state.invincible = true
+  place(charlie, site('RED', 'sa8'), -3000, 900)
+  const everyone = [alpha, bravo, charlie]
+  const look = (moment: string, present: Flight[]) =>
+    moments.push({ moment, views: present.map(f => world(f, everyone)) })
+
+  await clock.until(everyone, () => destroyed(charlie).length === 3 && drawn(charlie) > 0 && drawn(bravo) > 0,
+    'Charlie did not see the field')
+  const seenByJoiner = destroyed(charlie)
+  look('after the late join', everyone)
+
+  const epoch = b.getSimEpoch()
+  const airborne = { bravo: drawn(bravo), charlie: drawn(charlie) }
+  link.drop()
+  // The server notices the dead link by itself; nothing sent to it arrives.
+  await waitFor(() => b.isSimulator() && !a.isConnected(), 'the server did not notice the drop')
+  await clock.settle()
+  const rest = [bravo, charlie]
+  await clock.until(rest, () => b.isSimulator() && b.getNotice() === NOTICE && c.getNotice() === NOTICE,
+    'the battlefield was not handed over')
+  await clock.frame(rest)
+  const handover = {
+    airborne, wrecks: rest.map(destroyed), newEpoch: b.getSimEpoch() > epoch, charlieRuns: c.isSimulator(),
+    left: [drawn(bravo), drawn(charlie), flying(bravo)], firedInPause: 0,
+  }
+  look('after the handover', rest)
+  await clock.run(rest, 4.5, () => { handover.firedInPause += drawn(charlie) + drawn(bravo) + flying(bravo) })
+  await clock.until(rest, () => flying(bravo) > 0 && drawn(charlie) > 0, 'the defences did not fire again')
+
+  const back = await joinClient(link.to(server.port), 'Alpha', 'f16c', 'BLUE')
+  await clock.watch(back, 'Alpha')
+  const returned = await fly(back)
+  returned.player.state.invincible = true
+  place(returned, site('RED', 'sa8'), -2500, 900)
+  const all = [returned, bravo, charlie]
+  await clock.until(all, () => destroyed(returned).length === 3, 'Alpha did not get the field back')
+  await clock.run(all, 2)
+  const onReturn = { sameSeat: returned.id === alpha.id, runs: all.map(f => f.client.isSimulator()),
+    score: score(back, returned) }
+  look('after the return', all)
+
+  bomb(returned, [unitId('RED', 'sa8')])
+  await clock.until(all, () => all.every(f => f.client.getMatchState().phase === 'ENDED' && destroyed(f).length === 4),
+    'the match did not end')
+  await clock.run(all, 1)
+  look('at the end', all)
+  const winners = all.map(f => f.client.getMatchState().winner)
+
+  return { wrecks, sidesFiring, seenByJoiner, handover, onReturn, winners, moments, clock,
+    connected: all.map(f => f.client.isConnected()) }
+}
+
+describe('a Ground War that loses its host', () => {
+  let played: ReturnType<typeof playHandover> | undefined
+  const play = () => (played ??= playHandover())
+
+  it('a late joiner, a handover and a return in one Ground War', async () => {
+    const { wrecks, sidesFiring, seenByJoiner, handover, onReturn, winners } = await play()
+
+    expect(sidesFiring).toEqual(['BLUE', 'RED'])
+    expect(seenByJoiner).toEqual(wrecks)
+    expect(handover.airborne.bravo).toBeGreaterThan(0)
+    expect(handover.airborne.charlie).toBeGreaterThan(0)
+    expect(handover.newEpoch).toBe(true)
+    expect(handover.charlieRuns).toBe(false)
+    expect(handover.wrecks).toEqual([wrecks, wrecks])
+    expect(handover.left).toEqual([0, 0, 0])
+    expect(handover.firedInPause).toBe(0)
+    expect(onReturn).toEqual({
+      sameSeat: true, runs: [false, true, false], score: { kills: 0, deaths: 0, groundKills: 2 },
+    })
+    expect(winners).toEqual(['BLUE', 'BLUE', 'BLUE'])
+  }, 60_000)
+
+  it('all players see the same field and score at every moment', async () => {
+    const { moments } = await play()
+
+    expect(moments.map(m => [m.moment, m.views.length])).toEqual([
+      ['after the late join', 3], ['after the handover', 2], ['after the return', 3], ['at the end', 3],
+    ])
+    for (const { moment, views } of moments) {
+      expect(views[0]!.units).toHaveLength(30)
+      for (const view of views) expect(view, moment).toEqual(views[0])
+    }
+    expect(moments.at(-1)!.views[0]!.teamScores).toEqual({ BLUE: 6, RED: 1 })
+    expect(moments.at(-1)!.views[0]!.scores.map(s => s.groundKills)).toEqual([3, 1, 0])
+  }, 60_000)
+
+  it('nobody exceeds the message limits in a full session', async () => {
+    const { clock, connected } = await play()
+
+    for (const who of ['Alpha', 'Bravo', 'Charlie']) {
+      expect(clock.busiest(who), who).toBeGreaterThan(0)
+      expect(clock.busiest(who), who).toBeLessThanOrEqual(MESSAGES_PER_SEC)
+      expect(clock.busiest(who, 'combat-batch'), who).toBeLessThanOrEqual(BATCHES_PER_SEC)
+    }
+    expect(clock.sent.filter(m => m.bytes > MAX_MESSAGE_BYTES)).toEqual([])
+    expect(clock.pings.sent).toBeGreaterThan(0)
+    expect(clock.pings.answered).toBe(clock.pings.sent)
+    // A message over the size limit closes the connection that sent it.
+    expect(connected).toEqual([true, true, true])
+  }, 60_000)
 })
