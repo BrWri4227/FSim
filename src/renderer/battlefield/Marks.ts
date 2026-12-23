@@ -56,6 +56,9 @@ export class Marks {
 
   clear(): void { this.spots.clear() }
 
+  /** Whether a spot exactly on this point carries the requested code. */
+  hasCodeAt(code: number, pointNED: Vec3): boolean { return this.hasCodeNear(code, pointNED, 0) }
+
   /** Whether a spot within `withinM` of this point carries the requested code. */
   hasCodeNear(code: number, pointNED: Vec3, withinM: number): boolean {
     for (const mark of this.spots.values()) {
