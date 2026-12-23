@@ -301,6 +301,27 @@ describe('the depot restrictions', () => {
     expect(labels).toEqual(expect.arrayContaining(['FRIENDLY', 'ALT 6000-15000 FT', 'EGRESS 240-300', 'Cobalt']))
   })
 
+  it('keep the map labels on the canvas and off one another', () => {
+    const nav = briefNavigation(brief)
+    const view = taskingView(nav, 400, 420)
+    const boxes: { text: string; left: number; right: number; y: number }[] = []
+    const ctx = new Proxy({} as Record<string | symbol, unknown>, {
+      get: (made, key) => key === 'fillText'
+        ? (text: string, x: number, y: number) => {
+            // 11 px bold monospace.
+            const width = text.length * 6.6
+            const left = x - (made.textAlign === 'right' ? width : made.textAlign === 'center' ? width / 2 : 0)
+            boxes.push({ text, left, right: left + width, y })
+          }
+        : key in made ? made[key] : () => {},
+    })
+    drawBriefMap(ctx as unknown as CanvasRenderingContext2D, view, nav)
+    expect(boxes.filter(b => b.left < 0 || b.right > view.width)).toEqual([])
+    expect(boxes.flatMap((a, i) => boxes.slice(i + 1)
+      .filter(b => Math.abs(a.y - b.y) < 11 && a.left < b.right && b.left < a.right)
+      .map(b => `${a.text} over ${b.text}`))).toEqual([])
+  })
+
   it.each<[string, Partial<CasTaskDefinition['brief']>, RegExp]>([
     ['a floor above the ceiling', { altitudeLimitsFt: { floor: 9000, ceiling: 8000 } }, /altitude/i],
     ['a ceiling without end', { altitudeLimitsFt: { floor: 9000, ceiling: Infinity } }, /altitude/i],
