@@ -272,7 +272,8 @@ it('thirty firing units stay under the message and size limits', async () => {
   const now = vi.spyOn(Date, 'now').mockReturnValue(epoch)
   let backlog = 0
   async function second(index: number, firing: boolean): Promise<void> {
-    now.mockReturnValue(epoch + 1000 * index)
+    // From a second ahead, so that the setup's messages are not counted against the first.
+    now.mockReturnValue(epoch + 1000 * (index + 1))
     for (let frame = 0; frame < TICKS_PER_SECOND; frame++) {
       clock.tick = index * TICKS_PER_SECOND + frame
       if (firing) {
@@ -284,6 +285,8 @@ it('thirty firing units stay under the message and size limits', async () => {
       }
       host.tick()
       backlog = Math.max(backlog, batcher['pending'].length)
+      // Let the traffic flow as it is sent: a second of it in one lump can stall the socket.
+      await new Promise(resolve => setImmediate(resolve))
     }
     await ping(host.client)
     await ping(guest.client)

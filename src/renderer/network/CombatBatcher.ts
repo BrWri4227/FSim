@@ -29,16 +29,21 @@ export class CombatBatcher {
    */
   add({ sourceId, targetId, weapon, zone, severity }: HitEvent, extraHits: readonly ExtraHit[] = []): void {
     const parts: HitPart[] = [[zone, severity, 1], ...extraHits.map(([z, s]): HitPart => [z, s, 1])]
-    const air = this.pending.at(-1)
-    if (air) {
-      const entry = air.find(hit => hit.sourceId === sourceId && hit.targetId === targetId && hit.weapon === weapon)
-      if (entry) {
-        const merged = mergeParts(entry.parts, parts)
-        if (merged) {
-          entry.parts = merged
-          return
-        }
-      } else if (air.length < MAX_BATCH_AIR) {
+    // The newest entry of this kind in any waiting batch, not only the last: with more shooters than one
+    // batch holds, each would otherwise open a new batch every time and the queue would grow without end.
+    let entry: AirHit | undefined
+    for (let i = this.pending.length - 1; i >= 0 && !entry; i--) {
+      entry = this.pending[i]!.find(hit => hit.sourceId === sourceId && hit.targetId === targetId && hit.weapon === weapon)
+    }
+    if (entry) {
+      const merged = mergeParts(entry.parts, parts)
+      if (merged) {
+        entry.parts = merged
+        return
+      }
+    } else {
+      const air = this.pending.at(-1)
+      if (air && air.length < MAX_BATCH_AIR) {
         air.push({ sourceId, targetId, weapon, parts })
         return
       }
