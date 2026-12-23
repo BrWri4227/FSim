@@ -10,17 +10,24 @@
  *
  * Every test builds its own scene, systems and targets; nothing is shared.
  */
-import { describe, expect, it } from 'vitest'
+import { describe, expect, it, vi } from 'vitest'
+import { readdirSync, readFileSync } from 'node:fs'
+import { fileURLToPath } from 'node:url'
 import * as THREE from 'three'
 import { MissileSystem } from './MissileSystem'
 import { BombSystem } from './BombSystem'
-import { MK82 } from '../data/weapons/bombs'
+import { GunSystem } from './GunSystem'
+import { RocketSystem } from './RocketSystem'
+import { CBU87, MK82 } from '../data/weapons/bombs'
+import { GAU8 } from '../data/weapons/gau8'
+import { HYDRA70_HE } from '../data/weapons/rockets'
+import { createSeededRng } from '../combat/rng'
 import { computeLethality } from './Warhead'
 import { GroundTarget } from '../entities/GroundTarget'
 import { PlayerAircraft } from '../entities/PlayerAircraft'
 import { F16C } from '../data/aircraft/f16c'
 import { T90 } from '../data/groundTargets/catalog'
-import { groundDamageMultiplier, type GroundDamageKind } from '../combat/DamageTable'
+import { armouredDamage, groundDamageMultiplier, type GroundDamageKind } from '../combat/DamageTable'
 
 /** An Mk-82 whose fuze is armed at release: these drops reach the ground in under a second. */
 const ARMED_MK82 = { ...MK82, armingSec: 0 }
@@ -319,4 +326,94 @@ describe('owner wiring', () => {
     jet.bombs.drop(MK82, [0, 0, -1500], [200, 0, 0], LEVEL)
     expect(seen).toEqual(['RELEASE:player:BOMB'])
   })
+})
+
+// ── What the server is told ─────────────────────────────────────────────────
+
+type Sink = (e: CombatEventDraft) => void
+type Shot = (scene: THREE.Scene, gt: GroundTarget, sink: Sink) => void
+
+/** One real hit from each place a weapon damages a ground unit. */
+const SHOTS: Record<string, Shot> = {
+  gun(scene, gt, sink) {
+    const [n, e, d] = gt.state.positionNED
+    const gun = new GunSystem(GAU8, scene)
+    gun.setRng(createSeededRng(1))
+    gun.setCombatEventSink(sink, 'player')
+    const own = shooterState([n, e, d - 200])
+    own.velocityNED = [0, 0, 0]
+    own.attitudeQuat = [Math.SQRT1_2, 0, -Math.SQRT1_2, 0]
+    gun.fire(own, F16C)
+    gun.update(1 / 600, [], [gt])
+    while (gun.activeRoundCount > 0) gun.update(DT, [], [gt])
+  },
+  rocket(scene, gt, sink) {
+    const [n, e, d] = gt.state.positionNED
+    const rockets = new RocketSystem(scene)
+    rockets.setCombatEventSink(sink, 'player')
+    rockets.fire(HYDRA70_HE, [n, e, d - 300], [0, 0, 0], [0, 0, 1])
+    for (let t = 0; t < 25 && rockets.getRockets().length > 0; t += DT) rockets.update(DT, [gt])
+  },
+  'bomb splash'(scene, gt, sink) {
+    const [n, e] = gt.state.positionNED
+    const bombs = new BombSystem(scene)
+    bombs.setCombatEventSink(sink, 'player')
+    bombs.drop(ARMED_MK82, [n + 20, e, -getTerrainHeightAtNED([n + 20, e, 0]) - 0.2], [0, 0, 30], LEVEL)
+    bombs.update(DT, [gt])
+  },
+  cluster(scene, gt, sink) {
+    const [n, e] = gt.state.positionNED
+    const bombs = new BombSystem(scene)
+    bombs.setRng(createSeededRng(7))
+    bombs.setCombatEventSink(sink, 'player')
+    bombs.drop({ ...CBU87, armingSec: 0 }, [n, e, -getTerrainHeightAtNED([n, e, 0]) - 440], [1, 0, 50], LEVEL)
+    for (let t = 0; t < 40 && bombs.outstandingCount > 0; t += DT) bombs.update(DT, [gt])
+  },
+  'missile fuze'(scene, gt, sink) {
+    const tp = gt.state.positionNED
+    const { ms, m } = agm(scene, sink)
+    m.positionNED = [tp[0] - 5, tp[1], tp[2] - 6]
+    m.velocityNED = [300, 0, 0]
+    ms.update(DT, shooterState(), [], undefined, undefined, [gt])
+  },
+  'missile splash'(scene, gt, sink) {
+    const [n, e] = gt.state.positionNED
+    const { ms, m } = agm(scene, sink)
+    m.positionNED = [n - 12, e, -getTerrainHeightAtNED([n - 12, e, 0]) - 0.2]
+    m.velocityNED = [0, 0, 30]
+    ms.update(DT, shooterState(), [], undefined, undefined, [gt])
+  },
+}
+
+it('every weapon reports the raw damage it did to a ground unit', () => {
+  const real = GroundTarget.prototype.applyDamage
+  const sites = new Set<string>()
+  const spy = vi.spyOn(GroundTarget.prototype, 'applyDamage')
+    .mockImplementation(function (this: GroundTarget, amount, kind) {
+      sites.add(new Error().stack!.split('\n').find(line => /[\\/]\w+System\.ts/.test(line))!.trim())
+      return real.call(this, amount, kind)
+    })
+  try {
+    for (const [name, shoot] of Object.entries(SHOTS)) {
+      const scene = new THREE.Scene()
+      const gt = new GroundTarget(T90, scene, [3000, 0, 0], 0, 'tank')
+      // Enough health that no hit is cut short by the unit dying.
+      gt.state.hp = 10_000
+      const { events, sink } = recorder()
+      shoot(scene, gt, sink)
+
+      const hits = events.filter(e => e.kind === 'HIT')
+      expect(hits, name).toHaveLength(1)
+      const { rawDamage, damageKind } = hits[0]!
+      expect(rawDamage, name).toBeGreaterThan(0)
+      expect(armouredDamage(rawDamage!, damageKind, gt.armour), name).toBeCloseTo(10_000 - gt.state.hp, 9)
+    }
+  } finally {
+    spy.mockRestore()
+  }
+  // A new call in any weapon fails here until a shot above covers it.
+  const dir = fileURLToPath(new URL('.', import.meta.url))
+  const calls = readdirSync(dir).filter(file => file.endsWith('.ts') && !file.endsWith('.test.ts'))
+    .flatMap(file => readFileSync(dir + file, 'utf8').match(/\.applyDamage\(/g) ?? [])
+  expect(sites.size).toBe(calls.length)
 })

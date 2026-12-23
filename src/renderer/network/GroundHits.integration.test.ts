@@ -9,6 +9,7 @@ import { A10C } from '../data/aircraft/a10c'
 import { F16C } from '../data/aircraft/f16c'
 import { CBU87, MK82 } from '../data/weapons/bombs'
 import { HYDRA70_HE } from '../data/weapons/rockets'
+import { SAM_IR } from '../data/weapons/samMissiles'
 import { T90, URAL } from '../data/groundTargets/catalog'
 import { EntityManager, LOCAL_PLAYER_SOURCE_ID } from '../entities/EntityManager'
 import { PlayerAircraft } from '../entities/PlayerAircraft'
@@ -17,6 +18,7 @@ import { groundPlacements } from '../mission/groundPlacement'
 import { GROUND_WAR } from '../mission/groundWar'
 import { spawnScenario } from '../mission/ScenarioSpawner'
 import { getTerrainHeightAtNED } from '../scene/TerrainHeight'
+import { MissileSystem } from '../weapons/MissileSystem'
 import type { AircraftSpec } from '../types/aircraft'
 import type { Vec3 } from '../types/common'
 import { BattlefieldSync } from './BattlefieldSync'
@@ -384,5 +386,78 @@ it('rockets destroy shared units for every player', async () => {
     expect(reported.reduce((total, hit) => total + hit.rounds, 0)).toBe(4)
   } finally {
     for (const game of games) game.dispose()
+  }
+})
+
+/** A real Maverick from 1,500 m short of the unit, flown until it is spent. */
+function maverick(game: ReturnType<typeof fly>, id: string): void {
+  const target = game.unit(id)!
+  const [n, e, d] = target.state.positionNED
+  const { player, manager } = game
+  const pitch = -Math.atan2(300, 1500)
+  Object.assign(player.state, {
+    positionNED: [n - 1500, e, d - 300], velocityNED: [250, 0, 0],
+    attitudeQuat: [Math.cos(pitch / 2), 0, Math.sin(pitch / 2), 0],
+  })
+  player.missiles.launch('agm65', player.state, id, 'player', [n, e, d], [0, 0, 0])
+  for (let t = 0; t < 30 && player.missiles.getMissiles().length > 0; t += DT) {
+    player.missiles.update(DT, player.state, [], player, undefined, manager.getGroundTargets())
+  }
+}
+
+it('a Maverick destroys a shared tank for every player', async () => {
+  const tank = unitId('RED', 't90')
+  const solo = fly(null)
+  const { blue, red } = await startGroundWar()
+  const games = [fly(blue), fly(red)] as const
+  const sent = vi.spyOn(blue, 'sendCombatBatch')
+  try {
+    maverick(solo, tank)
+    expect(solo.hits.filter(hit => hit.targetId === tank)).toHaveLength(1)
+    expect(solo.unit(tank)!.state.destroyed).toBe(true)
+
+    for (const game of games) game.tick()
+    maverick(games[0], tank)
+    pushState(blue, games[0].player.state.positionNED)
+    await flyUntil(games, () => games.every(game => wrecks(game).includes(tank)), 'no wreck in both games')
+
+    const reported = sent.mock.calls.flatMap(([batch]) => batch.ground ?? [])
+    expect(reported).toEqual([expect.objectContaining({ targetId: tank, kind: 'AGM', rounds: 1 })])
+    expect(games[0].manager.playerGroundKillCount).toBe(1)
+  } finally {
+    for (const game of [solo, ...games]) game.dispose()
+  }
+})
+
+it('only the local pilot\'s hits are reported', async () => {
+  const { blue } = await startGroundWar()
+  const game = fly(blue)
+  const sent = vi.spyOn(blue, 'sendCombatBatch')
+  const ai = new MissileSystem(new Scene())
+  ai.setCombatEventSink(e => game.manager.combatEvents.emit(e))
+  /** Put a missile into the ground 3 m from a unit, past its arming time. */
+  const land = (system: MissileSystem, weaponId: string, shooterId: string, id: string) => {
+    const { player, manager } = game
+    system.launch(weaponId, player.state, 'no_such_target', shooterId)
+    const missile = system.getMissiles().at(-1)!
+    const [n, e] = game.unit(id)!.state.positionNED
+    Object.assign(missile, {
+      ageSec: 1, burnActive: false, velocityNED: [0, 0, 30],
+      positionNED: [n + 3, e, -getTerrainHeightAtNED([n + 3, e, 0]) - 0.2],
+    })
+    system.update(DT, player.state, [], player, undefined, manager.getGroundTargets())
+  }
+  try {
+    game.tick()
+    const [own, sam, wingman] = [0, 1, 2].map(nth => unitId('RED', 'ural', nth)) as [string, string, string]
+    land(game.manager['samMissiles'], SAM_IR.id, 'sam_site_1', sam)
+    land(ai, 'agm65', 'ai_1', wingman)
+    land(game.player.missiles, 'agm65', 'player', own)
+    for (let frame = 0; frame < 12; frame++) game.tick()
+
+    expect(new Set(game.hits.map(hit => hit.shooterId))).toEqual(new Set(['sam_site_1', 'ai_1', 'player']))
+    expect(sent.mock.calls.flatMap(([batch]) => batch.ground ?? []).map(hit => hit.targetId)).toEqual([own])
+  } finally {
+    game.dispose()
   }
 })
