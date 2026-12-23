@@ -2,7 +2,7 @@
  * The CAS catalog against the world it spawns: what the 9-line and the map say
  * has to be where the units actually are, from either start.
  */
-import { describe, expect, it } from 'vitest'
+import { afterEach, describe, expect, it, vi } from 'vitest'
 import { Scene } from 'three'
 import { A10C } from '../../data/aircraft/a10c'
 import { GROUND_TARGET_SPECS } from '../../data/groundTargets/catalog'
@@ -20,8 +20,10 @@ import { casMapItems } from '../../ui/CasBriefingScreen'
 import type { InstancedMesh, Mesh } from 'three'
 import { Matrix4, Vector3 } from 'three'
 import {
-  CAS_BRIEF_DEV, MULTIPLAYER_SCENARIOS, SCENARIO_CATALOG, STRIKE_PACKAGE, getScenarioById,
+  CAS_BRIEF_DEV, MULTIPLAYER_SCENARIOS, OPEN_FIELD, SCENARIO_CATALOG, STRIKE_PACKAGE, getScenarioById,
 } from '../scenarios'
+import { launchSortie, stubBrowser } from '../../../test/casSession'
+import { casStartScenario } from '../../ui/CasBriefingScreen'
 import { bearingDeg, briefLines, briefRestrictions, mapGrid, type MapPoint } from './Brief'
 import {
   DEPOT_RIDGE_CAS, DEPOT_RIDGE_DEFINITION, OPEN_FIELD_DEFINITION, TIMBER_EDGE_CAS, buildCasMission,
@@ -535,5 +537,68 @@ describe('the three cards', () => {
       return [missiles, roster.filter(u => u.role === 'FRIENDLY').length, restrictions]
     })
     expect(measured).toEqual([['none', 0, 0], ['shoulder', 2, 1], ['vehicle', 2, 2]])
+  })
+})
+
+/** Just enough DOM for the kneeboard card. */
+class CardNode {
+  style = { cssText: '' }
+  hidden = false
+  children: CardNode[] = []
+  private own = ''
+  get textContent(): string { return [this.own, ...this.children.map(c => c.textContent)].join('\n') }
+  set textContent(value: string) { this.own = value; this.children = [] }
+  append(...nodes: CardNode[]): void { this.children.push(...nodes) }
+  replaceChildren(...nodes: CardNode[]): void { this.children = nodes }
+  remove(): void {}
+}
+
+describe('the requested weapons on the card', () => {
+  afterEach(() => vi.unstubAllGlobals())
+
+  /** A page with a real kneeboard on it, keeping the canvas the aircraft needs. */
+  function stubPage(): void {
+    const canvas = document
+    stubBrowser()
+    vi.stubGlobal('document', {
+      ...document,
+      body: new CardNode(),
+      createElement: (tag: string) => tag === 'canvas' ? canvas.createElement(tag) : new CardNode(),
+    })
+  }
+
+  /** Open Field with friendlies, an attack heading and a closed sector added. */
+  function restricted(): ScenarioDescriptor {
+    const authored = OPEN_FIELD_DEFINITION.tasks[0]!
+    const cas = buildCasMission(mission(task({
+      brief: {
+        ...authored.brief, friendlyZoneM: 150,
+        finalAttackHeadingDeg: { from: 330, to: 30 },
+        restrictedSector: { halfAngleDeg: 30, radiusM: 1500 },
+      },
+      units: [
+        ...authored.units,
+        unit({ targetId: 'ural', role: 'FRIENDLY', team: 'BLUE', offsetM: { forward: 14000, right: -100 } }),
+      ],
+    })))
+    return { ...OPEN_FIELD, cas, brief: cas.tasks[0]!.brief, phases: cas.phases }
+  }
+
+  it('Open Field shows Maverick or gun on the card before attack', async () => {
+    for (const scenario of [OPEN_FIELD, restricted()]) {
+      for (const start of ['air', 'runway'] as const) {
+        stubPage()
+        const s = await launchSortie(casStartScenario(scenario, start))
+        const card = (document.body as unknown as CardNode).textContent.replace(/\n+/g, ' | ')
+
+        expect(card).toContain('REMARKS')
+        expect(card).toContain('Maverick or gun')
+        for (const remark of OPEN_FIELD_DEFINITION.tasks[0]!.brief.remarks) expect(card).toContain(remark)
+        expect(card.includes('Final attack heading 330 to 030')).toBe(scenario !== OPEN_FIELD)
+        expect(card.includes('No overflight')).toBe(scenario !== OPEN_FIELD)
+        expect(s.flight.briefing.started).toBe(false)
+        vi.unstubAllGlobals()
+      }
+    }
   })
 })
