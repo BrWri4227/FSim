@@ -34,8 +34,8 @@ import { podMountFor, type PodMount } from '../battlefield/podMask'
 import { Marks, POD_LASER_SOURCE } from '../battlefield/Marks'
 import { hasOnboardRadar } from '../data/aircraft/capabilities'
 import { hasTargetingPod } from '../data/weapons/groundStores'
-import { isStoreAttached, reloadStore, spendStoreRound } from '../data/weapons/racks'
-import { stationStore } from '../data/weapons/stationLoadout'
+import { isStoreAttached, reloadStore, restoreMountedRounds, spendStoreRound } from '../data/weapons/racks'
+import { buildStationLoadout, stationStore } from '../data/weapons/stationLoadout'
 import { GLOCModel } from '../physics/GLOCModel'
 import { Autopilot } from '../avionics/Autopilot'
 import { getTerrainHeightAtNED } from '../scene/TerrainHeight'
@@ -824,6 +824,43 @@ export class PlayerAircraft extends Aircraft {
     this.gun.refill()
     this.cmds.reloadCountermeasures()
     this.cmdsProgrammer.reset()
+  }
+
+  /** A deep copy of what hangs on the stations now, for a later {@link restoreLoadout}. */
+  snapshotLoadout(): LoadedStore[] {
+    return structuredClone(this.state.loadedStores)
+  }
+
+  /**
+   * Hang a snapshot back on the stations and fill the gun. The stores are rebuilt
+   * through the loadout validator, and all of it is checked before any of it is
+   * applied: false leaves the jet as it was. Damage, fuel and countermeasures stay.
+   */
+  restoreLoadout(snapshot: readonly LoadedStore[]): boolean {
+    const wanted = new Map(snapshot.map(store => [store.hardpointId, store]))
+    if (wanted.size !== snapshot.length) return false
+    // A rocket pod's tubes are not a rack: it is ordered as one store.
+    const built = buildStationLoadout(this.spec, Object.fromEntries(snapshot.map(store => [store.hardpointId, {
+      weaponId: store.weaponId,
+      count: store.category === 'ROCKET_POD' ? 1 : store.mount?.capacity ?? 1,
+    }])))
+    if (built.errors.length > 0 || built.stores.length !== snapshot.length) return false
+    for (const store of built.stores) {
+      const was = wanted.get(store.hardpointId)!
+      const rounds = was.remainingRounds
+      if (was.category !== store.category) return false
+      if (store.mount) {
+        if (!restoreMountedRounds(store, rounds)) return false
+      } else if (rounds === 0 || rounds === 1) store.remainingRounds = rounds
+      else return false
+    }
+    // Same stations and stores, so the meshes already on the jet are reused.
+    this.replaceStores(built.stores, true)
+    this.gun.refill()
+    this.ccrpPending = null
+    // Back to the selection a fresh jet makes.
+    this.selectedWeaponId = null
+    return true
   }
 
   /** Debug helper: append AGM-65 ×2 and Mk-82 ×4 to the loadout on A/G-capable hardpoints. */

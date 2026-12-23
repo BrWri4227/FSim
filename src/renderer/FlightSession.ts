@@ -89,6 +89,7 @@ import { getTerrainHeightAtNED } from './scene/TerrainHeight'
 import { podDragDegrees, wheelNotches } from './input/podPointer'
 import { CasMarks, type CasJet } from './battlefield/CasMarks'
 import { CasBda, type CasFieldState } from './mission/cas/CasBda'
+import { CasRearm } from './mission/cas/CasRearm'
 import { Marks } from './battlefield/Marks'
 import { getWeather, setWeather, type WeatherConfig } from './physics/WeatherState'
 import { gateRadius, gates, relayAltitude, type RelayStatus } from '../shared/network/Formation'
@@ -255,6 +256,8 @@ export class FlightSession {
   private casBda: CasBda | null = null
   /** The target set is destroyed; the debrief waits for the last damage report. */
   private casWon = false
+  /** Rearming at home, solo CAS sorties only (D-15). */
+  private casRearm: CasRearm | null = null
   /** Where the active tasking is; the HUD and map view read it. */
   private taskingNav: BriefNavigation | null = null
   /** The tasking's IP and target, as they were put on the route. */
@@ -804,6 +807,8 @@ export class FlightSession {
     })
     const mpSpawn = this.multiplayerSpawnInput()
     if (mpSpawn) this.applySpawnPose(initialSpawn(mpSpawn))
+    // Taken here, before anything is spent from the load.
+    if (this.scenario.cas && this.multiplayerConfig.mode === 'single') this.casRearm = new CasRearm(this.player)
     this.missionTracker = new MissionTracker(this.scenario, spawnCounts)
     this.watchObjectiveDeaths()
     this.announcePhase()
@@ -1202,7 +1207,7 @@ export class FlightSession {
    *       They run after [5]-[7] so they consume this tick's CombatEvents.
    *  [9]  audioManager.update and the SHOOT cue.
    *  [10] Mission tracking and end: sampleFlightState, updateCoopWaves,
-   *       updateMissionEnd.
+   *       updateMissionEnd, updateRearm.
    *
    * New session systems go in at their named point; do not reorder the steps.
    */
@@ -1334,6 +1339,7 @@ export class FlightSession {
     this.sampleFlightState()
     this.updateCoopWaves(dt)
     this.updateMissionEnd(dt)
+    this.updateRearm(dt)
   }
 
   /**
@@ -1372,6 +1378,16 @@ export class FlightSession {
     if (!s.onGround && aglM > 30) this.hasBeenAirborne = true
 
     this.landedSafely = safeLanding(s, this.landingRecord.last)
+  }
+
+  private updateRearm(dt: number): void {
+    const rearm = this.casRearm
+    if (!rearm) return
+    const s = this.player.state
+    const caption = rearm.update(dt, {
+      jet: s, aglM: getAGLM(s.positionNED), safe: this.landedSafely, touchdown: this.landingRecord.last,
+    })
+    if (caption) this.hud.showCaption(caption, 1)
   }
 
   private updateMissionEnd(_dt: number): void {
@@ -1629,6 +1645,7 @@ export class FlightSession {
     }
     const briefLine = this.briefing?.onAir
     if (briefLine) lines.push(briefLine.text)
+    if (this.casRearm?.line) lines.push(this.casRearm.line)
     if (s.gearDown) {
       const a = approachData(s)
       if (a.range < 15000) {
@@ -2463,6 +2480,7 @@ export class FlightSession {
     this.exitPodControl()
     this.endTasking()
     this.casBda?.dispose()
+    this.casRearm = null
     this.checklistPanel?.dispose()
     this.checklistPanel = null
     setAirTime(null)
