@@ -448,7 +448,7 @@ const breakOff = (s: Sortie, trackDeg: number) => fly(s, 1, elapsed => ({
 
 /** What the JTAC has said about how the attack is flown, oldest first. */
 const restrictionCalls = (s: Sortie) => s.radio.calls
-  .filter(call => /off heading|below minimum|above maximum/i.test(call.text))
+  .filter(call => /off heading|below minimum|above maximum|restricted area/i.test(call.text))
 const saidOf = (s: Sortie) => restrictionCalls(s).map(call => call.text)
 const kindsOf = (s: Sortie) => s.passes().map(pass => pass.deviations.map(d => d.kind))
 
@@ -701,5 +701,216 @@ describe('the altitude limits', () => {
 
     expect(saidOf(s)).toEqual([])
     expect(kindsOf(s)).toEqual([['WRONG_ORDNANCE']])
+  })
+})
+
+const RESTRICTED = 'Axe 21: Restricted area.'
+
+describe('the restricted sector', () => {
+  /** Depot Ridge's friendlies are east of the depot, and its sector is drawn round them. */
+  const depot = () => sortie({ W2: 'targeting_pod', E3: 'mk82*3' }, DEPOT_RIDGE)
+  const EAST = 90
+  const unit = (s: Sortie, targetId: string, role: string) =>
+    s.units.filter(u => u.spec.id === targetId && u.role === role)
+  /** A bomb from high enough to still be falling when the jet is away; level, northbound, on `on`. */
+  const release = (s: Sortie, on: Sortie['tank'], altitudeFt = 7000) => {
+    const { north, east } = s.place(on)
+    const heightM = ftToM(altitudeFt) - getTerrainHeightAtNED([north, east, 0])
+    return s.drop('mk82', on, { heightM, wait: false })
+  }
+  const truck = (s: Sortie, i = 0) => unit(s, 'ural', 'TARGET')[i]!
+
+  /** Fly along a bearing from the target: out when `toM` is the farther, else in. */
+  const radial = (s: Sortie, bearing: number, fromM = 100, toM = 2200) => {
+    const out = toM > fromM
+    const rad = bearing * Math.PI / 180
+    return fly(s, Math.abs(toM - fromM) / SPEED_MS, elapsed => {
+      const rangeM = fromM + (out ? 1 : -1) * SPEED_MS * elapsed
+      return {
+        north: rangeM * Math.cos(rad), east: rangeM * Math.sin(rad),
+        headingDeg: out ? bearing : bearing + 180, altitudeFt: 7000,
+      }
+    })
+  }
+  /** Ticks `first` to `first + count` of one outbound flight, on a bearing. */
+  const outbound = (s: Sortie, bearing: number, first: number, count: number) => {
+    const rad = bearing * Math.PI / 180
+    return fly(s, count * DT, elapsed => {
+      const rangeM = 300 + SPEED_MS * (first * DT + elapsed)
+      return {
+        north: rangeM * Math.cos(rad), east: rangeM * Math.sin(rad), headingDeg: bearing, altitudeFt: 7000,
+      }
+    })
+  }
+  /** Let whatever is falling land, then the pass go quiet. */
+  const landed = (s: Sortie) => s.flySec(35)
+
+  it('flying in through the sector is silent', async () => {
+    const s = await depot()
+
+    await radial(s, EAST, 2500, 100)
+    await radial(s, EAST)
+    expect(saidOf(s)).toEqual([])
+
+    await release(s, truck(s))
+    await radial(s, EAST, 2500, 100)
+    await landed(s)
+
+    expect(saidOf(s)).toEqual([])
+    expect(kindsOf(s)).toEqual([[]])
+  })
+
+  it('leaving through the sector after a release is one mistake', async () => {
+    const s = await depot()
+
+    await release(s, truck(s))
+    await landed(s)
+    await radial(s, EAST, 100, 1400)
+    await radial(s, EAST, 1400, 100)
+    await radial(s, EAST)
+
+    expect(saidOf(s).join('|')).toBe(RESTRICTED)
+    expect(restrictionCalls(s)[0]).toMatchObject({ clips: ['jtac.why_sector_end'], priority: 'urgent', maxAgeSec: 5 })
+    expect(kindsOf(s)).toEqual([['RESTRICTED_SECTOR']])
+    expect(s.passes()[0]!.deviations[0]!.spoken).toBe(true)
+  })
+
+  it('leaving any other way is silent', async () => {
+    const s = await depot()
+    await release(s, truck(s))
+    await landed(s)
+
+    // The sector runs from 058 to 118.
+    for (const bearing of [0, 50, 126, 180, 270]) await radial(s, bearing, 100, 1800)
+    expect(saidOf(s)).toEqual([])
+
+    await radial(s, 60)
+    expect(saidOf(s)).toEqual([RESTRICTED])
+  })
+
+  it('one second inside counts, one tick less does not, and a pause adds nothing', async () => {
+    // Inside on this many ticks in a row is this many less one of sim time.
+    const second = Math.round(1 / DT) + 1
+    for (const [inside, calls] of [[second - 1, 0], [second, 1]] as const) {
+      const s = await depot()
+      await release(s, truck(s))
+
+      await outbound(s, 150, 0, 30)
+      await outbound(s, EAST, 30, 30)
+      vi.stubGlobal('requestAnimationFrame', vi.fn())
+      const flight = s.flight as unknown as Record<string, any>
+      delete flight.loop
+      Object.assign(flight, { drawFrame: vi.fn(), awayTimer: null, lastTime: 0, accumulator: 0, paused: true })
+      flight.inputManager.getFrameActions = () => ({})
+      for (let now = 100; now <= 5000; now += 100) flight.loop(now)
+      flight.paused = false
+      await outbound(s, EAST, 60, inside - 30)
+      await outbound(s, 150, 30 + inside, 30)
+      await landed(s)
+
+      expect([inside, saidOf(s).length]).toEqual([inside, calls])
+    }
+  })
+
+  it('a sector mistake after the report joins the pass that dropped', async () => {
+    const s = await depot()
+
+    await release(s, truck(s))
+    await landed(s)
+    const [report] = s.flight.casBda.history
+    expect(s.passes()[0]!.report).toBe(report)
+    await radial(s, EAST)
+
+    expect(saidOf(s)).toEqual([RESTRICTED])
+    expect(s.passes()).toHaveLength(1)
+    expect(s.passes()[0]!.report).toBe(report)
+    expect(s.passes()[0]!.deviations).toMatchObject([{ kind: 'RESTRICTED_SECTOR', spoken: true }])
+    expect(s.passes()[0]!.deviations[0]!.t).toBeGreaterThan(report!.atSec)
+  })
+
+  it('never charges the next run with the way out from the last, nor the last with the next', async () => {
+    const s = await depot()
+
+    await release(s, truck(s))
+    await landed(s)
+    await release(s, truck(s, 1))
+    await landed(s)
+    await radial(s, EAST)
+
+    expect(saidOf(s)).toEqual([RESTRICTED])
+    expect(kindsOf(s)).toEqual([[], ['RESTRICTED_SECTOR']])
+  })
+
+  it('stops counting once the jet is 500 m clear of the sector', async () => {
+    for (const [clearM, calls] of [[1900, 1], [2100, 0]] as const) {
+      const s = await depot()
+      await release(s, truck(s))
+      await landed(s)
+
+      await radial(s, 270, 100, clearM)
+      await radial(s, EAST)
+
+      expect([clearM, saidOf(s).length]).toEqual([clearM, calls])
+    }
+  })
+
+  it('only a confirmed non-threat release can arm the sector', async () => {
+    const onGun = (s: Sortie) => release(s, unit(s, 'zsu234', 'THREAT')[0]!, 10_000)
+
+    // Spent on the gun: nothing is said while the bomb falls, nor after.
+    const threat = await depot()
+    await onGun(threat)
+    await radial(threat, EAST)
+    expect(saidOf(threat)).toEqual([])
+    await landed(threat)
+    expect(saidOf(threat)).toEqual([])
+    expect(kindsOf(threat)).toEqual([[]])
+
+    // On a truck: the way out is held until the bomb is known, and keeps its own time.
+    const required = await depot()
+    await release(required, truck(required), 10_000)
+    await radial(required, EAST)
+    expect(required.of('IMPACT')).toEqual([])
+    expect(saidOf(required)).toEqual([])
+    expect(required.passes()[0]!.deviations).toEqual([])
+    await landed(required)
+    expect(saidOf(required)).toEqual([RESTRICTED])
+    const [impact] = required.of('IMPACT')
+    expect(required.passes()[0]!.deviations[0]!.t).toBeLessThan(impact!.t)
+
+    // The way out made on the gun's bomb is not held against a truck bomb dropped after it.
+    const after = await depot()
+    await onGun(after)
+    await radial(after, EAST, 100, 1800)
+    await release(after, truck(after))
+    await radial(after, 270, 100, 1800)
+    await landed(after)
+    expect(saidOf(after)).toEqual([])
+    expect(kindsOf(after)).toEqual([[]])
+  })
+
+  it('keeps the sector of the tasking that armed it through a new one', async () => {
+    const closed: ScenarioDescriptor = {
+      ...TIMBER_EDGE,
+      cas: {
+        ...TIMBER_EDGE.cas!,
+        tasks: TIMBER_EDGE.cas!.tasks.map((task, i) => i > 0 ? task : {
+          ...task, brief: { ...task.brief, restrictedSector: { halfAngleDeg: 30, radiusM: 1500 } },
+        }),
+      },
+    }
+    const s = await sortie(TIMBER_LOAD, closed)
+    const [first, next] = closed.cas!.tasks.map(task => task.brief.target)
+
+    await s.drop('gbu12', s.tank)
+    await s.quiet()
+    s.flight.beginPhase(1)
+    // West from the first target, over its friendlies.
+    await fly(s, 14, elapsed => ({
+      north: first!.north - next!.north, east: first!.east - next!.east - 100 - SPEED_MS * elapsed, headingDeg: 270,
+    }))
+
+    expect(saidOf(s)).toEqual([RESTRICTED])
+    expect(s.passes().map(p => [p.taskId, p.deviations.map(d => d.kind)])).toEqual([['treeline', ['RESTRICTED_SECTOR']]])
   })
 })

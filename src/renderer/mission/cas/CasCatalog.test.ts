@@ -29,13 +29,15 @@ import {
 } from '../scenarios'
 import { launchSortie, stubBrowser } from '../../../test/casSession'
 import { casStartScenario } from '../../ui/CasBriefingScreen'
-import { bearingDeg, briefLines, briefRestrictions, mapGrid, type CasBrief, type MapPoint } from './Brief'
+import {
+  bearingDeg, briefLines, briefRestrictions, mapGrid, restrictedBearings, type CasBrief, type MapPoint,
+} from './Brief'
 import {
   DEPOT_RIDGE_CAS, DEPOT_RIDGE_DEFINITION, OPEN_FIELD_CAS, OPEN_FIELD_DEFINITION, TIMBER_EDGE_CAS,
   TIMBER_EDGE_DEFINITION, buildCasMission, requestedWeaponsRemark,
   type CasMissionDefinition, type CasTaskDefinition, type CasUnit,
 } from './CasCatalog'
-import { weaponFamily, type WeaponFamily } from './attackRules'
+import { insideSector, weaponFamily, type WeaponFamily } from './attackRules'
 import { BriefSequencer } from './BriefSequencer'
 import type { RadioRequest } from '../../audio/RadioVoice'
 import manifest from '../../audio/radioManifest.json'
@@ -279,7 +281,34 @@ describe('the depot restrictions', () => {
   const M_PER_FT = 0.3048
 
   it('are listed for the card', () => {
-    expect(briefRestrictions(brief)).toEqual(['Altitude 6000 to 15000 ft', 'Egress heading 240 to 300'])
+    expect(briefRestrictions(brief)).toEqual([
+      'No overflight 058 to 118 from target, 1500 m', 'Altitude 6000 to 15000 ft',
+      'Egress heading 240 to 300, advisory only',
+    ])
+  })
+
+  it('Depot Ridge has a restricted sector, and every task with one gives the rule what the map draws', () => {
+    expect(brief.restrictedSector).toEqual({ halfAngleDeg: 30, radiusM: 1500 })
+    const closed = [OPEN_FIELD_CAS, TIMBER_EDGE_CAS, DEPOT_RIDGE_CAS].flatMap(cas => cas.tasks)
+      .filter(task => task.brief.restrictedSector)
+    expect(closed.length).toBeGreaterThan(0)
+    for (const { brief: tasked } of closed) {
+      const drawn = briefNavigation(tasked).restricted!
+      const judged = restrictedBearings(tasked)!
+      expect(drawn).toEqual(judged)
+      const at = (bearing: number, rangeM: number): [number, number, number] => [
+        tasked.target.north + rangeM * Math.cos(bearing * Math.PI / 180),
+        tasked.target.east + rangeM * Math.sin(bearing * Math.PI / 180), 0,
+      ]
+      const inside = (bearing: number, rangeM = drawn.radiusM - 1) =>
+        insideSector(at(bearing, rangeM), tasked.target, judged)
+      expect([inside(drawn.fromDeg + 0.1), inside(drawn.toDeg - 0.1)]).toEqual([true, true])
+      expect([inside(drawn.fromDeg - 0.1), inside(drawn.toDeg + 0.1)]).toEqual([false, false])
+      expect(inside(drawn.fromDeg + 0.1, drawn.radiusM + 1)).toBe(false)
+      // The friendlies it is drawn round are in it, and the way out is not.
+      expect(insideSector([tasked.friendlies!.north, tasked.friendlies!.east, 0], tasked.target, judged)).toBe(true)
+      expect(inside(bearingDeg(tasked.target, tasked.egress))).toBe(false)
+    }
   })
 
   it('the altitude limits on the card and the task agree', () => {
@@ -324,7 +353,7 @@ describe('the depot restrictions', () => {
         : key in made ? made[key] : () => {},
     })
     drawBriefMap(ctx as unknown as CanvasRenderingContext2D, taskingView(nav, 400, 420), nav)
-    expect(labels).toEqual(expect.arrayContaining(['FRIENDLY', 'ALT 6000-15000 FT', 'EGRESS 240-300', 'Cobalt']))
+    expect(labels).toEqual(expect.arrayContaining(['FRIENDLY', 'NO OVERFLY', 'ALT 6000-15000 FT', 'EGRESS 240-300', 'Cobalt']))
   })
 
   it('keep the map labels on the canvas and off one another', () => {
@@ -352,6 +381,8 @@ describe('the depot restrictions', () => {
     ['a floor above the ceiling', { altitudeLimitsFt: { floor: 9000, ceiling: 8000 } }, /altitude/i],
     ['a ceiling without end', { altitudeLimitsFt: { floor: 9000, ceiling: Infinity } }, /altitude/i],
     ['an egress heading that is not a number', { egressHeadingDeg: { from: Number.NaN, to: 300 } }, /finite/i],
+    ['a sector with no width', { restrictedSector: { halfAngleDeg: 0, radiusM: 1500 } }, /sector/i],
+    ['a sector with no reach', { restrictedSector: { halfAngleDeg: 30, radiusM: Number.NaN } }, /sector/i],
   ])('refuses %s', (_name, over, reason) => {
     const first = DEPOT_RIDGE_DEFINITION.tasks[0]!
     const definition = { ...DEPOT_RIDGE_DEFINITION, tasks: [{ ...first, brief: { ...first.brief, ...over } }] }
@@ -555,7 +586,7 @@ describe('the three cards', () => {
       const restrictions = briefRestrictions(brief).filter(text => text !== 'No restrictions').length
       return [missiles, roster.filter(u => u.role === 'FRIENDLY').length, restrictions]
     })
-    expect(measured).toEqual([['none', 0, 0], ['shoulder', 2, 1], ['vehicle', 2, 2]])
+    expect(measured).toEqual([['none', 0, 0], ['shoulder', 2, 1], ['vehicle', 2, 3]])
   })
 })
 
