@@ -7,7 +7,7 @@
  * shared mission data is never edited, and that every mission still starts and
  * can be completed.
  */
-import { describe, expect, it, vi } from 'vitest'
+import { afterEach, describe, expect, it, vi } from 'vitest'
 import * as THREE from 'three'
 
 vi.mock('../scene/ExplosionEffect', async importOriginal => ({
@@ -20,6 +20,7 @@ vi.mock('../scene/AircraftExplosion', async importOriginal => ({
 }))
 
 import { FlightSession } from '../FlightSession'
+import { groundUnitId } from '../battlefield/groundIds'
 import { EntityManager } from '../entities/EntityManager'
 import { PlayerAircraft } from '../entities/PlayerAircraft'
 import { AIRCRAFT_ROSTER, MULTIPLAYER_ROSTER, getAircraftById } from '../data/aircraft/catalog'
@@ -32,10 +33,11 @@ import { preferences } from '../input/PilotPreferences'
 import { MissionTracker } from './MissionTracker'
 import { applyPlayerSpawn, spawnPhase, spawnScenario } from './ScenarioSpawner'
 import {
-  BASE_DEFENSE, CAP_WITH_WINGMAN, HEAD_ON_BVR, SCENARIO_CATALOG, SOLO_SCENARIOS, STRIKE_PACKAGE,
-  NO_RADAR_KEY_MESSAGE, NO_RADAR_NOTE,
-  hasOnboardRadar, menuRadarNote, phaseMessageFor, scenarioForAircraft, scenarioMentionsRadar,
+  BASE_DEFENSE, CAP_WITH_WINGMAN, HEAD_ON_BVR, MULTIPLAYER_SCENARIOS, SCENARIO_CATALOG, SOLO_SCENARIOS,
+  STRIKE_PACKAGE, NO_RADAR_KEY_MESSAGE, NO_RADAR_NOTE,
+  getScenarioById, hasOnboardRadar, menuRadarNote, phaseMessageFor, scenarioForAircraft, scenarioMentionsRadar,
 } from './scenarios'
+import { briefLines, briefRestrictions } from './cas/Brief'
 import type { AircraftSpec } from '../types/aircraft'
 import type { MissionTickState } from './MissionTracker'
 import type { ScenarioDescriptor } from '../types/mission'
@@ -280,6 +282,12 @@ describe('every existing single-player mission in the A-10C', () => {
     }
 
     const tracker = new MissionTracker(read, counts)
+    if (read.objectives.some(o => o.type === 'destroy_target_set')) {
+      const flight = Object.assign(Object.create(FlightSession.prototype), {
+        scenario: read, multiplayerConfig: { mode: 'single' }, missionTracker: tracker, combatEvents: em.combatEvents,
+      })
+      flight['watchObjectiveDeaths']()
+    }
     const phases = read.phases ?? []
     let kills = 0
     let ground = 0
@@ -302,6 +310,11 @@ describe('every existing single-player mission in the A-10C', () => {
         if (o.type === 'reach_waypoint' && o.waypoint && !waypoint) {
           waypoint = [o.waypoint.north, o.waypoint.east, -(o.waypoint.altitudeM ?? 1000)]
         }
+      }
+      const named = active.flatMap(o => o.type === 'destroy_target_set' ? o.targetIds ?? [] : [])
+      if (named.length > 0) {
+        for (const id of named) em.getGroundTargets().find(u => u.entityId === id)!.applyDamage(1e9)
+        em.update(DT, player)
       }
       kills = phaseStartKills + needKills
       ground = phaseStartGround + needGround
@@ -328,6 +341,172 @@ describe('every existing single-player mission in the A-10C', () => {
     // Free-flight style missions have no goals and end only by the pilot's choice.
     if (read.objectives.length > 0) expect(outcome).toBe('success')
     if (phases.length > 0) expect(visited).toEqual(phases.map((_, i) => i))
+  })
+})
+
+/**
+ * A solo sortie on the real start, bus, spawner, tracker and end-of-mission
+ * paths. Only the screen, sound and frame loop are stubbed.
+ */
+async function sortie(scenario: ScenarioDescriptor) {
+  vi.stubGlobal('document', { addEventListener: vi.fn() })
+  const scene = new THREE.Scene()
+  const player = new PlayerAircraft(A10C, [], scene, true, false)
+  const em = new EntityManager(scene, player)
+  applyPlayerSpawn(player, scenario)
+  const scheduleMissionEnd = vi.fn()
+  const flight = Object.assign(Object.create(FlightSession.prototype), {
+    scenario, player, entityManager: em, combatEvents: em.combatEvents,
+    multiplayerConfig: { mode: 'single' }, multiplayer: null, missionTracker: null,
+    disposed: false, completionScheduled: false, respawning: false, missionAccomplished: false,
+    missionAbortRequested: false, simTimeSec: 0, startedOnRunway: false, hasBeenAirborne: true, landedSafely: false,
+    ejection: null, hud: { setMissionStatus: vi.fn() },
+    isMultiplayerLive: () => false, initMultiplayer: async () => null, multiplayerSpawnInput: () => null,
+    announcePhase: vi.fn(), openChecklist: vi.fn(), onVisibility: vi.fn(), loop: vi.fn(), startBriefing: vi.fn(),
+    scheduleMissionEnd,
+  })
+  await flight['startInternal']()
+  vi.unstubAllGlobals()
+
+  const units = () => em.getGroundTargets()
+  const of = (targetId: string) => units().filter(u => u.spec.id === targetId)
+  /** Destroy units, then run one tick: entities first, mission verdict after, as in FlightSession.tick. */
+  const tick = (...dead: ReturnType<typeof units>) => {
+    for (const unit of dead) unit.applyDamage(1e9)
+    flight.simTimeSec += DT
+    em.update(DT, player)
+    flight['updateMissionEnd'](DT)
+  }
+  return { flight, player, em, units, of, tick, scheduleMissionEnd }
+}
+
+const openField = (): ScenarioDescriptor => {
+  const scenario = getScenarioById('cas_open_field')
+  expect(scenario, 'Open Field is not in the catalog').not.toBeNull()
+  return scenario!
+}
+
+describe('Open Field', () => {
+  afterEach(() => vi.unstubAllGlobals())
+
+  it('is one solo daylight card with a red smoke 9-line and nothing friendly', () => {
+    const scenario = openField()
+    expect(SOLO_SCENARIOS).toContain(scenario)
+    expect(MULTIPLAYER_SCENARIOS).not.toContain(scenario)
+    expect(scenario.name).toBe('Open Field')
+    expect(scenario.multiplayer).toBe('none')
+    expect(scenario.timeOfDay).toBe('DAY')
+    expect(scenario.weather).toBe('SCATTERED')
+    expect(scenario.loseConditions).toEqual(['player_killed', 'player_ejected'])
+    expect(scenario.phases).toHaveLength(1)
+    expect(scenario.phases![0]!.anchor).toBe('world')
+
+    const units = scenario.phases![0]!.groundTargets!
+    expect(units.map(u => [u.targetId, u.role])).toEqual([
+      ['t90', 'TARGET'], ['t90', 'TARGET'], ['ural', 'TARGET'], ['zu232', 'THREAT'],
+    ])
+    expect(units.every(u => (u.team ?? 'RED') === 'RED')).toBe(true)
+
+    const lines = briefLines(scenario.brief!)
+    expect(lines[6]!.phrase).toBe('Line 7. Mark is red smoke')
+    expect(lines[7]!.phrase).toBe('Line 8. No friendlies nearby')
+    expect(briefRestrictions(scenario.brief!)).toEqual(['No restrictions'])
+
+    const [north, east] = scenario.playerSpawn.positionNED!
+    const ip = scenario.brief!.ip
+    expect(Math.hypot(north - ip.north, east - ip.east)).toBeLessThan(3000)
+  })
+
+  it('stays open with only the AAA destroyed, and wins on the last briefed vehicle', async () => {
+    const s = await sortie(openField())
+    const phase = s.flight.scenario.phases[0]!
+    const ids = [0, 1, 2].map(i => groundUnitId('cas_open_field', phase.id, i))
+    expect(s.units().slice(0, 3).map(u => u.entityId)).toEqual(ids)
+
+    s.tick(...s.of('zu232'))
+    expect(s.scheduleMissionEnd).not.toHaveBeenCalled()
+
+    const [first, second] = s.of('t90')
+    s.tick(first!)
+    s.tick(second!)
+    s.tick()
+    expect(s.scheduleMissionEnd).not.toHaveBeenCalled()
+
+    s.tick(...s.of('ural'))
+    expect(s.scheduleMissionEnd).toHaveBeenCalledWith('success', 2)
+  })
+
+  it('wins with the AAA still standing', async () => {
+    const s = await sortie(openField())
+    s.tick(...s.of('t90'), ...s.of('ural'))
+    expect(s.of('zu232')).toHaveLength(1)
+    expect(s.scheduleMissionEnd).toHaveBeenCalledWith('success', 2)
+  })
+
+  it('loses when the pilot dies on the tick of the last kill', async () => {
+    const s = await sortie(openField())
+    s.player.state.ejected = true
+    s.tick(...s.of('t90'), ...s.of('ural'))
+    expect(s.scheduleMissionEnd.mock.calls.map(c => c[0])).toEqual(['killed'])
+  })
+
+  it('stops counting deaths once the session is disposed', async () => {
+    const s = await sortie(openField())
+    const record = vi.spyOn(s.flight.missionTracker as MissionTracker, 'recordGroundDestroyed')
+    vi.stubGlobal('window', { removeEventListener: vi.fn() })
+    vi.stubGlobal('document', { removeEventListener: vi.fn(), getElementById: () => null })
+    vi.stubGlobal('cancelAnimationFrame', vi.fn())
+    // Everything dispose() tears down besides the subscription is stubbed out.
+    const anything: unknown = new Proxy(function () {}, { get: () => anything, apply: () => anything })
+    const units = s.units()
+    Object.assign(s.flight, { entityManager: anything, player: anything })
+    FlightSession.prototype.dispose.call(new Proxy(s.flight, {
+      get: (t, key) => (key in t ? Reflect.get(t, key) : anything),
+    }))
+
+    for (const unit of units) unit.applyDamage(1e9)
+    s.em.update(DT, s.player)
+    expect(s.em.getGroundTargets()).toHaveLength(0)
+    expect(record).not.toHaveBeenCalled()
+  })
+})
+
+describe('a target-set objective', () => {
+  const set = (targetIds: string[] | undefined): ScenarioDescriptor => ({
+    ...STRIKE_PACKAGE, id: 'set', timeLimitSec: undefined,
+    objectives: [{ id: 'set', description: 'Destroy the set', type: 'destroy_target_set', targetIds }],
+    winConditions: ['primary_objectives_complete'],
+    loseConditions: ['player_killed', 'player_ejected'],
+  })
+  const state = (over: Partial<MissionTickState> = {}): MissionTickState => ({
+    elapsedSec: 1, enemyKills: 0, groundKills: 99, enemiesRemaining: 0, groundRemaining: 0,
+    playerEjected: false, playerKilled: false, ...over,
+  })
+  const verdict = (targetIds: string[] | undefined, deaths: string[], over?: Partial<MissionTickState>) => {
+    const tracker = new MissionTracker(set(targetIds), { enemies: 0, groundTargets: 3 })
+    for (const id of deaths) tracker.recordGroundDestroyed(id)
+    return tracker.evaluate(state(over)).outcome
+  }
+
+  it('never wins on a missing or empty set, whatever the kill count', () => {
+    expect(verdict(undefined, ['a'])).toBeNull()
+    expect(verdict([], ['a'])).toBeNull()
+  })
+
+  it('wins a singleton only on its own death', () => {
+    expect(verdict(['gt:set:main:1'], ['gt:set:main:0', 'gt:set:main:2', 'gt:set:main:10', 'gt:old:main:1'])).toBeNull()
+    expect(verdict(['gt:set:main:1'], ['gt:set:main:1'])).toBe('success')
+  })
+
+  it('counts each required unit once, in any order', () => {
+    expect(verdict(['a', 'b'], ['a', 'a', 'stale'])).toBeNull()
+    expect(verdict(['a', 'b'], ['a', 'b'])).toBe('success')
+    expect(verdict(['a', 'b'], ['b', 'stale', 'a'])).toBe('success')
+  })
+
+  it('puts the pilot being lost ahead of the win', () => {
+    expect(verdict(['a'], ['a'], { playerKilled: true })).toBe('killed')
+    expect(verdict(['a'], ['a'], { playerEjected: true })).toBe('ejected')
   })
 })
 
