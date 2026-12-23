@@ -659,7 +659,7 @@ export class MissileSystem {
           const lethality = computeLethality(missDistanceM, m.spec.lethalRadiusM)
           const damage = (m.spec.lethalRadiusM * 4) * Math.max(0.3, lethality)
           const dealt = hitGT.applyDamage(damage, missileGroundDamageKind(m.spec.category))
-          this.emitGroundHit(m, hitGT.entityId, dealt)
+          this.emitGroundHit(m, hitGT.entityId, dealt, damage)
           this.emitImpact(m)
           this.explode(i, m)
           continue
@@ -677,7 +677,7 @@ export class MissileSystem {
           const falloff = 1 - dHoriz / m.spec.lethalRadiusM
           const damage = m.spec.lethalRadiusM * 4 * falloff
           const dealt = gt.applyDamage(damage, missileGroundDamageKind(m.spec.category))
-          this.emitGroundHit(m, gt.entityId, dealt)
+          this.emitGroundHit(m, gt.entityId, dealt, damage)
         }
         this.emitImpact(m)
         this.explode(i, m)
@@ -729,7 +729,7 @@ export class MissileSystem {
   }
 
   /** A ground unit damaged by this missile: one HIT, no zone, at the missile. */
-  private emitGroundHit(m: MissileState, targetId: string, damage: number): void {
+  private emitGroundHit(m: MissileState, targetId: string, damage: number, rawDamage: number): void {
     this.eventSink?.({
       kind: 'HIT',
       shooterId: m.shooterEntityId,
@@ -738,6 +738,8 @@ export class MissileSystem {
       weaponId: m.spec.id,
       weaponClass: this.eventWeaponClass,
       damage,
+      rawDamage,
+      damageKind: missileGroundDamageKind(m.spec.category),
       impactNED: [m.positionNED[0], m.positionNED[1], m.positionNED[2]],
     })
   }
