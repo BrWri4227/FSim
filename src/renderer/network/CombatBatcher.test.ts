@@ -92,4 +92,15 @@ describe('CombatBatcher', () => {
     expect(batcher.flush(BATCH_INTERVAL_SEC)?.ground).toEqual([{ ...round, targetId: `gt:${MAX_BATCH_GROUND}` }])
     expect(batcher.flushNow()).toBeNull()
   })
+
+  it('rounds past the limit of one entry leave with the next batch', () => {
+    const batcher = new CombatBatcher()
+    const round = { targetId: 'gt:a', kind: 'GUN_API' as const, raw: 3.9, rounds: 1 }
+    for (let i = 0; i < 45; i++) batcher.addGround(round)
+    const [first, second] = [batcher.flush(BATCH_INTERVAL_SEC), batcher.flush(BATCH_INTERVAL_SEC)]
+    expect(first?.ground).toEqual([{ ...round, raw: expect.closeTo(117, 9), rounds: 30 }])
+    expect(second?.ground).toEqual([{ ...round, raw: expect.closeTo(58.5, 9), rounds: 15 }])
+    expect(isValidCombatBatch(first)).toBe(true)
+    expect(batcher.flushNow()).toBeNull()
+  })
 })

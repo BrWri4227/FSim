@@ -5,9 +5,11 @@ import { multiplayerClients, pushState, waitFor } from '../../test/multiplayerCl
 import { CombatEventBus } from '../combat/CombatEventBus'
 import type { CombatEvent } from '../combat/CombatEvents'
 import { createSeededRng } from '../combat/rng'
+import { A10C } from '../data/aircraft/a10c'
 import { F16C } from '../data/aircraft/f16c'
 import { CBU87, MK82 } from '../data/weapons/bombs'
-import { URAL } from '../data/groundTargets/catalog'
+import { HYDRA70_HE } from '../data/weapons/rockets'
+import { T90, URAL } from '../data/groundTargets/catalog'
 import { EntityManager, LOCAL_PLAYER_SOURCE_ID } from '../entities/EntityManager'
 import { PlayerAircraft } from '../entities/PlayerAircraft'
 import { FlightSession } from '../FlightSession'
@@ -15,6 +17,7 @@ import { groundPlacements } from '../mission/groundPlacement'
 import { GROUND_WAR } from '../mission/groundWar'
 import { spawnScenario } from '../mission/ScenarioSpawner'
 import { getTerrainHeightAtNED } from '../scene/TerrainHeight'
+import type { AircraftSpec } from '../types/aircraft'
 import type { Vec3 } from '../types/common'
 import { BattlefieldSync } from './BattlefieldSync'
 import { CombatBatcher } from './CombatBatcher'
@@ -155,9 +158,9 @@ it('two hits on the same truck make one kill', async () => {
 const DT = 1 / 60
 
 /** One pilot's flight: the real weapons, event bus and session sync, with no screen. */
-function fly(client: MultiplayerClient | null) {
+function fly(client: MultiplayerClient | null, spec: AircraftSpec = F16C) {
   const scene = new Scene()
-  const player = new PlayerAircraft(F16C, [], scene, true, false)
+  const player = new PlayerAircraft(spec, [], scene, true, false)
   Object.assign(player.state, { positionNED: [0, 0, -5000], velocityNED: [250, 0, 0] })
   const manager = new EntityManager(scene, player)
   const bus = new CombatEventBus(() => 0)
@@ -309,5 +312,77 @@ it('a bomb in single player still removes health at once', () => {
     expect(game.batcher.flushNow()).toBeNull()
   } finally {
     game.dispose()
+  }
+})
+
+/** The nose straight down, so that a burst falls on the unit below. */
+const NOSE_DOWN: [number, number, number, number] = [Math.SQRT1_2, 0, -Math.SQRT1_2, 0]
+
+/** Hold the real trigger above the unit until `rounds` have left the gun, then let them land. */
+function strafe(game: ReturnType<typeof fly>, id: string, rounds: number): void {
+  const [n, e, d] = game.unit(id)!.state.positionNED
+  const { player, manager } = game
+  Object.assign(player.state, { positionNED: [n, e, d - 200], velocityNED: [0, 0, 0], attitudeQuat: [...NOSE_DOWN] })
+  player.gun.setRng(createSeededRng(3))
+  const left = player.gun.roundsRemaining - rounds
+  // Short steps, so that no step fires two rounds.
+  while (player.gun.roundsRemaining > left) {
+    player.gun.fire(player.state, player.spec)
+    player.gun.update(1 / 600, [], manager.getGroundTargets())
+  }
+  while (player.gun.activeRoundCount > 0) player.gun.update(DT, [], manager.getGroundTargets())
+}
+
+it('a gun burst removes the same health on the server as in single player', async () => {
+  const tank = unitId('RED', 't90')
+  const solo = fly(null, A10C)
+  const { blue, red } = await startGroundWar()
+  const games = [fly(blue, A10C), fly(red)] as const
+  const sent = vi.spyOn(blue, 'sendCombatBatch')
+  try {
+    strafe(solo, tank, 30)
+    const left = solo.unit(tank)!.state.hp
+    expect(left).toBeLessThan(T90.hpMax - 20)
+
+    for (const game of games) game.tick()
+    strafe(games[0], tank, 30)
+    pushState(blue, games[0].player.state.positionNED)
+    await flyUntil(games, () => games.every(game => Math.abs(game.unit(tank)!.state.hp - left) < 1e-6),
+      'the server did not remove what single player removes')
+
+    const reported = sent.mock.calls.flatMap(([batch]) => batch.ground ?? [])
+    expect(reported.reduce((total, hit) => total + hit.rounds, 0)).toBe(30)
+    expect(new Set(reported.map(hit => hit.kind))).toEqual(new Set(['GUN_API', 'GUN_HEI']))
+  } finally {
+    for (const game of [solo, ...games]) game.dispose()
+  }
+})
+
+it('rockets destroy shared units for every player', async () => {
+  const { blue, red } = await startGroundWar()
+  const games = [fly(blue), fly(red)] as const
+  const carriers = [0, 1].map(nth => unitId('RED', 'bmp2', nth))
+  const sent = vi.spyOn(blue, 'sendCombatBatch')
+  try {
+    for (const game of games) game.tick()
+    const { player, manager } = games[0]
+    // Two rockets for each: one does not kill.
+    for (const id of carriers) {
+      const [n, e, d] = games[0].unit(id)!.state.positionNED
+      for (let i = 0; i < 2; i++) player.rockets.fire(HYDRA70_HE, [n, e, d - 300], [0, 0, 0], [0, 0, 1])
+    }
+    for (let t = 0; t < 25 && player.rockets.getRockets().length > 0; t += DT) {
+      player.rockets.update(DT, manager.getGroundTargets())
+    }
+    pushState(blue, [...games[0].unit(carriers[0]!)!.state.positionNED])
+    await flyUntil(games, () => games.every(game => carriers.every(id => wrecks(game).includes(id))),
+      'no wrecks in both games')
+
+    const reported = sent.mock.calls.flatMap(([batch]) => batch.ground ?? [])
+    expect(new Set(reported.map(hit => hit.targetId))).toEqual(new Set(carriers))
+    expect(reported.every(hit => hit.kind === 'ROCKET')).toBe(true)
+    expect(reported.reduce((total, hit) => total + hit.rounds, 0)).toBe(4)
+  } finally {
+    for (const game of games) game.dispose()
   }
 })
