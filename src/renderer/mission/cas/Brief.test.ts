@@ -170,3 +170,11 @@ describe('values a future tasking could carry', () => {
     expect(() => briefLines(onTop)).toThrow(/Cannot say/)
   })
 })
+
+describe('the altitude limits on the card', () => {
+  it('the restriction text gives the feet the rule reads', () => {
+    const { brief } = DEPOT_RIDGE_CAS.tasks[0]!
+    const { floor, ceiling } = brief.altitudeLimitsFt!
+    expect(briefRestrictions(brief)).toContain(`Altitude ${floor} to ${ceiling} ft`)
+  })
+})

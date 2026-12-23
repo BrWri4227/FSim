@@ -282,6 +282,15 @@ describe('the depot restrictions', () => {
     expect(briefRestrictions(brief)).toEqual(['Altitude 6000 to 15000 ft', 'Egress heading 240 to 300'])
   })
 
+  it('the altitude limits on the card and the task agree', () => {
+    const authored = DEPOT_RIDGE_DEFINITION.tasks[0]!.brief.altitudeLimitsFt!
+    expect(brief.altitudeLimitsFt).toEqual(authored)
+    expect(briefNavigation(brief).altitudeLimitsFt).toEqual(authored)
+    expect(briefRestrictions(brief)).toContain(`Altitude ${authored.floor} to ${authored.ceiling} ft`)
+    const others = [...OPEN_FIELD_CAS.tasks, ...TIMBER_EDGE_CAS.tasks]
+    expect(others.map(task => task.brief.altitudeLimitsFt)).toEqual(others.map(() => undefined))
+  })
+
   it('clear the terrain from the air start through the target and out', () => {
     const { floor, ceiling } = brief.altitudeLimitsFt!
     const [north, east, down] = DEPOT_RIDGE_CAS.starts.air.positionNED!
