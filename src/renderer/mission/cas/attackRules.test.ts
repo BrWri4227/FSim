@@ -3,8 +3,8 @@ import { WEAPON_IDS, type WeaponId } from '../../../shared/registry/ids'
 import { AIRCRAFT_ROSTER } from '../../data/aircraft/catalog'
 import type { AISkill } from '../../types/mission'
 import {
-  RELEASE_JUDGE_MAX_M, RUN_IN, WEAPON_FAMILIES, brokenRestrictions, headingOutside, isRunningIn, releasedTowards,
-  restrictionMargin, weaponFamily, type RunInPose, type WeaponFamily,
+  RELEASE_JUDGE_MAX_M, RUN_IN, WEAPON_FAMILIES, altitudeOutside, brokenRestrictions, headingOutside, isRunningIn,
+  releasedTowards, restrictionMargin, weaponFamily, type RunInPose, type WeaponFamily,
 } from './attackRules'
 
 const FAMILIES: Record<WeaponId, WeaponFamily> = {
@@ -101,5 +101,38 @@ describe('running in on the target', () => {
     expect([releasedTowards(pose(RELEASE_JUDGE_MAX_M), target), releasedTowards(pose(RELEASE_JUDGE_MAX_M + 1), target)])
       .toEqual([true, false])
     expect([releasedTowards(pose(2000, 19.9), target), releasedTowards(pose(2000, 20.1), target)]).toEqual([true, false])
+  })
+})
+
+describe('the altitude limit rule', () => {
+  const limits = { floor: 6000, ceiling: 15000 }
+
+  it('allows exactly the altitude margin and rejects one 10 ft step more on every tier', () => {
+    const tiers: [AISkill, number][] = [['ROOKIE', 500], ['REGULAR', 300], ['VETERAN', 150], ['ACE', 0]]
+    for (const [skill, feet] of tiers) {
+      const { altitudeFt: margin } = restrictionMargin(skill)
+      expect([skill, margin]).toEqual([skill, feet])
+      const at = (ft: number) => altitudeOutside(ft, limits, margin)
+      expect([at(6000 - feet), at(10_000), at(15000 + feet)]).toEqual([null, null, null])
+      expect([at(6000 - feet - 10), at(15000 + feet + 10)]).toEqual(['MIN_ALTITUDE', 'MAX_ALTITUDE'])
+    }
+  })
+
+  it('takes the altitude to the nearest 10 ft, halves up', () => {
+    expect([5994.9, 5995, 15004.9, 15005].map(ft => altitudeOutside(ft, limits, 0)))
+      .toEqual(['MIN_ALTITUDE', null, null, 'MAX_ALTITUDE'])
+  })
+
+  it('reads feet above sea level from the flight, and nothing from a pose it cannot trust', () => {
+    const flying = (altitudeFt: number, north = 0) => ({
+      positionNED: [north, 0, -altitudeFt / 3.28084] as const, velocityNED: [150, 0, 0] as const,
+    })
+    const margin = restrictionMargin('ACE')
+    const brief = { altitudeLimitsFt: limits, finalAttackHeadingDeg: { from: 90, to: 100 } }
+    expect(brokenRestrictions(flying(5000), brief, margin)).toEqual(['ATTACK_HEADING', 'MIN_ALTITUDE'])
+    expect(brokenRestrictions(flying(16_000), { altitudeLimitsFt: limits }, margin)).toEqual(['MAX_ALTITUDE'])
+    expect(brokenRestrictions(flying(5000), {}, margin)).toEqual([])
+    expect(brokenRestrictions(flying(Infinity), brief, margin)).toEqual([])
+    expect(brokenRestrictions(flying(5000, Number.NaN), brief, margin)).toEqual([])
   })
 })

@@ -553,3 +553,101 @@ describe('the final attack heading on Timber Edge', () => {
     expect(saidOf(s)).toEqual([OFF_HEADING])
   })
 })
+
+const BELOW = 'Axe 21: Below minimum.'
+const ABOVE = 'Axe 21: Above maximum.'
+
+describe('the altitude limits', () => {
+  /** Depot Ridge asks for bombs and sets 6000 to 15000 ft. */
+  const depot = (options: SortieOptions = {}) =>
+    sortie({ W2: 'targeting_pod', E3: 'mk82*3' }, DEPOT_RIDGE, options)
+  /** The height above the ground under a unit that puts a release at this altitude. */
+  const heightFor = (s: Sortie, unit: Sortie['tank'], altitudeFt: number) => {
+    const { north, east } = s.place(unit)
+    return ftToM(altitudeFt) - getTerrainHeightAtNED([north, east, 0])
+  }
+  const named = (s: Sortie, targetId: string, role: string) =>
+    s.units.find(u => u.spec.id === targetId && u.role === role)!
+
+  it('warns below minimum only inside 3000 m', async () => {
+    const tiers: [AISkill, number][] = [['ROOKIE', 500], ['REGULAR', 300], ['VETERAN', 150], ['ACE', 0]]
+    for (const [skill, margin] of tiers) {
+      const s = await depot({ skill })
+      const low = { altitudeFt: 6000 - margin - 10 }
+
+      await runIn(s, 0, { ...low, rangeM: 3100 })
+      expect(`${skill} ${saidOf(s).join('|')}`).toBe(`${skill} `)
+      await runIn(s, 0, { ...low, rangeM: 2500 })
+      expect(`${skill} ${saidOf(s).join('|')}`).toBe(`${skill} ${BELOW}`)
+      expect(restrictionCalls(s)[0]).toMatchObject({ clips: ['jtac.why_min_end'], priority: 'urgent', maxAgeSec: 5 })
+
+      // At the margin itself nothing is said, above or below.
+      await breakOff(s, 0)
+      await runIn(s, 0, { altitudeFt: 6000 - margin })
+      await breakOff(s, 0)
+      await runIn(s, 0, { altitudeFt: 15000 + margin })
+      expect([skill, saidOf(s).length]).toEqual([skill, 1])
+
+      await breakOff(s, 0)
+      await runIn(s, 0, { altitudeFt: 15000 + margin + 10, rangeM: 3100 })
+      expect([skill, saidOf(s).length]).toEqual([skill, 1])
+      await runIn(s, 0, { altitudeFt: 15000 + margin + 10, rangeM: 2500 })
+      expect(`${skill} ${saidOf(s).join('|')}`).toBe(`${skill} ${BELOW}|${ABOVE}`)
+    }
+  })
+
+  it('an altitude corrected before release is not scored', async () => {
+    const s = await depot()
+    const truck = named(s, 'ural', 'TARGET')
+
+    await runIn(s, 0, { altitudeFt: 5000 })
+    await runIn(s, 0, { altitudeFt: 7000 })
+    await s.drop('mk82', truck, { heightM: heightFor(s, truck, 7000) })
+    await s.quiet()
+
+    expect(saidOf(s)).toEqual([BELOW])
+    expect(kindsOf(s)).toEqual([[]])
+  })
+
+  it('scores a release outside the limit by the altitude it left at', async () => {
+    const s = await depot()
+    const truck = named(s, 'ural', 'TARGET')
+
+    await s.drop('mk82', truck, { heightM: heightFor(s, truck, 5000) })
+    await s.quiet()
+
+    expect(saidOf(s)).toEqual([BELOW])
+    expect(s.passes()[0]!.deviations)
+      .toEqual([{ kind: 'MIN_ALTITUDE', t: s.of('RELEASE')[0]!.t, spoken: true }])
+  })
+
+  it('a delayed threat impact produces no restriction finding', async () => {
+    const s = await depot()
+    const gun = named(s, 'zsu234', 'THREAT')
+
+    // Southbound over the gun, the depot beyond it, far below the floor.
+    await s.drop('mk82', gun, { heightM: heightFor(s, gun, 5000), headingDeg: 180, wait: false })
+    await s.flySec(1.5)
+    expect(s.of('IMPACT')).toEqual([])
+    expect(s.passes()[0]!.deviations).toEqual([])
+    await s.flySec(30)
+
+    expect(s.of('IMPACT')[0]!.t - s.of('RELEASE')[0]!.t).toBeGreaterThan(1.5)
+    expect(saidOf(s)).toEqual([])
+    expect(kindsOf(s)).toEqual([[]])
+  })
+
+  it('Open Field has no limits and draws no restriction call', async () => {
+    const s = await sortie()
+
+    for (const [trackDeg, altitudeFt] of [[0, 1500], [90, 30_000], [180, 1500]] as const) {
+      await runIn(s, trackDeg, { altitudeFt })
+      await breakOff(s, trackDeg)
+    }
+    await s.drop('mk82', s.tank, { heightM: 700, headingDeg: 90 })
+    await s.quiet()
+
+    expect(saidOf(s)).toEqual([])
+    expect(kindsOf(s)).toEqual([['WRONG_ORDNANCE']])
+  })
+})

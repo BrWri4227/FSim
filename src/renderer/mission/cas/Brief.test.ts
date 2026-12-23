@@ -12,6 +12,7 @@ import { CAS_BRIEF_DEV } from '../scenarios'
 import {
   DEV_TASKING, bearingDeg, briefLines, briefRestrictions, mapGrid, restrictedBearings, type CasBrief,
 } from './Brief'
+import { altitudeOutside } from './attackRules'
 import { DEPOT_RIDGE_CAS, OPEN_FIELD_CAS } from './CasCatalog'
 
 const ROOT = resolve(__dirname, '../../../..')
@@ -174,7 +175,10 @@ describe('values a future tasking could carry', () => {
 describe('the altitude limits on the card', () => {
   it('the restriction text gives the feet the rule reads', () => {
     const { brief } = DEPOT_RIDGE_CAS.tasks[0]!
-    const { floor, ceiling } = brief.altitudeLimitsFt!
-    expect(briefRestrictions(brief)).toContain(`Altitude ${floor} to ${ceiling} ft`)
+    const [, floor, ceiling] = briefRestrictions(brief).join(' ').match(/Altitude (\d+) to (\d+) ft/)!.map(Number)
+    expect({ floor, ceiling }).toEqual(brief.altitudeLimitsFt)
+    const judged = [floor! - 10, floor!, ceiling!, ceiling! + 10]
+      .map(ft => altitudeOutside(ft, brief.altitudeLimitsFt!, 0))
+    expect(judged).toEqual(['MIN_ALTITUDE', null, null, 'MAX_ALTITUDE'])
   })
 })
