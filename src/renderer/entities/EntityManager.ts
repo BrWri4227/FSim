@@ -315,6 +315,23 @@ export class EntityManager {
   }
 
   /**
+   * Take every AI this game runs out of the world, with its missiles, as the
+   * battlefield passes to another pilot. Nobody is credited, nothing is announced.
+   */
+  removeSimulatedAI(): void {
+    for (const ai of this.getSimulatedAI()) {
+      this.lastHitBy.delete(ai.entityId)
+      // Not dispose(): that would take every explosion on screen with it.
+      ai.retireKeepingMissiles().clear()
+    }
+    for (const orphan of this.orphanMissiles) orphan.system.clear()
+    this.enemies.length = 0
+    this.wingmen.length = 0
+    this.orphanMissiles.length = 0
+    this.invalidateContactCaches()
+  }
+
+  /**
    * Apply a hit that a remote player reported against one of our AI.
    *
    * Returns true when the AI was destroyed by it, so the caller can report the

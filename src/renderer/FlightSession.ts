@@ -1087,6 +1087,8 @@ export class FlightSession {
     this.reportedAIDeaths.clear()
     this.aiLastDamageBy.clear()
     this.manifestSentFor = null
+    // The first wave of a new owner comes after the usual breather.
+    this.coopWaveTimerSec = FlightSession.COOP_WAVE_DELAY_SEC
 
     const origin = this.openingOrigin
     this.openingOrigin = null
@@ -1096,6 +1098,12 @@ export class FlightSession {
       multiplayer: true, aiOnly: true, origin,
     })
     this.missionTracker?.recordOpeningEnemies(enemies)
+  }
+
+  /** The role has passed to another pilot, whose AI is the only set from now on. */
+  private giveUpBattlefield(): void {
+    this.simEpochHeld = null
+    this.entityManager.removeSimulatedAI()
   }
 
   /** True only when a LAN session was requested *and* the socket is up. */
@@ -2146,7 +2154,10 @@ export class FlightSession {
         this.takeOverBattlefield(this.multiplayer.wasHandedOver())
       }
       this.publishAI(dt)
-    } else this.receiveAI()
+    } else {
+      if (this.simEpochHeld != null) this.giveUpBattlefield()
+      this.receiveAI()
+    }
     const batch = this.combatBatcher.flush(dt)
     if (batch) this.multiplayer.sendCombatBatch(batch)
 
