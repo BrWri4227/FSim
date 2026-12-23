@@ -396,7 +396,16 @@ export function createGameServer(opts: GameServerOptions): Promise<GameServer> {
     return peer.profile?.team ?? DEFAULT_TEAM
   }
 
+  /** The pilot a ground unit's fire is passed on to: only the battlefield's owner speaks for the units. */
+  function groundFireVictim(sender: PeerRecord, hit: AirHit, epoch: unknown): PeerRecord | undefined {
+    const victim = peers.get(hit.targetId)
+    if (!fromSimulator(sender.id, epoch) || !ground.get(hit.sourceId) || !victim?.state || victim.state.ejected) return
+    return victim
+  }
+
   function combatRecipient(sender: PeerRecord, hit: AirHit, epoch: unknown): PeerRecord | undefined {
+    if (hit.weapon === 'AAA' || hit.weapon === 'SAM') return groundFireVictim(sender, hit, epoch)
+
     const targetAI = aiEntities.get(hit.targetId)
     if (targetAI) {
       if (hit.sourceId !== sender.id || !sender.state || teamOf(sender) === targetAI.team ||

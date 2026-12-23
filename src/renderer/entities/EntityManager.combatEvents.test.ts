@@ -240,7 +240,7 @@ describe('AI hits on remote players', () => {
     expect(typeof zone).toBe('string')
   })
 
-  it('passes AI missile hits on, and nothing from the player, a SAM or for a local target', () => {
+  it('passes on AI missile hits and ground fire, and nothing from the player or for a local target', () => {
     const { em } = setup()
     const bandit = em.spawnEnemy(MIG29, [], 'FLY_STRAIGHT', FAR_AWAY, [200, 0, 0])
     em.upsertRemotePlayer('peer_2', F16C, netState([0, 0, -5000]), 'Peer', 'BLUE')
@@ -249,10 +249,18 @@ describe('AI hits on remote players', () => {
 
     em.combatEvents.emit(hit(bandit.entityId, 'peer_2', { zone: 'WING_LEFT', damage: 0.3, extraHits: [['ENGINE', 0.15]] }))
     em.combatEvents.emit(hit(LOCAL_PLAYER_SOURCE_ID, 'peer_2'))
-    em.combatEvents.emit(hit('sam_site_1', 'peer_2', { weaponClass: 'SAM' }))
+    em.combatEvents.emit(hit('sam_site_1', 'peer_2', { weaponClass: 'SAM', zone: 'TAIL', damage: 0.5 }))
+    em.combatEvents.emit(hit('gun_1', 'peer_2', { weaponClass: 'AAA', zone: 'ENGINE', damage: 0.045 }))
+    // A missile that is neither an AI's nor a ground unit's, such as a debug launch.
+    em.combatEvents.emit(hit('debug', 'peer_2'))
     em.combatEvents.emit(hit(bandit.entityId, 'aircraft_local'))
+    em.combatEvents.emit(hit('sam_site_1', 'aircraft_local', { weaponClass: 'SAM' }))
 
-    expect(reported.mock.calls).toEqual([[bandit.entityId, 'peer_2', 'WING_LEFT', 0.3, 'MISSILE', [['ENGINE', 0.15]]]])
+    expect(reported.mock.calls).toEqual([
+      [bandit.entityId, 'peer_2', 'WING_LEFT', 0.3, 'MISSILE', [['ENGINE', 0.15]]],
+      ['sam_site_1', 'peer_2', 'TAIL', 0.5, 'SAM', undefined],
+      ['gun_1', 'peer_2', 'ENGINE', 0.045, 'AAA', undefined],
+    ])
   })
 })
 

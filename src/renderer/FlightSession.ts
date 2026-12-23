@@ -1054,11 +1054,11 @@ export class FlightSession {
 
   /** Pass on to the session what this machine's weapons did to other pilots. */
   private wireHitReports(): void {
-    // The simulator is the only client that knows an AI connected: remote players
-    // are invincible locally, so the victim has to be told.
-    this.entityManager.onAIHitRemotePlayer = (aiEntityId, targetId, zone, severity, weapon, extraHits) => {
+    // The simulator is the only client that knows an AI or a ground unit connected:
+    // remote players are invincible locally, so the victim has to be told.
+    this.entityManager.onAIHitRemotePlayer = (sourceId, targetId, zone, severity, weapon, extraHits) => {
       if (!this.isSimulator()) return
-      this.combatBatcher.add({ sourceId: aiEntityId, targetId, zone, severity, weapon }, extraHits)
+      this.combatBatcher.add({ sourceId, targetId, zone, severity, weapon }, extraHits)
     }
     this.combatEvents.on('HIT', e => this.replicateLocalHit(e))
   }
@@ -2541,7 +2541,7 @@ export class FlightSession {
    * driven by the HIT subscriber above (gun and missile alike).
    */
   private creditAndReplicateLocalHit(
-    targetId: string, zone: DamageZone, severity: number, weapon: 'GUN' | 'MISSILE', extraHits?: readonly ExtraHit[],
+    targetId: string, zone: DamageZone, severity: number, weapon: AirHit['weapon'], extraHits?: readonly ExtraHit[],
   ): void {
     // Kill credit (who hit it last) is recorded by EntityManager's own HIT
     // subscriber; what is left here is replication.

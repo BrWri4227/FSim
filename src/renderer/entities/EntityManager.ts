@@ -25,7 +25,7 @@ import { GroundTarget } from './GroundTarget'
 import { AirDefence, type AirTarget } from '../battlefield/AirDefence'
 import { GroundWrecks, WRECK_BURN_SEC, type GroundWreck } from '../scene/GroundWrecks'
 import type { GroundTargetSpec, GroundTeam } from '../types/groundTarget'
-import type { DamageZone, GroundDelta, NetPlayerState, Team } from '../network/MultiplayerTypes'
+import type { DamageZone, GroundDelta, HitEvent, NetPlayerState, Team } from '../network/MultiplayerTypes'
 import type { GroundDamageKind } from '../combat/DamageTable'
 import { DEFAULT_TEAM, opposingTeam } from '../network/MultiplayerTypes'
 import { CombatEventBus } from '../combat/CombatEventBus'
@@ -209,17 +209,19 @@ export class EntityManager {
 
   /**
    * Kill credit for every shooter, from the one hit stream. A hit by one of
-   * our AI on a remote player is also passed on, since remote players are
-   * invincible locally and only their own client can apply it.
+   * our AI or a ground unit on a remote player is also passed on, since remote
+   * players are invincible locally and only their own client can apply it.
    */
   private readonly onCombatHit = (e: Extract<CombatEvent, { kind: 'HIT' }>): void => {
     // A wingman's hit on a bandit is the wingman's kill, not the player's.
     this.recordHit(e.targetId, e.shooterId, e.weaponClass)
-    if (!this.aiShooterIds.has(e.shooterId)) return
-    if (e.weaponClass !== 'GUN' && e.weaponClass !== 'MISSILE') return
+    const weapon = e.weaponClass
+    if (weapon === 'BOMB' || weapon === 'ROCKET') return
+    // AAA and SAM name a ground unit's fire; a gun or missile counts only when it is an AI's.
+    if ((weapon === 'GUN' || weapon === 'MISSILE') && !this.aiShooterIds.has(e.shooterId)) return
     // Only remote players need telling; local damage already happened.
     if (e.zone === undefined || !this.remotePlayers.has(e.targetId)) return
-    this.onAIHitRemotePlayer?.(e.shooterId, e.targetId, e.zone, e.damage, e.weaponClass, e.extraHits)
+    this.onAIHitRemotePlayer?.(e.shooterId, e.targetId, e.zone, e.damage, weapon, e.extraHits)
   }
 
   private readonly handleWingmanRadio = (event: CombatEvent): void => {
@@ -254,14 +256,14 @@ export class EntityManager {
   // ── AI replication (simulator only) ────────────────────────────────────────────
 
   /**
-   * Told when one of our AI hits a remote player.
+   * Told when one of our AI, or a ground unit, hits a remote player.
    *
-   * Only the simulator runs AI, and remote players are invincible locally, so
+   * Only the simulator runs AI and air defences, and remote players are invincible locally, so
    * the damage has to be reported to the victim's own client — nobody else is
    * in a position to know it happened.
    */
   onAIHitRemotePlayer:
-    | ((aiEntityId: string, targetId: string, zone: DamageZone, severity: number, weapon: 'GUN' | 'MISSILE',
+    | ((sourceId: string, targetId: string, zone: DamageZone, severity: number, weapon: HitEvent['weapon'],
       extraHits?: readonly ExtraHit[]) => void)
     | null = null
 

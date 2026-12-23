@@ -18,6 +18,9 @@ export const MAX_GROUND_UNITS = 64
 export const MAX_HIT_SEVERITY: Readonly<Record<HitEvent['weapon'], number>> = Object.freeze({
   GUN: 1.0,
   MISSILE: 1.15,
+  /** The heaviest anti-aircraft round, and a dead-centre SAM; a test reads both from the catalogs. */
+  AAA: 0.045,
+  SAM: 1.15,
 })
 export const VALID_DAMAGE_ZONES = new Set<string>([
   'ENGINE', 'WING_LEFT', 'WING_RIGHT', 'FUSELAGE', 'TAIL', 'COCKPIT',

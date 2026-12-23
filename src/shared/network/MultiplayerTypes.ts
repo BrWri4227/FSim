@@ -327,7 +327,8 @@ export interface HitEvent {
   targetId: string
   zone: DamageZone
   severity: number
-  weapon: 'GUN' | 'MISSILE'
+  /** AAA and SAM are a ground unit's fire, with the unit's id as `sourceId`. */
+  weapon: 'GUN' | 'MISSILE' | 'AAA' | 'SAM'
 }
 
 export type HitPart = [zone: DamageZone, severity: number, repeats: number]
