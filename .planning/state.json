@@ -56,7 +56,7 @@
     {
       "number": "11",
       "name": "CAS Missions",
-      "status": "in_progress"
+      "status": "pending"
     },
     {
       "number": "12",
@@ -77,7 +77,7 @@
   "next": {
     "command": "/gsd-progress --next",
     "label": "Advance to the next step",
-    "reason": "Phase 11 of 14 · 53% · executing"
+    "reason": "Phase 13 of 14 · 64% · executing"
   },
-  "updated_at": "2026-12-23T00:10:49.275Z"
+  "updated_at": "2026-12-23T16:16:26.657Z"
 }
