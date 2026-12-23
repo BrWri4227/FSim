@@ -253,6 +253,8 @@ export class FlightSession {
   private casMarks: CasMarks | null = null
   /** The CAS JTAC's damage reports: one for the sortie, restarted for each tasking. */
   private casBda: CasBda | null = null
+  /** The target set is destroyed; the debrief waits for the last damage report. */
+  private casWon = false
   /** Where the active tasking is; the HUD and map view read it. */
   private taskingNav: BriefNavigation | null = null
   /** The tasking's IP and target, as they were put on the route. */
@@ -916,7 +918,12 @@ export class FlightSession {
         bus: this.combatEvents,
         shooterId: LOCAL_PLAYER_SOURCE_ID,
         radio: this.radioVoice,
-        onText: start => this.presentJtacCall(start),
+        onText: (start, lost) => {
+          this.presentJtacCall(start)
+          // Out of the jet the comms line is no longer drawn.
+          if (lost) this.hud.showCaption(start.text, 2, start.durationSec)
+        },
+        simRate: () => this.desk.rate,
       })
       this.casBda.startTask(task)
     }
@@ -945,6 +952,7 @@ export class FlightSession {
     this.briefing?.stop()
     this.casMarks?.dispose()
     this.casMarks = null
+    this.casBda?.silence()
     if (!this.taskingNav) return
     this.taskingNav = null
     if (this.player) {
@@ -1305,7 +1313,9 @@ export class FlightSession {
       }
     }
     // [8] The JTAC (Track 2), after this tick's CombatEvents.
-    if (!this.completionScheduled && !this.missionAccomplished) this.briefing?.tick(dt, this.briefApproach())
+    if (!this.completionScheduled && !this.missionAccomplished && !this.casWon) {
+      this.briefing?.tick(dt, this.briefApproach())
+    }
     this.casBda?.update(this.simTimeSec, this.casField())
     this.casMarks?.transmit()
     // [9] Audio and the SHOOT cue.
@@ -1372,7 +1382,8 @@ export class FlightSession {
     const playerEjected = this.player.state.ejected && this.player.voluntaryEject
 
     if (this.missionAbortRequested) {
-      this.scheduleMissionEnd('aborted', 0.5)
+      // Leaving during the last damage report does not undo the win.
+      this.scheduleMissionEnd(this.casWon ? 'success' : 'aborted', 0.5)
       return
     }
 
@@ -1400,14 +1411,22 @@ export class FlightSession {
       // debrief and took every bandit with it, while the others flew on alone.
       const sessionOwnsEnd = this.isMultiplayerLive()
       if (evaluation.outcome === 'success' && !sessionOwnsEnd) {
-        this.scheduleMissionEnd('success', 2)
+        if (!this.casBda) {
+          this.scheduleMissionEnd('success', 2)
+          return
+        }
+        // A CAS win is latched now and shown after its report; a loss can still overtake it.
+        this.casWon = true
+        if (this.casBda.readyToEnd) this.scheduleMissionEnd('success', 0)
         return
       }
       if (evaluation.outcome === 'failure' && !sessionOwnsEnd) {
+        this.casBda?.lose()
         this.scheduleMissionEnd('failure', 2)
         return
       }
       if (evaluation.outcome === 'killed' || evaluation.outcome === 'ejected') {
+        this.casBda?.lose()
         this.handlePlayerDown(evaluation.outcome)
         return
       }
@@ -2442,6 +2461,7 @@ export class FlightSession {
     this.audioManager.onCaption = undefined
     this.exitPodControl()
     this.endTasking()
+    this.casBda?.dispose()
     this.checklistPanel?.dispose()
     this.checklistPanel = null
     setAirTime(null)

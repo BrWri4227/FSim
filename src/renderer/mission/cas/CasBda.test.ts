@@ -91,12 +91,13 @@ describe('one weapon pass on Open Field', () => {
     await s.fly(1)
     expect(lastImpactSec).toBeGreaterThan(0)
 
-    while (s.flight.simTimeSec + DT < lastImpactSec + PASS_QUIET_SEC - 0.001) await s.fly(1)
+    await s.fly(Math.floor((lastImpactSec + PASS_QUIET_SEC - s.flight.simTimeSec) / DT - 0.5))
     expect(s.said()).toEqual([])
     await s.fly(2)
 
-    expect(s.said()).toEqual(['Axe 21: One tank destroyed, one tank, one truck remaining'])
-    expect(s.flight.radioText).toBe('Axe 21: One tank destroyed, one tank, one truck remaining')
+    const call = 'Axe 21: One tank destroyed, one tank, one truck remaining. From the smoke, west fifty'
+    expect(s.said()).toEqual([call])
+    expect(s.flight.radioText).toBe(call)
     await s.flySec(20)
     expect(s.reports()).toHaveLength(1)
     expect(s.flight.casBda.history).toHaveLength(1)
@@ -161,7 +162,7 @@ describe('one weapon pass on Open Field', () => {
     s.kill(s.tanks[1]!)
     await s.quiet()
     expect(s.said()).toEqual([
-      'Axe 21: One tank destroyed, one tank, one truck remaining',
+      expect.stringContaining('One tank destroyed, one tank, one truck remaining'),
       expect.stringContaining('One tank destroyed, one truck remaining'),
     ])
     expect(s.flight.casBda.history.map((r: { number: number }) => r.number)).toEqual([1, 2])

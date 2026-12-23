@@ -50,6 +50,11 @@ export const CAS_CALL_PARTS: readonly CallPart[] = [
 
 export const sentence = (only: CallPart): CallSentence => ({ phrase: only.phrase, parts: [only] })
 
+/** What an offset is measured from once something is burning. */
+export const FROM_SMOKE = part('from_smoke', 'From the smoke', 'From the smoke,')
+export const NO_EFFECT = part('no_effect', 'No effect', 'No effect.')
+export const DAMAGE_ONLY = part('damage_only', 'Damage only', 'Damage only.')
+export const NO_TARGETS_DESTROYED = part('no_targets_destroyed', 'No targets destroyed', 'No targets destroyed.')
 export const DESTROYED = part('destroyed', 'destroyed', 'destroyed,')
 export const REMAINING = part('remaining', 'remaining', 'remaining.')
 export const NO_TARGETS_REMAINING = part('no_targets_remaining', 'no targets remaining', 'No targets remaining.')
@@ -95,8 +100,23 @@ function joined(pieces: readonly CallSentence[], separator: string): CallSentenc
 const listed = (tallies: readonly TargetTally[], tail: CallPart): CallSentence =>
   joined([joined(tallies.map(tallySentence), ', '), sentence(tail)], ' ')
 
+/** What a pass did to the tasking's targets: `other` struck only some other enemy unit. */
+export type PassEffect = 'destroyed' | 'damaged' | 'other' | 'none'
+
+const EFFECTS: Record<PassEffect, CallPart | null> = {
+  destroyed: null, damaged: DAMAGE_ONLY, other: NO_TARGETS_DESTROYED, none: NO_EFFECT,
+}
+
+/** A damage report: what the pass did when it destroyed no target, then the count. */
+export function reportSentences(
+  effect: PassEffect | null, destroyed: readonly TargetTally[], remaining: readonly TargetTally[],
+): CallSentence[] {
+  const lead = effect && EFFECTS[effect]
+  return [...(lead ? [sentence(lead)] : []), statusSentence(destroyed, remaining)]
+}
+
 /** "Two tanks destroyed, one truck remaining." */
-export function statusSentence(destroyed: readonly TargetTally[], remaining: readonly TargetTally[]): CallSentence {
+function statusSentence(destroyed: readonly TargetTally[], remaining: readonly TargetTally[]): CallSentence {
   const { phrase, parts } = joined([
     ...(destroyed.length ? [listed(destroyed, DESTROYED)] : []),
     remaining.length ? listed(remaining, REMAINING) : sentence(NO_TARGETS_REMAINING),
