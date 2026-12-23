@@ -77,6 +77,24 @@ describe('CombatBatcher', () => {
       sourceId: 'peer_1', targetId: 'target_32', weapon: 'GUN', parts: [['ENGINE', 0.05, 1]],
     })
   })
+  it('more shooters than one batch holds do not make the queue grow', () => {
+    const batcher = new CombatBatcher()
+    let sent = 0
+    const count = (batch: ReturnType<CombatBatcher['flush']>) => {
+      for (const entry of batch?.air ?? []) sent += entry.parts.reduce((sum, [, , repeats]) => sum + repeats, 0)
+    }
+    // Forty guns on one jet for a second, each hitting every tick.
+    for (let tick = 0; tick < 60; tick++) {
+      for (let gun = 0; gun < 40; gun++) batcher.add({ ...hit, sourceId: `gt:${gun}` })
+      count(batcher.flush(1 / 60))
+    }
+    const waiting = [batcher.flushNow(), batcher.flushNow()]
+    waiting.forEach(count)
+
+    expect(batcher.flushNow()).toBeNull()
+    expect(sent).toBe(40 * 60)
+  })
+
   it('ground hits are summed by unit and kind, up to the limits of one entry and one batch', () => {
     const batcher = new CombatBatcher()
     const round = { targetId: 'gt:a', kind: 'GUN_API' as const, raw: 2, rounds: 1 }
