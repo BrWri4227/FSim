@@ -5,7 +5,6 @@ import type { WebSocket as WS, RawData } from 'ws'
 import type { IncomingMessage } from 'http'
 import type {
   AirHit,
-  HitEvent,
   JoinRejectionReason,
   NetAIEntity,
   NetPlayerProfile,
@@ -32,10 +31,8 @@ import {
   isPlausibleHit,
   isValidAIStateFrame,
   isValidCombatBatch,
-  isValidHitEvent,
   isValidPlayerState,
   isValidProfile,
-  isWellFormedHit,
   nedDistanceM,
   sanitizeAIEntity,
   sanitizeProfile,
@@ -328,6 +325,29 @@ export function createGameServer(opts: GameServerOptions): Promise<GameServer> {
   /** A joined peer's side. Profiles are sanitized on join, so this is always set. */
   function teamOf(peer: PeerRecord): Team {
     return peer.profile?.team ?? DEFAULT_TEAM
+  }
+
+  function combatRecipient(sender: PeerRecord, hit: AirHit): PeerRecord | undefined {
+    const simulator = hostId ? peers.get(hostId) : undefined
+    const targetAI = aiEntities.get(hit.targetId)
+    if (targetAI) {
+      if (hit.sourceId !== sender.id || !sender.state || teamOf(sender) === targetAI.team ||
+          nedDistanceM(sender.state.positionNED, targetAI.positionNED) > AI_HIT_MAX_RANGE_M) return
+      return simulator
+    }
+
+    const victim = peers.get(hit.targetId)
+    if (!victim?.state || !victim.profile) return
+    const sourceAI = aiEntities.get(hit.sourceId)
+    if (sourceAI) {
+      if (sender !== simulator || teamOf(victim) === sourceAI.team || victim.state.ejected ||
+          nedDistanceM(sourceAI.positionNED, victim.state.positionNED) > AI_HIT_MAX_RANGE_M) return
+      return victim
+    }
+
+    if (hit.sourceId !== sender.id || !sender.state || sameSide(sender, victim) ||
+        !isPlausibleHit(hit, sender.state, victim.state)) return
+    return victim
   }
 
   function playerCount(): number {
@@ -653,64 +673,16 @@ export function createGameServer(opts: GameServerOptions): Promise<GameServer> {
 
       if (msg['type'] === 'combat-batch') {
         const batch = msg['batch']
-        if (!peer.profile || !peer.state || ++peer.combatBatchCount > COMBAT_BATCH_RATE_LIMIT || !isValidCombatBatch(batch)) return
-        const byVictim = new Map<PeerRecord, AirHit[]>()
+        if (!peer.profile || ++peer.combatBatchCount > COMBAT_BATCH_RATE_LIMIT || !isValidCombatBatch(batch)) return
+        const byRecipient = new Map<PeerRecord, AirHit[]>()
         for (const hit of batch.air) {
-          if (hit.sourceId !== peerId) continue
-          const victim = peers.get(hit.targetId)
-          if (!victim?.state || !victim.profile || sameSide(peer, victim) ||
-              !isPlausibleHit(hit, peer.state, victim.state)) continue
-          const hits = byVictim.get(victim)
+          const recipient = combatRecipient(peer, hit)
+          if (!recipient) continue
+          const hits = byRecipient.get(recipient)
           if (hits) hits.push(hit)
-          else byVictim.set(victim, [hit])
+          else byRecipient.set(recipient, [hit])
         }
-        for (const [victim, hits] of byVictim) send(victim.socket, { type: 'combat-hits', hits })
-        return
-      }
-
-      if (msg['type'] === 'hit') {
-        if (!isWellFormedHit(msg['hit'])) return
-        const hit = msg['hit'] as HitEvent
-
-        // ── AI on the receiving end: a player shot at something the host owns.
-        const targetAI = aiEntities.get(hit.targetId)
-        if (targetAI) {
-          if (!isValidHitEvent(hit, peerId)) return
-          const sourcePeer = peers.get(hit.sourceId)
-          if (!sourcePeer?.state) return
-          if (teamOf(sourcePeer) === targetAI.team) return
-          if (nedDistanceM(sourcePeer.state.positionNED, targetAI.positionNED) > AI_HIT_MAX_RANGE_M) return
-          // Only the host can act on it — it owns the AI's damage model.
-          const host = hostId ? peers.get(hostId) : undefined
-          if (host) send(host.socket, { type: 'hit', hit })
-          return
-        }
-
-        // ── AI on the delivering end: the host reporting one of its AI hitting
-        // a player. The host is the only peer entitled to speak for an AI.
-        const sourceAI = aiEntities.get(hit.sourceId)
-        if (sourceAI) {
-          if (peerId !== hostId) return
-          const targetPeer = peers.get(hit.targetId)
-          if (!targetPeer?.state || !targetPeer.profile) return
-          if (teamOf(targetPeer) === sourceAI.team) return
-          if (targetPeer.state.ejected) return
-          if (nedDistanceM(sourceAI.positionNED, targetPeer.state.positionNED) > AI_HIT_MAX_RANGE_M) return
-          send(targetPeer.socket, { type: 'hit', hit })
-          return
-        }
-
-        // ── Player on player, unchanged.
-        if (!isValidHitEvent(hit, peerId)) return
-        const sourcePeer = peers.get(hit.sourceId)
-        const targetPeer = peers.get(hit.targetId)
-        if (!sourcePeer?.state || !targetPeer?.state) return
-        if (!isPlausibleHit(hit, sourcePeer.state, targetPeer.state)) return
-        // Friendly fire is off, and the server enforces it rather than trusting
-        // every client to filter its own target list. An honest client cannot
-        // even lock a teammate; this stops a modified one.
-        if (sameSide(sourcePeer, targetPeer)) return
-        broadcast({ type: 'hit', hit }, peerId)
+        for (const [recipient, hits] of byRecipient) send(recipient.socket, { type: 'combat-hits', hits })
         return
       }
 

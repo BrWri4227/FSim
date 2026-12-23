@@ -232,15 +232,15 @@ describe('multiplayer respawn', () => {
     Object.assign(session['entityManager'], { recordHit })
     try {
       session['applyInboundAirHit']({
-        sourceId: 'peer_1', targetId: 'peer_2', weapon: 'GUN', parts: [['ENGINE', 0.05, 7], ['FUSELAGE', 0.05, 3]],
+        sourceId: 'ai_1', targetId: 'peer_2', weapon: 'GUN', parts: [['ENGINE', 0.05, 7], ['FUSELAGE', 0.05, 3]],
       })
       expect(applyIncomingHit.mock.calls).toEqual([
         ['ENGINE', 0.05, true],
         ...Array.from({ length: 6 }, () => ['ENGINE', 0.05, false]),
         ...Array.from({ length: 3 }, () => ['FUSELAGE', 0.05, false]),
       ])
-      expect(recordHit).toHaveBeenCalledExactlyOnceWith(player.entityId, 'peer_1', 'GUN')
-      expect(session['lastDamageSourceId']).toBe('peer_1')
+      expect(recordHit).toHaveBeenCalledExactlyOnceWith(player.entityId, 'ai_1', 'GUN')
+      expect(session['resolveKillerId']()).toBe('ai_1')
     } finally {
       applyIncomingHit.mockRestore()
       player.dispose()

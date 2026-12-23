@@ -601,24 +601,22 @@ describe('GameServer match', () => {
     host.close(); other.close()
   })
 
-  it('routes a hit on an AI to the host alone', async () => {
+  it('a hit on an AI goes to the host alone', async () => {
     const srv = await startServer()
     const { host, other, otherId } = await twoSides(srv.port)
+    const observer = await connect(srv.port)
+    observer.send(JSON.stringify(joinMsg(RED)))
+    await nextMessageOfType(observer, 'welcome')
 
     host.send(JSON.stringify({ type: 'ai-state', entities: [aiEntity('ai_1', 'BLUE', [0, 0, -5000])] }))
     await nextMessageOfType(other, 'ai-state')
-    other.send(JSON.stringify({ type: 'state', state: playerState([100, 0, -5000]) }))
-    await nextMessageOfType(host, 'state')
+    await sendFlyingState(other, host, [100, 0, -5000])
 
-    // RED shooting a BLUE AI. Only the host owns that damage model.
-    other.send(JSON.stringify({
-      type: 'hit',
-      hit: { sourceId: otherId, targetId: 'ai_1', zone: 'ENGINE', severity: 0.9, weapon: 'GUN' },
-    }))
-    const delivered = await nextMessageOfType(host, 'hit')
-    expect((delivered['hit'] as Record<string, unknown>)['targetId']).toBe('ai_1')
-
-    host.close(); other.close()
+    const hit = { ...airHit(otherId, 'ai_1'), parts: [['ENGINE', 0.9, 1]] } satisfies AirHit
+    sendHits(other, hit)
+    other.send(JSON.stringify({ type: 'profile-update', profile: RED }))
+    expect(await Promise.all([host, observer].map(socket => hitsBeforeRosterUpdate(socket, otherId))))
+      .toEqual([[hit], []])
   })
 
   it('refuses a hit on an AI of the shooter\'s own side', async () => {
@@ -631,11 +629,9 @@ describe('GameServer match', () => {
     other.send(JSON.stringify({ type: 'state', state: playerState([100, 0, -5000]) }))
     await nextMessageOfType(host, 'state')
 
-    other.send(JSON.stringify({
-      type: 'hit',
-      hit: { sourceId: otherId, targetId: 'ai_1', zone: 'ENGINE', severity: 0.9, weapon: 'GUN' },
-    }))
-    await expect(nextMessageOfType(host, 'hit')).rejects.toThrow(/never received|timed out/)
+    sendHits(other, { ...airHit(otherId, 'ai_1'), parts: [['ENGINE', 0.9, 1]] })
+    other.send(JSON.stringify({ type: 'profile-update', profile: RED }))
+    expect(await hitsBeforeRosterUpdate(host, otherId)).toEqual([])
 
     host.close(); other.close()
   })
@@ -649,16 +645,14 @@ describe('GameServer match', () => {
     other.send(JSON.stringify({ type: 'state', state: playerState([500_000, 0, -5000]) }))
     await nextMessageOfType(host, 'state')
 
-    other.send(JSON.stringify({
-      type: 'hit',
-      hit: { sourceId: otherId, targetId: 'ai_1', zone: 'ENGINE', severity: 0.9, weapon: 'MISSILE' },
-    }))
-    await expect(nextMessageOfType(host, 'hit')).rejects.toThrow(/never received|timed out/)
+    sendHits(other, { ...airHit(otherId, 'ai_1', 'MISSILE'), parts: [['ENGINE', 0.9, 1]] })
+    other.send(JSON.stringify({ type: 'profile-update', profile: RED }))
+    expect(await hitsBeforeRosterUpdate(host, otherId)).toEqual([])
 
     host.close(); other.close()
   })
 
-  it('lets only the host speak for an AI that hits a player', async () => {
+  it('relays a missile hit from a host AI to the right pilot', async () => {
     const srv = await startServer()
     const { host, other, otherId } = await twoSides(srv.port)
 
@@ -667,22 +661,25 @@ describe('GameServer match', () => {
     other.send(JSON.stringify({ type: 'state', state: playerState([200, 0, -5000]) }))
     await nextMessageOfType(host, 'state')
 
-    host.send(JSON.stringify({
-      type: 'hit',
-      hit: { sourceId: 'ai_1', targetId: otherId, zone: 'WING_LEFT', severity: 0.5, weapon: 'MISSILE' },
-    }))
-    const delivered = await nextMessageOfType(other, 'hit')
-    expect((delivered['hit'] as Record<string, unknown>)['sourceId']).toBe('ai_1')
-
-    // The victim inventing an AI-sourced hit on the host would be handing
-    // itself damage it can already apply locally, or worse, framing the AI.
-    other.send(JSON.stringify({
-      type: 'hit',
-      hit: { sourceId: 'ai_1', targetId: 'peer_1', zone: 'ENGINE', severity: 1, weapon: 'GUN' },
-    }))
-    await expect(nextMessageOfType(host, 'hit')).rejects.toThrow(/never received|timed out/)
+    const hit = { ...airHit('ai_1', otherId, 'MISSILE'), parts: [['WING_LEFT', 0.5, 1]] } satisfies AirHit
+    sendHits(host, hit)
+    expect((await nextMessageOfType(other, 'combat-hits'))['hits']).toEqual([hit])
 
     host.close(); other.close()
+  })
+
+  it("a guest cannot claim an AI's hit", async () => {
+    const server = await startServer()
+    const { host, other, hostId, otherId } = await twoSides(server.port)
+    host.send(JSON.stringify({ type: 'ai-state', entities: [aiEntity('ai_1', 'RED', [0, 0, -5000])] }))
+    await nextMessageOfType(other, 'ai-state')
+    await sendFlyingState(host, other, [100, 0, -5000])
+    await sendFlyingState(other, host, [200, 0, -5000])
+    const valid = airHit(otherId, hostId)
+
+    sendHits(other, airHit('ai_1', hostId), valid)
+    other.send(JSON.stringify({ type: 'profile-update', profile: RED }))
+    expect(await hitsBeforeRosterUpdate(host, otherId)).toEqual([valid])
   })
 
   it('credits an AI kill to the shooter without moving the team score', async () => {
@@ -935,12 +932,9 @@ describe('GameServer match', () => {
       ally.send(JSON.stringify({ type: 'state', state: playerState([300, 0, -5000]) }))
       await nextMessageOfType(ally, 'state')
       await nextMessageOfType(host, 'state')
-      host.send(JSON.stringify({
-        type: 'hit',
-        hit: { sourceId: hostId, targetId: allyId, zone: 'ENGINE', severity: 0.5, weapon: 'GUN' },
-      }))
-      const hit = await nextMessageOfType(ally, 'hit')
-      expect((hit['hit'] as Record<string, unknown>)['sourceId']).toBe(hostId)
+      const hit = { ...airHit(hostId, allyId), parts: [['ENGINE', 0.5, 1]] } satisfies AirHit
+      sendHits(host, hit)
+      expect((await nextMessageOfType(ally, 'combat-hits'))['hits']).toEqual([hit])
       host.close(); ally.close()
     })
 

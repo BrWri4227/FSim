@@ -94,23 +94,6 @@ export function sanitizeProfile(p: NetPlayerProfile): NetPlayerProfile {
     : { aircraftId: p.aircraftId, team, ready }
 }
 
-/** Shape check only — says nothing about who is entitled to send it. */
-export function isWellFormedHit(h: unknown): h is HitEvent {
-  if (typeof h !== 'object' || h === null) return false
-  const o = h as Record<string, unknown>
-  const weapon = o['weapon']
-  if (typeof weapon !== 'string' || !Object.hasOwn(MAX_HIT_SEVERITY, weapon)) return false
-  const severity = o['severity']
-  return (
-    typeof o['sourceId'] === 'string' && o['sourceId'].length > 0 && o['sourceId'].length <= 96 &&
-    typeof o['targetId'] === 'string' && o['targetId'].length > 0 && o['targetId'].length <= 96 &&
-    o['targetId'] !== o['sourceId'] &&
-    VALID_DAMAGE_ZONES.has(String(o['zone'])) &&
-    typeof severity === 'number' && Number.isFinite(severity) &&
-    severity >= 0 && severity <= MAX_HIT_SEVERITY[weapon as HitEvent['weapon']]
-  )
-}
-
 function isAirHit(entry: unknown): entry is AirHit {
   if (typeof entry !== 'object' || entry === null) return false
   const { sourceId, targetId, weapon, parts } = entry as Record<string, unknown>
@@ -133,10 +116,6 @@ export function isValidCombatBatch(batch: unknown): batch is CombatBatch & { air
   if (typeof batch !== 'object' || batch === null) return false
   const { air } = batch as Record<string, unknown>
   return Array.isArray(air) && air.length > 0 && air.length <= MAX_BATCH_AIR && air.every(isAirHit)
-}
-
-export function isValidHitEvent(h: unknown, senderId: string): h is HitEvent {
-  return isWellFormedHit(h) && h.sourceId === senderId
 }
 
 export const MAX_AI_LABEL_LENGTH = 24

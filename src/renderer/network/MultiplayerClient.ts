@@ -1,4 +1,4 @@
-import type { AirHit, CombatBatch, MultiplayerConfig, NetPlayerProfile, NetPlayerState, ServerMessage, ClientMessage, HitEvent, NetScore, MatchConfig, MatchState, JoinRejectionReason, NetAIEntity } from './MultiplayerTypes'
+import type { AirHit, CombatBatch, MultiplayerConfig, NetPlayerProfile, NetPlayerState, ServerMessage, ClientMessage, NetScore, MatchConfig, MatchState, JoinRejectionReason, NetAIEntity } from './MultiplayerTypes'
 
 import { DEFAULT_MATCH_CONFIG, PROTOCOL_VERSION, lobbyMatchState, isTeam } from './MultiplayerTypes'
 
@@ -334,14 +334,6 @@ export class MultiplayerClient {
         return
       }
 
-      if (msg.type === 'hit') {
-        if (this.inboundHits.length < MAX_INBOUND_HITS) {
-          const { sourceId, targetId, weapon, zone, severity } = msg.hit
-          this.inboundHits.push({ sourceId, targetId, weapon, parts: [[zone, severity, 1]] })
-        }
-        return
-      }
-
       if (msg.type === 'combat-hits') {
         if (isValidCombatBatch({ air: msg.hits })) {
           const remaining = MAX_INBOUND_HITS - this.inboundHits.length
@@ -573,11 +565,6 @@ export class MultiplayerClient {
   returnToLobby(): void {
     if (!this.isConnected()) return
     this.send({ type: 'return-to-lobby' })
-  }
-
-  sendHit(hit: HitEvent): void {
-    if (!this.isConnected()) return
-    this.send({ type: 'hit', hit })
   }
 
   sendCombatBatch(batch: CombatBatch): void {

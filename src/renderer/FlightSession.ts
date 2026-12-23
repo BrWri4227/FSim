@@ -601,7 +601,7 @@ export class FlightSession {
     // are invincible locally, so the victim has to be told.
     this.entityManager.onAIHitRemotePlayer = (aiEntityId, targetId, zone, severity, weapon) => {
       if (!this.isSessionHost()) return
-      this.multiplayer?.sendHit({ sourceId: aiEntityId, targetId, zone, severity, weapon })
+      this.combatBatcher.add({ sourceId: aiEntityId, targetId, zone, severity, weapon })
     }
 
     this.postFX = new PostFXManager(
@@ -2334,15 +2334,13 @@ export class FlightSession {
       if (this.localNetworkId) this.aiLastDamageBy.set(targetId, this.localNetworkId)
       return
     }
-    const hit = {
+    this.combatBatcher.add({
       sourceId: this.localNetworkId,
       targetId,
       zone,
       severity,
       weapon,
-    }
-    if (targetId.startsWith('peer_')) this.combatBatcher.add(hit)
-    else this.multiplayer.sendHit(hit)
+    })
   }
 
   private applyInboundAirHit(hit: AirHit): void {

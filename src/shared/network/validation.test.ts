@@ -10,7 +10,6 @@ import {
   MISSILE_HIT_MAX_RANGE_M,
   isPlausibleHit,
   isValidCombatBatch,
-  isValidHitEvent,
   isValidPlayerState,
   isValidProfile,
   isValidRadarState,
@@ -154,70 +153,26 @@ describe('network validation', () => {
     })
   })
 
-  describe('isValidHitEvent', () => {
-    it('rejects self hits', () => {
-      expect(isValidHitEvent({
-        sourceId: 'peer_1',
-        targetId: 'peer_1',
-        zone: 'FUSELAGE',
-        severity: 0.2,
-        weapon: 'GUN',
-      }, 'peer_1')).toBe(false)
-    })
+  describe('isValidCombatBatch', () => {
+    const airHit: AirHit = { sourceId: 'peer_1', targetId: 'peer_2', weapon: 'GUN', parts: [['ENGINE', 0.05, 1]] }
 
-    it('rejects hits with wrong sourceId', () => {
-      expect(isValidHitEvent({
-        sourceId: 'peer_2',
-        targetId: 'peer_1',
-        zone: 'FUSELAGE',
-        severity: 0.2,
-        weapon: 'GUN',
-      }, 'peer_1')).toBe(false)
-    })
-
-    it('rejects invalid damage zones and severity', () => {
-      expect(isValidHitEvent({
-        sourceId: 'peer_1',
-        targetId: 'peer_2',
-        zone: 'NOSE' as HitEvent['zone'],
-        severity: 0.2,
-        weapon: 'GUN',
-      }, 'peer_1')).toBe(false)
-
-      expect(isValidHitEvent({
-        sourceId: 'peer_1',
-        targetId: 'peer_2',
-        zone: 'ENGINE',
-        severity: MAX_HIT_SEVERITY.MISSILE + 0.01,
-        weapon: 'MISSILE',
-      }, 'peer_1')).toBe(false)
-    })
-
-    it('accepts valid gun and missile hits', () => {
-      expect(isValidHitEvent({
-        sourceId: 'peer_1',
-        targetId: 'peer_2',
-        zone: 'TAIL',
-        severity: 0.5,
-        weapon: 'MISSILE',
-      }, 'peer_1')).toBe(true)
+    it('rejects invalid hit ids and weapon classes', () => {
+      for (const invalid of [{ targetId: airHit.sourceId }, { targetId: '' }, { sourceId: 'a'.repeat(97) }, { weapon: 'toString' }]) {
+        expect(isValidCombatBatch({ air: [{ ...airHit, ...invalid }] })).toBe(false)
+      }
     })
 
     it('accepts severity exactly at the limit for each weapon and refuses the next step above', () => {
       for (const weapon of ['GUN', 'MISSILE'] as const) {
         const limit = MAX_HIT_SEVERITY[weapon]
-        const hit: HitEvent = { sourceId: 'peer_1', targetId: 'peer_2', zone: 'ENGINE', weapon, severity: limit }
-        expect(isValidHitEvent(hit, hit.sourceId)).toBe(true)
+        const check = (severity: number) => isValidCombatBatch({ air: [{ ...airHit, weapon, parts: [['ENGINE', severity, 1]] }] })
+        expect(check(0)).toBe(true)
+        expect(check(limit)).toBe(true)
         for (const severity of [limit + Number.EPSILON, NaN, Infinity, -Infinity]) {
-          expect(isValidHitEvent({ ...hit, severity }, hit.sourceId)).toBe(false)
+          expect(check(severity)).toBe(false)
         }
-        expect(isValidHitEvent({ ...hit, weapon: 'toString' }, hit.sourceId)).toBe(false)
       }
     })
-  })
-
-  describe('isValidCombatBatch', () => {
-    const airHit: AirHit = { sourceId: 'peer_1', targetId: 'peer_2', weapon: 'GUN', parts: [['ENGINE', 0.05, 1]] }
 
     it('accepts a batch at every limit and refuses one past it', () => {
       const entry = (index: number): AirHit => ({

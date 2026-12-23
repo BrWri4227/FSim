@@ -377,7 +377,6 @@ export type ClientMessage =
   | { type: 'state'; state: NetPlayerState }
   /** Clears in-flight state on the server so roster shows IN LOBBY again. */
   | { type: 'return-to-lobby' }
-  | { type: 'hit'; hit: HitEvent }
   /** Joined players report their own hits. The server authorizes each source. */
   | { type: 'combat-batch'; batch: CombatBatch }
   /**
@@ -385,7 +384,7 @@ export type ClientMessage =
    * client-authoritative — only the victim knows its damage state crossed the
    * threshold. `killerId` is the victim's best guess at who did it, or null
    * for terrain, a stall or a voluntary eject. The sender never states its own
-   * id; the server stamps it, matching the `hit` precedent.
+   * id. The server stamps it.
    */
   | { type: 'death'; killerId: string | null }
   /** Host only — the server ignores it from anyone else. */
@@ -474,10 +473,6 @@ export type ServerMessage =
       playerId: string
       profile: NetPlayerProfile
       state: NetPlayerState | null
-    }
-  | {
-      type: 'hit'
-      hit: HitEvent
     }
   /** Server only. Delivers accepted hits to the peer that applies their damage. */
   | { type: 'combat-hits'; hits: AirHit[] }
