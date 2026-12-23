@@ -190,7 +190,6 @@ function buildTask(missionId: string, task: CasTaskDefinition, carried: Readonly
     }
     friendlies = { ...centreOf(friends), radiusM: friendlyZoneM }
   }
-  if (sector && !friendlies) throw new Error(`${where}: a restricted sector is drawn round friendlies`)
   checkRequested(where, task.requestedWeapons, carried)
   const requestedWeapons = Object.freeze([...task.requestedWeapons])
   const brief: CasBrief = {
