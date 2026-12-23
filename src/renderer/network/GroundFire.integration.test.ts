@@ -224,13 +224,16 @@ it('a remote pilot\'s flares can defeat the missile', async () => {
   host.manager['samMissiles'].setRng(() => 0)
   // Dropped late, with the missile about 900 m out.
   const [north, east, down] = guest.player.state.positionNED
-  const hits = engage(host, () => samMissiles(host).some(m =>
-    Math.hypot(m.positionNED[0] - north, m.positionNED[1] - east) < 900))
+  const range = () => Math.min(...samMissiles(host).map(m => Math.hypot(m.positionNED[0] - north, m.positionNED[1] - east)))
+  const hits = engage(host, () => range() < 900)
   await stepUntil([host, guest], () => warned.inbound().length > 0, 'the missile warning did not come')
 
   guest.player.cmds.dispenseFlare([north, east + 250, down + 100], [0, 80, 20])
   const off = host.manager.combatEvents.on('HIT', e => { hits.push(e as typeof hits[number]) })
   await stepUntil([host, guest], () => decoyed.mock.calls.length > 0, 'the flare did not take the missile')
+  // It goes by the jet; a missile is called inbound until it is 200 m clear.
+  hits.push(...engage(host, () => range() < 200))
+  hits.push(...engage(host, () => range() > 300))
   await stepUntil([host, guest], () => warned.inbound().length === 0, 'the warning did not end')
   for (let i = 0; i < 60; i++) [host, guest].forEach(step)
   off()
