@@ -31,7 +31,7 @@ vi.mock('../../ui/BriefKneeboard', () => ({
 import { depotSortie } from '../../../test/casDepot'
 import { openFieldSortie } from '../../../test/casOpenField'
 import { stubBrowser } from '../../../test/casSession'
-import { CasMarks } from '../../battlefield/CasMarks'
+import { CasMarks, MAX_MARK_OFFSET_M } from '../../battlefield/CasMarks'
 import { SCENARIO_CATALOG } from '../scenarios'
 import { RadioVoice, radioCalls, type RadioStart } from '../../audio/RadioVoice'
 import manifest from '../../audio/radioManifest.json'
@@ -314,15 +314,62 @@ describe('the package verifier', () => {
   })
 })
 
-describe('the bundled Open Field speech', () => {
-  it('reads all nine lines from their clips', async () => {
-    const r = radio()
-    const brief = new BriefSequencer(r.voice)
-    brief.start(BRIEF)
-    await r.until(() => brief.delivered.length === 9 && !brief.onAir)
-    expect(r.shown.map(s => [s.text, s.audible])).toEqual(LINES.map(line => [line.text, true]))
+/** Read one tasking's brief from start to finish. */
+async function readBrief(task: CasTask, missing?: (path: string) => boolean) {
+  const r = radio(missing)
+  const brief = new BriefSequencer(r.voice)
+  brief.start(task.brief)
+  await r.until(() => brief.delivered.length === 9 && !brief.onAir)
+  return { ...r, brief }
+}
+
+describe('the four taskings', () => {
+  it('are the two legs of Timber Edge between Open Field and Depot Ridge', () => {
+    expect(TASKS.map(task => task.brief.id)).toEqual(['open_field', 'timber_edge', 'timber_column', 'depot_ridge'])
   })
 
+  it.each(TASKS.map(task => [task.brief.id, task] as const))(
+    '%s reads all nine lines from its own clips', async (id, task) => {
+      const r = await readBrief(task)
+      expect(r.shown.map(s => [s.text, s.audible])).toEqual(briefLines(task.brief).map(line => [line.text, true]))
+      expect(r.loaded).toEqual(Array.from({ length: 9 }, (_, i) => `radio/jtac.brief_${id}_line${i + 1}.wav`))
+    })
+
+  it('cannot pass on the text fallback: one missing clip shows as a silent line', async () => {
+    vi.spyOn(console, 'warn').mockImplementation(() => {})
+    const r = await readBrief(TASKS[2]!, path => path.endsWith('timber_column_line6.wav'))
+    expect(r.shown.map(s => s.audible)).toEqual([true, true, true, true, true, false, true, true, true])
+    vi.restoreAllMocks()
+  })
+
+  it('replays a brief from line one when asked to say again part way through', async () => {
+    const task = TASKS[1]!
+    const lines = briefLines(task.brief).map(line => line.text)
+    const r = radio()
+    const brief = new BriefSequencer(r.voice)
+    brief.start(task.brief)
+    await r.until(() => brief.onAir?.number === 5)
+    brief.sayAgain()
+    await r.until(() => r.shown.length === 14 && !brief.onAir)
+    expect(r.shown.map(s => s.text)).toEqual([...lines.slice(0, 5), ...lines])
+    expect(r.shown.every(s => s.audible)).toBe(true)
+  })
+
+  it('has words for a correction from any bearing as far out as a mark can land', () => {
+    const unvoiced: string[] = []
+    for (let deg = 0; deg < 360; deg++) {
+      const rad = (deg * Math.PI) / 180
+      for (let metres = 0; metres <= MAX_MARK_OFFSET_M; metres++) {
+        const to = { north: Math.cos(rad) * metres, east: Math.sin(rad) * metres }
+        const offset = offsetSentence(FROM_MARK, { north: 0, east: 0 }, to)
+        if (offset && !offset.parts) unvoiced.push(offset.phrase)
+      }
+    }
+    expect(unvoiced).toEqual([])
+  })
+})
+
+describe('the bundled Open Field speech', () => {
   it('speaks every mark call whole, saying what it shows', async () => {
     const r = radio()
     for (const call of MARK_CALLS) {
@@ -359,16 +406,7 @@ describe('the bundled Open Field speech', () => {
   })
 })
 
-describe('the bundled Depot Ridge speech', () => {
-  it('reads all nine lines from their clips', async () => {
-    const depot = TASKS.find(task => task.id === 'depot')!
-    const r = radio()
-    const brief = new BriefSequencer(r.voice)
-    brief.start(depot.brief)
-    await r.until(() => brief.delivered.length === 9 && !brief.onAir)
-    expect(r.shown.map(s => [s.text, s.audible])).toEqual(briefLines(depot.brief).map(line => [line.text, true]))
-  })
-
+describe('the bundled check-fire warning', () => {
   it('speaks the check-fire call whole, saying what it shows', async () => {
     const r = radio()
     const call = jtacCall(BRIEF.jtac, sentence(CHECK_FIRE))
