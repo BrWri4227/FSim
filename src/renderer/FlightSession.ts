@@ -437,6 +437,8 @@ export class FlightSession {
   /** Ids of replicated AI currently in the world, so departures can be reaped. */
   private trackedAIIds = new Set<string>()
   private _aiIdSwap = new Set<string>()
+  /** The handover count the ground fire on screen belongs to. */
+  private groundFireEpoch = 0
   /** The others still hold ground fire of ours, so they must hear that it has ended. */
   private groundFireSent = false
   /** Throttle for outbound AI snapshots, matching the player state rate. */
@@ -1200,6 +1202,7 @@ export class FlightSession {
     this.unsubscribeDisconnect = this.multiplayer?.onDisconnected(info => {
       this.unsubscribeDisconnect?.()
       this.unsubscribeDisconnect = null
+      this.entityManager.remoteGroundFire.clear()
       this.onMultiplayerFailed?.(info.message)
     }) ?? null
   }
@@ -2373,8 +2376,13 @@ export class FlightSession {
     })
   }
 
-  /** Show what the simulator's ground units are firing. */
+  /** Show what the simulator's ground units are firing; the last owner's goes with the role. */
   private receiveGroundFire(client: MultiplayerClient): void {
+    const epoch = client.getSimEpoch()
+    if (epoch !== this.groundFireEpoch) {
+      this.groundFireEpoch = epoch
+      this.entityManager.remoteGroundFire.clear()
+    }
     const frame = client.consumeGroundFire()
     if (!frame || this.isSimulator()) return
     this.entityManager.remoteGroundFire.apply(frame, id => id === this.localNetworkId ? this.player.entityId : id)

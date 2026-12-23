@@ -192,7 +192,8 @@ export class EntityManager {
       eventSink: () => e => this.bus.emit(e),
     })
     this.wrecks = new GroundWrecks(scene)
-    this.remoteGroundFire = new RemoteGroundFire(scene)
+    this.remoteGroundFire = new RemoteGroundFire(scene, () =>
+      [this.player, ...this.remotePlayers.values()].map(jet => jet.state.positionNED))
   }
 
   /** The bus this manager publishes on: the session's once injected, else its own. */
@@ -416,6 +417,7 @@ export class EntityManager {
     }
     this.groundTargets.length = 0
     this.airDefence.reset()
+    this.remoteGroundFire.clear()
     this.wrecks.dispose()
   }
 
@@ -1225,6 +1227,7 @@ export class EntityManager {
     this.debugMissiles.dispose()
     this.wreckage.dispose()
     this.airDefence.dispose()
+    this.remoteGroundFire.clear()
     this.wrecks.dispose()
     this.samMissiles.dispose()
   }

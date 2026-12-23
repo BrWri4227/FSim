@@ -408,6 +408,8 @@ export class MultiplayerClient {
         this.simulatorId = msg.playerId
         this.simEpoch = msg.epoch
         this.simHandover = msg.handover
+        // The last owner's, not yet taken in.
+        this.inboundGroundFire = null
         return
       }
 
@@ -423,6 +425,7 @@ export class MultiplayerClient {
         if (msg.match.startedAtMs !== this.matchState.startedAtMs) {
           this.inboundGround.length = 0
           this.groundField.clear()
+          this.inboundGroundFire = null
         }
         // The server zeroes every tally for a new match and for the lobby before
         // it, and sends no scores then.
