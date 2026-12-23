@@ -7,8 +7,8 @@
  * north. Grid references are read easting first, then northing.
  *
  * Every spoken line has its own clip. After changing a tasking, copy the new
- * `phrase` and `spoken` values into tools/tts/catalog.json and regenerate;
- * Brief.test.ts fails until the text and the clips agree.
+ * `phrase` and `spoken` values into tools/tts/catalog.json (tools/tts/cas11.json
+ * for a CAS mission) and regenerate; Brief.test.ts fails until they agree.
  */
 
 export interface MapPoint {

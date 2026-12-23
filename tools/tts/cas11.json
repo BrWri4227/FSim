@@ -1,0 +1,27 @@
+{
+  "clips": [
+    {"id": "jtac.mark_on_the_way", "speaker": "jtac", "phrase": "Mark on the way", "spoken": "Mark on the way."},
+    {"id": "jtac.mark_on_top", "speaker": "jtac", "phrase": "Mark on top", "spoken": "Mark on top."},
+    {"id": "jtac.from_mark", "speaker": "jtac", "phrase": "From mark", "spoken": "From mark,"},
+    {"id": "jtac.dir_north", "speaker": "jtac", "phrase": "north", "spoken": "north,"},
+    {"id": "jtac.dir_north_east", "speaker": "jtac", "phrase": "north east", "spoken": "north east,"},
+    {"id": "jtac.dir_east", "speaker": "jtac", "phrase": "east", "spoken": "east,"},
+    {"id": "jtac.dir_south_east", "speaker": "jtac", "phrase": "south east", "spoken": "south east,"},
+    {"id": "jtac.dir_south", "speaker": "jtac", "phrase": "south", "spoken": "south,"},
+    {"id": "jtac.dir_south_west", "speaker": "jtac", "phrase": "south west", "spoken": "south west,"},
+    {"id": "jtac.dir_west", "speaker": "jtac", "phrase": "west", "spoken": "west,"},
+    {"id": "jtac.dir_north_west", "speaker": "jtac", "phrase": "north west", "spoken": "north west,"},
+    {"id": "jtac.m_50", "speaker": "jtac", "phrase": "fifty", "spoken": "fifty."},
+    {"id": "jtac.m_100", "speaker": "jtac", "phrase": "one hundred", "spoken": "one hundred."},
+    {"id": "jtac.m_150", "speaker": "jtac", "phrase": "one hundred fifty", "spoken": "one hundred fifty."},
+    {"id": "jtac.brief_open_field_line1", "speaker": "jtac", "phrase": "Line 1. IP Granite", "spoken": "Line one. I P Granite."},
+    {"id": "jtac.brief_open_field_line2", "speaker": "jtac", "phrase": "Line 2. Heading 356, offset right", "spoken": "Line two. Heading three fife six, offset right."},
+    {"id": "jtac.brief_open_field_line3", "speaker": "jtac", "phrase": "Line 3. Distance 4.1 miles", "spoken": "Line three. Distance four point one miles."},
+    {"id": "jtac.brief_open_field_line4", "speaker": "jtac", "phrase": "Line 4. Elevation 450 feet", "spoken": "Line four. Elevation four fife zero feet."},
+    {"id": "jtac.brief_open_field_line5", "speaker": "jtac", "phrase": "Line 5. Target is 3 vehicles", "spoken": "Line fife. Target is three vehicles."},
+    {"id": "jtac.brief_open_field_line6", "speaker": "jtac", "phrase": "Line 6. Grid FS 489 640", "spoken": "Line six. Grid, Foxtrot Sierra, four eight niner, six four zero."},
+    {"id": "jtac.brief_open_field_line7", "speaker": "jtac", "phrase": "Line 7. Mark is red smoke", "spoken": "Line seven. Mark is red smoke."},
+    {"id": "jtac.brief_open_field_line8", "speaker": "jtac", "phrase": "Line 8. No friendlies nearby", "spoken": "Line eight. No friendlies nearby."},
+    {"id": "jtac.brief_open_field_line9", "speaker": "jtac", "phrase": "Line 9. Egress south to IP Granite", "spoken": "Line niner. Egress south, to I P Granite."}
+  ]
+}

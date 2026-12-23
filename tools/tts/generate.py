@@ -1,4 +1,5 @@
-"""Regenerate the shipped radio clips and their manifest from catalog.json.
+"""Regenerate the shipped radio clips and their manifest from catalog.json and
+cas11.json. catalog.json also holds the voices and model hashes.
 
 Authoring tool only: the game plays the committed WAV files and never runs this.
 Run from any directory with the pinned environment (see README.md):
@@ -21,6 +22,8 @@ ROOT = TOOL.parents[1]
 MODELS = TOOL / "models"
 CLIPS = ROOT / "src/renderer/public/sounds/radio"
 MANIFEST = ROOT / "src/renderer/audio/radioManifest.json"
+# Clips added beside catalog.json: the same clip schema, the same voices.
+EXTRA_CATALOGS = ["cas11.json"]
 
 # Light radio treatment: band limit, gentle saturation, level match. Deliberately
 # mild and without added noise, so grid digits and call signs stay intelligible.
@@ -111,17 +114,23 @@ def synthesize(spoken, voice):
     return kokoro.create(spoken, voice=voice["voice"], speed=voice["speed"], lang=voice["lang"])
 
 
+def read_json(name):
+    return json.loads((TOOL / name).read_text(encoding="utf-8"))
+
+
 def main():
-    catalog = json.loads((TOOL / "catalog.json").read_text(encoding="utf-8"))
-    ids = [clip["id"] for clip in catalog["clips"]]
-    if len(ids) != len(set(ids)):
-        sys.exit("catalog.json has duplicate clip ids")
+    catalog = read_json("catalog.json")
+    clips = catalog["clips"] + [clip for name in EXTRA_CATALOGS for clip in read_json(name)["clips"]]
+    ids = [clip["id"] for clip in clips]
+    repeated = sorted({i for i in ids if ids.count(i) > 1})
+    if repeated:
+        sys.exit(f"Duplicate clip ids across the catalogs: {', '.join(repeated)}")
     verify_models(catalog["models"])
 
     CLIPS.mkdir(parents=True, exist_ok=True)
     entries = []
     sample_rate = None
-    for clip in catalog["clips"]:
+    for clip in clips:
         voice = catalog["voices"][clip["speaker"]]
         audio, rate = synthesize(clip["spoken"], voice)
         sample_rate = rate

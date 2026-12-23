@@ -1,6 +1,6 @@
 # Radio voice clips (offline authoring)
 
-`generate.py` turns `catalog.json` into the WAV files under
+`generate.py` turns `catalog.json` and `cas11.json` into the WAV files under
 `src/renderer/public/sounds/radio/` and into `src/renderer/audio/radioManifest.json`.
 Both outputs are committed. The game and the npm build never run Python, load a
 model or download anything.
@@ -23,11 +23,13 @@ both model files match the SHA-256 recorded in `catalog.json`.
 
 ```sh
 tools/tts/.venv/Scripts/python.exe -I tools/tts/generate.py
-npx vitest run src/renderer/audio/RadioVoice.test.ts
+npx vitest run RadioVoice Brief CasRadio
 ```
 
-To change a line, edit `catalog.json`: `phrase` is the comms text, `spoken` is
-what the voice is given ("niner", "fife"). Voice IDs are under `voices`. The
+To change a line, edit `catalog.json`, or `cas11.json` for a CAS mission:
+`phrase` is the comms text, `spoken` is what the voice is given ("niner",
+"fife"). Both files use the same clip entries, and an id may appear only once
+across them. Voice IDs and model hashes are in `catalog.json`. The
 radio treatment (300 to 3600 Hz band, mild saturation, level match, no added
 noise) is at the top of `generate.py`.
 
@@ -43,11 +45,15 @@ noise) is at the top of `generate.py`.
 | Roadmap example (no caller yet) | `AWACS: Bandit, nose` | `awacs.bandit_nose` | caller's choice |
 | Voice check only | fictional JTAC line | `jtac.sample` | caller's choice |
 | JTAC 9-line, development tasking | `Axe 21: Line <n>. ...` | `jtac.brief_dev_line1` to `line9` | routine |
+| JTAC 9-line, Open Field | `Axe 21: Line <n>. ...` | `jtac.brief_open_field_line1` to `line9` | routine |
+| JTAC mark on its way | `Axe 21: Mark on the way` | `jtac.mark_on_the_way` | routine |
+| JTAC mark down | `Axe 21: Mark on top. From mark, <direction> <distance>` | `jtac.mark_on_top`, `jtac.from_mark`, `jtac.dir_north` to `dir_north_west` (8), `jtac.m_50`, `m_100`, `m_150` | routine |
 
 A 9-line's comms text, spoken form and clip ids come from
-`src/renderer/mission/cas/Brief.ts`. After changing a tasking, copy its `phrase`
-and `spoken` values into `catalog.json` and regenerate; `Brief.test.ts` fails
-until the three agree. The kneeboard restrictions and remarks are not spoken.
+`src/renderer/mission/cas/Brief.ts`; the short CAS calls are put together from
+the parts in `src/renderer/mission/cas/CasCalls.ts`. After changing either, copy
+the `phrase` and `spoken` values into the catalog and regenerate;
+`Brief.test.ts` and `CasRadio.test.ts` fail until they agree. The kneeboard restrictions and remarks are not spoken.
 
 Text-only or partial variants:
 

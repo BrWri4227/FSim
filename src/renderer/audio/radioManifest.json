@@ -320,6 +320,236 @@
       "file": "jtac.brief_dev_line9.wav",
       "durationSec": 3.54,
       "sha256": "61cb73d2a5c6317979b57d699126ac2dc2e428c6ffc32c2f16312ad10e88a766"
+    },
+    {
+      "id": "jtac.mark_on_the_way",
+      "speaker": "jtac",
+      "voice": "am_michael",
+      "phrase": "Mark on the way",
+      "spoken": "Mark on the way.",
+      "file": "jtac.mark_on_the_way.wav",
+      "durationSec": 1.03,
+      "sha256": "07b3ceea3c9d97d2b515c81f64c96d94e718164fbd4e39ad405237ef32a38e9d"
+    },
+    {
+      "id": "jtac.mark_on_top",
+      "speaker": "jtac",
+      "voice": "am_michael",
+      "phrase": "Mark on top",
+      "spoken": "Mark on top.",
+      "file": "jtac.mark_on_top.wav",
+      "durationSec": 1.079,
+      "sha256": "8bdaa7f048cd248bd12ae71440aa74fcdaba19edbfa134eb81f9c1d55b0e794f"
+    },
+    {
+      "id": "jtac.from_mark",
+      "speaker": "jtac",
+      "voice": "am_michael",
+      "phrase": "From mark",
+      "spoken": "From mark,",
+      "file": "jtac.from_mark.wav",
+      "durationSec": 0.86,
+      "sha256": "7a79a7fb9fce1c3f8423a150a853f7e6908143bc5236971a858bab1c3f14e98d"
+    },
+    {
+      "id": "jtac.dir_north",
+      "speaker": "jtac",
+      "voice": "am_michael",
+      "phrase": "north",
+      "spoken": "north,",
+      "file": "jtac.dir_north.wav",
+      "durationSec": 0.669,
+      "sha256": "0e15253ea9eb524ba29a180f0e75a7152de28f478ce6b1b30118a85c93c307d9"
+    },
+    {
+      "id": "jtac.dir_north_east",
+      "speaker": "jtac",
+      "voice": "am_michael",
+      "phrase": "north east",
+      "spoken": "north east,",
+      "file": "jtac.dir_north_east.wav",
+      "durationSec": 0.858,
+      "sha256": "47b5c1ff7aa73fea46e68dd4dda6a01f6bebfbab14e8bade61f6c1d74aa799b2"
+    },
+    {
+      "id": "jtac.dir_east",
+      "speaker": "jtac",
+      "voice": "am_michael",
+      "phrase": "east",
+      "spoken": "east,",
+      "file": "jtac.dir_east.wav",
+      "durationSec": 0.648,
+      "sha256": "797fcc570ea370c38536ec076d145bece8784215ad7067fedc2591137a59a484"
+    },
+    {
+      "id": "jtac.dir_south_east",
+      "speaker": "jtac",
+      "voice": "am_michael",
+      "phrase": "south east",
+      "spoken": "south east,",
+      "file": "jtac.dir_south_east.wav",
+      "durationSec": 0.883,
+      "sha256": "f3bcbbc1521ec8e6144cc559e9ce3bc56e715af870e00c6f5190cdc0ecfb8a52"
+    },
+    {
+      "id": "jtac.dir_south",
+      "speaker": "jtac",
+      "voice": "am_michael",
+      "phrase": "south",
+      "spoken": "south,",
+      "file": "jtac.dir_south.wav",
+      "durationSec": 0.603,
+      "sha256": "4e9b8faadd60c4d9e6ce840ecc65080c15b9766e467f945661379550cae721bd"
+    },
+    {
+      "id": "jtac.dir_south_west",
+      "speaker": "jtac",
+      "voice": "am_michael",
+      "phrase": "south west",
+      "spoken": "south west,",
+      "file": "jtac.dir_south_west.wav",
+      "durationSec": 0.956,
+      "sha256": "2bf934d63637f83b31573667782c4196273654348f79dd0787b46a1639730297"
+    },
+    {
+      "id": "jtac.dir_west",
+      "speaker": "jtac",
+      "voice": "am_michael",
+      "phrase": "west",
+      "spoken": "west,",
+      "file": "jtac.dir_west.wav",
+      "durationSec": 0.646,
+      "sha256": "ca69e266b63ceec1a4f777d580c8db6e9aa6a47a4cdedeeeb9e5fe41802dddbc"
+    },
+    {
+      "id": "jtac.dir_north_west",
+      "speaker": "jtac",
+      "voice": "am_michael",
+      "phrase": "north west",
+      "spoken": "north west,",
+      "file": "jtac.dir_north_west.wav",
+      "durationSec": 0.94,
+      "sha256": "8ed45e6755b0e45529a3c584afe8ff90e2d129ec149222ab5fb419dcf81f1617"
+    },
+    {
+      "id": "jtac.m_50",
+      "speaker": "jtac",
+      "voice": "am_michael",
+      "phrase": "fifty",
+      "spoken": "fifty.",
+      "file": "jtac.m_50.wav",
+      "durationSec": 0.71,
+      "sha256": "489790f3f11616329a5029490ac5d66255665a3b3f080e5baa4f0a05747733af"
+    },
+    {
+      "id": "jtac.m_100",
+      "speaker": "jtac",
+      "voice": "am_michael",
+      "phrase": "one hundred",
+      "spoken": "one hundred.",
+      "file": "jtac.m_100.wav",
+      "durationSec": 0.999,
+      "sha256": "b5c85d31b761071f485da5c02d27a50c9377a81dc9f15b3e2890d42b1354e4fa"
+    },
+    {
+      "id": "jtac.m_150",
+      "speaker": "jtac",
+      "voice": "am_michael",
+      "phrase": "one hundred fifty",
+      "spoken": "one hundred fifty.",
+      "file": "jtac.m_150.wav",
+      "durationSec": 1.239,
+      "sha256": "3751cb1b24c296732a494d461eeaddfe30a7c7d098c6eb889e0bcebe0371b4a4"
+    },
+    {
+      "id": "jtac.brief_open_field_line1",
+      "speaker": "jtac",
+      "voice": "am_michael",
+      "phrase": "Line 1. IP Granite",
+      "spoken": "Line one. I P Granite.",
+      "file": "jtac.brief_open_field_line1.wav",
+      "durationSec": 1.903,
+      "sha256": "5973d36652e6af19c73636e7dfaa7a8f76b8ec6cae4495c717272431c9a1d246"
+    },
+    {
+      "id": "jtac.brief_open_field_line2",
+      "speaker": "jtac",
+      "voice": "am_michael",
+      "phrase": "Line 2. Heading 356, offset right",
+      "spoken": "Line two. Heading three fife six, offset right.",
+      "file": "jtac.brief_open_field_line2.wav",
+      "durationSec": 3.302,
+      "sha256": "79570c8570106365cb6ab7a1300015bb8f1d7560e958dcdf5f6f9e99a1eb8e09"
+    },
+    {
+      "id": "jtac.brief_open_field_line3",
+      "speaker": "jtac",
+      "voice": "am_michael",
+      "phrase": "Line 3. Distance 4.1 miles",
+      "spoken": "Line three. Distance four point one miles.",
+      "file": "jtac.brief_open_field_line3.wav",
+      "durationSec": 3.165,
+      "sha256": "fa119eef5c92404735f3656f87772cb39d9f8cacd993fa8cf393cd1d5631c5a2"
+    },
+    {
+      "id": "jtac.brief_open_field_line4",
+      "speaker": "jtac",
+      "voice": "am_michael",
+      "phrase": "Line 4. Elevation 450 feet",
+      "spoken": "Line four. Elevation four fife zero feet.",
+      "file": "jtac.brief_open_field_line4.wav",
+      "durationSec": 3.22,
+      "sha256": "0a77c334f1a7cf3345c4302aa16b682733b22d0638eb4e002d2bc8b170ec2834"
+    },
+    {
+      "id": "jtac.brief_open_field_line5",
+      "speaker": "jtac",
+      "voice": "am_michael",
+      "phrase": "Line 5. Target is 3 vehicles",
+      "spoken": "Line fife. Target is three vehicles.",
+      "file": "jtac.brief_open_field_line5.wav",
+      "durationSec": 2.593,
+      "sha256": "fdcae07959220af148db360d17300f923ebc98f196ea5294489c02314881fe55"
+    },
+    {
+      "id": "jtac.brief_open_field_line6",
+      "speaker": "jtac",
+      "voice": "am_michael",
+      "phrase": "Line 6. Grid FS 489 640",
+      "spoken": "Line six. Grid, Foxtrot Sierra, four eight niner, six four zero.",
+      "file": "jtac.brief_open_field_line6.wav",
+      "durationSec": 5.158,
+      "sha256": "0a0603441af7c7a6bfcefb3cd20d5009049d75d8aaee3060d8d8d172f7109eef"
+    },
+    {
+      "id": "jtac.brief_open_field_line7",
+      "speaker": "jtac",
+      "voice": "am_michael",
+      "phrase": "Line 7. Mark is red smoke",
+      "spoken": "Line seven. Mark is red smoke.",
+      "file": "jtac.brief_open_field_line7.wav",
+      "durationSec": 2.441,
+      "sha256": "28f6d88c7a9a3e8b445914b80e5d73bc6330d771d61d179cd3c04b05f0f039ec"
+    },
+    {
+      "id": "jtac.brief_open_field_line8",
+      "speaker": "jtac",
+      "voice": "am_michael",
+      "phrase": "Line 8. No friendlies nearby",
+      "spoken": "Line eight. No friendlies nearby.",
+      "file": "jtac.brief_open_field_line8.wav",
+      "durationSec": 2.417,
+      "sha256": "b2e822f654a68285144c6f2dc92e4a1653efe9f6df35bbb5cf30bf3b451330df"
+    },
+    {
+      "id": "jtac.brief_open_field_line9",
+      "speaker": "jtac",
+      "voice": "am_michael",
+      "phrase": "Line 9. Egress south to IP Granite",
+      "spoken": "Line niner. Egress south, to I P Granite.",
+      "file": "jtac.brief_open_field_line9.wav",
+      "durationSec": 3.174,
+      "sha256": "127436f3da001d3d5e026b79004c9c435c83a455dd57d7577d180cc95d2a516c"
     }
   ]
 }
