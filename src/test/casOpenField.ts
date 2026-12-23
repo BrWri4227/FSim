@@ -1,5 +1,5 @@
 /**
- * Open Field from the air start with the jet's own weapons working, and the
+ * A CAS sortie from the air start with the jet's own weapons working, and the
  * handles the report tests need. Files using it mock the explosion pools and
  * the kneeboard themselves (vi.mock is per file).
  */
@@ -10,27 +10,25 @@ import { PASS_QUIET_SEC } from '../renderer/mission/cas/CasBda'
 import { OPEN_FIELD } from '../renderer/mission/scenarios'
 import { getTerrainHeightAtNED } from '../renderer/scene/TerrainHeight'
 import type { Vec3 } from '../renderer/types/common'
+import type { ScenarioDescriptor } from '../renderer/types/mission'
 import { casStartScenario } from '../renderer/ui/CasBriefingScreen'
 import { DT, launchSortie, settle, type SortieOptions } from './casSession'
 
 const ground = (p: MapPoint): number => getTerrainHeightAtNED([p.north, p.east, 0])
 
-export async function openFieldSortie(options: SortieOptions = {}) {
-  const s = await launchSortie(casStartScenario(OPEN_FIELD, 'air'), { weapons: true, ...options })
+export async function casSortie(scenario: ScenarioDescriptor, options: SortieOptions = {}) {
+  const s = await launchSortie(casStartScenario(scenario, 'air'), { weapons: true, ...options })
   s.controls.fireGun = false
-  s.player.state.invincible = true // The gun beside the targets is not what is on trial.
+  s.player.state.invincible = true // The air defences are not what is on trial.
   s.player.gun.setRng(createSeededRng(1))
   s.player.rockets.setRng(createSeededRng(2))
   s.player.bombs.setRng(createSeededRng(3))
 
   const units = [...s.em.getGroundTargets()]
-  const tanks = units.filter(u => u.spec.id === 't90')
-  const truck = units.find(u => u.spec.id === 'ural')!
-  const aaa = units.find(u => u.spec.id === 'zu232')!
   const place = (unit: (typeof units)[number]): MapPoint =>
     ({ north: unit.state.positionNED[0], east: unit.state.positionNED[1] })
   /** Open ground well clear of every unit. */
-  const clear: MapPoint = { north: place(truck).north - 900, east: place(truck).east + 900 }
+  const clear: MapPoint = { north: place(units[0]!).north - 900, east: place(units[0]!).east - 900 }
 
   /** The jet is held south of `at`, nose on it, above it. */
   const aim = { at: clear }
@@ -63,8 +61,9 @@ export async function openFieldSortie(options: SortieOptions = {}) {
     s.controls.fireGun = false
   }
   /** Let a bomb go over a point, from a standstill so that it falls onto it. */
-  const bomb = (id: string, at: MapPoint, aboveM: number) => {
-    s.player.bombs.drop(BOMB_SPECS[id]!, [at.north, at.east, -(ground(at) + aboveM)], [0, 0, 0], [1, 0, 0, 0])
+  const bomb = (id: string, at: MapPoint, aboveM: number, aimNED?: Vec3) => {
+    s.player.bombs.drop(
+      BOMB_SPECS[id]!, [at.north, at.east, -(ground(at) + aboveM)], [0, 0, 0], [1, 0, 0, 0], undefined, aimNED)
   }
   const kill = (...dead: typeof units) => { for (const unit of dead) unit.applyDamage(1e9) }
   /** An impact of the player's own, as a weapon reports one. */
@@ -77,5 +76,14 @@ export async function openFieldSortie(options: SortieOptions = {}) {
   /** Long enough for an open pass to close. */
   const quiet = () => flySec(PASS_QUIET_SEC + 1)
 
-  return { ...s, units, tanks, truck, aaa, place, clear, fly, flySec, burst, bomb, kill, impact, reports, said, quiet }
+  return { ...s, units, place, clear, fly, flySec, burst, bomb, kill, impact, reports, said, quiet }
+}
+
+/** Open Field, with its units by name. */
+export async function openFieldSortie(options: SortieOptions = {}) {
+  const s = await casSortie(OPEN_FIELD, options)
+  const tanks = s.units.filter(u => u.spec.id === 't90')
+  const truck = s.units.find(u => u.spec.id === 'ural')!
+  const aaa = s.units.find(u => u.spec.id === 'zu232')!
+  return { ...s, tanks, truck, aaa }
 }

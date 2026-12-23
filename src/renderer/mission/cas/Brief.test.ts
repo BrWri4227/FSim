@@ -12,7 +12,7 @@ import { CAS_BRIEF_DEV } from '../scenarios'
 import {
   DEV_TASKING, bearingDeg, briefLines, briefRestrictions, mapGrid, restrictedBearings, type CasBrief,
 } from './Brief'
-import { OPEN_FIELD_CAS } from './CasCatalog'
+import { DEPOT_RIDGE_CAS, OPEN_FIELD_CAS } from './CasCatalog'
 
 const ROOT = resolve(__dirname, '../../../..')
 type CatalogClip = { id: string; speaker: string; phrase: string; spoken: string }
@@ -23,7 +23,7 @@ const catalog = {
 }
 
 /** Every authored tasking. A new one belongs here so its clips are checked. */
-const TASKINGS: CasBrief[] = [DEV_TASKING, OPEN_FIELD_CAS.tasks[0]!.brief]
+const TASKINGS: CasBrief[] = [DEV_TASKING, OPEN_FIELD_CAS.tasks[0]!.brief, DEPOT_RIDGE_CAS.tasks[0]!.brief]
 
 describe('the nine lines', () => {
   it('reads the development tasking in 9-line order', () => {

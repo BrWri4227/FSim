@@ -1,7 +1,8 @@
 /**
- * How an Open Field sortie ends: the last damage report before the debrief,
- * the pilot's loss ahead of any queued success, and flying on afterwards. The
- * real tick, mission verdict, end scheduling and result building are run.
+ * How a CAS sortie ends: the last damage report before the debrief, the pilot's
+ * loss ahead of any queued success, flying on afterwards, and on Depot Ridge a
+ * friendly vehicle destroyed. The real tick, mission verdict, end scheduling and
+ * result building are run.
  */
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 
@@ -22,10 +23,22 @@ vi.mock('../../ui/BriefKneeboard', () => ({
   },
 }))
 
+import { Scene } from 'three'
 import { settle, stubBrowser } from '../../../test/casSession'
+import { depotSortie } from '../../../test/casDepot'
 import { openFieldSortie } from '../../../test/casOpenField'
-import type { FlightResult } from '../../types/mission'
+import { A10C } from '../../data/aircraft/a10c'
+import { URAL } from '../../data/groundTargets/catalog'
+import { EntityManager } from '../../entities/EntityManager'
+import { PlayerAircraft } from '../../entities/PlayerAircraft'
+import type { CombatEvent } from '../../combat/CombatEvents'
+import type { FlightResult, ScenarioDescriptor } from '../../types/mission'
+import { createCombatFeedback, type CombatFeedbackDeps } from '../../ui/combatFeedback'
+import { createHudTrackSlots } from '../../ui/hudSlots'
+import { MissionTracker, type MissionTickState } from '../MissionTracker'
+import { DEPOT_RIDGE } from '../scenarios'
 import { END_PAUSE_SEC, PASS_QUIET_SEC, PLAYBACK_GRACE_SEC } from './CasBda'
+import { DEPOT_RIDGE_DEFINITION, buildCasMission } from './CasCatalog'
 
 const ALL_DOWN = 'Axe 21: Two tanks, one truck destroyed, no targets remaining'
 const UNTOUCHED = 'Axe 21: Two tanks, one truck remaining'
@@ -209,5 +222,202 @@ describe('losing', () => {
     await s.wait(30)
     expect(call.signal!.aborted).toBe(true)
     expect(s.outcomes()).toEqual([])
+  })
+})
+
+// ── Depot Ridge: friendly vehicles ───────────────────────────────────────────
+
+async function depot() {
+  const s = await depotSortie({ judged: true })
+  vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] })
+  const outcomes = () => s.onComplete.mock.calls.map(call => (call[0] as FlightResult).outcome)
+  const wait = (sec: number) => vi.advanceTimersByTimeAsync(sec * 1000)
+  const deaths: Extract<CombatEvent, { kind: 'DESTROYED' }>[] = []
+  s.bus.on('DESTROYED', e => { deaths.push(e) })
+  return { ...s, outcomes, wait, deaths }
+}
+
+/** Everything the feedback of a kill touches, on the sortie's own bus. */
+function feedbackOn(s: Awaited<ReturnType<typeof depot>>) {
+  const deps = {
+    hud: { notifyKillScored: vi.fn(), notifyKill: vi.fn() },
+    audio: { play: vi.fn() },
+    stats: { onWeaponHit: vi.fn(), onMissileLaunch: vi.fn() },
+    replay: { mark: vi.fn() },
+    localShooterId: 'player',
+    announceSplash: vi.fn(),
+    killerName: (id: string) => id,
+    localDisplayName: () => 'Hog 1',
+    isMultiplayerLive: () => false,
+    slots: createHudTrackSlots(),
+  }
+  createCombatFeedback(s.bus, deps as CombatFeedbackDeps)
+  return deps
+}
+
+describe('Depot Ridge', () => {
+  it('is won on its shelter and trucks, with the defences and friendlies standing', async () => {
+    const s = await depot()
+    expect([s.targets.length, s.threats.length, s.friends.length]).toEqual([4, 3, 2])
+    s.impact()
+    s.kill(...s.targets)
+    await s.flySec(PASS_QUIET_SEC + 0.1)
+    await s.wait(0)
+    s.radio.end(s.reports()[0]!)
+    await settle()
+    await s.flySec(END_PAUSE_SEC + 0.1)
+    await s.wait(0)
+    expect(s.outcomes()).toEqual(['success'])
+    expect(s.em.getGroundTargets()).toHaveLength(5)
+  })
+
+  it('is lost when a bomb destroys a friendly vehicle, with no credit or celebration', async () => {
+    const s = await depot()
+    const feedback = feedbackOn(s)
+    const announced = vi.fn()
+    s.em.onEnemyDestroyed = announced
+    const friend = s.friends[0]!
+
+    s.bomb('mk82', s.place(friend), 150)
+    await s.flySec(7)
+    await s.wait(2)
+
+    expect(s.outcomes()).toEqual(['failure'])
+    const lost = s.deaths.filter(e => e.targetId === friend.entityId)
+    expect(lost).toHaveLength(1)
+    expect(lost[0]).toMatchObject({ friendlyToLocal: true, killerId: 'player', weaponClass: 'BOMB' })
+    expect([s.em.groundKillCount, s.em.playerGroundKillCount]).toEqual([0, 0])
+    expect(announced).not.toHaveBeenCalled()
+    expect(s.em.getGroundWrecks().map(w => w.entityId)).toContain(friend.entityId)
+    expect(s.onComplete.mock.lastCall![0]).toMatchObject({ groundKills: 0 })
+
+    expect(feedback.hud.notifyKill).toHaveBeenCalledWith('Hog 1', friend.spec.displayName, false, false)
+    expect(feedback.hud.notifyKillScored).not.toHaveBeenCalled()
+    expect(feedback.announceSplash).not.toHaveBeenCalled()
+    expect(feedback.audio.play).not.toHaveBeenCalledWith('KILL_CONFIRMED')
+    expect(feedback.replay.mark).not.toHaveBeenCalled()
+
+    // The count so far is the terminal report: text, at once.
+    expect(s.flight.casBda.history.at(-1)).toMatchObject({ final: true })
+    expect(s.hud.showCaption).toHaveBeenCalledWith(
+      'Axe 21: No effect. One shelter, three trucks remaining', 2, expect.any(Number))
+  })
+
+  it.each(['on the same tick as', 'a tick before', 'a tick after'])(
+    'is lost when a friendly dies %s the last target', async when => {
+      const s = await depot()
+      const friend = s.friends[1]!
+      s.impact()
+      if (when === 'on the same tick as') s.kill(friend, ...s.targets)
+      else {
+        s.kill(...(when === 'a tick before' ? [friend] : s.targets))
+        await s.fly(1)
+        s.kill(...(when === 'a tick before' ? s.targets : [friend]))
+      }
+      await s.flySec(PASS_QUIET_SEC + 1)
+      await s.wait(10)
+      expect(s.outcomes()).toEqual(['failure'])
+    })
+
+  it('is lost when one bomb finishes the depot as another lands on a friendly', async () => {
+    const s = await depot()
+    s.kill(...s.trucks)
+    s.shelter.applyDamage(s.shelter.state.hp - 1)
+    await s.fly(1)
+    s.bomb('mk82', s.place(s.shelter), 150)
+    s.bomb('mk82', s.place(s.friends[0]!), 150)
+    await s.flySec(7)
+    await s.wait(10)
+    expect(s.deaths.map(e => e.targetId)).toContain(s.shelter.entityId)
+    expect(s.outcomes()).toEqual(['failure'])
+  })
+
+  it('is lost when the friendly dies while the winning report is still playing', async () => {
+    const s = await depot()
+    s.impact()
+    s.kill(...s.targets)
+    await s.flySec(PASS_QUIET_SEC + 0.1)
+    await s.wait(0)
+    expect(s.flight.casWon).toBe(true)
+    s.kill(s.friends[0]!)
+    await s.flySec(1)
+    await s.wait(5)
+    expect(s.outcomes()).toEqual(['failure'])
+    expect(s.reports()[0]!.signal!.aborted).toBe(true)
+  })
+
+  it('cannot be turned into a win by leaving on the tick the friendly dies', async () => {
+    const s = await depot()
+    s.impact()
+    s.kill(...s.targets)
+    await s.flySec(1)
+    s.kill(s.friends[0]!)
+    s.flight.missionAbortRequested = true
+    await s.fly(1)
+    await s.wait(5)
+    expect(s.outcomes()).toEqual(['failure'])
+  })
+
+  it('leaves a BLUE unit with no friendly role counted as before', () => {
+    const scene = new Scene()
+    const player = new PlayerAircraft(A10C, [], scene, true, false)
+    const em = new EntityManager(scene, player)
+    const events: CombatEvent[] = []
+    em.combatEvents.on('DESTROYED', e => { events.push(e) })
+    const truck = em.spawnGroundTarget(URAL, [1000, 0, 0])
+    truck.team = 'BLUE'
+    truck.applyDamage(1e9)
+    em.update(1 / 60, player)
+    expect(events).toEqual([expect.objectContaining({ friendlyToLocal: false })])
+    expect(em.groundKillCount).toBe(1)
+  })
+})
+
+describe('the fratricide verdict', () => {
+  const state: MissionTickState = {
+    elapsedSec: 1, enemyKills: 0, groundKills: 0, enemiesRemaining: 0, groundRemaining: 0,
+    playerEjected: false, playerKilled: false,
+  }
+  const tracked = (scenario: ScenarioDescriptor) => new MissionTracker(scenario, { enemies: 0, groundTargets: 9 })
+  const roster = DEPOT_RIDGE.cas!.tasks[0]!.roster
+  const friend = roster.find(u => u.role === 'FRIENDLY')!.id
+  const targets = DEPOT_RIDGE.cas!.tasks[0]!.targetIds
+
+  it.each([
+    ['before', [friend, ...targets]],
+    ['after', [...targets, friend]],
+  ])('beats the win when the friendly death arrives %s the targets', (_when, deaths) => {
+    const tracker = tracked(DEPOT_RIDGE)
+    for (const id of deaths) tracker.recordGroundDestroyed(id)
+    expect(tracker.evaluate(state)).toMatchObject({ outcome: 'failure', phaseToStart: null })
+    expect(tracker.friendlyLost).toBe(true)
+  })
+
+  it('still puts the pilot being lost first', () => {
+    const tracker = tracked(DEPOT_RIDGE)
+    tracker.recordGroundDestroyed(friend)
+    expect(tracker.evaluate({ ...state, playerKilled: true }).outcome).toBe('killed')
+  })
+
+  it('protects the friendlies of an earlier task, and beats the next task starting', () => {
+    const first = DEPOT_RIDGE_DEFINITION.tasks[0]!
+    const second = { ...first, id: 'second', units: first.units.filter(u => u.role !== 'FRIENDLY'),
+      brief: { ...first.brief, friendlyZoneM: undefined } }
+    const mission = buildCasMission({ ...DEPOT_RIDGE_DEFINITION, tasks: [first, second] })
+    const scenario: ScenarioDescriptor = {
+      ...DEPOT_RIDGE, cas: mission, phases: mission.phases, objectives: mission.phases.flatMap(p => p.objectives),
+    }
+    const early = mission.tasks[0]!.roster.find(u => u.role === 'FRIENDLY')!.id
+
+    const onSecond = tracked(scenario)
+    onSecond.startPhase(1, { enemies: 0, groundTargets: 7 }, state)
+    onSecond.recordGroundDestroyed(early)
+    expect(onSecond.evaluate(state).outcome).toBe('failure')
+
+    const between = tracked(scenario)
+    for (const id of mission.tasks[0]!.targetIds) between.recordGroundDestroyed(id)
+    expect(between.evaluate(state).outcome).toBeNull()
+    between.recordGroundDestroyed(early)
+    expect(between.evaluate({ ...state, elapsedSec: 60 })).toMatchObject({ outcome: 'failure', phaseToStart: null })
   })
 })

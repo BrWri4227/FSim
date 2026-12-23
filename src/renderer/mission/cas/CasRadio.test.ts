@@ -1,5 +1,5 @@
 /**
- * The bundled CAS speech: the Open Field 9-line, the mark calls and the damage
+ * The bundled CAS speech: each catalog 9-line, the mark calls and the damage
  * reports, played by the real radio from the committed clips, and the text that
  * stands in when a clip cannot be played. Levels and lengths are checked; nobody
  * has listened.
@@ -92,6 +92,8 @@ function reportCalls(task: CasTask): CasCall[] {
   return [...calls.values()]
 }
 const TASKS = SCENARIO_CATALOG.flatMap(scenario => scenario.cas?.tasks ?? [])
+/** Every tasking's nine lines, not only Open Field's. */
+const ALL_LINES = TASKS.flatMap(task => briefLines(task.brief))
 
 function readWav(file: string) {
   const bytes = readFileSync(resolve(SOUNDS, manifest.directory + file))
@@ -180,7 +182,7 @@ function radio(missing: (path: string) => boolean = () => false) {
 }
 
 describe('the CAS clips', () => {
-  const wanted = [...CAS_CALL_PARTS, ...LINES].map(
+  const wanted = [...CAS_CALL_PARTS, ...ALL_LINES].map(
     ({ clipId, phrase, spoken }) => ({ id: clipId, speaker: 'jtac', phrase, spoken }))
 
   it('are authored in cas11.json as the game displays them, with no id shared or left over', () => {
@@ -252,6 +254,17 @@ describe('the bundled Open Field speech', () => {
   })
 })
 
+describe('the bundled Depot Ridge speech', () => {
+  it('reads all nine lines from their clips', async () => {
+    const depot = TASKS.find(task => task.id === 'depot')!
+    const r = radio()
+    const brief = new BriefSequencer(r.voice)
+    brief.start(depot.brief)
+    await r.until(() => brief.delivered.length === 9 && !brief.onAir)
+    expect(r.shown.map(s => [s.text, s.audible])).toEqual(briefLines(depot.brief).map(line => [line.text, true]))
+  })
+})
+
 describe('the bundled damage reports', () => {
   it('speaks every report a catalog tasking can give, saying what it shows', async () => {
     const r = radio()
@@ -264,7 +277,7 @@ describe('the bundled damage reports', () => {
     }
     for (const call of calls) expect(await r.play(call), call.text).toBe('completed')
     expect(r.shown.every(s => s.audible)).toBe(true)
-  }, 20000)
+  }, 60000)
 
   it('has a clip for the longer distances a wreck can be from the next target', () => {
     for (let metres = 50; metres <= 500; metres += 50) {

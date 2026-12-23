@@ -185,7 +185,7 @@ describe('what the later screens read', () => {
 
   it('adds no card for the development tasking and no CAS card to the lobby', () => {
     expect(SCENARIO_CATALOG).not.toContain(CAS_BRIEF_DEV)
-    expect(SCENARIO_CATALOG.filter(s => s.cas || s.brief).map(s => s.id)).toEqual(['cas_open_field'])
+    expect(SCENARIO_CATALOG.filter(s => s.cas || s.brief).map(s => s.id)).toEqual(['cas_open_field', 'cas_depot_ridge'])
     expect(MULTIPLAYER_SCENARIOS.filter(s => s.cas)).toEqual([])
   })
 })
