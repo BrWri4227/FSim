@@ -7,6 +7,10 @@
  * stands in only when no pass covers that. `update` runs at the session's comms
  * step, after the entities, so it sees the whole tick's events. Timers are sim
  * time, so pause holds them.
+ *
+ * It also warns the pilot off the friendlies: a hit of theirs that damages one
+ * and leaves it standing draws a check-fire call. A death is the mission
+ * tracker's to judge.
  */
 import { TEXT_HOLD_SEC, type RadioStart } from '../../audio/RadioVoice'
 import type { CombatEventBus } from '../../combat/CombatEventBus'
@@ -15,7 +19,7 @@ import type { Vec3 } from '../../types/common'
 import { distanceM, type MapPoint } from './Brief'
 import { MAX_REFUSALS, type BriefRadio } from './BriefSequencer'
 import {
-  FROM_SMOKE, jtacCall, offsetSentence, reportSentences,
+  CHECK_FIRE, FROM_SMOKE, jtacCall, offsetSentence, reportSentences, sentence,
   type CallSentence, type CasCall, type PassEffect, type TargetTally,
 } from './CasCalls'
 import type { CasTask } from './CasCatalog'
@@ -36,7 +40,7 @@ const EPSILON_SEC = 1e-9
 export interface CasFieldState {
   /** The player's rounds, rockets, missiles, bombs and bomblets still in the air. */
   outstanding: number
-  live: readonly { entityId: string; state: { positionNED: Readonly<Vec3> } }[]
+  live: readonly { entityId: string; state: { positionNED: Readonly<Vec3>; destroyed?: boolean } }[]
   wrecks: readonly { entityId: string; positionNED: Readonly<Vec3> }[]
 }
 
@@ -106,6 +110,12 @@ export class CasBda {
   private closing: CasReport | null = null
   private closingHeardAtSec: number | null = null
   private lost = false
+  /** Friendly vehicles of every tasking so far: an earlier one's stay protected. */
+  private readonly friendlies = new Set<string>()
+  /** Friendlies the player's weapons have damaged since the last step. */
+  private readonly hurt = new Set<string>()
+  /** The check-fire not yet heard to its end. */
+  private warning: AbortController | null = null
   private nowSec = 0
   private field: CasFieldState = { outstanding: 0, live: [], wrecks: [] }
   private readonly pending = new Set<Playback>()
@@ -139,6 +149,7 @@ export class CasBda {
   startTask(task: CasTask): void {
     this.silence()
     this.task = task
+    for (const unit of task.roster) if (unit.role === 'FRIENDLY') this.friendlies.add(unit.id)
     this.generationCount++
     this.latest = null
     this.pass = null
@@ -155,6 +166,7 @@ export class CasBda {
     if (!this.task) return
     this.nowSec = nowSec
     this.field = field
+    this.checkFire()
     const pass = this.pass
     if (pass) {
       if (field.outstanding > 0) pass.airborneAtSec = nowSec
@@ -191,6 +203,9 @@ export class CasBda {
 
   /** Nothing more to be said on the radio. */
   silence(): void {
+    this.hurt.clear()
+    this.warning?.abort()
+    this.warning = null
     for (const playback of [...this.pending]) {
       this.finish(playback)
       playback.controller.abort()
@@ -217,6 +232,9 @@ export class CasBda {
   }
 
   private hit(e: Extract<CombatEvent, { kind: 'HIT' }>): void {
+    // Watched past the last report: a bomb still falling can find a friendly.
+    if (this.task && !this.lost && e.shooterId === this.deps.shooterId && e.damage > 0 &&
+      this.friendlies.has(e.targetId)) this.hurt.add(e.targetId)
     const pass = this.impact(e)
     if (!pass || e.targetKind !== 'GROUND' || !(e.damage > 0)) return
     const unit = this.task!.roster.find(u => u.id === e.targetId)
@@ -234,6 +252,26 @@ export class CasBda {
       this.dead.set(unit.id, e.t)
       if (this.dead.size === this.task.targetIds.length) this.allDownAtSec = e.t
     }
+  }
+
+  /**
+   * One call for all of a tick's damage, and none while the last is still to be
+   * heard. A unit the same tick killed is no longer standing, and gets none.
+   */
+  private checkFire(): void {
+    const standing = this.field.live.some(u => this.hurt.has(u.entityId) && !u.state.destroyed)
+    this.hurt.clear()
+    if (standing && !this.warning) void this.warn()
+  }
+
+  private async warn(): Promise<void> {
+    const controller = this.warning = new AbortController()
+    const call = jtacCall(this.task!.brief.jtac, sentence(CHECK_FIRE))
+    await this.deps.radio.play({
+      speaker: 'jtac', text: call.text, clips: call.clips, priority: 'urgent', signal: controller.signal,
+      onStart: start => this.deps.onText(start, false),
+    })
+    if (this.warning === controller) this.warning = null
   }
 
   private close(kind: CasReport['kind']): CasReport {

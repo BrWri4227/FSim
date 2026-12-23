@@ -30,6 +30,7 @@ const part = (id: string, phrase: string, spoken: string): CallPart => ({ clipId
 
 export const MARK_ON_THE_WAY = part('mark_on_the_way', 'Mark on the way', 'Mark on the way.')
 export const MARK_ON_TOP = part('mark_on_top', 'Mark on top', 'Mark on top.')
+export const CHECK_FIRE = part('check_fire', 'Check fire, check fire, friendlies', 'Check fire, check fire, friendlies!')
 /** What an offset is measured from. */
 export const FROM_MARK = part('from_mark', 'From mark', 'From mark,')
 
@@ -80,7 +81,7 @@ const UNIT_TYPES: Record<string, [CallPart, CallPart]> = {
 
 /** Every part a call can be made of. */
 export const CAS_CALL_PARTS: readonly CallPart[] = [
-  MARK_ON_THE_WAY, MARK_ON_TOP, FROM_MARK, FROM_SMOKE, ...COMPASS.map(direction), ...Object.values(DISTANCES),
+  CHECK_FIRE, MARK_ON_THE_WAY, MARK_ON_TOP, FROM_MARK, FROM_SMOKE, ...COMPASS.map(direction), ...Object.values(DISTANCES),
   NO_EFFECT, DAMAGE_ONLY, NO_TARGETS_DESTROYED, NO_TARGETS_REMAINING, DESTROYED, REMAINING,
   ...COUNTS, ...Object.values(UNIT_TYPES).flat(),
 ]

@@ -263,6 +263,7 @@ function spawnGroundTargets(
     const unit = entityManager.spawnGroundTarget(spec, spawnPos, headingDeg, groundUnitId(scenarioId, groupKey, index))
     unit.team = gt.team ?? 'RED'
     unit.role = gt.role ?? null
+    if (unit.role === 'FRIENDLY') unit.addRecognitionPanels()
     unit.groupId = gt.group ?? null
   }
 }

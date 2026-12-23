@@ -1,5 +1,6 @@
 {
   "clips": [
+    {"id": "jtac.check_fire", "speaker": "jtac", "phrase": "Check fire, check fire, friendlies", "spoken": "Check fire, check fire, friendlies!"},
     {"id": "jtac.mark_on_the_way", "speaker": "jtac", "phrase": "Mark on the way", "spoken": "Mark on the way."},
     {"id": "jtac.mark_on_top", "speaker": "jtac", "phrase": "Mark on top", "spoken": "Mark on top."},
     {"id": "jtac.from_mark", "speaker": "jtac", "phrase": "From mark", "spoken": "From mark,"},

@@ -517,12 +517,13 @@ describe('a friendly vehicle damaged and still standing', () => {
     expect(s.outcomes()).toEqual([])
   })
 
-  it('says nothing to a pilot who is lost', async () => {
+  it('leaves no warning on the air for a pilot lost on that tick', async () => {
     const s = await damaging()
     s.hit(s.first.entityId, 5)
     s.player.state.ejected = true
     await s.fly(1)
-    expect(s.warnings()).toEqual([])
+    // The loss is judged after the comms step, so the call is made and withdrawn.
+    expect(s.warnings().filter(call => !call.signal!.aborted)).toEqual([])
   })
 
   it('tells a friendly from a neutral, and remembers it on the next task', async () => {

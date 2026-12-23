@@ -322,6 +322,16 @@
       "sha256": "61cb73d2a5c6317979b57d699126ac2dc2e428c6ffc32c2f16312ad10e88a766"
     },
     {
+      "id": "jtac.check_fire",
+      "speaker": "jtac",
+      "voice": "am_michael",
+      "phrase": "Check fire, check fire, friendlies",
+      "spoken": "Check fire, check fire, friendlies!",
+      "file": "jtac.check_fire.wav",
+      "durationSec": 2.123,
+      "sha256": "d0690c1b10c074c9cd72172a5fce2f979a6cef12d3c5837aab725bc58dffe95d"
+    },
+    {
       "id": "jtac.mark_on_the_way",
       "speaker": "jtac",
       "voice": "am_michael",
