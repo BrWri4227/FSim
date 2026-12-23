@@ -1,4 +1,4 @@
-import type { AirHit, CombatBatch, MultiplayerConfig, NetPlayerProfile, NetPlayerState, ServerMessage, ClientMessage, NetScore, MatchConfig, MatchState, JoinRejectionReason, NetAIEntity, GroundDelta, GroundManifestUnit } from './MultiplayerTypes'
+import type { AirHit, CombatBatch, MultiplayerConfig, NetPlayerProfile, NetPlayerState, ServerMessage, ClientMessage, NetScore, MatchConfig, MatchState, JoinRejectionReason, NetAIEntity, GroundDelta, GroundManifestUnit, GroundSnapshotUnit } from './MultiplayerTypes'
 
 import { DEFAULT_MATCH_CONFIG, PROTOCOL_VERSION, lobbyMatchState, isTeam } from './MultiplayerTypes'
 
@@ -123,6 +123,8 @@ export class MultiplayerClient {
   private inboundHits: AirHit[] = []
   private inboundDeaths: DeathEvent[] = []
   private inboundGround: GroundDelta[] = []
+  /** Units below full health in the match in progress, by id. */
+  private groundField = new Map<string, GroundSnapshotUnit>()
   /** Server-authoritative standings, keyed by player id (local player included). */
   private scores = new Map<string, NetScore>()
   /** Whose rules the server takes. Only this peer may configure or start a match. */
@@ -280,6 +282,10 @@ export class MultiplayerClient {
         this.remotePlayers.clear()
         this.inboundHits.length = 0
         this.inboundGround.length = 0
+        this.groundField.clear()
+        if (msg.ground && msg.ground.startedAtMs === msg.match.startedAtMs) {
+          for (const unit of msg.ground.units) this.groundField.set(unit[0], unit)
+        }
         this.scores.clear()
         this.hostId = msg.hostId
         this.matchConfig = msg.config
@@ -389,7 +395,10 @@ export class MultiplayerClient {
       if (msg.type === 'match-state') {
         const previousPhase = this.matchState.phase
         // Unit ids repeat from match to match; an old loss must not reach the new field.
-        if (msg.match.startedAtMs !== this.matchState.startedAtMs) this.inboundGround.length = 0
+        if (msg.match.startedAtMs !== this.matchState.startedAtMs) {
+          this.inboundGround.length = 0
+          this.groundField.clear()
+        }
         this.matchState = msg.match
         // The transition into ENDED is the moment the session has to react to —
         // queue it the way deaths are queued rather than making the session poll.
@@ -417,6 +426,7 @@ export class MultiplayerClient {
       this.remotePlayers.clear()
       this.inboundHits.length = 0
       this.inboundGround.length = 0
+      this.groundField.clear()
       this.scores.clear()
       this.localPlayerId = null
       this.rttMs = null
@@ -657,6 +667,11 @@ export class MultiplayerClient {
     return this.inboundGround.splice(0)
   }
 
+  /** What a world built now must already show. */
+  getGroundSnapshot(): GroundSnapshotUnit[] {
+    return [...this.groundField.values()]
+  }
+
   // ── Match ──────────────────────────────────────────────────────────────────
 
   getMatchConfig(): MatchConfig { return this.matchConfig }
@@ -712,6 +727,7 @@ export class MultiplayerClient {
     this.inboundHits.length = 0
     this.inboundDeaths.length = 0
     this.inboundGround.length = 0
+    this.groundField.clear()
     this.scores.clear()
     this.hostId = null
     this.matchConfig = { ...DEFAULT_MATCH_CONFIG }

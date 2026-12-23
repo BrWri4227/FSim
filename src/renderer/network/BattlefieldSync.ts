@@ -3,7 +3,7 @@
  * inputs only: nothing from three or the client class.
  */
 import type { GroundTeam } from '../types/groundTarget'
-import type { GroundDelta } from './MultiplayerTypes'
+import type { GroundDelta, GroundSnapshotUnit } from './MultiplayerTypes'
 
 /** Changes kept for units this world has yet to spawn. */
 const MAX_WAITING = 64
@@ -21,12 +21,22 @@ export interface GroundWorld {
   standingGroundUnit(id: string): { name: string; team: GroundTeam } | undefined
   /** False when the unit is not in this world. */
   applyServerGroundState(change: GroundDelta): boolean
+  /** The same without any announcement or count, for what happened before this world was there. */
+  restoreGroundState(id: string, hp: number, destroyed: boolean): boolean
 }
 
 export class BattlefieldSync {
   private readonly waiting = new Map<string, GroundDelta>()
 
+  /** Snapshot units this world has yet to spawn. */
+  private readonly unrestored = new Map<string, GroundSnapshotUnit>()
+
   constructor(private readonly world: GroundWorld, private readonly localSourceId: string) {}
+
+  /** The field as it stood on joining. It is applied by the next syncs, never reported as a loss. */
+  restore(units: readonly GroundSnapshotUnit[]): void {
+    for (const unit of units) this.unrestored.set(unit[0], unit)
+  }
 
   /**
    * Call every tick, also with nothing new: a waiting unit may have appeared.
@@ -34,6 +44,10 @@ export class BattlefieldSync {
    */
   sync(changes: readonly GroundDelta[], localPlayerId: string | null): GroundLoss[] {
     const losses: GroundLoss[] = []
+    // Ahead of the changes: a unit that was already lost then is no news from them.
+    for (const [id, unit] of this.unrestored) {
+      if (this.world.restoreGroundState(...unit)) this.unrestored.delete(id)
+    }
     for (const [id, change] of this.waiting) {
       if (this.apply(change, localPlayerId, losses)) this.waiting.delete(id)
     }

@@ -6,7 +6,7 @@
 import {
   armouredDamage, GROUND_UNIT_RULES, MAX_GROUND_RANGE_M, MAX_RAW_DAMAGE, type GroundUnitRule,
 } from '../shared/combat/groundRules'
-import type { GroundDelta, GroundHit, GroundManifestUnit, Team } from '../shared/network/MultiplayerTypes'
+import type { GroundDelta, GroundHit, GroundManifestUnit, GroundSnapshotUnit, Team } from '../shared/network/MultiplayerTypes'
 import { HIT_RANGE_SLACK_M } from '../shared/network/validation'
 import type { GroundTargetId } from '../shared/registry/ids'
 
@@ -68,6 +68,13 @@ export class GroundLedger {
 
   get(id: string): Readonly<LedgerUnit> | undefined {
     return this.units.get(id)
+  }
+
+  /** Every unit that is not at full health. */
+  snapshot(): GroundSnapshotUnit[] {
+    const units: GroundSnapshotUnit[] = []
+    for (const [id, { hp, destroyed, rule }] of this.units) if (hp < rule.hpMax) units.push([id, hp, destroyed])
+    return units
   }
 
   /** Units of a side still standing. */

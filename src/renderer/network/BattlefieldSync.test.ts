@@ -147,6 +147,7 @@ describe('BattlefieldSync', () => {
         spawn(world)
         world.sync.sync(changes, LOCAL)
         world.sync.restore(snapshot)
+        world.sync.sync([], LOCAL)
         return []
       },
     }

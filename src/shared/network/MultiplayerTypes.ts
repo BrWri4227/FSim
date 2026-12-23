@@ -368,6 +368,9 @@ export interface GroundDelta {
   kind: import('../combat/groundRules').GroundDamageKind
 }
 
+/** One unit below full health, as sent to a player who joins. */
+export type GroundSnapshotUnit = [id: string, hp: number, destroyed: boolean]
+
 /** Scoreboard entry. Maintained by the server so every client agrees. */
 export interface NetScore {
   kills: number
@@ -477,6 +480,8 @@ export type ServerMessage =
       hostId: string
       config: MatchConfig
       match: MatchState
+      /** The field as it stands, once the match has a unit list. */
+      ground?: { startedAtMs: number; units: GroundSnapshotUnit[] }
     }
   /** Host changed, e.g. because the previous one left. */
   | { type: 'host-changed'; hostId: string }

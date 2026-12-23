@@ -2530,10 +2530,14 @@ export class FlightSession {
       const units = groundPlacements(this.scenario)
       if (units.length > 0) client.sendGroundManifest(units)
     }
-    if (this.battlefield?.startedAtMs !== startedAtMs) {
-      this.battlefield = { startedAtMs, sync: new BattlefieldSync(this.entityManager, LOCAL_PLAYER_SOURCE_ID) }
+    const current = this.battlefield
+    if (current?.startedAtMs !== startedAtMs) {
+      const sync = new BattlefieldSync(this.entityManager, LOCAL_PLAYER_SOURCE_ID)
+      // A world just built has to be told what happened before it.
+      if (!current) sync.restore(client.getGroundSnapshot())
+      this.battlefield = { startedAtMs, sync }
     }
-    return this.battlefield.sync.sync(client.consumeGroundDeltas(), this.localNetworkId)
+    return this.battlefield!.sync.sync(client.consumeGroundDeltas(), this.localNetworkId)
   }
 
   private applyInboundAirHit(hit: AirHit): void {

@@ -605,6 +605,7 @@ export function createGameServer(opts: GameServerOptions): Promise<GameServer> {
           hostId: hostId ?? peerId,
           config: matchConfig,
           match,
+          ...(ground.loaded ? { ground: { startedAtMs: match.startedAtMs, units: ground.snapshot() } } : {}),
         })
         // First to join owns the rules. Sent after the welcome so the new peer
         // already knows who the host is before anyone is told it changed.

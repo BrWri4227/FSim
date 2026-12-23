@@ -23,7 +23,7 @@ import { isAirframeLost } from '../types/damage'
 import { nedToThree, nedQuatToThree, MESH_BIAS_QUAT } from '../utils/MathUtils'
 import { GroundTarget } from './GroundTarget'
 import { AirDefence } from '../battlefield/AirDefence'
-import { GroundWrecks } from '../scene/GroundWrecks'
+import { GroundWrecks, WRECK_BURN_SEC, type GroundWreck } from '../scene/GroundWrecks'
 import type { GroundTargetSpec, GroundTeam } from '../types/groundTarget'
 import type { DamageZone, GroundDelta, NetPlayerState, Team } from '../network/MultiplayerTypes'
 import type { GroundDamageKind } from '../combat/DamageTable'
@@ -499,10 +499,35 @@ export class EntityManager {
     return true
   }
 
+  /**
+   * The field as it stood when this world joined it: health only goes down, an
+   * old loss is already a burnt-out wreck, and nothing is announced or counted.
+   * False when the unit has not appeared in this world.
+   */
+  restoreGroundState(id: string, hp: number, destroyed: boolean): boolean {
+    const gt = this.groundTargets.find(g => g.entityId === id)
+    if (!gt) return this.wrecks.getWrecks().some(w => w.entityId === id)
+    // A loss already confirmed here is left to make its own wreck.
+    if (gt.state.destroyed) return true
+    gt.state.hp = destroyed ? 0 : Math.min(gt.state.hp, hp)
+    if (!destroyed) return true
+    gt.state.destroyed = true
+    this.leaveGroundWreck(gt).ageSec = WRECK_BURN_SEC
+    return true
+  }
+
+  /** The model stays where it died, as a burning wreck; the entity goes. */
+  private leaveGroundWreck(gt: GroundTarget): GroundWreck {
+    const { lengthM, widthM } = gt.spec.meshSize
+    const wreck = this.wrecks.add(gt.entityId, gt.spec.displayName, gt.state.positionNED, gt.detachWreckMesh(), Math.max(lengthM, widthM))
+    gt.dispose()
+    this.groundTargets.splice(this.groundTargets.indexOf(gt), 1)
+    return wreck
+  }
+
   private despawnGround(entityId: string): void {
-    const idx = this.groundTargets.findIndex(g => g.entityId === entityId)
-    if (idx < 0) return
-    const gt = this.groundTargets[idx]!
+    const gt = this.groundTargets.find(g => g.entityId === entityId)
+    if (!gt) return
     const credit = this.getKillCredit(gt.entityId)
     // A shared unit is friendly to its own side. Solo goes by the part the scenario
     // gave it: units without one count as they always have.
@@ -517,11 +542,7 @@ export class EntityManager {
       friendlyToLocal: friendly,
       ...credit,
     })
-    // The model stays where it died, as a burning wreck; the entity goes.
-    const { lengthM, widthM } = gt.spec.meshSize
-    this.wrecks.add(gt.entityId, gt.spec.displayName, gt.state.positionNED, gt.detachWreckMesh(), Math.max(lengthM, widthM))
-    gt.dispose()
-    this.groundTargets.splice(idx, 1)
+    this.leaveGroundWreck(gt)
     // A friendly is a casualty, not a kill: nothing is counted or credited.
     if (!friendly) {
       this.groundKillCount++
