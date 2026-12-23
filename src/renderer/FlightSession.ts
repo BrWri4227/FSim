@@ -927,6 +927,7 @@ export class FlightSession {
         radio: this.radioVoice,
         onText: start => this.presentJtacCall(start),
         marks: this.player.marks,
+        inFlight,
       })
       this.casBda ??= new CasBda({
         bus: this.combatEvents,

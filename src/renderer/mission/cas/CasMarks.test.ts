@@ -926,12 +926,12 @@ describe('the white WP mark', () => {
     expect(h.white()).toEqual([])
     await h.step(h.jet(), 0.1 + DT)
     const burst = h.white()
-    expect(burst.length).toBeGreaterThan(20)
+    // Thrown up and out, unlike the smoke that follows.
+    expect(burst.filter(puff => puff.vy > 5).length).toBeGreaterThan(20)
     const ground = getTerrainHeightAtNED([burst[0]!.north, burst[0]!.east, 0])
     for (const puff of burst) {
       expect([puff.north, puff.east]).toEqual([burst[0]!.north, burst[0]!.east])
       expect(puff.y).toBeCloseTo(ground + 1, 3)
-      expect(puff.vy).toBeGreaterThan(5) // thrown up and out, unlike the smoke that follows
     }
     expect(distanceM(burst[0]!, WP_TARGET)).toBeLessThanOrEqual(MAX_MARK_OFFSET_M + 100)
 

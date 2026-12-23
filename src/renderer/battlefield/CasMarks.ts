@@ -20,6 +20,7 @@ import { getTerrainHeightAtNED } from '../scene/TerrainHeight'
 import { getTrailFields } from '../scene/TrailSmoke'
 import type { Vec3 } from '../types/common'
 import { nedToThree } from '../utils/MathUtils'
+import { WP_MARK_SEC } from '../weapons/RocketSystem'
 import type { Marks } from './Marks'
 
 /** Sim seconds from "on the way" to smoke on the ground. */
@@ -41,6 +42,15 @@ export const INGRESS_RESET_DEG = 50
 /** Slower than this is not a run. */
 const MIN_RUN_SPEED_MS = 30
 const PUFFS_PER_SEC = 8
+/** Puffs thrown up as a white-phosphorus round bursts. */
+const BURST_PUFFS = 30
+
+/** How long each kind of smoke burns, and its colour. */
+const SMOKE = {
+  'red smoke': { sec: SMOKE_SEC, r: 0.85, g: 0.07, b: 0.05 },
+  'white WP': { sec: WP_MARK_SEC, r: 0.95, g: 0.95, b: 0.93 },
+}
+type Smoke = (typeof SMOKE)[keyof typeof SMOKE]
 
 /** Where the jet is and where it is going. */
 export interface CasJet {
@@ -63,6 +73,8 @@ export interface CasMarksDeps {
   scatter?: (aim: MapPoint, seed: string) => MapPoint
   /** Where the JTAC's laser spot goes; a laser tasking marks nothing without it. */
   marks?: Pick<Marks, 'set'>
+  /** The tasking was given in flight: a run already closing on the target counts without the IP. */
+  inFlight?: boolean
 }
 
 function hash(text: string): number {
@@ -99,6 +111,8 @@ interface Mark {
 
 export class CasMarks {
   private reachedIP = false
+  /** Until the first look at the jet, a tasking given in flight has a run to pick up. */
+  private pickUp: boolean
   private inbound = false
   /** A run is waiting for its mark. One at a time. */
   private requested = false
@@ -111,7 +125,9 @@ export class CasMarks {
   private onAir: AbortController | null = null
   private disposed = false
 
-  constructor(private readonly task: CasTask, private readonly deps: CasMarksDeps) {}
+  constructor(private readonly task: CasTask, private readonly deps: CasMarksDeps) {
+    this.pickUp = !!deps.inFlight
+  }
 
   /**
    * One sim step. A null `jet` means there is nobody to mark for: smoke already
@@ -149,6 +165,12 @@ export class CasMarks {
     return this.task.brief.mark === 'laser'
   }
 
+  /** The smoke this tasking is marked with; null for a laser or no mark. */
+  private get smoke(): Smoke | null {
+    const { mark } = this.task.brief
+    return mark === 'red smoke' || mark === 'white WP' ? SMOKE[mark] : null
+  }
+
   /** Take the mark down, and the laser spot with it. */
   private clear(): void {
     this.mark = null
@@ -178,13 +200,15 @@ export class CasMarks {
   private watchRun(jet: CasJet): void {
     const [north, east] = jet.positionNED
     if (jet.airborne && distanceM({ north, east }, this.task.brief.ip) <= IP_ARRIVAL_M) this.reachedIP = true
+    const off = jet.airborne ? this.headingOffDeg(jet) : null
+    const closing = off !== null && off <= INGRESS_ENTER_DEG + 1e-6 // the margin absorbs rounding at the limit
+    if (this.pickUp && closing) this.reachedIP = true
+    this.pickUp = false
     if (!jet.airborne) return this.endRun()
-    if (!this.reachedIP) return
-    const off = this.headingOffDeg(jet)
-    if (off === null) return
+    if (!this.reachedIP || off === null) return
     if (this.inbound) {
       if (off > INGRESS_RESET_DEG) this.endRun()
-    } else if (off <= INGRESS_ENTER_DEG + 1e-6) { // the margin absorbs rounding at the limit
+    } else if (closing) {
       this.inbound = true
       this.requested = true
     }
@@ -252,8 +276,9 @@ export class CasMarks {
       if (!this.land(mark, live)) return this.clear()
     }
     mark.ageSec += dt
-    if (mark.ageSec > (this.laser ? LASER_SEC : SMOKE_SEC)) this.clear()
-    else if (!this.laser) this.puff(mark, dt)
+    const smoke = this.smoke
+    if (mark.ageSec > (smoke?.sec ?? LASER_SEC)) this.clear()
+    else if (smoke) this.puff(mark, smoke, dt)
     else if (!standing(live, mark.aim.id)) this.clear() // a spot on a wreck is no use to anyone
   }
 
@@ -281,20 +306,32 @@ export class CasMarks {
     return true
   }
 
-  /** Red puffs from a fixed point on the ground, carried off by the wind. */
-  private puff(smoke: Mark, dt: number): void {
+  /** Puffs from a fixed point on the ground, carried off by the wind; white phosphorus bursts first. */
+  private puff(mark: Mark, { r, g, b }: Smoke, dt: number): void {
     const fields = getTrailFields(this.deps.scene)
     if (dt <= 0 || fields.frozen) return
-    smoke.owed += dt * PUFFS_PER_SEC
-    const at = nedToThree(smoke.originNED)
-    const wind = nedToThree(windNEDAt(-smoke.originNED[2]))
-    for (; smoke.owed >= 1; smoke.owed--) {
+    mark.owed += dt * PUFFS_PER_SEC
+    const at = nedToThree(mark.originNED)
+    const wind = nedToThree(windNEDAt(-mark.originNED[2]))
+    if (this.task.brief.mark === 'white WP' && mark.ageSec === dt) { // the step it lands
+      for (let i = 0; i < BURST_PUFFS; i++) {
+        const angle = Math.random() * 2 * Math.PI
+        const out = 6 + Math.random() * 14
+        fields.smoke.spawn({
+          x: at.x, y: at.y + 1, z: at.z,
+          vx: wind.x + Math.cos(angle) * out, vy: 8 + Math.random() * 20, vz: wind.z + Math.sin(angle) * out,
+          life: 6 + Math.random() * 6, fadeIn: 0.05, size0: 2, size1: 12,
+          r, g, b, alpha: 0.95, drag: 1.2, rise: 0.5,
+        })
+      }
+    }
+    for (; mark.owed >= 1; mark.owed--) {
       fields.smoke.spawn({
         x: at.x, y: at.y + 1, z: at.z,
         vx: wind.x, vy: 2.5 + Math.random(), vz: wind.z,
         life: 16 + Math.random() * 4, fadeIn: 0.4, hold: 0.4,
         size0: 5, size1: 24 + Math.random() * 8,
-        r: 0.85, g: 0.07, b: 0.05, alpha: 0.85,
+        r, g, b, alpha: 0.85,
       })
     }
   }
