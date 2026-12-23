@@ -83,6 +83,15 @@ export interface LoadoutDraft {
   preflight?: PreflightConfig
 }
 
+/** Why this mission cannot be launched, or null when its task data are sound. */
+export function casLaunchIssue(scenario: ScenarioDescriptor): string | null {
+  const mission = scenario.cas
+  if (!mission?.tasks[0]) return 'This mission has no task data, so it cannot be flown.'
+  const sound = Object.values(mission.starts).every(spawn =>
+    [...(spawn.positionNED ?? []), ...(spawn.velocityNED ?? [])].every(Number.isFinite))
+  return sound ? null : 'This mission has a faulty start position, so it cannot be flown.'
+}
+
 export class LoadoutScreen {
   private el: HTMLDivElement
   private contentEl: HTMLDivElement
@@ -147,12 +156,13 @@ export class LoadoutScreen {
     this.invertPitch = saved.invertPitch
     this.masterVolume = saved.masterVolume
     this.postFXQuality = saved.postFXQuality
-    this.preflight = { ...saved.preflight }
-    const wantedId = this.draft?.aircraftId ?? saved.lastAircraftId
-    const savedSpec = wantedId ? getAircraftById(wantedId) : null
+    this.preflight = { ...(this.draft?.preflight ?? saved.preflight) }
+    const wantedId = this.draft ? this.draft.aircraftId : saved.lastAircraftId
+    const savedSpec = (wantedId ? getAircraftById(wantedId) : null) ??
+      (this.draft ? getAircraftById(this.scenario.cas?.recommended.aircraftId ?? '') : null)
     if (savedSpec) this.selectedSpec = savedSpec
-    this.timeOfDay = this.scenario.timeOfDay ?? saved.lastTimeOfDay
-    this.weatherPreset = this.scenario.weather ?? saved.lastWeatherPreset
+    this.timeOfDay = this.draft?.timeOfDay ?? this.scenario.timeOfDay ?? saved.lastTimeOfDay
+    this.weatherPreset = this.draft?.weather ?? this.scenario.weather ?? saved.lastWeatherPreset
     this.loadSavedLoadout()
 
     this.el = document.createElement('div')
@@ -196,7 +206,7 @@ export class LoadoutScreen {
     this.tankMode = 'NONE'
     const drafted = this.draft?.loadouts[this.selectedSpec.id]
     if (drafted) {
-      this.selectedPreset = drafted.preset
+      this.selectedPreset = presetsFor(this.selectedSpec).find(p => p.id === drafted.preset)?.id ?? null
       this.selectedWeaponByHardpoint = new Map(Object.entries(drafted.stations))
       this.tankMode = this.deriveTankMode()
       return
@@ -218,6 +228,19 @@ export class LoadoutScreen {
       this.selectedWeaponByHardpoint.set(hpId, weaponId)
     }
     this.tankMode = this.deriveTankMode()
+  }
+
+  /** Put what is on screen back in the selection's draft, if there is one. */
+  private keepDraft(): void {
+    if (!this.draft) return
+    this.draft.aircraftId = this.selectedSpec.id
+    this.draft.loadouts[this.selectedSpec.id] = {
+      stations: Object.fromEntries(this.selectedWeaponByHardpoint),
+      preset: this.selectedPreset,
+    }
+    this.draft.timeOfDay = this.timeOfDay
+    this.draft.weather = this.weatherPreset
+    this.draft.preflight = { ...this.preflight }
   }
 
   private tankStations(mode: TankMode): HardpointDef[] {
@@ -360,6 +383,7 @@ export class LoadoutScreen {
         ${radarNote ? `<div style="font-size:10px;color:#ffc76a;margin-top:6px;letter-spacing:0.5px">${radarNote}</div>` : ''}
       `
       card.onclick = () => {
+        this.keepDraft()
         this.selectedSpec = spec
         this.loadSavedLoadout()
         this.render()
@@ -472,7 +496,12 @@ export class LoadoutScreen {
     stationSummary.style.cssText = 'font-size:11px;color:#88bb88;cursor:pointer;margin-bottom:6px'
     stationDetails.appendChild(stationSummary)
 
-    const currentLoadout = () => buildStationLoadout(this.selectedSpec, Object.fromEntries(this.selectedWeaponByHardpoint))
+    const casIssue = this.scenario.cas ? casLaunchIssue(this.scenario) : null
+    const currentLoadout = () => {
+      const loadout = buildStationLoadout(this.selectedSpec, Object.fromEntries(this.selectedWeaponByHardpoint))
+      if (casIssue) loadout.errors.unshift(casIssue)
+      return loadout
+    }
     const refreshPreview = (): void => {
       for (const preset of presets) {
         const btn = presetButtons.get(preset.id)!
@@ -820,18 +849,22 @@ export class LoadoutScreen {
         if (errors.length > 0) return
         // This screen is the single-player path; LAN launches come from the lobby.
         const multiplayer: MultiplayerConfig = { mode: 'single', host: '127.0.0.1', port: 45454 }
-        saveLoadoutFor(this.selectedSpec.id, Object.fromEntries(this.selectedWeaponByHardpoint))
+        // A selection with a draft keeps its jet, stores and conditions there, so
+        // a mission's recommendation never replaces the pilot's own choices.
+        if (!this.draft) saveLoadoutFor(this.selectedSpec.id, Object.fromEntries(this.selectedWeaponByHardpoint))
         saveSettings({
-          lastAircraftId: this.selectedSpec.id,
           lastScenarioId: this.scenario.id,
           glocEnabled: this.glocEnabled,
           autoRudder: this.autoRudder,
           invertPitch: this.invertPitch,
-          lastTimeOfDay: this.timeOfDay,
-          lastWeatherPreset: this.weatherPreset,
           masterVolume: this.masterVolume,
           postFXQuality: this.postFXQuality,
-          preflight: this.preflight,
+          ...(this.draft ? {} : {
+            lastAircraftId: this.selectedSpec.id,
+            lastTimeOfDay: this.timeOfDay,
+            lastWeatherPreset: this.weatherPreset,
+            preflight: this.preflight,
+          }),
         })
 
         const options: FlightOptions = {
@@ -987,6 +1020,7 @@ export class LoadoutScreen {
    */
 
   dispose(): void {
+    this.keepDraft()
     this.previewPreset = null
     document.body.removeChild(this.el)
   }

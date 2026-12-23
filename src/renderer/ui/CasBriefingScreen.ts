@@ -4,7 +4,7 @@
  * All mission text goes through textContent or canvas text.
  */
 import { element } from './PilotOptions'
-import { storeLabel } from './LoadoutScreen'
+import { casLaunchIssue, storeLabel } from './LoadoutScreen'
 import { MAP_COLOURS, briefNavigation, fitView, type MapView } from './BriefNavigation'
 import { getAircraftById } from '../data/aircraft/catalog'
 import { buildPreset, presetsFor } from '../data/hardpoints/presets'
@@ -38,7 +38,8 @@ export interface CasMapItem extends MapPoint {
 }
 
 /** What the briefing map plots for a task: the same projection the flight uses. */
-export function casMapItems(task: CasTask): CasMapItem[] {
+export function casMapItems(task: CasTask | null | undefined): CasMapItem[] {
+  if (!task) return []
   const nav = briefNavigation(task.brief)
   const items: CasMapItem[] = [
     { layer: 'ip', index: 0, label: `IP ${nav.ip.name}`, north: nav.ip.north, east: nav.ip.east },
@@ -46,6 +47,67 @@ export function casMapItems(task: CasTask): CasMapItem[] {
   ]
   if (nav.friendlies) items.push({ layer: 'friendly', index: 0, label: 'FRIENDLY', ...nav.friendlies })
   return items
+}
+
+const LAYERS: readonly CasMapItem['layer'][] = ['ip', 'target', 'friendly']
+const CHAR_W = 7
+const LABEL_H = 14
+const MARKER_PX = 5
+
+export interface CasLabel {
+  item: CasMapItem
+  /** Where the point really is; the mark is drawn here whatever the label does. */
+  anchor: { x: number; y: number }
+  x: number
+  y: number
+  width: number
+  height: number
+  /** The label moved from beside its mark, so a line joins them. */
+  leader: boolean
+}
+
+interface Box { x: number; y: number; width: number; height: number }
+
+const overlaps = (a: Box, b: Box): boolean =>
+  a.x < b.x + b.width && b.x < a.x + a.width && a.y < b.y + b.height && b.y < a.y + a.height
+
+/**
+ * A label for each item, placed so none covers another or a mark. IP first,
+ * then target, then friendlies, each by index, so ties fall the same way every time.
+ */
+export function placeCasLabels(items: readonly CasMapItem[], view: MapView): CasLabel[] {
+  const ordered = [...items].sort((a, b) => LAYERS.indexOf(a.layer) - LAYERS.indexOf(b.layer) || a.index - b.index)
+  const anchors = ordered.map(item => view.toScreen(item))
+  const taken: Box[] = anchors.map(({ x, y }) =>
+    ({ x: x - MARKER_PX, y: y - MARKER_PX, width: 2 * MARKER_PX, height: 2 * MARKER_PX }))
+
+  return ordered.map((item, i) => {
+    const anchor = anchors[i]!
+    const width = item.label.length * CHAR_W
+    const size = { width, height: LABEL_H }
+    const right = anchor.x + 9
+    const left = anchor.x - 9 - width
+    const centre = anchor.x - width / 2
+    const beside = anchor.y - LABEL_H / 2
+    const inside = (box: Box): boolean =>
+      box.x >= 0 && box.y >= 0 && box.x + box.width <= view.width && box.y + box.height <= view.height
+
+    const spots: [number, number][] = [
+      [right, beside], [left, beside], [centre, anchor.y - 9 - LABEL_H], [centre, anchor.y + 9],
+    ]
+    for (let step = LABEL_H + 2; step < view.height; step += LABEL_H + 2) {
+      spots.push([right, beside + step], [right, beside - step], [left, beside + step], [left, beside - step])
+    }
+    const free = spots.findIndex(([x, y]) => {
+      const box = { x, y, ...size }
+      return inside(box) && !taken.some(other => overlaps(box, other))
+    })
+    // A label too long to fit anywhere is kept on the canvas beside its mark.
+    const [x, y] = free >= 0 ? spots[free]!
+      : [Math.max(0, Math.min(right, view.width - width)), beside]
+    taken.push({ x, y, ...size })
+    return { item, anchor, x, y, ...size, leader: free !== 0 }
+  })
 }
 
 const MAP_W = 360
@@ -79,8 +141,7 @@ function drawMap(ctx: CanvasRenderingContext2D, items: readonly CasMapItem[], vi
     ctx.lineTo(to.x, to.y)
     ctx.stroke()
   }
-  for (const item of items) {
-    const at = view.toScreen(item)
+  for (const { item, anchor: at, x, y, width, height, leader } of placeCasLabels(items, view)) {
     const colour = LAYER_COLOURS[item.layer]
     ctx.strokeStyle = colour
     ctx.lineWidth = 2
@@ -90,8 +151,15 @@ function drawMap(ctx: CanvasRenderingContext2D, items: readonly CasMapItem[], vi
       ctx.arc(at.x, at.y, Math.max(5, (item.radiusM ?? 0) / view.metresPerPx), 0, Math.PI * 2)
       ctx.stroke()
     }
+    if (leader) {
+      ctx.lineWidth = 1
+      ctx.beginPath()
+      ctx.moveTo(at.x, at.y)
+      ctx.lineTo(Math.max(x, Math.min(at.x, x + width)), Math.max(y, Math.min(at.y, y + height)))
+      ctx.stroke()
+    }
     ctx.fillStyle = colour
-    ctx.fillText(item.label, at.x + 9, at.y)
+    ctx.fillText(item.label, x, y + height / 2)
   }
 }
 
@@ -128,9 +196,18 @@ export class CasBriefingScreen {
       this.section('WEATHER', `${WEATHER_PRESET_LABELS[mission.weather]} · ${TIME_OF_DAY[mission.timeOfDay].label}`),
       this.recommendedSection(mission),
       this.startSection(),
-      this.mapSection(mission.tasks[0]!),
+      this.mapSection(mission.tasks[0]),
     )
-    const go = this.menuButton('CONTINUE TO LOADOUT', () => this.options.onContinue(this.start))
+    const issue = casLaunchIssue(scenario)
+    if (issue) {
+      const why = element('div', issue, 'font-size:12px;color:#ffc76a')
+      why.setAttribute('role', 'alert')
+      content.appendChild(why)
+    }
+    const go = this.menuButton('CONTINUE TO LOADOUT', () => {
+      if (!issue) this.options.onContinue(this.start)
+    })
+    go.disabled = issue !== null
     go.style.cssText =
       'padding:14px clamp(24px,6vw,48px);font:bold clamp(14px,2vw,16px) monospace;background:#0a2a0a;' +
       'color:#00ff88;border:2px solid #00ff88;cursor:pointer;letter-spacing:3px;margin-bottom:8px'
@@ -206,9 +283,13 @@ export class CasBriefingScreen {
     return box
   }
 
-  private mapSection(task: CasTask): HTMLDivElement {
+  private mapSection(task: CasTask | undefined): HTMLDivElement {
     const box = this.section('MAP')
     const items = casMapItems(task)
+    if (items.length === 0) {
+      box.appendChild(element('div', 'No map data.', 'font-size:12px;color:#88bb88'))
+      return box
+    }
     const canvas = element('canvas', '', 'display:block;max-width:100%;height:auto;margin:0 auto 6px')
     canvas.width = MAP_W
     canvas.height = MAP_H
