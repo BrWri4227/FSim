@@ -32,6 +32,7 @@ vi.mock('../ui/BriefKneeboard', () => ({
 
 import { createAttackRun } from '../../test/casAttackRun'
 import { stubBrowser } from '../../test/casSession'
+import { buildPreset } from '../data/hardpoints/presets'
 import { buildStationLoadout } from '../data/weapons/stationLoadout'
 import { A10C } from '../data/aircraft/a10c'
 import { HYDRA70_HE, HYDRA70_WP, type RocketSpec } from '../data/weapons/rockets'
@@ -192,6 +193,11 @@ describe('missile terrain splash', () => {
     })
   })
 
+  it('every victim of one splash carries that missile\'s identity', () => {
+    const { events, m } = splash(true)
+    expect(events.map(e => (e as { releaseId?: string }).releaseId)).toEqual([m.id, m.id, m.id])
+  })
+
   it('with no sink the splash emits nothing and applies identical damage', () => {
     const wired = splash(true)
     const bare = splash(false)
@@ -215,6 +221,8 @@ describe('missile release', () => {
       weaponId: 'aim120b',
       weaponClass: 'MISSILE',
       shooterState: { positionNED: [100, 200, -3000], velocityNED: [250, 0, 0] },
+      releaseId: ms.getMissiles()[0]!.id,
+      aimTargetId: 'bandit',
     }])
     // A snapshot, not a live reference to the shooter's state.
     const release = events[0]!
@@ -238,6 +246,95 @@ describe('missile release', () => {
     ms.launch('no_such_missile', shooterState(), 'bandit', 'player')
     expect(ms.getMissiles()).toHaveLength(0)
     expect(events).toHaveLength(0)
+  })
+})
+
+describe('missile release identity', () => {
+  const marks = (events: CombatEventDraft[]) =>
+    events.map(e => `${e.kind}:${(e as { releaseId?: string }).releaseId}`).join()
+
+  it('an air hit carries the identity of the missile that made it', () => {
+    const scene = new THREE.Scene()
+    const bandit = new PlayerAircraft(F16C, [], scene, true, false)
+    bandit.state.positionNED = [3000, 0, -3000]
+    bandit.state.velocityNED = [0, 0, 0]
+    const { events, sink } = recorder()
+    const ms = new MissileSystem(scene)
+    ms.setCombatEventSink(sink)
+    ms.launch('aim9x', shooterState(), bandit.entityId, 'shooter')
+    const m = ms.getMissiles()[0]!
+    m.positionNED = [2995, 0, -3000]
+    m.velocityNED = [300, 0, 0]
+
+    ms.update(DT, shooterState(), [bandit])
+
+    expect(marks(events)).toBe(`RELEASE:${m.id},HIT:${m.id},IMPACT:${m.id}`)
+  })
+
+  it('a Maverick that misses still names itself and what it was fired at', () => {
+    const { events, sink } = recorder()
+    const ms = new MissileSystem(new THREE.Scene())
+    ms.setCombatEventSink(sink)
+    ms.launch('agm65', shooterState(), 'gone', 'player')
+    const m = ms.getMissiles()[0]!
+    m.ageSec = 1
+    m.burnActive = false
+    m.positionNED = [3000, 0, -getTerrainHeightAtNED([3000, 0, 0]) - 0.2]
+    m.velocityNED = [0, 0, 30]
+
+    ms.update(DT, shooterState(), [], undefined, undefined, [])
+
+    expect(ms.getMissiles()).toHaveLength(0)
+    expect(marks(events)).toBe(`RELEASE:${m.id},IMPACT:${m.id}`)
+    expect(events[0]).toMatchObject({ aimTargetId: 'gone' })
+  })
+
+  describe('on a CAS sortie', () => {
+    beforeEach(() => stubBrowser())
+    afterEach(() => vi.unstubAllGlobals())
+
+    it('same-model Mavericks keep launch target and release ID through reverse impacts', async () => {
+      const stores = buildStationLoadout(A10C, buildPreset(A10C, 'TANK_KILLER')).stores
+      const s = await createAttackRun(undefined, { stores })
+      const [farTank, nearTank] = s.tanksOf()
+      // Two vehicles 2 km apart, on open ground well away from every other unit.
+      const base = { north: s.clear.north - 3000, east: s.clear.east - 3000 }
+      const move = (unit: GroundTarget, east: number) => {
+        const at: Vec3 = [base.north, base.east + east, 0]
+        unit.state.positionNED = [at[0], at[1], -getTerrainHeightAtNED(at)]
+      }
+      move(farTank!, -1000)
+      move(nearTank!, 1000)
+
+      // The first from 1500 m out, the second from 600 m, so they arrive in reverse.
+      await s.launch('agm65d', farTank!, { north: base.north - 900, east: base.east - 1000 })
+      await s.fly(30)
+      await s.launch('agm65d', nearTank!)
+
+      const releases = s.of('RELEASE')
+      expect(releases.map(e => `${e.weaponId}@${e.aimTargetId}`).join())
+        .toBe(`agm65d@${farTank!.entityId},agm65d@${nearTank!.entityId}`)
+      // The second left on the tick the button was pressed.
+      expect(s.flight.simTimeSec - releases[1]!.t).toBeLessThanOrEqual(DT + 1e-9)
+      const [farId, nearId] = releases.map(e => e.releaseId)
+      expect(nearId).not.toBe(farId)
+      const inFlight = () => s.player.missiles.getMissiles().map(m => m.id)
+      expect(inFlight()).toEqual([farId, nearId])
+      const effects = (id: string | undefined) => [...s.of('HIT'), ...s.of('IMPACT')]
+        .filter(e => e.releaseId === id).map(e => e.kind === 'HIT' ? e.targetId : e.kind)
+      const flyToImpacts = async (count: number) => {
+        for (let i = 0; i < 80 && s.of('IMPACT').length < count; i++) await s.flySec(0.25)
+      }
+
+      await flyToImpacts(1)
+      expect(effects(nearId)).toEqual([nearTank!.entityId, 'IMPACT'])
+      expect(effects(farId)).toEqual([])
+      expect(inFlight()).toEqual([farId])
+
+      await flyToImpacts(2)
+      expect(effects(farId)).toEqual([farTank!.entityId, 'IMPACT'])
+      expect(inFlight()).toEqual([])
+    })
   })
 })
 

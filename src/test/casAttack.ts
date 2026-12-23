@@ -5,6 +5,7 @@
  * aim, not that a pilot can get there.
  */
 import type { GroundTarget } from '../renderer/entities/GroundTarget'
+import type { MapPoint } from '../renderer/mission/cas/Brief'
 import { BOMB_SPECS } from '../renderer/data/weapons/bombs'
 import type { ControlInputs } from '../renderer/types/aircraft'
 import type { Vec3 } from '../renderer/types/common'
@@ -45,13 +46,18 @@ export function attacker(s: CasSortie) {
     if (left(weaponId) !== before - 1) throw new Error(`${weaponId} did not come off`)
   }
 
-  /** Point at the unit and launch a Maverick at it. */
-  const maverick = async (weaponId: string, unit: GroundTarget) => {
-    s.aim.at = s.place(unit)
+  /** Point at `at` and launch a Maverick, without waiting for it to arrive. */
+  const launch = async (weaponId: string, unit: GroundTarget, at: MapPoint = s.place(unit)) => {
+    s.aim.at = at
     await select(weaponId)
     const before = left(weaponId)
     await press('fireMissile', () => s.fly(1))
     spent(weaponId, before)
+  }
+
+  /** Point at the unit and launch a Maverick at it. */
+  const maverick = async (weaponId: string, unit: GroundTarget) => {
+    await launch(weaponId, unit)
     await until(() => unit.state.destroyed, 12)
   }
 
@@ -92,5 +98,5 @@ export function attacker(s: CasSortie) {
     }
   }
 
-  return { maverick, drop, strafe, left }
+  return { launch, maverick, drop, strafe, left }
 }
