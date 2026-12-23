@@ -1,13 +1,26 @@
 /**
- * The JTAC's calls about how an attack is flown, as radio requests. The text and
- * the clip ids come from the same parts, so what is shown and what is said agree.
+ * The JTAC's calls about how an attack is flown: the radio requests, and when one
+ * is made. The text and the clip ids come from the same parts, so what is shown
+ * and what is said agree.
+ *
+ * A run is one approach. Each kind of mistake is spoken of once in it, whether
+ * as the early warning or in the run's one mistake call, which takes every
+ * mistake within COMBINE_WINDOW_SEC of the first (D-13). A kind that was a
+ * mistake on another run of the sortie is an abort (D-11). Only a confirmed
+ * mistake counts: a warning the pilot heeds does not.
  */
 import type { RadioRequest } from '../../audio/RadioVoice'
-import { jtacCall, sentence, type CallPart } from './CasCalls'
-import type { DeviationKind } from './casDebrief'
+import { COMBINE_WINDOW_SEC, JTAC_CALL_MAX_AGE_SEC } from './attackRules'
+import { jtacCall, sentence, type CallPart, type CallSentence } from './CasCalls'
+import type { DeviationKind, PassDeviation } from './casDebrief'
 
-/** How old a call about a release may be and still go on the air. */
-export const ATTACK_CALL_MAX_AGE_SEC = 5
+/** Absorbs rounding in the summed sim steps. */
+const EPSILON_SEC = 1e-6
+
+/** Leads an escalated call. Text only until it has a clip, so it is not in JTAC_CALL_PARTS. */
+export const ABORT: CallPart = {
+  clipId: 'jtac.abort', phrase: 'Abort, abort, abort', spoken: 'Abort, abort, abort.',
+}
 
 /** A reason said before another one, so the voice carries on. */
 export const WHY_ORDNANCE_MID: CallPart = {
@@ -49,26 +62,132 @@ export const JTAC_CALL_PARTS: readonly CallPart[] = [
   WHY_MAX_MID, WHY_MAX_END, WHY_SECTOR_MID, WHY_SECTOR_END,
 ]
 
-const REASONS: Record<DeviationKind, CallPart> = {
-  WRONG_ORDNANCE: WHY_ORDNANCE_END,
-  ATTACK_HEADING: WHY_HEADING_END,
-  MIN_ALTITUDE: WHY_MIN_END,
-  MAX_ALTITUDE: WHY_MAX_END,
-  RESTRICTED_SECTOR: WHY_SECTOR_END,
+/** `order`: where the reason comes in a combined call. */
+const REASONS: Record<DeviationKind, { order: number; mid: CallPart; end: CallPart }> = {
+  WRONG_ORDNANCE: { order: 4, mid: WHY_ORDNANCE_MID, end: WHY_ORDNANCE_END },
+  ATTACK_HEADING: { order: 0, mid: WHY_HEADING_MID, end: WHY_HEADING_END },
+  MIN_ALTITUDE: { order: 1, mid: WHY_MIN_MID, end: WHY_MIN_END },
+  MAX_ALTITUDE: { order: 2, mid: WHY_MAX_MID, end: WHY_MAX_END },
+  RESTRICTED_SECTOR: { order: 3, mid: WHY_SECTOR_MID, end: WHY_SECTOR_END },
+}
+
+/** "Off heading, below minimum.": the reasons as one sentence, in their own order. */
+function reasonSentence(kinds: readonly DeviationKind[]): CallSentence {
+  const reasons = [...kinds].sort((a, b) => REASONS[a].order - REASONS[b].order).map(kind => REASONS[kind])
+  const parts = reasons.map((reason, i) => i < reasons.length - 1 ? reason.mid : reason.end)
+  const said = parts.map(part => part.phrase.charAt(0).toLowerCase() + part.phrase.slice(1)).join(', ')
+  return { phrase: said.charAt(0).toUpperCase() + said.slice(1), parts }
 }
 
 /**
- * The call for one kind of mistake, and the early warning of it on the run-in.
- * No key: a newer call must not replace one nobody has heard.
+ * The call for one or more mistakes, or for the early warning of one. No key:
+ * a newer call must not replace one nobody has heard.
  */
-export function deviationRequest(kind: DeviationKind, jtac: string): RadioRequest {
+export function deviationRequest(kinds: readonly DeviationKind[], jtac: string, abort = false): RadioRequest {
   return {
-    speaker: 'jtac', ...jtacCall(jtac, sentence(REASONS[kind])),
-    priority: 'urgent', maxAgeSec: ATTACK_CALL_MAX_AGE_SEC,
+    speaker: 'jtac', ...jtacCall(jtac, abort ? sentence(ABORT) : null, reasonSentence(kinds)),
+    priority: abort ? 'abort' : 'urgent', maxAgeSec: JTAC_CALL_MAX_AGE_SEC,
   }
 }
 
 /** Every call this module can put on the air. A new call is added here, so its clips are checked. */
 export function reachableCalls(jtac: string): readonly RadioRequest[] {
-  return (Object.keys(REASONS) as DeviationKind[]).map(kind => deviationRequest(kind, jtac))
+  return (Object.keys(REASONS) as DeviationKind[]).map(kind => deviationRequest([kind], jtac))
 }
+
+/** A confirmed mistake waiting to be said. The pass's own record, so its time stays true. */
+interface Due {
+  deviation: PassDeviation
+  jtac: string
+}
+
+interface RunCalls {
+  /** Kinds warned of or confirmed on this run. */
+  told: Set<DeviationKind>
+  due: Due[]
+  /** The run has had its mistake call. */
+  called: boolean
+}
+
+/** Decides what is said about each run, over one sortie. A run is any object that stands for it. */
+export class JtacCallPolicy {
+  private readonly runs = new Map<object, RunCalls>()
+  /** The runs each kind has been a mistake on. */
+  private readonly mistakes = new Map<DeviationKind, Set<object>>()
+
+  /** `say` puts a request on the air and runs `heard` if it gets there. */
+  constructor(private readonly say: (request: RadioRequest, heard: () => void) => void) {}
+
+  /** The early warning of a limit, said at once and on its own. It counts for nothing. */
+  warn(run: object, kind: DeviationKind, jtac: string): void {
+    const { told } = this.of(run)
+    if (told.has(kind)) return
+    told.add(kind)
+    this.say(deviationRequest([kind], jtac, this.repeated(kind, run)), () => {})
+  }
+
+  /** A mistake that can no longer be taken back. `quiet` counts it and never says it. */
+  confirm(run: object, deviation: PassDeviation, jtac: string, quiet: boolean): void {
+    const { kind } = deviation
+    this.mistakes.set(kind, (this.mistakes.get(kind) ?? new Set()).add(run))
+    const calls = this.of(run)
+    if (!quiet && !calls.called && !calls.told.has(kind)) calls.due.push({ deviation, jtac })
+    calls.told.add(kind)
+  }
+
+  /**
+   * Make the calls whose window has closed. `unsettledSec` is the time of a run's
+   * earliest release still to be judged, which may yet move or join the window.
+   */
+  tick(nowSec: number, unsettledSec: (run: object) => number): void {
+    for (const [run, { due }] of this.runs) {
+      if (due.length === 0) continue
+      const endSec = windowEndSec(due)
+      if (nowSec >= endSec - 2 * EPSILON_SEC && unsettledSec(run) > endSec) this.speak(run)
+    }
+  }
+
+  /** The run's pass is being filed: call what is confirmed now. */
+  close(run: object): void {
+    this.speak(run)
+  }
+
+  /** Nothing waiting is to be said. */
+  hush(): void {
+    for (const calls of this.runs.values()) calls.due.length = 0
+  }
+
+  private speak(run: object): void {
+    const calls = this.of(run)
+    const due = calls.due.splice(0)
+    if (due.length === 0) return
+    const endSec = windowEndSec(due)
+    // Later mistakes are for the debrief.
+    const said = due.filter(({ deviation }) => deviation.t <= endSec)
+    const kinds = said.map(({ deviation }) => deviation.kind)
+    calls.called = true
+    this.say(
+      deviationRequest(kinds, said[0]!.jtac, kinds.some(kind => this.repeated(kind, run))),
+      () => { for (const { deviation } of said) deviation.spoken = true },
+    )
+  }
+
+  /** The kind was already a mistake on some other run. */
+  private repeated(kind: DeviationKind, run: object): boolean {
+    const runs = this.mistakes.get(kind)
+    return runs !== undefined && (runs.size > 1 || !runs.has(run))
+  }
+
+  private of(run: object): RunCalls {
+    let calls = this.runs.get(run)
+    if (!calls) {
+      calls = { told: new Set(), due: [], called: false }
+      this.runs.set(run, calls)
+    }
+    return calls
+  }
+}
+
+/** The last instant a mistake can have and still be in the call. */
+const windowEndSec = (due: readonly Due[]): number =>
+  Math.min(...due.map(({ deviation }) => deviation.t)) + COMBINE_WINDOW_SEC + EPSILON_SEC

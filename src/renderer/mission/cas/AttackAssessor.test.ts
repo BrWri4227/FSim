@@ -938,6 +938,8 @@ describe('one call a run, and an abort when it is repeated', () => {
   /** Asks for bombs, so a Maverick is the wrong weapon while one is aboard. */
   async function combined() {
     const s = await sortie(MIXED, COMBINED_DEPOT)
+    // Cycling to the bomb flies the jet, so it is done before any run-in.
+    await s.select('mk82')
     const trucks = s.units.filter(u => u.spec.id === 'ural' && u.role === 'TARGET')
     const drop = (truck: number, altitudeFt: number, headingDeg: number) => {
       const { north, east } = s.place(trucks[truck]!)
@@ -950,6 +952,9 @@ describe('one call a run, and an abort when it is repeated', () => {
       offHeading: (truck = 0) => drop(truck, 7000, 90),
       /** Northbound as asked, under the floor. */
       low: (truck = 1) => drop(truck, 5000, 0),
+      /** Inside every limit. */
+      legal: (truck = 0) => drop(truck, 7000, 0),
+      dropAt: drop,
       said: () => s.radio.calls.map(call => call.text)
         .filter(text => /off heading|below minimum|above maximum|wrong ordnance|abort/i.test(text)),
       /** Well away and flying off, so nothing is a run-in. */
@@ -1040,7 +1045,6 @@ describe('one call a run, and an abort when it is repeated', () => {
 
     await runIn(s, 90, { altitudeFt: 7000 })
     await runIn(s, 0, { altitudeFt: 7000 })
-    s.aim.at = { north: s.place(s.trucks[0]!).north + 15_000, east: s.place(s.trucks[0]!).east }
     await s.offHeading()
     await s.away(LANDED)
     expect(s.said()).toEqual(['Axe 21: Off heading.'])
@@ -1050,7 +1054,7 @@ describe('one call a run, and an abort when it is repeated', () => {
     const heeded = await combined()
     await runIn(heeded, 90, { altitudeFt: 7000 })
     await runIn(heeded, 0, { altitudeFt: 7000 })
-    await heeded.drop('mk82', heeded.trucks[0]!, { heightM: ftToM(7000) - 1000, wait: false })
+    await heeded.legal()
     await heeded.away(LANDED)
     await heeded.offHeading(1)
     await heeded.away(LANDED)
@@ -1072,10 +1076,9 @@ describe('one call a run, and an abort when it is repeated', () => {
     const s = await combined()
 
     await runIn(s, 90, { altitudeFt: 7000 })
-    await s.drop('mk82', s.trucks[0]!, {
-      heightM: ftToM(5000) - getTerrainHeightAtNED([s.place(s.trucks[0]!).north, s.place(s.trucks[0]!).east, 0]),
-      headingDeg: 90, wait: false,
-    })
+    // Banked for a tick, so the release is not itself a run-in that warns of the floor.
+    await fly(s, DT, () => ({ ...shortOf(90, 2000), headingDeg: 90, bankDeg: 45, altitudeFt: 7000 }))
+    await s.dropAt(0, 5000, 90)
     await s.away(LANDED)
 
     expect(s.said()).toEqual(['Axe 21: Off heading.', 'Axe 21: Below minimum.'])

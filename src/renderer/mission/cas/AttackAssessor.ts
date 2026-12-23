@@ -3,8 +3,8 @@
  *
  * On the run-in `tick` also warns of a limit the pilot is outside, while he can
  * still correct. A warning is not a mistake: only a release is. A run is one
- * approach, ended by its pass closing or by breaking off with nothing released,
- * and each limit is spoken of once in it.
+ * approach, ended by its pass closing or by breaking off with nothing released.
+ * JtacCallPolicy decides what is said of a run's warnings and mistakes, and when.
  *
  * The bus listeners only buffer. `tick` runs at the session's comms step, before
  * the damage report's, on what is left aboard and in the air after that tick. A
@@ -37,7 +37,7 @@ import type { CasReport } from './CasBda'
 import type { TargetTally } from './CasCalls'
 import type { CasRosterUnit, CasTask } from './CasCatalog'
 import type { CasDebrief, DeviationKind, PassDeviation, PassRecord, PassWeapon } from './casDebrief'
-import { deviationRequest } from './JtacCalls'
+import { JtacCallPolicy } from './JtacCalls'
 
 type CarriedStore = Pick<LoadedStore, 'hardpointId' | 'weaponId' | 'remainingRounds'>
 
@@ -138,10 +138,9 @@ interface Contact {
   targetId: string | null
 }
 
-/** One approach to the target, and what has been said on it. */
+/** One approach to the target. */
 interface Run {
   released: boolean
-  told: Set<DeviationKind>
   egress: EgressWatch | null
 }
 
@@ -159,7 +158,7 @@ interface EgressWatch {
   over: boolean
 }
 
-const newRun = (): Run => ({ released: false, told: new Set(), egress: null })
+const newRun = (): Run => ({ released: false, egress: null })
 
 /** Effects this close on one tick are the same contact. */
 const SAME_CONTACT_M = 1
@@ -205,6 +204,8 @@ export class AttackAssessor {
   private readonly filed: { pass: OpenPass; record: PassRecord }[] = []
   private readonly watches = new Set<EgressWatch>()
   private readonly calls = new Set<AbortController>()
+  /** Lasts the sortie, so a re-task keeps the counts. */
+  private readonly policy = new JtacCallPolicy((request, heard) => void this.transmit(request, heard))
   private run = newRun()
   private runningIn = false
   /** When the jet came onto the line it has held since. */
@@ -264,6 +265,8 @@ export class AttackAssessor {
       }
     }
     this.followEgress(snapshot)
+    // After everything this tick could have confirmed.
+    this.policy.tick(snapshot.nowSec, run => this.unsettledSec(run))
   }
 
   /** CasBda closed the pass: file it and forget its releases. */
@@ -293,6 +296,7 @@ export class AttackAssessor {
   /** Nothing more to be said on the radio. */
   silence(): void {
     this.stoodDown = true
+    this.policy.hush()
     for (const call of this.calls) call.abort()
     this.calls.clear()
   }
@@ -376,7 +380,7 @@ export class AttackAssessor {
       if (!watch.over && isFinitePose(pose)) this.countInside(watch, pose, nowSec)
       const armed = watch.entries.find(entry => !entry.settled || !entry.onThreat)
       if (armed?.settled && armed.crossedSec !== null) {
-        this.mistake(watch.pass, 'RESTRICTED_SECTOR', armed.crossedSec, pilotLost || this.stoodDown)
+        this.mistake(watch.run, watch.pass, 'RESTRICTED_SECTOR', armed.crossedSec, pilotLost || this.stoodDown)
         this.watches.delete(watch)
       } else if (watch.over && (!armed || armed.settled)) {
         this.watches.delete(watch)
@@ -421,9 +425,8 @@ export class AttackAssessor {
     // Nothing is said once the targets are down, or to a pilot known to be going for a defence.
     if (task.targetIds.every(id => this.dead.has(id)) || this.isThreat(podTargetId)) return
     for (const kind of brokenRestrictions(pose, task.brief, restrictionMargin(this.deps.skill))) {
-      if (this.run.told.has(kind) || (kind !== 'ATTACK_HEADING' && rangeM > RUN_IN.altitudeMaxM)) continue
-      this.run.told.add(kind)
-      void this.transmit(deviationRequest(kind, task.brief.jtac))
+      if (kind !== 'ATTACK_HEADING' && rangeM > RUN_IN.altitudeMaxM) continue
+      this.policy.warn(this.run, kind, task.brief.jtac)
     }
   }
 
@@ -441,6 +444,8 @@ export class AttackAssessor {
   }
 
   private file(pass: OpenPass, report: CasReport | null): void {
+    // What is already confirmed is not held back for a release that will never be judged.
+    for (const run of new Set(pass.entries.map(entry => entry.run))) this.policy.close(run)
     this.open.delete(pass.passId)
     this.filed.push({ pass, record: this.passRecord(pass, report) })
     // A release filed unjudged never will be, so it can arm nothing.
@@ -547,12 +552,12 @@ export class AttackAssessor {
     if (entry.exemptWp || this.task!.requestedWeapons.includes(entry.family)) return
     // Once the requested weapons are gone anything goes, unless none were ever loaded.
     if (!(entry.requestedAboard || entry.noneLoaded) || !this.attackedRequired(entry)) return
-    this.mistake(entry.pass, 'WRONG_ORDNANCE', entry.t, pilotLost)
+    this.mistake(entry.run, entry.pass, 'WRONG_ORDNANCE', entry.t, pilotLost)
   }
 
   /**
    * The limits as the jet was flying when it left, for a release meant for the
-   * target or that damaged one. One already spoken of in the run is recorded and not said again.
+   * target or that damaged one.
    */
   private judgeRestrictions(entry: Entry, pilotLost: boolean): void {
     const { brief } = this.task!
@@ -560,8 +565,7 @@ export class AttackAssessor {
     // Damaging a briefed target was an attack on it, wherever the jet was pointed.
     if (!aimedThere && !this.damagedRequired(entry) && !releasedTowards(entry.shooter, brief.target)) return
     for (const kind of brokenRestrictions(entry.shooter, brief, restrictionMargin(this.deps.skill))) {
-      this.mistake(entry.pass, kind, entry.t, pilotLost || entry.run.told.has(kind))
-      entry.run.told.add(kind)
+      this.mistake(entry.run, entry.pass, kind, entry.t, pilotLost)
     }
   }
 
@@ -570,17 +574,23 @@ export class AttackAssessor {
     return entry.family === 'rocket_wp' && !this.damagedRequired(entry)
   }
 
-  /** One of each kind for a pass, called once; `quiet` records it without a call. */
-  private mistake(pass: OpenPass, kind: DeviationKind, t: number, quiet: boolean): void {
-    const known = pass.deviations.find(d => d.kind === kind)
-    if (known) {
-      known.t = Math.min(known.t, t)
-      return
+  /** When the run's earliest release still to be judged left; Infinity with none. */
+  private unsettledSec(run: object): number {
+    let earliest = Infinity
+    for (const { entries } of this.open.values()) {
+      for (const entry of entries) {
+        if (!entry.settled && entry.run === run) earliest = Math.min(earliest, entry.t)
+      }
     }
-    const deviation: PassDeviation = { kind, t, spoken: false }
-    pass.deviations.push(deviation)
-    if (quiet) return
-    void this.transmit(deviationRequest(kind, this.task!.brief.jtac), () => { deviation.spoken = true })
+    return earliest
+  }
+
+  /** One of each kind for a pass, at its earliest; `quiet` records it without a call. */
+  private mistake(run: Run, pass: OpenPass, kind: DeviationKind, t: number, quiet: boolean): void {
+    let deviation = pass.deviations.find(d => d.kind === kind)
+    if (deviation) deviation.t = Math.min(deviation.t, t)
+    else pass.deviations.push(deviation = { kind, t, spoken: false })
+    this.policy.confirm(run, deviation, this.task!.brief.jtac, quiet)
   }
 
   private async transmit(request: RadioRequest, heard?: () => void): Promise<void> {
@@ -590,6 +600,8 @@ export class AttackAssessor {
       ...request,
       signal: controller.signal,
       onStart: start => {
+        // A call withdrawn with its session or tasking says nothing afterwards.
+        if (controller.signal.aborted) return
         heard?.()
         this.deps.onText(start)
       },

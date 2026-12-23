@@ -34,6 +34,11 @@ export function weaponFamily(weaponId: string, weaponClass?: WeaponClass): Weapo
   return Object.hasOwn(STORE_FAMILIES, weaponId) ? STORE_FAMILIES[weaponId as WeaponId] : null
 }
 
+/** Mistakes this soon after a run's first, that instant included, are said as one call (D-13). */
+export const COMBINE_WINDOW_SEC = 1
+/** How old a call about how an attack is flown may be and still go on the air. */
+export const JTAC_CALL_MAX_AGE_SEC = 5
+
 /** A release is aimed at the vehicle this close to its direction of flight. */
 export const AIM_CONE_DEG = 10
 const GUN_FOOTPRINT_M = 10
