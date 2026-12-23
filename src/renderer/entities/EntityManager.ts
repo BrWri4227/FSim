@@ -427,6 +427,8 @@ export class EntityManager {
   }
 
   setGroundDefenceEnabled(enabled: boolean): void {
+    // Nothing would move what is in the air any more.
+    if (!enabled && this.groundDefenceEnabled) this.airDefence.clearInFlight()
     this.groundDefenceEnabled = enabled
   }
 

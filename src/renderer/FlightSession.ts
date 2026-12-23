@@ -51,7 +51,7 @@ import { getAircraftById } from './data/aircraft/catalog'
 import { netStores } from './data/weapons/netStores'
 import type { FlightResult, MissionOutcome, ScenarioDescriptor } from './types/mission'
 import { MissionTracker } from './mission/MissionTracker'
-import { NO_RADAR_KEY_MESSAGE, hasOnboardRadar, phaseMessageFor } from './mission/scenarios'
+import { NO_RADAR_KEY_MESSAGE, getMultiplayerScenario, hasOnboardRadar, phaseMessageFor } from './mission/scenarios'
 import type { MissionHudStatus } from './ui/HUD'
 import {
   applyPlayerSpawn, respawnSharedGroundTargets, spawnEnemies, spawnPhase, spawnScenario, type SpawnOptions,
@@ -819,6 +819,8 @@ export class FlightSession {
     }
     // initMultiplayer has resolved by here, so `multiplayer` is settled.
     const multiplayer = this.isMultiplayerLive()
+    // Gun rounds that were fired while he sat in the lobby are long gone.
+    if (multiplayer) this.multiplayer!.consumeGroundFire()
     // In a session the server names who runs the AI only after this pilot's first
     // state, by when the session spawn has moved him. Keep the scenario start,
     // which the AI is placed around.
@@ -1314,6 +1316,7 @@ export class FlightSession {
    * New session systems go in at their named point; do not reorder the steps.
    */
   private tick(dt: number): void {
+    if (this.leaveOtherMission()) return
     // [1] Input, switches and wingman commands.
     this.simTimeSec += dt
     setAirTime(this.isMultiplayerLive() ? this.multiplayer!.matchSeconds() : this.simTimeSec)
@@ -2214,7 +2217,10 @@ export class FlightSession {
     if (tookOver) this.entityManager.restoreGroundAmmo(this.multiplayer.getGroundAmmo())
     this.receiveGroundFire(this.multiplayer)
     // One machine runs the air defences. A fresh field comes with them off.
-    this.entityManager.setGroundDefenceEnabled(this.isSimulator())
+    // Before and after a match the server has no units, and could pass on no hit of theirs.
+    this.entityManager.setGroundDefenceEnabled(
+      this.isSimulator() && this.multiplayer.getMatchState().phase === 'LIVE',
+    )
     this.hud.setLocalNetworkId(this.localNetworkId)
     this.hud.setScoreboard(this.collectStandings(), this.groundScoring())
 
@@ -2515,6 +2521,20 @@ export class FlightSession {
     if (this.scenario.multiplayer === 'coop' || this.isFreeForAll()) return
     const current = this.multiplayer.getProfile().team ?? DEFAULT_TEAM
     this.multiplayer.updateProfile({ team: opposingTeam(current) })
+  }
+
+  /**
+   * A flight left up from another mission, or from practice, has no place in the
+   * match that has now started. If its pilot ran the battlefield, he would run
+   * the wrong one for everybody.
+   */
+  private leaveOtherMission(): boolean {
+    if (!this.isMultiplayerLive()) return false
+    const client = this.multiplayer!
+    if (client.getMatchState().phase !== 'LIVE' ||
+      getMultiplayerScenario(client.getMatchConfig().scenarioId).id === this.scenario.id) return false
+    this.leaveToLobby('aborted')
+    return true
   }
 
   private leaveToLobby(outcome: MissionOutcome): void {

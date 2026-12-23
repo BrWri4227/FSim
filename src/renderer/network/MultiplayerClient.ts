@@ -390,11 +390,12 @@ export class MultiplayerClient {
       if (msg.type === 'ground-fire') {
         // The last owner's word, arriving late.
         if (msg.epoch < this.simEpoch) return
-        // Only the newest set matters, but each frame's gun rounds are told once.
+        // Only the newest set matters, but each frame's gun rounds and launches are told once.
         const held = this.inboundGroundFire?.bursts ?? []
+        const launched = new Set(this.inboundGroundFire?.tracks.filter(t => t.engaging).map(t => t.unitId))
         this.inboundGroundFire = {
           missiles: msg.missiles,
-          tracks: msg.tracks,
+          tracks: msg.tracks.map(t => ({ ...t, engaging: t.engaging || launched.has(t.unitId) })),
           bursts: [...held, ...msg.bursts].slice(-MAX_INBOUND_BURSTS),
         }
         return
