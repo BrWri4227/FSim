@@ -1,20 +1,46 @@
 /**
- * The bundled CAS speech: the Open Field 9-line and the mark calls, played by
- * the real radio from the committed clips, and the text that stands in when a
- * clip cannot be played. Levels and lengths are checked; nobody has listened.
+ * The bundled CAS speech: the Open Field 9-line, the mark calls and the damage
+ * reports, played by the real radio from the committed clips, and the text that
+ * stands in when a clip cannot be played. Levels and lengths are checked; nobody
+ * has listened.
  */
 import { createHash } from 'crypto'
 import { readFileSync } from 'fs'
 import { resolve } from 'path'
-import { describe, expect, it, vi } from 'vitest'
+import { afterEach, describe, expect, it, vi } from 'vitest'
+
+vi.mock('../../scene/ExplosionEffect', async importOriginal => ({
+  ...await importOriginal<typeof import('../../scene/ExplosionEffect')>(),
+  stepExplosionPool: vi.fn(),
+}))
+vi.mock('../../scene/AircraftExplosion', async importOriginal => ({
+  ...await importOriginal<typeof import('../../scene/AircraftExplosion')>(),
+  stepAircraftExplosions: vi.fn(),
+}))
+vi.mock('../../ui/BriefKneeboard', () => ({
+  BriefKneeboard: class {
+    update = vi.fn()
+    toggle = vi.fn()
+    setSuppressed = vi.fn()
+    dispose = vi.fn()
+  },
+}))
+
+import { openFieldSortie } from '../../../test/casOpenField'
+import { stubBrowser } from '../../../test/casSession'
+import { CasMarks } from '../../battlefield/CasMarks'
+import { SCENARIO_CATALOG } from '../scenarios'
 import { RadioVoice, radioCalls, type RadioStart } from '../../audio/RadioVoice'
 import manifest from '../../audio/radioManifest.json'
-import { briefLines } from './Brief'
+import { CombatEventBus } from '../../combat/CombatEventBus'
+import { briefLines, type MapPoint } from './Brief'
+import { CasBda, END_PAUSE_SEC, PASS_QUIET_SEC } from './CasBda'
 import { BriefSequencer } from './BriefSequencer'
 import {
-  CAS_CALL_PARTS, FROM_MARK, MARK_ON_THE_WAY, MARK_ON_TOP, jtacCall, offsetSentence, sentence, type CasCall,
+  CAS_CALL_PARTS, FROM_MARK, FROM_SMOKE, MARK_ON_THE_WAY, MARK_ON_TOP, jtacCall, offsetSentence, reportSentences,
+  sentence, type CasCall, type PassEffect, type TargetTally,
 } from './CasCalls'
-import { OPEN_FIELD_CAS } from './CasCatalog'
+import { OPEN_FIELD_CAS, type CasTask } from './CasCatalog'
 
 const ROOT = resolve(__dirname, '../../../..')
 const SOUNDS = resolve(ROOT, 'src/renderer/public/sounds')
@@ -35,7 +61,37 @@ const ON_TOP: CasCall[] = [0, 45, 90, 135, 180, 225, 270, 315].flatMap(deg => [5
 }))
 const MARK_CALLS = [WAY, ...ON_TOP, jtacCall(BRIEF.jtac, sentence(MARK_ON_TOP))]
 
-const words = (text: string) => text.replace(/[.,]/g, '')
+const words = (text: string) => text.replace(/[.,]/g, '').toLowerCase()
+
+/** Every report a tasking can give: each way of splitting its targets over earlier passes and this one. */
+function reportCalls(task: CasTask): CasCall[] {
+  const targets = task.roster.filter(u => u.role === 'TARGET')
+  const tally = (units: typeof targets): TargetTally[] => [...new Set(units.map(u => u.targetId))]
+    .map(targetId => ({ targetId, count: units.filter(u => u.targetId === targetId).length }))
+  const calls = new Map<string, CasCall>()
+  const add = (call: CasCall) => calls.set(call.text, call)
+  const point = (u: (typeof targets)[number]): MapPoint => ({ north: u.positionNED[0], east: u.positionNED[1] })
+  /** Each target is standing (0), gone earlier (1) or gone on this pass (2). */
+  for (let split = 0; split < 3 ** targets.length; split++) {
+    const fate = targets.map((_, i) => Math.floor(split / 3 ** i) % 3)
+    const left = targets.filter((_, i) => fate[i] === 0)
+    const fresh = targets.filter((_, i) => fate[i] === 2)
+    const gone = targets.filter((_, i) => fate[i] !== 0)
+    const effects: PassEffect[] = fresh.length ? ['destroyed'] : ['none', 'damaged', 'other']
+    for (const effect of effects) {
+      add(jtacCall(task.brief.jtac, ...reportSentences(effect, tally(fresh), tally(left))))
+      for (const wreck of gone) {
+        for (const next of left) {
+          add(jtacCall(task.brief.jtac, ...reportSentences(effect, tally(fresh), tally(left)),
+            offsetSentence(FROM_SMOKE, point(wreck), point(next))))
+        }
+      }
+    }
+    add(jtacCall(task.brief.jtac, ...reportSentences(null, tally(gone), tally(left))))
+  }
+  return [...calls.values()]
+}
+const TASKS = SCENARIO_CATALOG.flatMap(scenario => scenario.cas?.tasks ?? [])
 
 function readWav(file: string) {
   const bytes = readFileSync(resolve(SOUNDS, manifest.directory + file))
@@ -110,7 +166,17 @@ function radio(missing: (path: string) => boolean = () => false) {
     await until(() => outcome !== '')
     return outcome
   }
-  return { voice, shown, until, play }
+  /** Move the audio clock on, ending the sources whose time has passed. */
+  const advance = async (sec: number) => {
+    context.currentTime += sec
+    for (const source of sources) {
+      if (source.done || source.startAt + source.duration > context.currentTime) continue
+      source.done = true
+      source.onended?.()
+    }
+    await settle()
+  }
+  return { voice, shown, until, play, advance }
 }
 
 describe('the CAS clips', () => {
@@ -155,7 +221,7 @@ describe('the bundled Open Field speech', () => {
     for (const call of MARK_CALLS) {
       expect(call.clips.length, call.text).toBeGreaterThan(0)
       const phrases = call.clips.map(id => manifest.clips.find(c => c.id === id)!.phrase)
-      expect(words(call.text)).toBe(`Axe 21: ${words(phrases.join(' '))}`)
+      expect(words(call.text)).toBe(words(`Axe 21: ${phrases.join(' ')}`))
       expect(await r.play(call), call.text).toBe('completed')
     }
     expect(r.shown.every(s => s.audible)).toBe(true)
@@ -184,4 +250,117 @@ describe('the bundled Open Field speech', () => {
       LINES[0]!.text, LINES[1]!.text, 'AWACS: Incoming missile', ...LINES.slice(1).map(line => line.text),
     ])
   })
+})
+
+describe('the bundled damage reports', () => {
+  it('speaks every report a catalog tasking can give, saying what it shows', async () => {
+    const r = radio()
+    const calls = TASKS.flatMap(reportCalls)
+    expect(calls.length).toBeGreaterThan(20)
+    for (const call of calls) {
+      expect(call.clips.length, call.text).toBeGreaterThan(0)
+      const phrases = call.clips.map(id => manifest.clips.find(c => c.id === id)?.phrase ?? id)
+      expect(words(call.text)).toBe(words(`${BRIEF.jtac}: ${phrases.join(' ')}`))
+    }
+    for (const call of calls) expect(await r.play(call), call.text).toBe('completed')
+    expect(r.shown.every(s => s.audible)).toBe(true)
+  }, 20000)
+
+  it('has a clip for the longer distances a wreck can be from the next target', () => {
+    for (let metres = 50; metres <= 500; metres += 50) {
+      const call = jtacCall(BRIEF.jtac, offsetSentence(FROM_SMOKE, { north: 0, east: 0 }, { north: metres, east: 0 }))
+      expect(call.clips.length, call.text).toBe(3)
+    }
+    expect(jtacCall(BRIEF.jtac, offsetSentence(FROM_SMOKE, { north: 0, east: 0 }, { north: 100, east: 0 })))
+      .toEqual({
+        text: 'Axe 21: From the smoke, north one hundred',
+        clips: ['jtac.from_smoke', 'jtac.dir_north', 'jtac.m_100'],
+      })
+  })
+
+  it('shares the radio with a mark call and an urgent warning, losing and repeating neither', async () => {
+    const r = radio()
+    const task = OPEN_FIELD_CAS.tasks[0]!
+    const scene = new (await import('three')).Scene()
+    const marks = new CasMarks(task, { scene, radio: r.voice, onText: () => {} })
+    const bus = new CombatEventBus(() => 0)
+    const bda = new CasBda({ bus, shooterId: 'player', radio: r.voice, onText: () => {} })
+    bda.startTask(task)
+
+    const live = task.roster.map(u => ({ entityId: u.id, state: { positionNED: [...u.positionNED] as [number, number, number], destroyed: false } }))
+    const { ip, target } = task.brief
+    const course = { north: target.north - ip.north, east: target.east - ip.east }
+    const speed = 150 / Math.hypot(course.north, course.east)
+    marks.update(1 / 60, {
+      positionNED: [ip.north, ip.east, -500], velocityNED: [course.north * speed, course.east * speed, 0], airborne: true,
+    }, live, true)
+    bus.emit({ kind: 'IMPACT', shooterId: 'player', weaponId: 'gau8', weaponClass: 'GUN', impactNED: [0, 0, 0] })
+    bda.update(PASS_QUIET_SEC, { outstanding: 0, live, wrecks: [] })
+    marks.transmit()
+
+    await r.until(() => r.shown.length === 1)
+    void r.voice.play(radioCalls.awacsIncomingMissile())
+    await r.until(() => r.shown.length >= 4 && bda.taskReported === false)
+    for (let i = 0; i < 40; i++) await r.advance(0.5)
+    expect(r.shown.map(s => s.text)).toEqual([
+      'Axe 21: No effect. Two tanks, one truck remaining',
+      'AWACS: Incoming missile',
+      'Axe 21: Mark on the way',
+      'Axe 21: No effect. Two tanks, one truck remaining',
+    ])
+  })
+})
+
+describe('the Open Field final report', () => {
+  afterEach(() => vi.unstubAllGlobals())
+
+  it('closes a sortie flown through brief, smoke, a miss, two tanks and the truck, then flies on', async () => {
+    stubBrowser()
+    const r = radio()
+    const s = await openFieldSortie({ judged: true, voice: r.voice })
+    const heard = () => r.shown.map(s => s.text)
+    /** The sim and the audio clock, together. `run` flies the jet on, `fly` holds it on its aim. */
+    const live = async (sec: number, step: (ticks: number) => Promise<void> = s.fly) => {
+      for (let t = 0; t < sec; t += 0.5) {
+        await step(30)
+        await r.advance(0.5)
+      }
+    }
+    const pass = async (...dead: typeof s.units) => {
+      await s.burst(s.clear)
+      s.kill(...dead)
+      await live(PASS_QUIET_SEC + 9)
+    }
+
+    // Heading in from the air start: the nine lines, then the smoke.
+    await live(45, s.run)
+    expect(heard().filter(text => text.includes('Line '))).toEqual(LINES.map(line => line.text))
+    expect(heard()).toContain('Axe 21: Mark on the way')
+    expect(heard().some(text => text.startsWith('Axe 21: Mark on top. From mark,'))).toBe(true)
+
+    await pass()
+    await pass(...s.tanks)
+    expect(s.onComplete).not.toHaveBeenCalled()
+    await pass(s.truck)
+    await live(END_PAUSE_SEC + 1)
+
+    const reports = () => heard().filter(text => text.includes('remaining'))
+    const wanted = [
+      'Axe 21: No effect. Two tanks, one truck remaining',
+      'Axe 21: Two tanks destroyed, one truck remaining. From the smoke, west one hundred',
+      'Axe 21: One truck destroyed, no targets remaining',
+    ]
+    expect(reports()).toEqual(wanted)
+    expect(r.shown.every(s => s.audible)).toBe(true)
+    expect(s.flight.casBda.history.map((h: { call: CasCall }) => h.call.text)).toEqual(wanted)
+    expect(s.onComplete).toHaveBeenCalledExactlyOnceWith(
+      expect.objectContaining({ outcome: 'success', objectivesCompleted: 1, canContinue: true }))
+
+    s.flight.continueFlying()
+    await s.burst(s.clear)
+    await live(PASS_QUIET_SEC + 8)
+    expect(reports()).toEqual(wanted)
+    expect(s.onComplete).toHaveBeenCalledOnce()
+    expect(s.player.state.ejected).toBe(false)
+  }, 30000)
 })

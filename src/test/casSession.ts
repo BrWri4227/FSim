@@ -8,7 +8,7 @@ import { vi } from 'vitest'
 import * as THREE from 'three'
 import { FlightSession } from '../renderer/FlightSession'
 import { CombatEventBus } from '../renderer/combat/CombatEventBus'
-import type { RadioOutcome, RadioRequest } from '../renderer/audio/RadioVoice'
+import type { RadioOutcome, RadioRequest, RadioVoice } from '../renderer/audio/RadioVoice'
 import { A10C } from '../renderer/data/aircraft/a10c'
 import { EntityManager, LOCAL_PLAYER_SOURCE_ID } from '../renderer/entities/EntityManager'
 import { PlayerAircraft } from '../renderer/entities/PlayerAircraft'
@@ -82,6 +82,8 @@ export interface SortieOptions {
   weapons?: boolean
   /** Run the real end of mission, through to the result. */
   judged?: boolean
+  /** A radio to use in place of the fake one. */
+  voice?: Pick<RadioVoice, 'play' | 'whenIdle'>
 }
 
 /** Launch a sortie through startInternal. */
@@ -106,7 +108,7 @@ export async function launchSortie(scenario: ScenarioDescriptor, options: Sortie
   const onComplete = vi.fn()
   const nav = { route: [] as { name: string }[] }
   const flight = lenient(Object.assign(Object.create(FlightSession.prototype), {
-    scenario, player, entityManager: em, combatEvents: bus, radioVoice: radio,
+    scenario, player, entityManager: em, combatEvents: bus, radioVoice: options.voice ?? radio,
     audioManager: lenient(audioManager), hud: lenient(hud), desk: lenient(desk), nav,
     sceneManager: lenient({ scene }),
     inputManager: lenient({

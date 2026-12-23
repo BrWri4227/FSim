@@ -25,6 +25,9 @@ vi.mock('../../ui/BriefKneeboard', () => ({
 import { DT, fakeRadio, settle, stubBrowser } from '../../../test/casSession'
 import { openFieldSortie as sortie } from '../../../test/casOpenField'
 import type { RadioOutcome, RadioRequest, RadioStart } from '../../audio/RadioVoice'
+import { HYDRA70_HE } from '../../data/weapons/rockets'
+import { getTerrainHeightAtNED } from '../../scene/TerrainHeight'
+import type { Vec3 } from '../../types/common'
 import { CombatEventBus } from '../../combat/CombatEventBus'
 import { CasBda, PASS_QUIET_SEC, PLAYBACK_GRACE_SEC, PLAYBACK_START_SEC, TERMINAL_PASS_SEC } from './CasBda'
 import { buildCasMission, OPEN_FIELD_CAS, OPEN_FIELD_DEFINITION, type CasTask } from './CasCatalog'
@@ -357,5 +360,47 @@ describe('a report on the radio', () => {
     await b.quiet()
     expect(b.said()).toEqual([])
     expect(b.bda.history).toEqual([])
+  })
+})
+
+describe('each of the jet\'s weapons', () => {
+  type Sortie = Awaited<ReturnType<typeof sortie>>
+  const above = (p: { north: number; east: number }, m: number): Vec3 =>
+    [p.north, p.east, -(getTerrainHeightAtNED([p.north, p.east, 0]) + m)]
+  const weapons: Record<string, (s: Sortie) => Promise<void> | void> = {
+    gun: s => s.burst(s.place(s.truck), 40),
+    bomb: s => s.bomb('mk82', s.place(s.truck), 800),
+    'cluster bomb': s => s.bomb('cbu87', s.place(s.truck), 900),
+    rocket: s => {
+      const from = above({ north: s.place(s.truck).north - 800, east: s.place(s.truck).east }, 200)
+      const to = above(s.place(s.truck), 0)
+      const way: Vec3 = [to[0] - from[0], to[1] - from[1], to[2] - from[2]]
+      const length = Math.hypot(...way)
+      for (let i = 0; i < 4; i++) {
+        s.player.rockets.fire(HYDRA70_HE, from, [0, 0, 0], [way[0] / length, way[1] / length, way[2] / length])
+      }
+    },
+    missile: s => {
+      const state = {
+        ...s.player.state,
+        positionNED: above({ north: s.place(s.truck).north - 2000, east: s.place(s.truck).east }, 300),
+        velocityNED: [180, 0, 0] as Vec3,
+        attitudeQuat: [1, 0, 0, 0] as [number, number, number, number],
+      }
+      s.player.missiles.launch(
+        'agm65d', state, s.truck.entityId, 'player', [...s.truck.state.positionNED] as Vec3, [0, 0, 0])
+    },
+  }
+
+  it.each(Object.keys(weapons))('%s gives one report that matches what it destroyed', async name => {
+    const s = await sortie()
+    await weapons[name]!(s)
+    await s.flySec(40)
+    const alive = new Set(s.em.getGroundTargets().map(u => u.entityId))
+    const gone = [...s.tanks, s.truck].filter(u => !alive.has(u.entityId))
+    expect(s.reports()).toHaveLength(1)
+    const counted = s.flight.casBda.history[0].destroyed
+      .reduce((sum: number, c: { count: number }) => sum + c.count, 0)
+    expect(counted).toBe(gone.length)
   })
 })
