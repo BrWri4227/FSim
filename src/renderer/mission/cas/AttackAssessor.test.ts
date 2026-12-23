@@ -635,6 +635,44 @@ describe('the altitude limits', () => {
       .toEqual([{ kind: 'MIN_ALTITUDE', t: s.of('RELEASE')[0]!.t, spoken: true }])
   })
 
+  /** Depot Ridge with its briefed point moved abeam, so a drop on a truck is not flown at it. */
+  const ABEAM_DEPOT: ScenarioDescriptor = {
+    ...DEPOT_RIDGE,
+    cas: {
+      ...DEPOT_RIDGE.cas!,
+      tasks: DEPOT_RIDGE.cas!.tasks.map(task => ({
+        ...task, brief: { ...task.brief, target: { ...task.brief.target, east: task.brief.target.east + 2000 } },
+      })),
+    },
+  }
+
+  it('judges an unaimed release that damaged a required target, however far off the briefed bearing', async () => {
+    const s = await sortie({ W2: 'targeting_pod', E3: 'mk82*3' }, ABEAM_DEPOT)
+    const truck = named(s, 'ural', 'TARGET')
+
+    await s.drop('mk82', truck, { heightM: heightFor(s, truck, 5000) })
+    await s.quiet()
+
+    const release = s.of('RELEASE')[0]!
+    expect(release.aimTargetId).toBeUndefined()
+    expect(releasedTowards(release.shooterState, { north: s.place(truck).north, east: s.place(truck).east + 2000 }))
+      .toBe(false)
+    expect(s.of('HIT').some(hit => hit.targetId === truck.entityId && hit.damage > 0)).toBe(true)
+    expect(saidOf(s).join('|')).toBe(BELOW)
+    expect(kindsOf(s)).toEqual([['MIN_ALTITUDE']])
+  })
+
+  it('leaves alone an unaimed release off the briefed bearing that hurt no required target', async () => {
+    const s = await sortie({ W2: 'targeting_pod', E3: 'mk82*3' }, ABEAM_DEPOT)
+
+    await s.drop('mk82', s.clear, { heightM: heightFor(s, named(s, 'ural', 'TARGET'), 5000) })
+    await s.quiet()
+
+    expect(s.of('HIT').filter(hit => hit.shooterId === 'player')).toEqual([])
+    expect(saidOf(s)).toEqual([])
+    expect(kindsOf(s)).toEqual([[]])
+  })
+
   it('a delayed threat impact produces no restriction finding', async () => {
     const s = await depot()
     const gun = named(s, 'zsu234', 'THREAT')
