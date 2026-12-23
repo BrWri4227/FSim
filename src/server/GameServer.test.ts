@@ -507,6 +507,84 @@ describe('GameServer match', () => {
     return (await nextMessageOfType(listener, 'match-config'))['config']
   }
 
+  /**
+   * A live Ground War with these units on the field. The BLUE host runs the
+   * battlefield and the RED guest is in the air.
+   */
+  async function groundFire(...placed: Array<[unitType: string, team: 'BLUE' | 'RED']>) {
+    const server = await startServer()
+    const pilots = await twoSides(server.port)
+    const { host, other } = pilots
+    await chooseGroundWar(host, other, 'TDM')
+    host.send(JSON.stringify({ type: 'start-match' }))
+    const { startedAtMs } = (await nextMessageOfType(other, 'match-state'))['match'] as { startedAtMs: number }
+    const epoch = await takeOff(host, [host, other])
+    const units = placed.map(([unitType, team], index) => ({
+      id: `gt:ground_war:main:${index}`, unitType, team, positionNED: [0, 0, 0], phaseId: null,
+    }))
+    host.send(JSON.stringify({ type: 'ground-manifest', epoch, units }))
+    await sendFlyingState(other, host, [5000, 0, -2000])
+    return { ...pilots, server, epoch, startedAtMs, ids: units.map(unit => unit.id) }
+  }
+
+  /** What the victim is passed of these hits. */
+  async function passedOn(
+    sender: WebSocket, senderId: string, profile: typeof BLUE | typeof RED, victim: WebSocket,
+    epoch: unknown, ...hits: AirHit[]
+  ) {
+    sendAIHits(sender, epoch, ...hits)
+    sender.send(JSON.stringify({ type: 'profile-update', profile }))
+    return hitsBeforeRosterUpdate(victim, senderId)
+  }
+
+  it('refuses a ground unit hit from anyone but the current simulator', async () => {
+    const { server, host, other, hostId, otherId, epoch, ids } = await groundFire(['sa8', 'BLUE'])
+    const third = await connect(server.port)
+    third.send(JSON.stringify(joinMsg(BLUE)))
+    const thirdId = (await nextMessageOfType(third, 'welcome'))['playerId'] as string
+    await sendFlyingState(third, other, [0, 0, -5000])
+    const hit = airHit(ids[0]!, otherId, 'SAM')
+
+    expect(await passedOn(third, thirdId, BLUE, other, epoch, hit)).toEqual([])
+    for (const claimed of [epoch - 1, undefined]) {
+      expect(await passedOn(host, hostId, BLUE, other, claimed, hit)).toEqual([])
+    }
+    // Nor may the simulator speak for a unit that is not there, or call his own fire a unit's.
+    const strangers = [airHit('gt:ground_war:main:9', otherId, 'SAM'), airHit(hostId, otherId, 'SAM')]
+    expect(await passedOn(host, hostId, BLUE, other, epoch, ...strangers)).toEqual([])
+    expect(await passedOn(host, hostId, BLUE, other, epoch, hit)).toEqual([hit])
+  })
+
+  it('refuses a hit by a unit of the victim\'s own side', async () => {
+    const { host, other, hostId, otherId, epoch, ids } = await groundFire(['sa8', 'BLUE'], ['sa8', 'RED'])
+    const [enemy, own] = ids.map(id => airHit(id, otherId, 'SAM'))
+    expect(await passedOn(host, hostId, BLUE, other, epoch, own!, enemy!)).toEqual([enemy])
+  })
+
+  it('accepts a ground unit hit at its reach and refuses one past it', async () => {
+    const { host, other, hostId, otherId, epoch, ids } = await groundFire(['zsu234', 'BLUE'], ['ural', 'BLUE'])
+    const [gun, truck] = ids.map(id => airHit(id, otherId, 'SAM'))
+    // Measured over the ground: height does not count.
+    await sendFlyingState(other, host, [20_500, 0, -5000])
+    expect(await passedOn(host, hostId, BLUE, other, epoch, gun!)).toEqual([gun])
+    await sendFlyingState(other, host, [20_501, 0, -5000])
+    expect(await passedOn(host, hostId, BLUE, other, epoch, gun!)).toEqual([])
+    // A truck can reach nobody.
+    await sendFlyingState(other, host, [100, 0, -500])
+    expect(await passedOn(host, hostId, BLUE, other, epoch, truck!)).toEqual([])
+  })
+
+  it('a missile in the air outlives its launcher', async () => {
+    const { host, other, hostId, otherId, epoch, startedAtMs, ids } = await groundFire(['sa8', 'BLUE'])
+    other.send(JSON.stringify({ type: 'combat-batch', batch: {
+      ground: [{ targetId: ids[0], kind: 'BOMB', raw: 150, rounds: 1, startedAtMs }],
+    } }))
+    expect(await nextMessageOfType(other, 'ground-delta')).toMatchObject({ id: ids[0], destroyed: true })
+
+    const hit = airHit(ids[0]!, otherId, 'SAM')
+    expect(await passedOn(host, hostId, BLUE, other, epoch, hit)).toEqual([hit])
+  })
+
   it('Ground War is always a team match', async () => {
     const server = await startServer()
     const { host, other } = await twoSides(server.port)

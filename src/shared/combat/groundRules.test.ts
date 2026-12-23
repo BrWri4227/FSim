@@ -48,8 +48,12 @@ describe('ground unit rules', () => {
     for (const [id, spec] of Object.entries(GROUND_TARGET_SPECS)) {
       const worth = spec.samMissileId || spec.category === 'AAA' ? 'airDefence'
         : spec.category === 'SOFT_VEHICLE' ? 'truck' : 'armour'
+      const reaches = [
+        spec.samDetectionRangeM, spec.samEngagementRangeM, spec.aaa?.detectionRangeM, spec.aaa?.maxEngageRangeM,
+      ].filter(range => range !== undefined)
+      const reachM = reaches.length > 0 ? Math.max(...reaches) : undefined
       expect(GROUND_UNIT_RULES[id as keyof typeof GROUND_UNIT_RULES], id)
-        .toEqual({ hpMax: spec.hpMax, armour: armourOf(spec), worth, samRounds: spec.samRounds })
+        .toEqual({ hpMax: spec.hpMax, armour: armourOf(spec), worth, samRounds: spec.samRounds, reachM })
     }
   })
 
