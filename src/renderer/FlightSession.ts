@@ -630,13 +630,6 @@ export class FlightSession {
       this.replay.mark(this.simTimeSec, 'hit-taken', `Hit: ${ZONE_LABELS[zone].toLowerCase()}`, zone, severity)
     }
 
-    // The simulator is the only client that knows an AI connected: remote players
-    // are invincible locally, so the victim has to be told.
-    this.entityManager.onAIHitRemotePlayer = (aiEntityId, targetId, zone, severity, weapon, extraHits) => {
-      if (!this.isSimulator()) return
-      this.combatBatcher.add({ sourceId: aiEntityId, targetId, zone, severity, weapon }, extraHits)
-    }
-
     this.postFX = new PostFXManager(
       this.sceneManager.renderer,
       this.sceneManager.scene,
@@ -681,7 +674,7 @@ export class FlightSession {
       isMultiplayerLive: () => this.isMultiplayerLive(),
       slots: this.hudTrackSlots,
     })
-    this.combatEvents.on('HIT', e => this.replicateLocalHit(e))
+    this.wireHitReports()
 
     this.lowFlight = new LowFlight(this.sceneManager.scene, options.timeOfDay)
     this.airfieldLife = new AirfieldLife(this.sceneManager.scene)
@@ -1057,6 +1050,17 @@ export class FlightSession {
     st.velocityNED = [vn, ve, vd]
     st.attitudeQuat = [q[0], q[1], q[2], q[3]]
     st.sv = [n, e, d, vn, ve, vd, q[0], q[1], q[2], q[3], 0, 0, 0]
+  }
+
+  /** Pass on to the session what this machine's weapons did to other pilots. */
+  private wireHitReports(): void {
+    // The simulator is the only client that knows an AI connected: remote players
+    // are invincible locally, so the victim has to be told.
+    this.entityManager.onAIHitRemotePlayer = (aiEntityId, targetId, zone, severity, weapon, extraHits) => {
+      if (!this.isSimulator()) return
+      this.combatBatcher.add({ sourceId: aiEntityId, targetId, zone, severity, weapon }, extraHits)
+    }
+    this.combatEvents.on('HIT', e => this.replicateLocalHit(e))
   }
 
   /**
