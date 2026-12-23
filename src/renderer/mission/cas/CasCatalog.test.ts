@@ -5,22 +5,26 @@
 import { describe, expect, it } from 'vitest'
 import { Scene } from 'three'
 import { A10C } from '../../data/aircraft/a10c'
+import { GROUND_TARGET_SPECS } from '../../data/groundTargets/catalog'
+import { Forest } from '../../scene/Forest'
 import { presetsFor } from '../../data/hardpoints/presets'
 import { EntityManager } from '../../entities/EntityManager'
 import { PlayerAircraft } from '../../entities/PlayerAircraft'
-import { getTerrainHeightAtNED } from '../../scene/TerrainHeight'
+import { getTerrainHeightAtNED, sampleTerrainHeightM } from '../../scene/TerrainHeight'
 import type { ScenarioDescriptor } from '../../types/mission'
 import { briefNavigation, drawBriefMap, taskingView } from '../../ui/BriefNavigation'
 import { nedToThree } from '../../utils/MathUtils'
+import { DEFAULT_LASER_CODE, stepLaserCode } from '../../battlefield/Marks'
 import { applyPlayerSpawn, spawnPhase, spawnScenario } from '../ScenarioSpawner'
 import { casMapItems } from '../../ui/CasBriefingScreen'
-import type { Mesh } from 'three'
+import type { InstancedMesh, Mesh } from 'three'
+import { Matrix4, Vector3 } from 'three'
 import {
   CAS_BRIEF_DEV, MULTIPLAYER_SCENARIOS, SCENARIO_CATALOG, STRIKE_PACKAGE, getScenarioById,
 } from '../scenarios'
 import { bearingDeg, briefLines, briefRestrictions, mapGrid, type MapPoint } from './Brief'
 import {
-  DEPOT_RIDGE_CAS, DEPOT_RIDGE_DEFINITION, OPEN_FIELD_DEFINITION, buildCasMission,
+  DEPOT_RIDGE_CAS, DEPOT_RIDGE_DEFINITION, OPEN_FIELD_DEFINITION, TIMBER_EDGE_CAS, buildCasMission,
   type CasMissionDefinition, type CasTaskDefinition, type CasUnit,
 } from './CasCatalog'
 
@@ -187,7 +191,8 @@ describe('what the later screens read', () => {
 
   it('adds no card for the development tasking and no CAS card to the lobby', () => {
     expect(SCENARIO_CATALOG).not.toContain(CAS_BRIEF_DEV)
-    expect(SCENARIO_CATALOG.filter(s => s.cas || s.brief).map(s => s.id)).toEqual(['cas_open_field', 'cas_depot_ridge'])
+    expect(SCENARIO_CATALOG.filter(s => s.cas || s.brief).map(s => s.id)).toEqual(
+      ['cas_open_field', 'cas_timber_edge', 'cas_depot_ridge'])
     expect(MULTIPLAYER_SCENARIOS.filter(s => s.cas)).toEqual([])
   })
 })
@@ -360,5 +365,150 @@ describe('authoring faults stop the mission being built', () => {
     ['no tasks', mission(), /no tasks/i],
   ])('refuses %s', (_name, definition, reason) => {
     expect(() => buildCasMission(definition)).toThrow(reason)
+  })
+})
+
+/** Where the game's own tree scatter stands its trees, seen from `backM` south of `at`. */
+function treesAround(at: MapPoint, radiusM: number, backM: number): MapPoint[] {
+  const scene = new Scene()
+  const eye = new Vector3(at.east, sampleTerrainHeightM(at.north, at.east) + 300, -(at.north - backM))
+  const forest = new Forest(scene, { radiusM, shadows: false }, eye)
+  const trees: MapPoint[] = []
+  const matrix = new Matrix4()
+  const place = new Vector3()
+  scene.traverse(object => {
+    const mesh = object as InstancedMesh
+    if (!mesh.isInstancedMesh) return
+    for (let i = 0; i < mesh.count; i++) {
+      mesh.getMatrixAt(i, matrix)
+      place.setFromMatrixPosition(matrix)
+      const tree = { north: -place.z, east: place.x }
+      if (Math.abs(tree.north - at.north) < 600 && Math.abs(tree.east - at.east) < 600) trees.push(tree)
+    }
+  })
+  forest.dispose()
+  return trees
+}
+
+const distance = (a: MapPoint, b: MapPoint) => Math.hypot(a.north - b.north, a.east - b.east)
+const pointOf = (u: { positionNED: Readonly<[number, number, number]> | readonly number[] }): MapPoint =>
+  ({ north: u.positionNED[0]!, east: u.positionNED[1]! })
+
+describe('Timber Edge', () => {
+  const task = () => TIMBER_EDGE_CAS.tasks[0]!
+  const of = (role: string) => task().roster.filter(u => u.role === role)
+
+  it('is the second CAS card, by day under scattered cloud with the Mixed CAS load', () => {
+    const scenario = getScenarioById('cas_timber_edge')!
+    expect(scenario.name).toBe('Timber Edge')
+    expect([scenario.timeOfDay, scenario.weather]).toEqual(['DAY', 'SCATTERED'])
+    expect(scenario.cas!.recommended).toEqual({ aircraftId: 'a10c', preset: 'MIXED_CAS' })
+    expect(scenario.loseConditions).toContain('fratricide')
+    expect(SCENARIO_CATALOG.indexOf(scenario)).toBe(SCENARIO_CATALOG.indexOf(openField()) + 1)
+  })
+
+  it('has two tanks to destroy, missiles and AAA to avoid, no missile vehicle and two friendly trucks', () => {
+    expect(of('TARGET').map(u => u.targetId)).toEqual(['t90', 't90'])
+    const threats = of('THREAT').map(u => GROUND_TARGET_SPECS[u.targetId]!)
+    expect(threats.filter(s => s.id === 'manpads').length).toBeGreaterThan(0)
+    expect(threats.filter(s => s.category === 'AAA').length).toBeGreaterThan(0)
+    expect(threats.filter(s => s.category === 'SAM_SITE')).toEqual([])
+    const friends = of('FRIENDLY')
+    expect(friends.map(u => [u.targetId, u.team])).toEqual([['ural', 'BLUE'], ['ural', 'BLUE']])
+    const zone = task().brief.friendlies!
+    for (const friend of friends) expect(distance(pointOf(friend), zone)).toBeLessThan(zone.radiusM)
+    expect(briefLines(task().brief)[7]!.value).toBe('West 700 m')
+  })
+
+  it('briefs a laser on a valid code that is not the pod default', () => {
+    const { brief } = task()
+    expect(brief.mark).toBe('laser')
+    expect(brief.laserCode).not.toBe(DEFAULT_LASER_CODE)
+    // Every digit can be reached on the pod keys.
+    let code = DEFAULT_LASER_CODE
+    for (const digit of [2, 3, 4] as const) {
+      for (let i = 0; i < 8 && String(code)[digit - 1] !== String(brief.laserCode)[digit - 1]; i++) {
+        code = stepLaserCode(code, digit)
+      }
+    }
+    expect(code).toBe(brief.laserCode)
+    const line = briefLines(brief)[6]!
+    expect(line.value).toBe(`Laser, code ${brief.laserCode}`)
+    expect(line.phrase).toBe(`Line 7. Mark is laser, code ${brief.laserCode}`)
+    expect(line.spoken).toBe('Line seven. Mark is laser, code one fife six four.')
+  })
+
+  it('allows an attack heading that takes in the run from the IP and keeps off the friendlies', () => {
+    const { brief } = task()
+    const { from, to } = brief.finalAttackHeadingDeg!
+    const inside = (deg: number) => ((deg - from + 360) % 360) <= ((to - from + 360) % 360)
+    expect(inside(bearingDeg(brief.ip, brief.target))).toBe(true)
+    expect(inside(bearingDeg(brief.target, brief.friendlies!))).toBe(false)
+    expect(inside((bearingDeg(brief.target, brief.friendlies!) + 180) % 360)).toBe(false)
+    expect(briefRestrictions(brief)).toEqual(['Final attack heading 330 to 030'])
+  })
+
+  it('draws the heading sector on the map, with every label on the canvas and clear of the others', () => {
+    const nav = briefNavigation(task().brief)
+    expect(nav.finalAttackHeadingDeg).toEqual(task().brief.finalAttackHeadingDeg)
+    const view = taskingView(nav, 400, 420)
+    const boxes: { text: string; left: number; right: number; y: number }[] = []
+    const arcs: number[][] = []
+    const ctx = new Proxy({} as Record<string | symbol, unknown>, {
+      get: (made, key) => key === 'fillText'
+        ? (text: string, x: number, y: number) => {
+            const width = text.length * 6.6
+            const left = x - (made.textAlign === 'right' ? width : made.textAlign === 'center' ? width / 2 : 0)
+            boxes.push({ text, left, right: left + width, y })
+          }
+        : key === 'arc'
+          ? (...args: number[]) => { arcs.push(args) }
+          : key in made ? made[key] : () => {},
+    })
+    drawBriefMap(ctx as unknown as CanvasRenderingContext2D, view, nav)
+    expect(boxes.map(b => b.text)).toContain('ATTACK HDG 330-030')
+    // The wedge lies on the side the run comes from: bearings 150 to 210 from the target.
+    const target = view.toScreen(nav.target)
+    const canvasAngle = (bearing: number) => ((bearing - 90) * Math.PI) / 180
+    const wedge = arcs.find(a => a[0] === target.x && a[1] === target.y &&
+      Math.abs(a[3]! - canvasAngle(150)) < 1e-6 && Math.abs(a[4]! - canvasAngle(210)) < 1e-6)
+    expect(wedge).toBeDefined()
+    expect(boxes.filter(b => b.left < 0 || b.right > view.width)).toEqual([])
+    expect(boxes.flatMap((a, i) => boxes.slice(i + 1)
+      .filter(b => Math.abs(a.y - b.y) < 11 && a.left < b.right && b.left < a.right)
+      .map(b => `${a.text} over ${b.text}`))).toEqual([])
+  })
+
+  it.each([
+    ['high detail, overhead', 6000, 0],
+    ['low detail, from the run in', 2500, 2000],
+  ])('stands the tanks on the edge of the trees at %s', (_name, radiusM, backM) => {
+    const tanks = of('TARGET').map(pointOf)
+    const trees = treesAround(task().brief.target, radiusM, backM)
+    for (const tank of tanks) {
+      const strip = trees.filter(t => Math.abs(t.east - tank.east) <= 60)
+      const behind = strip.filter(t => t.north - tank.north > 10 && t.north - tank.north <= 150)
+      const before = strip.filter(t => tank.north - t.north > 10 && tank.north - t.north <= 500)
+      expect(behind.length).toBeGreaterThanOrEqual(8)
+      expect(before.length).toBeLessThanOrEqual(5)
+      // No trunk through the hull.
+      expect(Math.min(...trees.map(t => distance(t, tank)))).toBeGreaterThan(5)
+    }
+    for (const friend of of('FRIENDLY').map(pointOf)) {
+      expect(trees.filter(t => distance(t, friend) < 40).length).toBeLessThanOrEqual(1)
+    }
+  })
+
+  it('keeps the air start above the ground through to the target', () => {
+    const [north, east, down] = TIMBER_EDGE_CAS.starts.air.positionNED!
+    const { ip, target } = task().brief
+    expect(distance({ north, east }, ip)).toBeLessThan(3000)
+    let highestM = 0
+    for (let t = 0; t <= 1; t += 0.01) {
+      highestM = Math.max(highestM, getTerrainHeightAtNED(
+        [north + (target.north - north) * t, east + (target.east - east) * t, 0]))
+    }
+    expect(-down - highestM).toBeGreaterThan(1000)
+    expect(TIMBER_EDGE_CAS.starts.runway).toEqual({ onRunway: true })
   })
 })

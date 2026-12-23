@@ -25,21 +25,25 @@ vi.mock('../../ui/BriefKneeboard', () => ({
 
 import { DT, fakeRadio, launchSortie, settle, stubBrowser, type Sortie } from '../../../test/casSession'
 import {
-  CasMarks, INGRESS_ENTER_DEG, INGRESS_RESET_DEG, MARK_TRANSIT_SEC, MAX_MARK_OFFSET_M, SMOKE_SEC, type CasJet,
+  CasMarks, INGRESS_ENTER_DEG, INGRESS_RESET_DEG, JTAC_LASER_SOURCE, LASER_SEC, MARK_TRANSIT_SEC,
+  MAX_MARK_OFFSET_M, SMOKE_SEC, type CasJet,
 } from '../../battlefield/CasMarks'
+import { casSortie } from '../../../test/casOpenField'
+import { buildPreset } from '../../data/hardpoints/presets'
 import { resetWeather, setWeather } from '../../physics/WeatherState'
 import { getTerrainHeightAtNED } from '../../scene/TerrainHeight'
 import { getTrailFields } from '../../scene/TrailSmoke'
 import type { Vec3 } from '../../types/common'
 import { casStartScenario, recommendedLoadout, type CasStart } from '../../ui/CasBriefingScreen'
-import { DEPOT_RIDGE, OPEN_FIELD } from '../scenarios'
+import { DEFAULT_LASER_CODE, Marks } from '../../battlefield/Marks'
+import { DEPOT_RIDGE, OPEN_FIELD, getScenarioById } from '../scenarios'
 import { A10C } from '../../data/aircraft/a10c'
 import { buildStationLoadout } from '../../data/weapons/stationLoadout'
 import { releaseAirToGround } from '../../weapons/AirToGroundRelease'
 import { Navigator } from '../Excursion'
 import { bearingDeg, distanceM, type MapPoint } from './Brief'
 import { AIR_BRIEF_DELAY_SEC } from './BriefSequencer'
-import { OPEN_FIELD_CAS } from './CasCatalog'
+import { OPEN_FIELD_CAS, TIMBER_EDGE_CAS } from './CasCatalog'
 
 const TASK = OPEN_FIELD_CAS.tasks[0]!
 const { ip: IP, target: TARGET } = TASK.brief
@@ -667,5 +671,221 @@ describe('the GBU-38 on the depot coordinates', () => {
     // Neither a new designation nor a moved cue changes a bomb already gone.
     s.player.podCueNED![0] += 500
     expect(released()).toEqual([briefed])
+  })
+})
+
+// ── Timber Edge: a coded laser spot ──────────────────────────────────────────
+
+const LASER_TASK = TIMBER_EDGE_CAS.tasks[0]!
+const CODE = LASER_TASK.brief.laserCode
+/** How far a mark just asked for is from having burnt out. */
+const LASER_OUT_SEC = MARK_TRANSIT_SEC + LASER_SEC + 1
+
+/** Fly the real Timber Edge sortie with the Mixed CAS load up to a jet ready to run in. */
+async function timberSortie() {
+  const stores = buildStationLoadout(A10C, buildPreset(A10C, 'MIXED_CAS')).stores
+  const s = await casSortie(getScenarioById('cas_timber_edge')!, { stores })
+  const { ip } = LASER_TASK.brief
+  const [first, second] = s.units.filter(u => u.role === 'TARGET')
+  while (s.player.getSelectedWeaponName() !== 'AGM65E') s.player.cycleWeapon()
+  const jtacSpot = () => s.player.marks['spots'].get(JTAC_LASER_SOURCE)
+  /** Which tank the JTAC has on the laser. */
+  const lased = () => [first!, second!].find(u => s.player.marks.hasCodeAt(CODE, u.state.positionNED))
+  const lockOn = (unit: NonNullable<typeof first>) => { s.aim.at = s.place(unit) }
+  /** End every call, so that the brief and the mark calls run on. */
+  const listen = async (sec: number) => {
+    for (let t = 0; t < sec; t += 0.5) {
+      await s.flySec(0.5)
+      s.radio.finish()
+      await settle()
+    }
+  }
+  return { ...s, ip, first: first!, second: second!, jtacSpot, lased, lockOn, listen }
+}
+
+describe('the coded JTAC mark on Timber Edge', () => {
+  it('lets the Maverick lock on a matching code only, through replay and a second run', async () => {
+    const s = await timberSortie()
+    const seeker = () => s.player.getMaverickSeeker()!.text
+    const pod = s.player.targetingPod!
+    expect(pod.state.laserCode).toBe(CODE)
+    s.lockOn(s.first)
+    await s.fly(2)
+    expect(seeker()).toBe(`NO SPOT ${CODE}`)
+    expect(s.jtacSpot()).toBeUndefined()
+
+    // Over the IP, nose north: the brief, then the mark once Line 7 is out.
+    s.aim.at = s.ip
+    await s.listen(20)
+    expect(s.heard().filter(text => text.startsWith('Axe 21: Mark'))).toEqual([ON_THE_WAY, 'Axe 21: Mark on top'])
+    expect(s.jtacSpot()).toMatchObject({ code: CODE })
+    const marked = s.lased()!
+    expect(marked).toBeDefined()
+    s.lockOn(marked)
+    await s.fly(2)
+    expect(seeker()).toBe('LOCK')
+
+    // A code the pilot has changed finds nothing, and Say Again leaves it changed.
+    pod.state.active = true
+    pod.stepCodeDigit(4)
+    const edited = pod.state.laserCode
+    s.controls.sayAgain = true
+    await s.fly(1)
+    s.controls.sayAgain = false
+    await s.fly(2)
+    expect(pod.state.laserCode).toBe(edited)
+    expect(seeker()).toBe(`NO SPOT ${edited}`)
+    expect(pod.state.noSpot).toBe(true)
+    pod.state.laserCode = CODE
+    await s.fly(2)
+    expect(seeker()).toBe('LOCK')
+    expect(pod.state.noSpot).toBe(false)
+    expect(pod.state.laserOn).toBe(false)
+
+    // Sixty sim seconds and the laser is off; heading back in brings it again.
+    await s.listen(LASER_SEC)
+    expect(s.jtacSpot()).toBeUndefined()
+    expect(seeker()).toBe(`NO SPOT ${CODE}`)
+    const turnedAway = { north: LASER_TASK.brief.target.north + 3000, east: LASER_TASK.brief.target.east }
+    s.aim.at = turnedAway // beyond the target and heading away
+    await s.fly(2)
+    s.aim.at = s.ip
+    await s.listen(10)
+    expect(s.jtacSpot()).toMatchObject({ code: CODE })
+    expect(s.heard().filter(text => text === ON_THE_WAY)).toHaveLength(2)
+  }, 30_000)
+
+  it('guides a laser bomb onto the tank it has marked', async () => {
+    const hit = async (code: number) => {
+      const s = await timberSortie()
+      s.aim.at = s.ip
+      await s.listen(20)
+      const marked = s.lased()!
+      s.player.targetingPod!.state.laserCode = code
+      const at = s.place(marked)
+      s.bomb('gbu12', { north: at.north - 60, east: at.east }, 600)
+      await s.flySec(14)
+      return marked.state.hp
+    }
+    expect(await hit(CODE)).toBeLessThanOrEqual(0)
+    expect(await hit(DEFAULT_LASER_CODE)).toBeGreaterThan(0)
+  }, 30_000)
+
+  it.each([
+    ['the tasking ends', (s: Sortie) => s.flight.endTasking()],
+    ['the session is disposed', (s: Sortie) => s.flight.dispose()],
+    ['the pilot is lost', (s: Sortie) => { s.player.state.ejected = true; s.flight.tick(DT) }],
+  ])('takes the spot out of the world when %s', async (_case, end) => {
+    const s = await timberSortie()
+    s.aim.at = s.ip
+    await s.listen(20)
+    expect(s.jtacSpot()).toBeDefined()
+    end(s)
+    expect(s.jtacSpot()).toBeUndefined()
+  }, 30_000)
+})
+
+describe('a laser mark on its own', () => {
+  function laser() {
+    const marks = new Marks()
+    const set = vi.spyOn(marks, 'set')
+    const radio = fakeRadio()
+    const shown: string[] = []
+    const cas = new CasMarks(LASER_TASK, {
+      scene: new THREE.Scene(), radio, marks, onText: start => shown.push(start.text),
+    })
+    const live = LASER_TASK.roster.map(unit => ({
+      entityId: unit.id, state: { positionNED: [...unit.positionNED] as Vec3, destroyed: false },
+    }))
+    const { ip, target } = LASER_TASK.brief
+    const inbound = bearingDeg(ip, target)
+    const jet = (headingDeg = inbound): CasJet => ({
+      positionNED: [ip.north, ip.east, -1500], velocityNED: velocity(headingDeg), airborne: true,
+    })
+    const step = async (who: CasJet | null, seconds = DT) => {
+      for (let i = 0; i < Math.round(seconds / DT); i++) {
+        cas.update(DT, who, live, true)
+        cas.transmit()
+      }
+      await settle()
+    }
+    const spots = () => [...marks['spots'].values()]
+    const lased = () => live.find(u => marks.hasCodeAt(LASER_TASK.brief.laserCode, u.state.positionNED))
+    return { cas, set, radio, shown, live, jet, step, spots, lased, inbound }
+  }
+
+  it('comes on only when it is called available, on a live target, and goes off after sixty seconds', async () => {
+    const h = laser()
+    await h.step(h.jet(), MARK_TRANSIT_SEC - 0.5)
+    expect(h.spots()).toEqual([])
+    expect(h.shown).toEqual([ON_THE_WAY])
+    await h.step(h.jet(), 1)
+    expect(h.shown).toEqual([ON_THE_WAY, 'Axe 21: Mark on top'])
+    expect(h.spots()).toHaveLength(1)
+    expect(h.spots()[0]).toMatchObject({ sourceId: JTAC_LASER_SOURCE, code: LASER_TASK.brief.laserCode })
+    expect(LASER_TASK.targetIds).toContain(h.lased()!.entityId)
+    await h.step(h.jet(), LASER_SEC - 2)
+    expect(h.spots()).toHaveLength(1)
+    await h.step(h.jet(), 2)
+    expect(h.spots()).toEqual([])
+  })
+
+  it('goes off when its tank dies and comes back on the other one on the next run', async () => {
+    const h = laser()
+    await h.step(h.jet(), MARK_TRANSIT_SEC + 1)
+    const gone = h.lased()!
+    gone.state.destroyed = true
+    await h.step(h.jet())
+    expect(h.spots()).toEqual([])
+    await h.step(h.jet(h.inbound + 180), 1)
+    await h.step(h.jet(), MARK_TRANSIT_SEC + 1)
+    expect(h.lased()).toBeDefined()
+    expect(h.lased()).not.toBe(gone)
+  })
+
+  it('moves to a survivor when its tank dies before the laser is on', async () => {
+    const h = laser()
+    await h.step(h.jet())
+    h.live[0]!.state.destroyed = true
+    await h.step(h.jet(), MARK_TRANSIT_SEC + 1)
+    expect(h.lased()!.entityId).toBe(h.live[1]!.entityId)
+  })
+
+  it('restores an expired mark on a new run while targets survive, and not once they are gone', async () => {
+    const h = laser()
+    await h.step(h.jet(), LASER_OUT_SEC)
+    await h.step(h.jet(h.inbound + 180), 1)
+    await h.step(h.jet(), MARK_TRANSIT_SEC + 1)
+    expect(h.spots()).toHaveLength(1)
+    await h.step(h.jet(), LASER_OUT_SEC)
+    for (const unit of h.live) unit.state.destroyed = true
+    await h.step(h.jet(h.inbound + 180), 1)
+    await h.step(h.jet(), MARK_TRANSIT_SEC + 1)
+    expect(h.spots()).toEqual([])
+  })
+
+  it('takes its spot away once nobody is there to use it, and keeps it away', async () => {
+    const h = laser()
+    await h.step(h.jet(), MARK_TRANSIT_SEC + 1)
+    await h.step(null)
+    expect(h.spots()).toEqual([])
+    await h.step(null, MARK_TRANSIT_SEC + 1)
+    expect(h.spots()).toEqual([])
+  })
+
+  it('leaves no spot behind when disposed, and nothing comes on later', async () => {
+    const h = laser()
+    await h.step(h.jet(), MARK_TRANSIT_SEC + 1)
+    h.cas.dispose()
+    expect(h.spots()).toEqual([])
+    await h.step(h.jet(), MARK_TRANSIT_SEC + 1)
+    expect(h.spots()).toEqual([])
+  })
+
+  it('never writes to any other source', async () => {
+    const h = laser()
+    await h.step(h.jet(), LASER_OUT_SEC)
+    h.cas.dispose()
+    expect(new Set(h.set.mock.calls.map(call => call[0]))).toEqual(new Set([JTAC_LASER_SOURCE]))
   })
 })
