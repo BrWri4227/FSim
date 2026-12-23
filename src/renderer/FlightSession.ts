@@ -439,6 +439,8 @@ export class FlightSession {
   private _aiIdSwap = new Set<string>()
   /** The handover count the ground fire on screen belongs to. */
   private groundFireEpoch = 0
+  /** The match it belongs to, by its start stamp. */
+  private groundFireMatch = 0
   /** The others still hold ground fire of ours, so they must hear that it has ended. */
   private groundFireSent = false
   /** Throttle for outbound AI snapshots, matching the player state rate. */
@@ -2387,11 +2389,13 @@ export class FlightSession {
     return id === this.player.entityId ? this.localNetworkId : id
   }
 
-  /** Show what the simulator's ground units are firing; the last owner's goes with the role. */
+  /** Show what the simulator's ground units are firing; it goes with the role, and with the match. */
   private receiveGroundFire(client: MultiplayerClient): void {
     const epoch = client.getSimEpoch()
-    if (epoch !== this.groundFireEpoch) {
+    const { startedAtMs } = client.getMatchState()
+    if (epoch !== this.groundFireEpoch || startedAtMs !== this.groundFireMatch) {
       this.groundFireEpoch = epoch
+      this.groundFireMatch = startedAtMs
       this.entityManager.remoteGroundFire.clear()
     }
     const frame = client.consumeGroundFire()

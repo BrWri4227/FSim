@@ -388,6 +388,8 @@ export class MultiplayerClient {
       }
 
       if (msg.type === 'ground-fire') {
+        // The last owner's word, arriving late.
+        if (msg.epoch < this.simEpoch) return
         // Only the newest set matters, but each frame's gun rounds are told once.
         const held = this.inboundGroundFire?.bursts ?? []
         this.inboundGroundFire = {

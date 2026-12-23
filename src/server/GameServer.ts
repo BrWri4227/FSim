@@ -754,7 +754,7 @@ export function createGameServer(opts: GameServerOptions): Promise<GameServer> {
         const { missiles, tracks, bursts, ammo } = msg
         // Counted before anyone hears of the shot, so a handover right after it has the number.
         if (ammo) ground.reportAmmo(ammo)
-        broadcast({ type: 'ground-fire', missiles, tracks, bursts }, peerId)
+        broadcast({ type: 'ground-fire', epoch: simEpoch, missiles, tracks, bursts }, peerId)
         return
       }
 

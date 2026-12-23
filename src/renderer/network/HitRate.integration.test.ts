@@ -1,7 +1,8 @@
 import { expect, it, vi } from 'vitest'
 import { quantizeGroundFire } from '../../shared/network/serialization'
 import {
-  isValidGroundFire, MAX_MESSAGE_BYTES, MAX_NET_BURST_ROUNDS, MAX_NET_GROUND_BURSTS, MAX_NET_GROUND_MISSILES,
+  isValidGroundFire, MAX_MESSAGE_BYTES, MAX_NET_BURST_ROUNDS, MAX_NET_GROUND_AMMO, MAX_NET_GROUND_BURSTS,
+  MAX_NET_GROUND_MISSILES,
   MAX_NET_GROUND_TRACKS,
 } from '../../shared/network/validation'
 import { DT, defenceGames } from '../../test/defenceGame'
@@ -326,6 +327,7 @@ it('thirty firing units stay under the message and size limits', async () => {
     bursts: full(MAX_NET_GROUND_BURSTS, {
       unitId: id, direction: [-0.5774, -0.5774, -0.5774], rounds: MAX_NET_BURST_ROUNDS,
     }),
+    ammo: full(MAX_NET_GROUND_AMMO, { unitId: id, sam: Number.MAX_SAFE_INTEGER, gun: Number.MAX_SAFE_INTEGER }),
   })
   expect(isValidGroundFire(worst)).toBe(true)
   expect(Buffer.byteLength(JSON.stringify({ type: 'ground-fire', epoch: Number.MAX_SAFE_INTEGER, ...worst })))

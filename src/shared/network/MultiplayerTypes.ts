@@ -582,7 +582,7 @@ export type ServerMessage =
   /** Relayed from the simulator; empty on a handover. */
   | { type: 'ai-state'; entities: NetAIEntity[] }
   /** Relayed from the simulator, to draw and warn of; hits travel as `combat-hits`. */
-  | ({ type: 'ground-fire' } & NetGroundFire)
+  | ({ type: 'ground-fire'; epoch: number } & Omit<NetGroundFire, 'ammo'>)
   /** An AI was destroyed. `killerScore` is the killer's new authoritative total. */
   | {
       type: 'ai-death'

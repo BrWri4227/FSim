@@ -73,13 +73,16 @@ export class GroundLedger {
     return { id: targetId, hp: unit.hp, destroyed: unit.destroyed, killerId: unit.killerId, kind }
   }
 
-  /** What the battlefield's owner says its units have left. The list must have passed isValidGroundFire. */
+  /**
+   * What the battlefield's owner says its units have left. A count only ever goes
+   * down during a match. The list must have passed isValidGroundFire.
+   */
   reportAmmo(ammo: readonly NetGroundAmmo[]): void {
     for (const { unitId, sam, gun } of ammo) {
       const unit = this.units.get(unitId)
       if (!unit) continue
-      if (sam !== undefined && unit.rule.samRounds !== undefined) unit.sam = sam
-      if (gun !== undefined) unit.gun = gun
+      if (sam !== undefined && unit.sam !== undefined) unit.sam = Math.min(unit.sam, sam)
+      if (gun !== undefined) unit.gun = Math.min(unit.gun ?? gun, gun)
     }
   }
 

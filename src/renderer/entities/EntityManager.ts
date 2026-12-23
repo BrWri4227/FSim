@@ -26,7 +26,7 @@ import { AirDefence, type AirTarget } from '../battlefield/AirDefence'
 import { RemoteGroundFire } from '../network/RemoteGroundFire'
 import type { NetGroundAmmo, NetGroundFire } from '../network/MultiplayerTypes'
 import {
-  MAX_NET_GROUND_BURSTS, MAX_NET_GROUND_MISSILES, MAX_NET_GROUND_TRACKS,
+  MAX_NET_GROUND_AMMO, MAX_NET_GROUND_BURSTS, MAX_NET_GROUND_MISSILES, MAX_NET_GROUND_TRACKS,
 } from '../../shared/network/validation'
 import { GroundWrecks, WRECK_BURN_SEC, type GroundWreck } from '../scene/GroundWrecks'
 import type { GroundTargetSpec, GroundTeam } from '../types/groundTarget'
@@ -971,7 +971,7 @@ export class EntityManager {
       tracks: this.airDefence.takeTracks().slice(0, MAX_NET_GROUND_TRACKS),
       bursts: this.airDefence.takeBursts().slice(0, MAX_NET_GROUND_BURSTS),
       // Kept until confirmGroundAmmo: a count must not be lost with a frame that never left.
-      ammo: this.airDefence.peekAmmo(),
+      ammo: this.airDefence.peekAmmo().slice(0, MAX_NET_GROUND_AMMO),
     }
   }
 

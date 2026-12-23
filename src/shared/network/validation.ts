@@ -244,14 +244,19 @@ function isNetMissile(v: unknown): boolean {
 export const MAX_NET_GROUND_MISSILES = 32
 export const MAX_NET_GROUND_TRACKS = 64
 export const MAX_NET_GROUND_BURSTS = 64
+export const MAX_NET_GROUND_AMMO = 64
 export const MAX_NET_BURST_ROUNDS = 200
 
 const isEntityId = (v: unknown): boolean => typeof v === 'string' && v.length > 0 && v.length <= 96
+/** A count that is left out says nothing. */
+const isAmmoCount = (v: unknown): boolean => v === undefined || (Number.isInteger(v) && (v as number) >= 0)
 
 /** All or nothing, like an `ai-state` frame; an empty one is how the others hear that it is over. */
 export function isValidGroundFire(frame: unknown): frame is NetGroundFire {
   if (typeof frame !== 'object' || frame === null) return false
-  const { missiles, tracks, bursts } = frame as Record<string, unknown>
+  const { missiles, tracks, bursts, ammo } = frame as Record<string, unknown>
+  if (ammo !== undefined &&
+    !(Array.isArray(ammo) && ammo.length <= MAX_NET_GROUND_AMMO && ammo.every(isNetGroundAmmo))) return false
   return Array.isArray(missiles) && missiles.length <= MAX_NET_GROUND_MISSILES &&
     missiles.every(m => isNetMissile(m) && isEntityId((m as Record<string, unknown>)['shooterId'])) &&
     Array.isArray(tracks) && tracks.length <= MAX_NET_GROUND_TRACKS &&
@@ -261,6 +266,12 @@ export function isValidGroundFire(frame: unknown): frame is NetGroundFire {
       return isEntityId(unitId) && isEntityId(targetId) && typeof engaging === 'boolean'
     }) &&
     Array.isArray(bursts) && bursts.length <= MAX_NET_GROUND_BURSTS && bursts.every(isNetGunBurst)
+}
+
+function isNetGroundAmmo(v: unknown): boolean {
+  if (typeof v !== 'object' || v === null) return false
+  const { unitId, sam, gun } = v as Record<string, unknown>
+  return isEntityId(unitId) && isAmmoCount(sam) && isAmmoCount(gun)
 }
 
 function isNetGunBurst(v: unknown): boolean {
