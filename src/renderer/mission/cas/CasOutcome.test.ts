@@ -26,6 +26,8 @@ vi.mock('../../ui/BriefKneeboard', () => ({
 import { Scene } from 'three'
 import { settle, stubBrowser } from '../../../test/casSession'
 import { depotSortie } from '../../../test/casDepot'
+import { bundledRadio, pending } from '../../../test/radioAudio'
+import { radioCalls, type RadioRequest, type RadioStart } from '../../audio/RadioVoice'
 import { openFieldSortie } from '../../../test/casOpenField'
 import { A10C } from '../../data/aircraft/a10c'
 import { URAL } from '../../data/groundTargets/catalog'
@@ -458,7 +460,7 @@ async function damaging() {
 }
 
 describe('a friendly vehicle damaged and still standing', () => {
-  it('draws one urgent check-fire from a real bomb splash, and the mission goes on', async () => {
+  it('draws one check-fire of its own rank from a real bomb splash, and the mission goes on', async () => {
     const s = await damaging()
     // 47 m east of one truck is inside a Mk-82's 50 m, and out of the other's.
     const at = s.place(s.first)
@@ -469,7 +471,7 @@ describe('a friendly vehicle damaged and still standing', () => {
     expect(s.first.state.hp).toBeLessThan(s.first.spec.hpMax)
     expect(s.second.state.hp).toBe(s.second.spec.hpMax)
     expect(s.warnings()).toEqual([expect.objectContaining(
-      { speaker: 'jtac', text: CHECK_FIRE, clips: ['jtac.check_fire'], priority: 'urgent' })])
+      { speaker: 'jtac', text: CHECK_FIRE, clips: ['jtac.check_fire'], priority: 'checkfire' })])
     expect(s.flight.radioText).toBe(CHECK_FIRE)
     await s.wait(10)
     expect(s.outcomes()).toEqual([])
@@ -573,6 +575,99 @@ describe('a friendly vehicle damaged and still standing', () => {
     expect(radio.calls.map(c => c.text)).toEqual([CHECK_FIRE])
     bda.dispose()
     expect(radio.calls[0]!.signal!.aborted).toBe(true)
+  })
+})
+
+describe('check-fire on the game\'s radio', () => {
+  const REPORT = 'Axe 21: No effect. Shelter, two trucks remaining'
+  const damaged = (s: Awaited<ReturnType<typeof depotSortie>>) => s.bus.emit({
+    kind: 'HIT', shooterId: 'player', weaponId: 'gau8', weaponClass: 'GUN',
+    targetId: s.friends[0]!.entityId, targetKind: 'GROUND', damage: 1, impactNED: [0, 0, 0],
+  })
+
+  async function onRadio(options: { judged?: boolean } = {}) {
+    const presented: RadioStart[] = []
+    const r = bundledRadio(start => presented.push(start))
+    const s = await depotSortie({ ...options, voice: r.voice })
+    // The brief is not on trial, and would hold the channel.
+    s.flight.briefing.stop()
+    await pending()
+    presented.length = 0
+    const said = () => presented.map(start => start.text)
+    /** Let the clips load and the next call go on the air. */
+    const onAir = async () => { for (let i = 0; i < 10; i++) await pending() }
+    /** Sim and audio clocks together. */
+    const run = async (sec: number) => {
+      for (let t = 0; t < sec; t += 0.25) {
+        await s.flySec(0.25)
+        await r.advance(0.25)
+      }
+    }
+    return { ...s, ...r, presented, said, onAir, run }
+  }
+
+  it.each<[string, RadioRequest]>([
+    ['an abort', { speaker: 'jtac', text: 'Axe 21: Abort, abort, abort. Off heading.', clips: [], priority: 'abort' }],
+    ['an AWACS missile call', radioCalls.awacsIncomingMissile()],
+  ])('starts at once over %s, which stays cut off', async (_case, request) => {
+    const s = await onRadio()
+    const first = s.voice.play(request)
+    await s.onAir()
+    expect(s.said()).toEqual([request.text])
+
+    damaged(s)
+    await s.fly(1)
+    await s.onAir()
+
+    expect(s.said().join(' | ')).toBe(`${request.text} | ${CHECK_FIRE}`)
+    await expect(first).resolves.toBe('interrupted')
+    await s.run(10)
+    expect(s.said()).toEqual([request.text, CHECK_FIRE])
+  })
+
+  it('a damage report cut off by check-fire is spoken again in full', async () => {
+    const s = await onRadio()
+    s.impact()
+    await s.flySec(PASS_QUIET_SEC + 0.1)
+    await s.onAir()
+    await s.run(0.5)
+    expect(s.said()).toEqual([REPORT])
+
+    damaged(s)
+    await s.fly(1)
+    await s.onAir()
+    expect(s.said()).toEqual([REPORT, CHECK_FIRE])
+
+    await s.run(15)
+    expect(s.said()).toEqual([REPORT, CHECK_FIRE, REPORT])
+    const [first, , again] = s.presented
+    expect(again).toEqual(first)
+  })
+
+  it('a final report cut off by check-fire still holds the debrief', async () => {
+    const s = await onRadio({ judged: true })
+    vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] })
+    s.impact()
+    s.kill(...s.targets)
+    await s.flySec(PASS_QUIET_SEC + 0.1)
+    await s.onAir()
+    await s.run(0.5)
+    const [final] = s.said()
+    expect(final).toContain('no targets remaining')
+
+    damaged(s)
+    await s.fly(1)
+    await s.onAir()
+    expect(s.said()).toEqual([final, CHECK_FIRE])
+    // Longer than the report had left when it was cut off, with none of it heard again yet.
+    await s.flySec(8)
+    await vi.advanceTimersByTimeAsync(10_000)
+    expect(s.onComplete).not.toHaveBeenCalled()
+
+    await s.run(20)
+    await vi.advanceTimersByTimeAsync(10_000)
+    expect(s.said()).toEqual([final, CHECK_FIRE, final])
+    expect(s.onComplete.mock.calls.map(call => (call[0] as FlightResult).outcome)).toEqual(['success'])
   })
 })
 

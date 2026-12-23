@@ -94,7 +94,7 @@ describe('C4: one report per pass', () => {
 })
 
 describe('C5: damaged and destroyed friendlies', () => {
-  it('asks for one urgent check-fire, and loses the mission to a friendly death', async () => {
+  it('asks for one check-fire of its own rank, and loses the mission to a friendly death', async () => {
     const s = await depotSortie({ judged: true })
     vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] })
     const friend = s.friends[0]!
@@ -105,7 +105,7 @@ describe('C5: damaged and destroyed friendlies', () => {
     await s.flySec(7)
     expect(friend.state.destroyed).toBe(false)
     expect(s.radio.calls.filter(call => /check fire/i.test(call.text))).toEqual([expect.objectContaining(
-      { speaker: 'jtac', clips: ['jtac.check_fire'], priority: 'urgent' })])
+      { speaker: 'jtac', clips: ['jtac.check_fire'], priority: 'checkfire' })])
 
     s.kill(friend)
     await s.fly(1)

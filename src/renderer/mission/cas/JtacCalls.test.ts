@@ -3,8 +3,6 @@
  * committed clips: what is heard says what the comms line shows, and a sortie
  * flown on the real session shows each call once.
  */
-import { readFileSync } from 'fs'
-import { resolve } from 'path'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 
 vi.mock('../../scene/ExplosionEffect', async importOriginal => ({
@@ -26,7 +24,8 @@ vi.mock('../../ui/BriefKneeboard', () => ({
 
 import { createAttackRun } from '../../../test/casAttackRun'
 import { stubBrowser } from '../../../test/casSession'
-import { RadioVoice, TEXT_HOLD_SEC, type RadioStart } from '../../audio/RadioVoice'
+import { bundledRadio, pending } from '../../../test/radioAudio'
+import { TEXT_HOLD_SEC, type RadioStart } from '../../audio/RadioVoice'
 import manifest from '../../audio/radioManifest.json'
 import { A10C } from '../../data/aircraft/a10c'
 import { buildStationLoadout } from '../../data/weapons/stationLoadout'
@@ -36,76 +35,7 @@ import { reachableCalls } from './JtacCalls'
 beforeEach(() => stubBrowser())
 afterEach(() => vi.unstubAllGlobals())
 
-const SOUNDS = resolve(__dirname, '../../public/sounds')
 const TASKS = SCENARIO_CATALOG.flatMap(scenario => scenario.cas?.tasks ?? [])
-
-/** Lets the radio's loads and promise chains run. */
-const pending = () => new Promise<void>(done => setImmediate(done))
-
-/** Web Audio with a clock the test drives, taking each duration from the real WAV header. */
-function fakeAudio() {
-  const listeners = new Set<() => void>()
-  const sources: { duration: number; startAt: number; done: boolean; onended: (() => void) | null }[] = []
-  const context = {
-    currentTime: 0,
-    sampleRate: 24000,
-    state: 'running' as AudioContextState,
-    createBuffer: (_channels: number, frames: number, rate: number) => ({ duration: frames / rate }),
-    decodeAudioData: async (bytes: ArrayBuffer) => {
-      const view = Buffer.from(bytes)
-      return { duration: view.readUInt32LE(40) / view.readUInt32LE(28) }
-    },
-    createBufferSource: () => {
-      const source = {
-        buffer: null as { duration: number } | null,
-        duration: 0, startAt: 0, done: false,
-        onended: null as (() => void) | null,
-        connect() {},
-        disconnect() {},
-        start(when = 0) {
-          source.startAt = when
-          source.duration = source.buffer!.duration
-          sources.push(source)
-        },
-        stop() { source.done = true },
-      }
-      return source
-    },
-    addEventListener: (_type: string, listener: () => void) => { listeners.add(listener) },
-    removeEventListener: (_type: string, listener: () => void) => { listeners.delete(listener) },
-  }
-  const setState = (state: AudioContextState) => {
-    context.state = state
-    for (const listener of [...listeners]) listener()
-  }
-  /** Move the clock on and end every source that has finished by then. */
-  const advance = async (sec: number) => {
-    context.currentTime += sec
-    for (const source of sources) {
-      if (source.done || source.startAt + source.duration > context.currentTime) continue
-      source.done = true
-      source.onended?.()
-    }
-    await pending()
-  }
-  return { context, setState, advance }
-}
-
-/** The game's radio. `missing` names clip files that are not there. */
-function radio(present: (start: RadioStart) => void, missing: (path: string) => boolean = () => false) {
-  const audio = fakeAudio()
-  const voice = new RadioVoice({
-    context: audio.context as unknown as AudioContext,
-    destination: {} as AudioNode,
-    present,
-    loadClip: async path => {
-      if (missing(path)) return null
-      const file = readFileSync(resolve(SOUNDS, path))
-      return file.buffer.slice(file.byteOffset, file.byteOffset + file.byteLength) as ArrayBuffer
-    },
-  })
-  return { ...audio, voice }
-}
 
 /** What is left of a line once case and punctuation are gone. */
 const words = (text: string) => text.replace(/[.,!?]/g, ' ').replace(/\s+/g, ' ').trim().toLowerCase()
@@ -113,7 +43,7 @@ const words = (text: string) => text.replace(/[.,!?]/g, ' ').replace(/\s+/g, ' '
 describe('the JTAC attack calls', () => {
   it('every reachable JTAC call has clips that say its text', async () => {
     const shown: RadioStart[] = []
-    const r = radio(start => shown.push(start))
+    const r = bundledRadio(start => shown.push(start))
     // The wrong-weapon call and the four restriction calls.
     expect(reachableCalls('Axe 21').map(call => call.text).join(' ')).toBe(
       'Axe 21: Wrong ordnance. Axe 21: Off heading. Axe 21: Below minimum. Axe 21: Above maximum. ' +
@@ -144,10 +74,10 @@ const WRONG_ORDNANCE = 'Axe 21: Wrong ordnance.'
 /** Open Field on the game's radio, with a bomb aboard that it did not ask for. */
 async function sortieOnRadio(missing?: (path: string) => boolean) {
   const presented: RadioStart[] = []
-  const r = radio(start => {
+  const r = bundledRadio(start => {
     presented.push(start)
     s.flight.presentRadio(start)
-  }, missing)
+  }, { missing })
   const { stores } = buildStationLoadout(A10C, { W2: 'targeting_pod', W3: 'agm65d*3', E3: 'mk82*3' })
   const s = await createAttackRun(OPEN_FIELD, { stores, voice: r.voice })
   /** Everything written to the comms line. */

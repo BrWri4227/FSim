@@ -2,8 +2,8 @@ import { readFileSync } from 'fs'
 import { resolve } from 'path'
 import { describe, expect, it, vi } from 'vitest'
 import {
-  KEYED_MAX_AGE_SEC, MAX_PENDING, RadioVoice, TEXT_HOLD_SEC, radioCalls,
-  type RadioStart, type WingmanCall,
+  KEYED_MAX_AGE_SEC, MAX_PENDING, RadioVoice, TEXT_HOLD_SEC, radioCalls, radioRank,
+  type RadioPriority, type RadioStart, type WingmanCall,
 } from './RadioVoice'
 import manifest from './radioManifest.json'
 
@@ -341,6 +341,103 @@ describe('RadioVoice queue', () => {
     await drain(context, 2)
     expect(shown.map(s => s.text)).toEqual(['one', 'two'])
     warn.mockRestore()
+  })
+})
+
+describe('RadioVoice ranks', () => {
+  const ranked = (priority: RadioPriority, line: string = priority) => ({ ...text(line), priority })
+  const PRIORITIES: RadioPriority[] = ['routine', 'urgent', 'abort', 'checkfire']
+
+  it('ranks check-fire over abort over urgent over routine', async () => {
+    expect(PRIORITIES.map(p => radioRank(p))).toEqual([0, 1, 2, 3])
+    expect(radioRank()).toBe(0)
+
+    // Behind a blocker nothing can cut off, submitted lowest rank first.
+    const { context, radio, shown } = setup()
+    void radio.play(ranked('checkfire', 'blocker'))
+    await settle()
+    for (const priority of PRIORITIES) void radio.play(ranked(priority))
+    await drain(context, 5)
+
+    expect(shown.map(s => s.text)).toEqual(['blocker', 'checkfire', 'abort', 'urgent', 'routine'])
+  })
+
+  it.each(PRIORITIES.slice(1).map((priority, i) => [priority, PRIORITIES[i]!]))(
+    'lets a %s call cut off the %s one on the air', async (higher, lower) => {
+      const { radio, shown } = setup()
+      const first = radio.play(ranked(lower))
+      await settle()
+      void radio.play(ranked(higher))
+      await settle()
+
+      await expect(first).resolves.toBe('interrupted')
+      expect(shown.map(s => s.text)).toEqual([lower, higher])
+    })
+
+  it('never cuts off a call of the same rank', async () => {
+    for (const priority of PRIORITIES) {
+      const { context, radio, shown } = setup()
+      const first = radio.play(ranked(priority, 'first'))
+      await settle()
+      void radio.play(ranked(priority, 'second'))
+      await settle()
+      expect([priority, shown.map(s => s.text)]).toEqual([priority, ['first']])
+      await drain(context, 2)
+      await expect(first).resolves.toBe('unavailable')
+      expect([priority, shown.map(s => s.text)]).toEqual([priority, ['first', 'second']])
+    }
+  })
+
+  it('a loading call that is overtaken keeps its place in its rank', async () => {
+    let release = () => {}
+    const gate = new Promise<void>(done => { release = done })
+    const { context, radio, shown } = setup(async path => { await gate; return readClip(path) })
+    const first = radio.play({ ...splash, text: 'first', priority: 'urgent' })
+    void radio.play(ranked('urgent', 'second'))
+    void radio.play(ranked('checkfire'))
+    await settle()
+    expect(shown.map(s => s.text)).toEqual(['checkfire'])
+
+    release()
+    await drain(context, 3)
+
+    await expect(first).resolves.toBe('completed')
+    expect(shown.map(s => s.text)).toEqual(['checkfire', 'first', 'second'])
+  })
+
+  it('an overtaken loading call keeps its deadline and resolves once', async () => {
+    let release = () => {}
+    const gate = new Promise<void>(done => { release = done })
+    const { context, radio, shown } = setup(async path => { await gate; return readClip(path) })
+    const settled = vi.fn()
+    void radio.play({ ...splash, priority: 'urgent', maxAgeSec: 5 }).then(settled)
+    void radio.play(ranked('checkfire'))
+    await settle()
+    context.advance(2)
+    release()
+    await settle()
+    context.advance(TEXT_HOLD_SEC)
+    await settle()
+    context.advance(2)
+    await settle()
+
+    expect(settled.mock.calls).toEqual([['expired']])
+    expect(shown.map(s => s.text)).toEqual(['checkfire'])
+  })
+
+  it('loses the oldest call of the lowest rank from a full queue', async () => {
+    const { radio } = setup()
+    void radio.play(ranked('checkfire', 'on air'))
+    const outcomes: Record<string, string> = {}
+    const add = (priority: RadioPriority, line: string) =>
+      void radio.play(ranked(priority, line)).then(outcome => { outcomes[line] = outcome })
+    add('abort', 'abort')
+    add('urgent', 'old urgent')
+    for (let i = 2; i < MAX_PENDING; i++) add('urgent', `urgent ${i}`)
+    add('abort', 'one too many')
+    await settle()
+
+    expect(outcomes).toEqual({ 'old urgent': 'dropped' })
   })
 })
 
