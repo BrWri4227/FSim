@@ -351,3 +351,105 @@ describe('GunSystem burst events', () => {
     expect(rig.gun.activeRoundCount).toBe(0)
   })
 })
+
+describe('GunSystem burst identity', () => {
+  const ids = (events: ReadonlyArray<{ releaseId?: string }>) => events.map(e => e.releaseId).join()
+  const distinct = (events: ReadonlyArray<{ releaseId?: string }>) => [...new Set(events.map(e => e.releaseId))].join()
+
+  it('late rounds retain the first burst ID after a second burst starts', () => {
+    const rig = burstRig()
+    rig.aimAtGround(900)
+    for (let i = 0; i < 3; i++) rig.tick(true)
+    rig.tick(false)
+    rig.aimAtGround(200)
+    for (let i = 0; i < 3; i++) rig.tick(true)
+    // Both bursts are still in the air.
+    expect(rig.of('IMPACT')).toHaveLength(0)
+    rig.drain()
+
+    expect(ids(rig.of('RELEASE'))).toBe('player:GUN:1,player:GUN:2')
+    // The second, nearer burst lands first and the first one still answers to its own ID.
+    expect(distinct(rig.of('IMPACT'))).toBe('player:GUN:2,player:GUN:1')
+  })
+
+  it('gives late hits the ID of the burst that fired them', () => {
+    const rig = burstRig()
+    const farTank = new GroundTarget(T90, rig.scene, [AIM_N, AIM_E, 0], 0, 'tank_far')
+    const nearTank = new GroundTarget(T90, rig.scene, [AIM_N, AIM_E + 200, 0], 0, 'tank_near')
+    const tanks = [farTank, nearTank]
+    rig.aimAtGround(600)
+    for (let i = 0; i < 3; i++) rig.tick(true, [], tanks)
+    rig.tick(false, [], tanks)
+    rig.aimAtGround(150)
+    rig.shooter.state.positionNED[1] += 200
+    for (let i = 0; i < 3; i++) rig.tick(true, [], tanks)
+    rig.drain([], tanks)
+
+    const hitsOn = (targetId: string) => rig.of('HIT').filter(e => e.targetId === targetId)
+    expect(rig.of('HIT')[0]!.targetId).toBe('tank_near')
+    expect(distinct(hitsOn('tank_far'))).toBe('player:GUN:1')
+    expect(distinct(hitsOn('tank_near'))).toBe('player:GUN:2')
+  })
+
+  it('coalesces ground contacts within a burst and never across two', () => {
+    // Ten rounds a tick, and two bursts timed to be landing together.
+    const rig = burstRig({ ...M61A1, rateOfFireRPM: 36000 })
+    const perTick: string[][] = []
+    const tick = (held: boolean) => {
+      const before = rig.of('IMPACT').length
+      rig.tick(held)
+      perTick.push(rig.of('IMPACT').slice(before).map(e => String(e.releaseId)))
+    }
+    rig.aimAtGround(600)
+    for (let i = 0; i < 6; i++) tick(true)
+    tick(false)
+    rig.aimAtGround(440)
+    for (let i = 0; i < 6; i++) tick(true)
+    for (let i = 0; i < 400 && rig.gun.activeRoundCount > 0; i++) tick(false)
+
+    for (const landed of perTick) expect(new Set(landed).size).toBe(landed.length)
+    const shared = perTick.filter(landed => landed.length === 2)
+    expect(shared.length).toBeGreaterThan(0)
+    expect([...shared[0]!].sort().join()).toBe('player:GUN:1,player:GUN:2')
+  })
+
+  it('keeps a burst unresolved until the trigger is up and its last round is gone', () => {
+    // One round a second, so the trigger can be held with nothing in the air.
+    const rig = burstRig({ ...M61A1, rateOfFireRPM: 60 })
+    const state = () => `${rig.gun.openReleaseId}|${rig.gun.unresolvedReleaseIds?.join()}`
+    rig.aimAtGround(200)
+    expect(state()).toBe('null|')
+
+    rig.tick(true)
+    expect(state()).toBe('player:GUN:1|player:GUN:1')
+    for (let i = 0; i < 30; i++) rig.tick(true)
+    expect(rig.gun.activeRoundCount).toBe(0)
+    expect(state()).toBe('player:GUN:1|player:GUN:1')
+    rig.tick(false)
+    expect(state()).toBe('null|')
+  })
+
+  it('holds each identity through a rearm and a clean expiry, and drops them on disposal', () => {
+    const rig = burstRig()
+    const unresolved = () => rig.gun.unresolvedReleaseIds?.join()
+    rig.aimAtSky()
+    for (let i = 0; i < 3; i++) rig.tick(true)
+    rig.tick(false)
+    expect(rig.gun.openReleaseId).toBeNull()
+    expect(unresolved()).toBe('player:GUN:1')
+
+    rig.gun.refill()
+    rig.tick(true)
+    expect(unresolved()).toBe('player:GUN:1,player:GUN:2')
+
+    rig.drain()
+    expect(unresolved()).toBe('')
+    expect(rig.events.map(e => e.kind)).toEqual(['RELEASE', 'RELEASE'])
+
+    rig.tick(true)
+    expect(unresolved()).toBe('player:GUN:3')
+    rig.gun.dispose()
+    expect(rig.gun.openReleaseId).toBeNull()
+    expect(unresolved()).toBe('')
+  })
+})
