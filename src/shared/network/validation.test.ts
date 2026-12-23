@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import type { HitEvent, NetPlayerState } from './MultiplayerTypes'
+import type { AirHit, HitEvent, HitPart, NetPlayerState } from './MultiplayerTypes'
 import { AIRCRAFT_IDS } from '../registry/ids'
 import {
   GUN_HIT_MAX_RANGE_M,
@@ -9,6 +9,7 @@ import {
   MAX_NET_MISSILES,
   MISSILE_HIT_MAX_RANGE_M,
   isPlausibleHit,
+  isValidCombatBatch,
   isValidHitEvent,
   isValidPlayerState,
   isValidProfile,
@@ -211,6 +212,32 @@ describe('network validation', () => {
           expect(isValidHitEvent({ ...hit, severity }, hit.sourceId)).toBe(false)
         }
         expect(isValidHitEvent({ ...hit, weapon: 'toString' }, hit.sourceId)).toBe(false)
+      }
+    })
+  })
+
+  describe('isValidCombatBatch', () => {
+    const airHit: AirHit = { sourceId: 'peer_1', targetId: 'peer_2', weapon: 'GUN', parts: [['ENGINE', 0.05, 1]] }
+
+    it('accepts a batch at every limit and refuses one past it', () => {
+      const entry = (index: number): AirHit => ({
+        ...airHit,
+        targetId: `target_${index}`,
+        parts: Array.from({ length: 8 }, (_, part): HitPart => ['ENGINE', part / 100, 30]),
+      })
+      const full = Array.from({ length: 32 }, (_, index) => entry(index))
+      expect(isValidCombatBatch({ air: full })).toBe(true)
+      expect(isValidCombatBatch({ air: [...full, entry(32)] })).toBe(false)
+      expect(isValidCombatBatch({ air: [{ ...entry(0), parts: [...entry(0).parts, ['TAIL', 0.1, 1]] }] })).toBe(false)
+      expect(isValidCombatBatch({ air: [{ ...airHit, parts: [['ENGINE', 0.05, 31]] }] })).toBe(false)
+    })
+
+    it('rejects an empty batch or a malformed part anywhere in the batch', () => {
+      expect(isValidCombatBatch({ air: [] })).toBe(false)
+      expect(isValidCombatBatch({})).toBe(false)
+      for (const part of [['NOSE', 0.1, 1], ['ENGINE', Infinity, 1], ['ENGINE', -0.1, 1],
+        ['ENGINE', 1.001, 1], ['ENGINE', 0.1, 0], ['ENGINE', 0.1, 1.5]]) {
+        expect(isValidCombatBatch({ air: [airHit, { ...airHit, targetId: 'peer_3', parts: [part] }] })).toBe(false)
       }
     })
   })

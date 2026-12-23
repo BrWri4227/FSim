@@ -1,7 +1,8 @@
-import { afterEach, describe, expect, it } from 'vitest'
+import { afterEach, describe, expect, it, vi } from 'vitest'
 import { WebSocket } from 'ws'
 import { createGameServer, type GameServer } from './GameServer'
 import { DEFAULT_MATCH_CONFIG, PROTOCOL_VERSION } from '../shared/network/MultiplayerTypes'
+import type { AirHit } from '../shared/network/MultiplayerTypes'
 
 const servers: GameServer[] = []
 
@@ -80,6 +81,24 @@ const PROFILE = { aircraftId: 'f16c' }
  */
 function joinMsg(profile: Record<string, unknown>, extra: Record<string, unknown> = {}): Record<string, unknown> {
   return { type: 'join', profile, protocolVersion: PROTOCOL_VERSION, ...extra }
+}
+
+function sendHits(socket: WebSocket, ...air: AirHit[]): void {
+  socket.send(JSON.stringify({ type: 'combat-batch', batch: { air } }))
+}
+
+function airHit(sourceId: string, targetId: string, weapon: AirHit['weapon'] = 'GUN'): AirHit {
+  return { sourceId, targetId, weapon, parts: [['ENGINE', 0.1, 1]] }
+}
+
+/** The server forwards the roster change after it has processed preceding hits. */
+async function hitsBeforeRosterUpdate(socket: WebSocket, senderId: string): Promise<AirHit[]> {
+  const hits: AirHit[] = []
+  for (;;) {
+    const message = await nextMessage(socket)
+    if (message['type'] === 'peer-profile-update' && message['playerId'] === senderId) return hits
+    if (message['type'] === 'combat-hits') hits.push(...message['hits'] as AirHit[])
+  }
 }
 
 /** Matches DEATH_DEBOUNCE_MS in GameServer, plus slack. */
@@ -459,6 +478,81 @@ describe('GameServer match', () => {
       otherId: welcomeOther['playerId'] as string,
     }
   }
+
+  async function sendFlyingState(socket: WebSocket, listener: WebSocket, position: [number, number, number], ejected = false) {
+    socket.send(JSON.stringify({ type: 'state', state: { ...playerState(position), ejected } }))
+    await nextMessageOfType(listener, 'state')
+  }
+
+  it('one refused entry does not lose the others', async () => {
+    const server = await startServer()
+    const { host, other, hostId, otherId } = await twoSides(server.port)
+    const ally = await connect(server.port)
+    ally.send(JSON.stringify(joinMsg(BLUE)))
+    const allyId = (await nextMessageOfType(ally, 'welcome'))['playerId'] as string
+    const ejected = await connect(server.port)
+    ejected.send(JSON.stringify(joinMsg(RED)))
+    const ejectedId = (await nextMessageOfType(ejected, 'welcome'))['playerId'] as string
+    await sendFlyingState(host, other, [0, 0, -5000])
+    await sendFlyingState(other, host, [400, 0, -5000])
+    await sendFlyingState(ally, host, [200, 0, -5000])
+    await sendFlyingState(ejected, host, [500, 0, -5000], true)
+    const accepted = airHit(hostId, otherId)
+
+    sendHits(host, airHit(hostId, allyId), airHit(hostId, ejectedId), airHit(allyId, otherId), accepted)
+    host.send(JSON.stringify({ type: 'profile-update', profile: BLUE }))
+    expect(await Promise.all([other, ally, ejected].map(socket => hitsBeforeRosterUpdate(socket, hostId))))
+      .toEqual([[accepted], [], []])
+  })
+
+  it('accepts a hit at exactly the longest range and refuses the next metre', async () => {
+    const server = await startServer()
+    const { host, other, hostId, otherId } = await twoSides(server.port)
+    await sendFlyingState(host, other, [0, 0, -5000])
+    for (const [weapon, distance] of [['GUN', 4500], ['MISSILE', 70500]] as const) {
+      const hit = airHit(hostId, otherId, weapon)
+      await sendFlyingState(other, host, [distance, 0, -5000])
+      sendHits(host, hit)
+      expect((await nextMessageOfType(other, 'combat-hits'))['hits']).toEqual([hit])
+
+      await sendFlyingState(other, host, [distance + 1, 0, -5000])
+      sendHits(host, hit)
+      host.send(JSON.stringify({ type: 'profile-update', profile: BLUE }))
+      expect(await hitsBeforeRosterUpdate(other, hostId)).toEqual([])
+    }
+  })
+
+  it('nothing is sent without a hit and an empty batch is ignored', async () => {
+    const server = await startServer()
+    const { host, other, hostId, otherId } = await twoSides(server.port)
+    await sendFlyingState(host, other, [0, 0, -5000])
+    await sendFlyingState(other, host, [400, 0, -5000])
+    const valid = airHit(hostId, otherId)
+    sendHits(host)
+    sendHits(host, valid, { ...valid, parts: [['ENGINE', 0.1, 0]] })
+    host.send(JSON.stringify({ type: 'profile-update', profile: BLUE }))
+    expect(await hitsBeforeRosterUpdate(other, hostId)).toEqual([])
+  })
+
+  it('limits combat batches per second independently of flight messages', async () => {
+    const now = vi.spyOn(Date, 'now').mockReturnValue(10000)
+    try {
+      const server = await startServer()
+      const { host, other, hostId, otherId } = await twoSides(server.port)
+      await sendFlyingState(host, other, [0, 0, -5000])
+      await sendFlyingState(other, host, [400, 0, -5000])
+      const hit = airHit(hostId, otherId)
+      for (let index = 0; index < 21; index++) sendHits(host, hit)
+      host.send(JSON.stringify({ type: 'profile-update', profile: BLUE }))
+      expect(await hitsBeforeRosterUpdate(other, hostId)).toHaveLength(20)
+
+      now.mockReturnValue(11000)
+      sendHits(host, hit)
+      expect((await nextMessageOfType(other, 'combat-hits'))['hits']).toEqual([hit])
+    } finally {
+      now.mockRestore()
+    }
+  })
 
   // ── AI replication ─────────────────────────────────────────────────────────
   //
