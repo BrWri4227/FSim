@@ -3,13 +3,10 @@ import type { MissionPhase, ScenarioDescriptor } from '../types/mission'
 import { hasOnboardRadar } from '../data/aircraft/capabilities'
 import { column, layeredDefence } from './airDefenceTemplates'
 import { DEV_TASKING, type MapPoint } from './cas/Brief'
-<<<<<<< HEAD
 import { GROUND_WAR } from './groundWar'
-=======
 import {
   DEPOT_RIDGE_CAS, OPEN_FIELD_CAS, TIMBER_EDGE_CAS, type CasMission,
 } from './cas/CasCatalog'
->>>>>>> 06fe40787481a2e4eb7d8e1a27d3d6ada8683a45
 
 /**
  * How far ahead a hostile fighter spawns in a PvE scenario.
