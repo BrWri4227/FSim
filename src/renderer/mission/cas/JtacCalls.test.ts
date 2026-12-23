@@ -25,11 +25,12 @@ vi.mock('../../ui/BriefKneeboard', () => ({
 import { createAttackRun } from '../../../test/casAttackRun'
 import { stubBrowser } from '../../../test/casSession'
 import { bundledRadio, pending } from '../../../test/radioAudio'
-import { TEXT_HOLD_SEC, type RadioRequest, type RadioStart } from '../../audio/RadioVoice'
+import { TEXT_HOLD_SEC, radioCalls, type RadioRequest, type RadioStart } from '../../audio/RadioVoice'
 import manifest from '../../audio/radioManifest.json'
 import { A10C } from '../../data/aircraft/a10c'
 import { buildStationLoadout } from '../../data/weapons/stationLoadout'
 import { OPEN_FIELD, SCENARIO_CATALOG } from '../scenarios'
+import { JTAC_CALL_MAX_AGE_SEC } from './attackRules'
 import type { DeviationKind } from './casDebrief'
 import { JtacCallPolicy, deviationRequest, reachableCalls } from './JtacCalls'
 
@@ -239,5 +240,164 @@ describe('the JTAC call policy', () => {
     expect(p.texts()).toEqual(['Axe 21: Abort, abort, abort. Below minimum.'])
     expect(p.said[0]).toMatchObject({ priority: 'abort', maxAgeSec: 5 })
     expect(p.said[0]!.key).toBeUndefined()
+  })
+})
+
+const CHECK_FIRE_LINE = 'Axe 21: Check fire, check fire, friendlies'
+const HEADING = 'Axe 21: Off heading.'
+const MINIMUM = 'Axe 21: Below minimum.'
+const ABORT_HEADING = 'Axe 21: Abort, abort, abort. Off heading.'
+const AWACS = 'AWACS: Incoming missile'
+
+/** The policy on the game's radio. `hold` names a clip whose load waits until `release`. */
+function policyOnRadio(hold?: string) {
+  let release = () => {}
+  const held = new Promise<void>(done => { release = done })
+  const starts: string[] = []
+  const r = bundledRadio(start => starts.push(start.text), {
+    gate: path => hold && path.endsWith(`${hold}.wav`) ? held : Promise.resolve(),
+  })
+  /** How each call ended, by its text. */
+  const ended: string[] = []
+  const play = (request: RadioRequest) => {
+    void r.voice.play(request).then(outcome => ended.push(`${request.text} ${outcome}`))
+  }
+  const policy = new JtacCallPolicy((request, heard) => play({ ...request, onStart: heard }))
+  /** Confirm a mistake on a run and make its call. */
+  const mistake = (run: object, kind: DeviationKind) => {
+    const deviation = { kind, t: 0, spoken: false }
+    policy.confirm(run, deviation, 'Axe 21', false)
+    policy.tick(10, () => Infinity)
+    return deviation
+  }
+  /** The check-fire, which nothing cuts off; `withdraw` takes it off the air early. */
+  const checkFire = () => {
+    const controller = new AbortController()
+    play({
+      speaker: 'jtac', text: CHECK_FIRE_LINE, clips: ['jtac.check_fire'], priority: 'checkfire',
+      signal: controller.signal,
+    })
+    return () => controller.abort()
+  }
+  const settle = async () => { for (let i = 0; i < 10; i++) await pending() }
+  const run = async (sec: number) => {
+    await settle()
+    for (let t = 0; t < sec; t += 0.25) {
+      await r.advance(0.25)
+      await settle()
+    }
+  }
+  return { ...r, policy, mistake, checkFire, play, release, settle, run, starts, ended }
+}
+
+/** A run whose heading mistake has been made once before, so the next is an abort. */
+function repeatOffender(p: ReturnType<typeof policyOnRadio>) {
+  p.policy.confirm({}, { kind: 'ATTACK_HEADING', t: 0, spoken: false }, 'Axe 21', true)
+}
+
+describe('independent JTAC calls on the real queue', () => {
+  it('a warning and different mistake both start behind check-fire', async () => {
+    const p = policyOnRadio()
+    p.checkFire()
+    await p.settle()
+    const run = {}
+    p.policy.warn(run, 'ATTACK_HEADING', 'Axe 21')
+    const low = p.mistake(run, 'MIN_ALTITUDE')
+    await p.settle()
+    expect(p.starts).toEqual([CHECK_FIRE_LINE])
+    expect(low.spoken).toBe(false)
+
+    await p.run(8)
+
+    expect(p.starts).toEqual([CHECK_FIRE_LINE, HEADING, MINIMUM])
+    expect(p.ended).toEqual([`${CHECK_FIRE_LINE} completed`, `${HEADING} completed`, `${MINIMUM} completed`])
+    expect(low.spoken).toBe(true)
+  })
+
+  it('a queued or loading abort survives a later urgent call', async () => {
+    const queued = policyOnRadio()
+    const withdraw = queued.checkFire()
+    await queued.settle()
+    repeatOffender(queued)
+    const off = queued.mistake({}, 'ATTACK_HEADING')
+    queued.policy.warn({}, 'MIN_ALTITUDE', 'Axe 21')
+    queued.play(radioCalls.awacsIncomingMissile())
+    withdraw()
+    await queued.run(8)
+
+    expect(queued.starts).toEqual([CHECK_FIRE_LINE, ABORT_HEADING, MINIMUM, AWACS])
+    expect(queued.ended.join()).not.toContain('superseded')
+    expect(off.spoken).toBe(true)
+
+    // Its reason still loading, the abort is overtaken by check-fire alone.
+    const loading = policyOnRadio('jtac.why_heading_end')
+    repeatOffender(loading)
+    const late = loading.mistake({}, 'ATTACK_HEADING')
+    loading.policy.warn({}, 'MIN_ALTITUDE', 'Axe 21')
+    await loading.settle()
+    expect(loading.starts).toEqual([])
+    const clear = loading.checkFire()
+    await loading.settle()
+    expect(loading.starts).toEqual([CHECK_FIRE_LINE])
+    loading.release()
+    clear()
+    await loading.run(8)
+
+    expect(loading.starts).toEqual([CHECK_FIRE_LINE, ABORT_HEADING, MINIMUM])
+    expect(loading.ended.join()).not.toContain('superseded')
+    expect(late.spoken).toBe(true)
+  })
+
+  it('a loading warning survives check-fire and a different queued mistake', async () => {
+    const p = policyOnRadio('jtac.why_heading_end')
+    p.policy.warn({}, 'ATTACK_HEADING', 'Axe 21')
+    p.mistake({}, 'MIN_ALTITUDE')
+    await p.settle()
+    expect(p.starts).toEqual([])
+    p.checkFire()
+    await p.settle()
+    p.release()
+    await p.run(8)
+
+    expect(p.starts).toEqual([CHECK_FIRE_LINE, HEADING, MINIMUM])
+    expect(p.ended).toEqual([`${CHECK_FIRE_LINE} completed`, `${HEADING} completed`, `${MINIMUM} completed`])
+  })
+
+  it('a call that waits past its age is never shown, nor marked as said', async () => {
+    const p = policyOnRadio()
+    p.checkFire()
+    await p.settle()
+    const low = p.mistake({}, 'MIN_ALTITUDE')
+    await p.advance(JTAC_CALL_MAX_AGE_SEC + 1)
+    await p.settle()
+
+    expect(p.starts).toEqual([CHECK_FIRE_LINE])
+    expect(p.ended).toContain(`${MINIMUM} expired`)
+    expect(low.spoken).toBe(false)
+  })
+
+  it('a run asks for each kind once, warned or confirmed', async () => {
+    const p = policyOnRadio()
+    const run = {}
+    p.policy.warn(run, 'ATTACK_HEADING', 'Axe 21')
+    p.policy.warn(run, 'ATTACK_HEADING', 'Axe 21')
+    p.mistake(run, 'ATTACK_HEADING')
+    p.mistake(run, 'ATTACK_HEADING')
+    await p.run(8)
+
+    expect(p.starts).toEqual([HEADING])
+  })
+
+  it('calls still waiting when the radio goes say nothing', async () => {
+    const p = policyOnRadio()
+    p.checkFire()
+    await p.settle()
+    const low = p.mistake({}, 'MIN_ALTITUDE')
+    p.voice.dispose()
+    await p.run(8)
+
+    expect(p.starts).toEqual([CHECK_FIRE_LINE])
+    expect(p.ended).toContain(`${MINIMUM} cancelled`)
+    expect(low.spoken).toBe(false)
   })
 })
