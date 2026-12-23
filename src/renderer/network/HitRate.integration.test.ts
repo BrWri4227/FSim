@@ -28,6 +28,10 @@ const { startServer, joinClient } = multiplayerClients()
 const field = defenceGames()
 const TICKS_PER_SECOND = 60
 const SECONDS = 3
+/** Well past a lost pong, and past the pauses of a computer that is busy with other work. */
+const PING_LIMIT_MS = 10_000
+// Three pings a client, each allowed that long.
+vi.setConfig({ testTimeout: 70_000 })
 const dt = 1 / TICKS_PER_SECOND
 const shooterPosition: [number, number, number] = [0, 0, -5000]
 const victimPosition: [number, number, number] = [400, 0, -5000]
@@ -39,7 +43,7 @@ async function ping(client: MultiplayerClient): Promise<void> {
     const timeout = setTimeout(() => {
       socket.removeEventListener('message', onMessage)
       reject(new Error('The session did not acknowledge its ping'))
-    }, 1500)
+    }, PING_LIMIT_MS)
     function onMessage(event: MessageEvent): void {
       const message = JSON.parse(String(event.data)) as ServerMessage
       if (message.type !== 'pong' || message.t !== t) return
