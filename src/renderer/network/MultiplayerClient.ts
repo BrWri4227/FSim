@@ -402,6 +402,9 @@ export class MultiplayerClient {
           this.inboundGround.length = 0
           this.groundField.clear()
         }
+        // The server zeroes every tally for a new match and for the lobby before
+        // it, and sends no scores then.
+        if (msg.match.startedAtMs !== this.matchState.startedAtMs || msg.match.phase === 'LOBBY') this.scores.clear()
         this.matchState = msg.match
         // The transition into ENDED is the moment the session has to react to —
         // queue it the way deaths are queued rather than making the session poll.
