@@ -99,6 +99,33 @@ describe('MultiplayerClient state throttling', () => {
     }
   })
 
+  it('a falling jet sends one immediate state and then the normal rate', () => {
+    for (const flag of ['ejected', 'structuralFailure'] as const) {
+      const { client, sent } = wireConnectedClient()
+      client.queueState(makePlayerState())
+      client.flushStateSend(STATE_SEND_INTERVAL_SEC)
+      const falling = makePlayerState({ [flag]: true })
+
+      client.queueState(falling)
+      client.flushStateSend(1 / 60)
+      expect(sent).toHaveLength(2)
+      expect(sent[1]?.state?.[flag]).toBe(true)
+      expect(sent[1]?.state?.countermeasures).toEqual(falling.countermeasures)
+
+      for (let tick = 0; tick < 60; tick++) {
+        client.queueState(falling)
+        client.flushStateSend(1 / 60)
+      }
+      expect(sent).toHaveLength(22)
+      expect(sent[2]?.state?.countermeasures).toBeNull()
+
+      client.queueState(makePlayerState())
+      client.flushStateSend(1 / 60)
+      expect(sent).toHaveLength(23)
+      expect(sent[22]?.state?.[flag]).toBe(false)
+    }
+  })
+
   it('sends immediately when radar mode changes', () => {
     const { client, sent } = wireConnectedClient(undefined, { primedRadarMode: 'OFF' })
     client.queueState(makePlayerState({ radar: { mode: 'RWS', sttTargetId: null } }))
