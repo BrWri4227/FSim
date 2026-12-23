@@ -1,12 +1,13 @@
 /** The battlefield changes hands: real clients, a real server and the real session sync. */
 import { afterEach, expect, it, vi } from 'vitest'
+import { coopGame } from '../../test/coopGame'
 import { droppableLink } from '../../test/droppableLink'
 import { groundGame } from '../../test/groundGame'
 import { multiplayerClients, pushState, waitFor } from '../../test/multiplayerClients'
 import { groundPlacements } from '../mission/groundPlacement'
 import { GROUND_WAR } from '../mission/groundWar'
 import { spawnEnemies } from '../mission/ScenarioSpawner'
-import { HEAD_ON_BVR } from '../mission/scenarios'
+import { CAP_WITH_WINGMAN, HEAD_ON_BVR } from '../mission/scenarios'
 import type { Vec3 } from '../types/common'
 import type { MultiplayerClient } from './MultiplayerClient'
 import type { GroundHit } from './MultiplayerTypes'
@@ -168,4 +169,35 @@ it('with nobody flying the battlefield waits unchanged', async () => {
   games.push(next)
   next.tick()
   expect(next.wrecks().sort()).toEqual(lost)
+})
+
+it('a takeover does not repeat the opening AI', async () => {
+  const server = await startServer()
+  const a = await joinClient(server.port, 'Alpha')
+  const b = await joinClient(server.port, 'Bravo')
+  a.setMatchConfig({ ...a.getMatchConfig(), mode: 'TDM', scenarioId: CAP_WITH_WINGMAN.id })
+  await waitFor(() => b.getMatchConfig().scenarioId === CAP_WITH_WINGMAN.id, 'the mission did not reach the guest')
+  a.startMatch()
+  await waitFor(() => b.getMatchState().phase === 'LIVE', 'the mission did not start')
+  const [alpha, bravo] = [await coopGame(a), await coopGame(b)]
+  try {
+    alpha.tick()
+    await waitFor(() => a.isSimulator(), 'the first pilot to fly did not get the battlefield')
+    await waitFor(() => {
+      alpha.tick()
+      bravo.tick()
+      return bravo.mirrored().length === 3
+    }, 'the opening AI did not reach the second pilot')
+
+    a.returnToLobby()
+    await waitFor(() => b.isSimulator(), 'the battlefield was not handed over')
+    for (let tick = 0; tick < 10; tick++) bravo.tick()
+
+    expect(bravo.ai()).toEqual([])
+    expect(bravo.mirrored()).toEqual([])
+    expect(bravo.manager.getAllAircraft().filter(x => x !== bravo.player)).toHaveLength(1)
+  } finally {
+    alpha.dispose()
+    bravo.dispose()
+  }
 })
