@@ -36,7 +36,7 @@ import type { CombatEvent } from '../combat/CombatEvents'
 import { createSeededRng } from '../combat/rng'
 import type { Vec3 } from '../types/common'
 import type { GroundTargetSpec } from '../types/groundTarget'
-import { SPAWN_FIRE_DELAY_SEC } from '../mission/spawnRules'
+import { HANDOVER_HOLD_FIRE_SEC, SPAWN_FIRE_DELAY_SEC } from '../mission/spawnRules'
 import { dragCoefficient, stepProjectile } from '../physics/Ballistics'
 import type { HeightAt } from './TerrainLOS'
 import { getTerrainHeightAtNED } from '../scene/TerrainHeight'
@@ -399,5 +399,81 @@ describe('solveAaaLead', () => {
       best = Math.min(best, Math.hypot(p[0] - tp[0], p[1] - tp[1], p[2] - tp[2]))
     }
     expect(best).toBeLessThan(2)
+  })
+})
+
+describe('AirDefence after a handover', () => {
+  const HOLD_TICKS = Math.round(HANDOVER_HOLD_FIRE_SEC / DT)
+  const AAA_POS: Vec3 = [1200, 0, agl(600)]
+
+  function ticks(n: number, ad: AirDefence, player: PlayerAircraft, units: GroundTarget[]): void {
+    for (let i = 0; i < n; i++) ad.tick(DT, player, units)
+  }
+
+  it('air defences hold fire for five seconds after a handover', () => {
+    expect(HANDOVER_HOLD_FIRE_SEC).toBe(5)
+    const sam = setup(IN_ENGAGEMENT)
+    const gun = setup(AAA_POS, ZSU234)
+    for (const s of [sam, gun]) {
+      s.airDefence.holdFire(HANDOVER_HOLD_FIRE_SEC)
+      ticks(HOLD_TICKS - 1, s.airDefence, s.player, [s.site])
+    }
+    expect(sam.samMissiles.getMissiles()).toHaveLength(0)
+    expect(gun.airDefence.getRounds()).toHaveLength(0)
+    // The track went on building, so both sites are ready as the pause ends.
+    expect(sam.airDefence.getTrackSec(sam.site.entityId)).toBeGreaterThan(SA10.samReactionSec!)
+    for (const s of [sam, gun]) ticks(1, s.airDefence, s.player, [s.site])
+    expect(sam.samMissiles.getMissiles()).toHaveLength(1)
+    expect(gun.airDefence.getRounds().length).toBeGreaterThan(0)
+
+    // The pause does not stand in for a site's reaction time.
+    const fresh = setup(IN_ENGAGEMENT)
+    fresh.airDefence.holdFire(1)
+    holdTrack(fresh.airDefence, fresh.player, [fresh.site], SA10.samReactionSec!)
+    expect(SA10.samReactionSec!).toBeGreaterThan(1)
+    expect(fresh.samMissiles.getMissiles()).toHaveLength(0)
+  })
+
+  it('rounds and missiles in the air disappear without doing damage', () => {
+    const gun = setup(AAA_POS, ZSU234, flat, true)
+    ticks(Math.round((ZSU234.aaa!.reactionSec + 0.2) / DT), gun.airDefence, gun.player, [gun.site])
+    expect(gun.airDefence.getRounds().length).toBeGreaterThan(0)
+    const damage = structuredClone(gun.player.damage)
+    const hits = gun.events.length
+    gun.airDefence.clearInFlight()
+    expect(gun.airDefence.getRounds()).toHaveLength(0)
+    gun.airDefence.holdFire(HANDOVER_HOLD_FIRE_SEC)
+    ticks(HOLD_TICKS - 1, gun.airDefence, gun.player, [gun.site])
+    expect(gun.airDefence.getRounds()).toHaveLength(0)
+    expect(gun.player.damage).toEqual(damage)
+    expect(gun.events).toHaveLength(hits)
+
+    // Two rounds in the magazine: one is taken out of the air, one is left.
+    const team = setup([3000, 0, agl(500)], MANPADS, flat, true)
+    const empty = team.scene.children.length
+    holdTrack(team.airDefence, team.player, [team.site], MANPADS.samReactionSec! + 0.5)
+    ticks(2, team.airDefence, team.player, [team.site])
+    expect(team.samMissiles.getMissiles()).toHaveLength(1)
+    team.airDefence.clearInFlight()
+    expect(team.samMissiles.getMissiles()).toHaveLength(0)
+    expect(team.scene.children).toHaveLength(empty)
+    expect(team.events).toEqual([])
+    for (let shot = 0; shot < 2; shot++) {
+      team.site.update(MANPADS.samReloadSec! + 1)
+      ticks(1, team.airDefence, team.player, [team.site])
+      expect(team.samMissiles.getMissiles()).toHaveLength(shot === 0 ? 1 : 0)
+      team.airDefence.clearInFlight()
+    }
+  })
+
+  it('a second handover restarts the pause', () => {
+    const { player, samMissiles, airDefence, site } = setup(IN_ENGAGEMENT)
+    airDefence.holdFire(HANDOVER_HOLD_FIRE_SEC)
+    ticks(Math.round(3 / DT), airDefence, player, [site])
+    airDefence.holdFire(HANDOVER_HOLD_FIRE_SEC)
+    ticks(HOLD_TICKS - 1, airDefence, player, [site])
+    expect(samMissiles.getMissiles()).toHaveLength(0)
+    ticks(1, airDefence, player, [site])
+    expect(samMissiles.getMissiles()).toHaveLength(1)
   })
 })

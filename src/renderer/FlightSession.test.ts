@@ -303,7 +303,8 @@ describe('combat radio', () => {
 })
 
 describe('change of battlefield owner', () => {
-  it('a change of role keeps the player\'s own jet, stores and score', () => {
+  /** A live co-op session on the real role handling; `hand` gives the role or takes it away. */
+  function roleSession() {
     const scene = new Scene()
     const player = new PlayerAircraft(F16C, [{
       hardpointId: F16C.hardpoints[0]!.id,
@@ -315,6 +316,7 @@ describe('change of battlefield owner', () => {
     }], scene, true, false)
     const entityManager = new EntityManager(scene, player)
     let owner = false
+    let phase = 'LIVE'
     let epoch = 0
     const session: FlightSession = Object.assign(Object.create(FlightSession.prototype), {
       player, entityManager, scenario: CAP_WITH_WINGMAN, localNetworkId: null,
@@ -324,9 +326,26 @@ describe('change of battlefield owner', () => {
       multiplayer: {
         isConnected: () => true, isSimulator: () => owner, getSimEpoch: () => epoch,
         wasHandedOver: () => true, getRemoteAI: () => [], sendAIState: vi.fn(),
-        getMatchState: () => ({ phase: 'LIVE' }),
+        getMatchState: () => ({ phase }),
       },
     })
+    const hand = (next: boolean, matchPhase = 'LIVE') => {
+      owner = next
+      phase = matchPhase
+      epoch++
+      session['syncSessionEvents'](1 / 60)
+    }
+    return {
+      player, entityManager, hand,
+      dispose() {
+        entityManager.dispose()
+        player.dispose()
+      },
+    }
+  }
+
+  it('a change of role keeps the player\'s own jet, stores and score', () => {
+    const { player, entityManager, hand, dispose } = roleSession()
     const mine = () => structuredClone({
       state: player.state, damage: player.damage, gun: player.gun.roundsRemaining,
       kills: entityManager.killCount,
@@ -335,15 +354,31 @@ describe('change of battlefield owner', () => {
       player.applyIncomingHit('ENGINE', 0.2)
       entityManager.killCount = 2
       const before = mine()
-      for (const next of [true, false, true]) {
-        owner = next
-        epoch++
-        session['syncSessionEvents'](1 / 60)
-      }
+      for (const next of [true, false, true]) hand(next)
       expect(mine()).toEqual(before)
     } finally {
-      entityManager.dispose()
-      player.dispose()
+      dispose()
+    }
+  })
+
+  it('taking over clears the air and holds fire, losing the role only clears it', () => {
+    const { entityManager, hand, dispose } = roleSession()
+    const clear = vi.spyOn(entityManager.airDefence, 'clearInFlight')
+    const hold = vi.spyOn(entityManager.airDefence, 'holdFire')
+    try {
+      hand(true)
+      expect(clear).toHaveBeenCalledBefore(hold)
+      expect(hold).toHaveBeenCalledExactlyOnceWith(5)
+      vi.clearAllMocks()
+      hand(false)
+      expect(clear).toHaveBeenCalledOnce()
+      expect(hold).not.toHaveBeenCalled()
+      vi.clearAllMocks()
+      // After the buzzer there is nothing to be fair about.
+      hand(true, 'ENDED')
+      expect(hold).not.toHaveBeenCalled()
+    } finally {
+      dispose()
     }
   })
 })
