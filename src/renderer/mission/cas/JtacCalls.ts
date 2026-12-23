@@ -92,7 +92,11 @@ export function deviationRequest(kinds: readonly SpokenKind[], jtac: string, abo
 
 /** Every call this module can put on the air. A new call is added here, so its clips are checked. */
 export function reachableCalls(jtac: string): readonly RadioRequest[] {
-  return (Object.keys(REASONS) as SpokenKind[]).map(kind => deviationRequest([kind], jtac))
+  const kinds = Object.keys(REASONS) as SpokenKind[]
+  /** Every set of reasons but the empty one, a bit of `mask` for each. */
+  const sets = Array.from({ length: (1 << kinds.length) - 1 }, (_, i) =>
+    kinds.filter((_, bit) => (i + 1) & (1 << bit)))
+  return [false, true].flatMap(abort => sets.map(set => deviationRequest(set, jtac, abort)))
 }
 
 type SpokenDeviation = PassDeviation & { kind: SpokenKind }

@@ -42,14 +42,27 @@ const TASKS = SCENARIO_CATALOG.flatMap(scenario => scenario.cas?.tasks ?? [])
 /** What is left of a line once case and punctuation are gone. */
 const words = (text: string) => text.replace(/[.,!?]/g, ' ').replace(/\s+/g, ' ').trim().toLowerCase()
 
+/** The five reasons, in the order a combined call gives them. */
+const KINDS: SpokenKind[] = [
+  'ATTACK_HEADING', 'MIN_ALTITUDE', 'MAX_ALTITUDE', 'RESTRICTED_SECTOR', 'WRONG_ORDNANCE',
+]
+const REASONS = ['off heading', 'below minimum', 'above maximum', 'restricted area', 'wrong ordnance']
+/** Every set of them but the empty one, with the sentence it should make. */
+const COMBINATIONS = Array.from({ length: (1 << KINDS.length) - 1 }, (_, i) => {
+  const picked = (_value: unknown, bit: number) => Boolean((i + 1) & (1 << bit))
+  const said = REASONS.filter(picked).join(', ')
+  return { kinds: KINDS.filter(picked), sentence: `${said[0]!.toUpperCase()}${said.slice(1)}.` }
+})
+const ABORT_LEAD = 'Abort, abort, abort. '
+
 describe('the JTAC attack calls', () => {
   it('every reachable JTAC call has clips that say its text', async () => {
     const shown: RadioStart[] = []
     const r = bundledRadio(start => shown.push(start))
-    // The wrong-weapon call and the four restriction calls.
-    expect(reachableCalls('Axe 21').map(call => call.text).join(' ')).toBe(
-      'Axe 21: Wrong ordnance. Axe 21: Off heading. Axe 21: Below minimum. Axe 21: Above maximum. ' +
-      'Axe 21: Restricted area.')
+    // Every combination of the five reasons, said plainly and as an abort.
+    const wanted = ['', ABORT_LEAD].flatMap(lead => COMBINATIONS.map(c => `Axe 21: ${lead}${c.sentence}`))
+    expect(wanted).toHaveLength(62)
+    expect(reachableCalls('Axe 21').map(call => call.text).sort().join(' | ')).toBe(wanted.sort().join(' | '))
     for (const { brief } of TASKS) {
       const calls = reachableCalls(brief.jtac)
       for (const call of calls) {
@@ -64,7 +77,7 @@ describe('the JTAC attack calls', () => {
         const outcome = r.voice.play(call)
         for (let i = 0; i < 20 && shown.length === before; i++) await pending()
         expect(shown.slice(before), call.text).toMatchObject([{ text: call.text, audible: true }])
-        await r.advance(10)
+        await r.advance(30)
         await expect(outcome).resolves.toBe('completed')
       }
     }
@@ -157,10 +170,6 @@ describe('the wrong-ordnance call on a sortie', () => {
 })
 
 describe('the JTAC call policy', () => {
-  const KINDS: SpokenKind[] = [
-    'ATTACK_HEADING', 'MIN_ALTITUDE', 'MAX_ALTITUDE', 'RESTRICTED_SECTOR', 'WRONG_ORDNANCE',
-  ]
-  const REASONS = ['off heading', 'below minimum', 'above maximum', 'restricted area', 'wrong ordnance']
   const made = () => {
     const said: RadioRequest[] = []
     const policy = new JtacCallPolicy((request, heard) => { said.push(request); heard() })
@@ -188,12 +197,13 @@ describe('the JTAC call policy', () => {
   })
 
   it('says every combination of reasons as one sentence on the clips for it', () => {
-    for (let mask = 1; mask < 1 << KINDS.length; mask++) {
-      const picked = KINDS.filter((_, i) => mask & 1 << i)
-      const sentence = REASONS.filter((_, i) => mask & 1 << i).join(', ')
-      const call = deviationRequest(picked, 'Axe 21')
+    for (const { kinds, sentence } of COMBINATIONS) {
+      const call = deviationRequest(kinds, 'Axe 21')
+      const abort = deviationRequest(kinds, 'Axe 21', true)
 
-      expect(call.text).toBe(`Axe 21: ${sentence[0]!.toUpperCase()}${sentence.slice(1)}.`)
+      expect(call.text).toBe(`Axe 21: ${sentence}`)
+      expect(abort.text).toBe(`Axe 21: ${ABORT_LEAD}${sentence}`)
+      expect(abort.clips).toEqual(['jtac.abort', ...call.clips])
       const clips = call.clips.map(id => manifest.clips.find(c => c.id === id))
       expect(words(clips.map(c => c!.phrase).join(' ')), call.text).toBe(words(sentence))
     }
@@ -249,13 +259,22 @@ const MINIMUM = 'Axe 21: Below minimum.'
 const ABORT_HEADING = 'Axe 21: Abort, abort, abort. Off heading.'
 const AWACS = 'AWACS: Incoming missile'
 
-/** The policy on the game's radio. `hold` names a clip whose load waits until `release`. */
-function policyOnRadio(hold?: string) {
+/**
+ * The policy on the game's radio. `hold` names a clip whose load waits until
+ * `release`; `missing` names one that is not there.
+ */
+function policyOnRadio(hold?: string, missing?: string) {
   let release = () => {}
   const held = new Promise<void>(done => { release = done })
   const starts: string[] = []
-  const r = bundledRadio(start => starts.push(start.text), {
+  /** The lines shown with no voice. */
+  const silent: string[] = []
+  const r = bundledRadio(start => {
+    starts.push(start.text)
+    if (!start.audible) silent.push(start.text)
+  }, {
     gate: path => hold && path.endsWith(`${hold}.wav`) ? held : Promise.resolve(),
+    missing: path => Boolean(missing) && path.endsWith(`${missing}.wav`),
   })
   /** How each call ended, by its text. */
   const ended: string[] = []
@@ -287,7 +306,7 @@ function policyOnRadio(hold?: string) {
       await settle()
     }
   }
-  return { ...r, policy, mistake, checkFire, play, release, settle, run, starts, ended }
+  return { ...r, policy, mistake, checkFire, play, release, settle, run, starts, silent, ended }
 }
 
 /** A run whose heading mistake has been made once before, so the next is an abort. */
@@ -347,6 +366,19 @@ describe('independent JTAC calls on the real queue', () => {
     expect(loading.ended.join()).not.toContain('superseded')
     expect(late.spoken).toBe(true)
   })
+
+  it.each([[undefined, []], ['jtac.abort', [ABORT_HEADING]]])(
+    'an abort is one line, voiced unless a clip is missing: %s', async (missing, silent) => {
+      const p = policyOnRadio(undefined, missing)
+      repeatOffender(p)
+      const off = p.mistake({}, 'ATTACK_HEADING')
+
+      await p.run(8)
+
+      expect(p.starts).toEqual([ABORT_HEADING])
+      expect(p.silent).toEqual(silent)
+      expect(off.spoken).toBe(true)
+    })
 
   it('a loading warning survives check-fire and a different queued mistake', async () => {
     const p = policyOnRadio('jtac.why_heading_end')

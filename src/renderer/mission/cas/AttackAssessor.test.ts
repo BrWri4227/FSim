@@ -1123,6 +1123,73 @@ describe('one call a run, and an abort when it is repeated', () => {
       .toEqual([WRONG_ORDNANCE, 'Axe 21: Abort, abort, abort. Wrong ordnance.'])
   })
 
+  /** The sortie on the game's radio, with what reached the pilot. */
+  async function onRadio(missing?: (path: string) => boolean) {
+    const starts: RadioStart[] = []
+    const r = bundledRadio(start => starts.push(start), { missing })
+    const play = vi.spyOn(r.voice, 'play')
+    const s = await combined({ voice: r.voice })
+    const settleRadio = async () => { for (let i = 0; i < 10; i++) await pending() }
+    /** Run the radio until what is waiting has had its turn. */
+    const drain = async () => {
+      for (let i = 0; i < 60; i++) {
+        await r.advance(1)
+        await settleRadio()
+      }
+    }
+    const abort = () => play.mock.calls.findIndex(([request]) => request.text === ABORT_OFF)
+    const outcomeOfAbort = () => play.mock.results[abort()]?.value as Promise<RadioOutcome>
+    const checkFire = () => void r.voice.play({
+      speaker: 'jtac', text: 'Axe 21: Check fire', clips: ['jtac.check_fire'], priority: 'checkfire',
+    })
+    // The brief is read before anything is flown.
+    await drain()
+    return { s, starts, play, drain, settleRadio, outcomeOfAbort, checkFire }
+  }
+
+  it('six confirmed mistakes make two sentences and retain all six deviations', async () => {
+    const { s, starts, play, drain, settleRadio, checkFire } = await onRadio()
+    const load = s.player.snapshotLoadout()
+    // Check-fire is on the air when the first run's sentence is due.
+    await s.offHeading()
+    await s.away(29)
+    await s.low()
+    await s.away(3 * 60)
+    await s.launch('agm65d', s.trucks[2]!)
+    checkFire()
+    await s.away(LANDED)
+    await drain()
+
+    // The same three again, on the shelter, which the first run left standing.
+    expect(s.player.restoreLoadout(load)).toBe(true)
+    await s.select('mk82')
+    const shelter = s.units.find(u => u.spec.id === 'shelter')!
+    const { north, east } = s.place(shelter)
+    const from = (altitudeFt: number) => ftToM(altitudeFt) - getTerrainHeightAtNED([north, east, 0])
+    await s.drop('mk82', shelter, { heightM: from(7000), headingDeg: 90, wait: false })
+    await s.away(29)
+    await s.drop('mk82', shelter, { heightM: from(5000), wait: false })
+    await s.away(3 * 60)
+    await s.launch('agm65d', shelter)
+    await s.away(LANDED)
+    await settleRadio()
+    // This time it cuts in on the abort.
+    checkFire()
+    await drain()
+
+    const abort = 'Axe 21: Abort, abort, abort. Off heading, below minimum.'
+    expect(starts.map(start => start.text).filter(text => /check fire|off heading|wrong ordnance/i.test(text)))
+      .toEqual(['Axe 21: Check fire', OFF_AND_LOW, abort, 'Axe 21: Check fire'])
+    expect(starts.find(start => start.text === abort)).toMatchObject({ audible: true })
+    const sent = play.mock.calls.findIndex(([request]) => request.text === abort)
+    expect(play.mock.calls[sent]![0]).toMatchObject({
+      clips: ['jtac.abort', 'jtac.why_heading_mid', 'jtac.why_min_end'], priority: 'abort',
+    })
+    await expect(play.mock.results[sent]!.value).resolves.toBe('interrupted')
+    const all = ['ATTACK_HEADING true', 'MIN_ALTITUDE true', 'WRONG_ORDNANCE false']
+    expect(marked(s)).toEqual([all, all])
+  })
+
   describe('releasing through an abort', () => {
     type Combined = Awaited<ReturnType<typeof combined>>
 
@@ -1154,28 +1221,6 @@ describe('one call a run, and an abort when it is repeated', () => {
           return s.flight.simTimeSec as number
         },
       }
-    }
-
-    /** The sortie on the game's radio, with what reached the pilot. */
-    async function onRadio(missing?: (path: string) => boolean) {
-      const starts: RadioStart[] = []
-      const r = bundledRadio(start => starts.push(start), { missing })
-      const play = vi.spyOn(r.voice, 'play')
-      const s = await combined({ voice: r.voice })
-      const settleRadio = async () => { for (let i = 0; i < 10; i++) await pending() }
-      /** Run the radio until what is waiting has had its turn. */
-      const drain = async () => {
-        for (let i = 0; i < 60; i++) {
-          await r.advance(1)
-          await settleRadio()
-        }
-      }
-      const abort = () => play.mock.calls.findIndex(([request]) => request.text === ABORT_OFF)
-      const outcomeOfAbort = () => play.mock.results[abort()]?.value as Promise<RadioOutcome>
-      const checkFire = () => void r.voice.play({
-        speaker: 'jtac', text: 'Axe 21: Check fire', clips: ['jtac.check_fire'], priority: 'checkfire',
-      })
-      return { s, starts, drain, settleRadio, outcomeOfAbort, checkFire }
     }
 
     /** When the jet's own weapons left; the defences shoot too. */
