@@ -16,8 +16,8 @@ function unitId(side: 'BLUE' | 'RED', unitType: string, nth = 0): string {
 /** One bomb, enough to destroy a truck, a tank or an air-defence vehicle. */
 const bombHit = (targetId: string, raw = 150): GroundHit => ({ targetId, kind: 'BOMB', raw, rounds: 1 })
 
-async function startLive(scenarioId: string, limits: Partial<MatchConfig> = {}) {
-  const server = await startServer()
+async function startLive(scenarioId: string, limits: Partial<MatchConfig> = {}, log: string[] = []) {
+  const server = await startServer({ onEvent: line => { log.push(line) } })
   const blue = await joinClient(server.port, 'Blue', 'f16c', 'BLUE')
   const red = await joinClient(server.port, 'Red', 'f16c', 'RED')
   const config = { ...matchConfigForScenario(blue.getMatchConfig(), scenarioId), ...limits }
@@ -39,6 +39,30 @@ async function teamScores(clients: MultiplayerClient[], expected: TeamScores): P
     const { BLUE, RED } = client.getMatchState().teamScores
     return BLUE === expected.BLUE && RED === expected.RED
   }), `the team score never read ${expected.BLUE} to ${expected.RED}`)
+}
+
+/** The host's unit list cut down to these, so that a side can be cleared. */
+const only = (...ids: string[]) => UNITS.filter(unit => ids.includes(unit.id))
+
+/**
+ * Returns once the server has handled everything this pilot sent before, and
+ * every client has heard the result. The target must be standing in a live match.
+ */
+async function settle(pilot: MultiplayerClient, clients: MultiplayerClient[], standing: string): Promise<void> {
+  for (const client of clients) client.consumeGroundDeltas()
+  pilot.sendCombatBatch({ ground: [bombHit(standing, 0.1)] })
+  const heard = new Set<MultiplayerClient>()
+  await waitFor(() => {
+    for (const client of clients) {
+      if (client.consumeGroundDeltas().some(change => change.id === standing)) heard.add(client)
+    }
+    return heard.size === clients.length
+  }, 'the server did not take the next hit')
+}
+
+async function matchEnd(clients: MultiplayerClient[], timeoutMs?: number) {
+  await waitFor(() => clients.every(c => c.getMatchState().phase === 'ENDED'), 'the match did not end', timeoutMs)
+  return clients[0]!.getMatchState()
 }
 
 const score = (kills: number, deaths: number, groundKills: number): NetScore => ({ kills, deaths, groundKills })
@@ -77,4 +101,70 @@ it('a crash gives nobody points', async () => {
   // The truck's point arrives after the crash, so it would show anything the crash added.
   blue.sendCombatBatch({ ground: [bombHit(unitId('RED', 'ural'))] })
   await teamScores([blue, red], { BLUE: 1, RED: 0 })
+})
+
+it('losing the last ground unit loses the match at once', async () => {
+  const { blue, red } = await startLive('ground_war', { scoreLimit: 500 })
+  const redTruck = unitId('RED', 'ural')
+  const blueTanks = [unitId('BLUE', 't90'), unitId('BLUE', 't90', 1)]
+  blue.sendGroundManifest(only(redTruck, ...blueTanks))
+  await settle(blue, [blue, red], redTruck)
+  red.sendCombatBatch({ ground: [bombHit(blueTanks[0]!)] })
+  await teamScores([blue, red], { BLUE: 0, RED: 2 })
+
+  blue.sendCombatBatch({ ground: [bombHit(redTruck)] })
+  expect(await matchEnd([blue, red])).toMatchObject({ winner: 'BLUE', teamScores: { BLUE: 1, RED: 2 } })
+})
+
+it('the match ends at the score limit and not one point below', async () => {
+  const { blue, red, blueId } = await startLive('ground_war', { scoreLimit: 6 })
+  // Only RED has units: a side that never had one is not a cleared field.
+  const [tank, sam, truck, spare] = [
+    unitId('RED', 't90'), unitId('RED', 'sa8'), unitId('RED', 'ural'), unitId('RED', 'ural', 1),
+  ] as const
+  blue.sendGroundManifest(only(tank, sam, truck, spare))
+  blue.sendCombatBatch({ ground: [bombHit(tank), bombHit(sam)] })
+  await teamScores([blue, red], { BLUE: 5, RED: 0 })
+  await settle(blue, [blue, red], spare)
+  expect(blue.getMatchState().phase).toBe('LIVE')
+
+  // The entry behind the deciding one does not count.
+  blue.sendCombatBatch({ ground: [bombHit(truck), bombHit(spare)] })
+  expect(await matchEnd([blue, red])).toMatchObject({ winner: 'BLUE', teamScores: { BLUE: 6, RED: 0 } })
+  expect(red.consumeGroundDeltas().map(change => change.id)).toEqual([truck])
+  expect(red.getScore(blueId).groundKills).toBe(3)
+})
+
+it('one deciding kill ends the match once', async () => {
+  const log: string[] = []
+  const { blue, red, blueId } = await startLive('ground_war', { scoreLimit: 4 }, log)
+  const [truck, sam] = [unitId('RED', 'ural'), unitId('RED', 'sa8')] as const
+  blue.sendGroundManifest(only(truck, sam))
+  // The second kill reaches the limit and clears the field at the same moment.
+  blue.sendCombatBatch({ ground: [bombHit(truck), bombHit(sam)] })
+  expect(await matchEnd([blue, red])).toMatchObject({ winner: 'BLUE', teamScores: { BLUE: 4, RED: 0 } })
+
+  // Nothing scores afterwards. The crash shows when the server has got that far.
+  blue.sendCombatBatch({ ground: [bombHit(sam)] })
+  red.sendDeath(blueId)
+  await waitFor(() => red.consumeInboundDeaths().length === 1, 'the late loss was not reported')
+  expect(red.getMatchState().teamScores).toEqual({ BLUE: 4, RED: 0 })
+  expect(red.getScore(blueId)).toEqual(score(0, 0, 2))
+  expect(log.filter(line => line.startsWith('Match over'))).toEqual(['Match over — BLUE wins'])
+})
+
+it('time runs out and the side with more points wins', async () => {
+  const ahead = await startLive('ground_war', { timeLimitSec: 1 })
+  ahead.blue.sendGroundManifest(UNITS)
+  ahead.blue.sendCombatBatch({ ground: [bombHit(unitId('RED', 'ural'))] })
+  const level = await startLive('ground_war', { timeLimitSec: 1 })
+  level.blue.sendGroundManifest(UNITS)
+  level.blue.sendCombatBatch({ ground: [bombHit(unitId('RED', 'ural'))] })
+  await teamScores([level.blue, level.red], { BLUE: 1, RED: 0 })
+  level.red.sendCombatBatch({ ground: [bombHit(unitId('BLUE', 'ural'))] })
+
+  expect(await matchEnd([ahead.blue, ahead.red], 3000))
+    .toMatchObject({ winner: 'BLUE', teamScores: { BLUE: 1, RED: 0 } })
+  expect(await matchEnd([level.blue, level.red], 3000))
+    .toMatchObject({ winner: null, teamScores: { BLUE: 1, RED: 1 } })
 })

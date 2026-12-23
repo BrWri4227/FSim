@@ -46,3 +46,15 @@ describe('GroundLedger limits', () => {
     expect(ledgerWith('ural').applyHit(hit('BOMB', 1), own, true)).not.toBeNull()
   })
 })
+
+describe('GroundLedger forces', () => {
+  it('counts the units each side had and still has', () => {
+    const ledger = ledgerWith('ural')
+    expect([ledger.hadUnits('RED'), ledger.aliveCount('RED')]).toEqual([true, 1])
+    expect([ledger.hadUnits('BLUE'), ledger.aliveCount('BLUE')]).toEqual([false, 0])
+    ledger.applyHit(hit('BOMB', 100), above, false)
+    expect([ledger.hadUnits('RED'), ledger.aliveCount('RED')]).toEqual([true, 0])
+    ledger.reset()
+    expect(ledger.hadUnits('RED')).toBe(false)
+  })
+})
