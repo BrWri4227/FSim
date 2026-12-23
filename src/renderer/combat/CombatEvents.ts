@@ -41,6 +41,12 @@ export interface ReleaseSnapshot {
   velocityNED: Vec3
 }
 
+/**
+ * `releaseId` names one store from the moment it leaves the jet to its last
+ * effect, so a listener can tell overlapping releases apart. It is local to
+ * this session: it is not replicated, and weapons that do not allocate one
+ * leave it out.
+ */
 export type CombatEvent =
   | {
     kind: 'RELEASE'
@@ -49,6 +55,7 @@ export type CombatEvent =
     weaponId: string
     weaponClass: WeaponClass
     shooterState: ReleaseSnapshot
+    releaseId?: string
   }
   | {
     kind: 'HIT'
@@ -62,6 +69,7 @@ export type CombatEvent =
     /** Severity handed to the target's damage model. */
     damage: number
     impactNED: Vec3
+    releaseId?: string
   }
   | {
     kind: 'IMPACT'
@@ -70,6 +78,7 @@ export type CombatEvent =
     weaponId: string
     weaponClass: WeaponClass
     impactNED: Vec3
+    releaseId?: string
   }
   | {
     kind: 'DESTROYED'
