@@ -25,12 +25,13 @@ vi.mock('../../ui/BriefKneeboard', () => ({
 import { createAttackRun } from '../../../test/casAttackRun'
 import { stubBrowser } from '../../../test/casSession'
 import { bundledRadio, pending } from '../../../test/radioAudio'
-import { TEXT_HOLD_SEC, type RadioStart } from '../../audio/RadioVoice'
+import { TEXT_HOLD_SEC, type RadioRequest, type RadioStart } from '../../audio/RadioVoice'
 import manifest from '../../audio/radioManifest.json'
 import { A10C } from '../../data/aircraft/a10c'
 import { buildStationLoadout } from '../../data/weapons/stationLoadout'
 import { OPEN_FIELD, SCENARIO_CATALOG } from '../scenarios'
-import { reachableCalls } from './JtacCalls'
+import type { DeviationKind } from './casDebrief'
+import { JtacCallPolicy, deviationRequest, reachableCalls } from './JtacCalls'
 
 beforeEach(() => stubBrowser())
 afterEach(() => vi.unstubAllGlobals())
@@ -151,5 +152,92 @@ describe('the wrong-ordnance call on a sortie', () => {
 
     expect(s.shown()).toEqual([])
     expect(s.said()).toEqual([])
+  })
+})
+
+describe('the JTAC call policy', () => {
+  const KINDS: DeviationKind[] = [
+    'ATTACK_HEADING', 'MIN_ALTITUDE', 'MAX_ALTITUDE', 'RESTRICTED_SECTOR', 'WRONG_ORDNANCE',
+  ]
+  const REASONS = ['off heading', 'below minimum', 'above maximum', 'restricted area', 'wrong ordnance']
+  const made = () => {
+    const said: RadioRequest[] = []
+    const policy = new JtacCallPolicy((request, heard) => { said.push(request); heard() })
+    const texts = () => said.map(request => request.text)
+    const mistake = (run: object, kind: DeviationKind, t: number) => {
+      const deviation = { kind, t, spoken: false }
+      policy.confirm(run, deviation, 'Axe 21', false)
+      return deviation
+    }
+    return { policy, said, texts, mistake }
+  }
+  const settled = () => Infinity
+
+  it('arrival order does not change the wording', () => {
+    for (const kinds of [KINDS, [...KINDS].reverse(), [KINDS[4]!, KINDS[2]!, KINDS[0]!, KINDS[3]!, KINDS[1]!]]) {
+      const p = made()
+      const run = {}
+      kinds.forEach((kind, i) => p.mistake(run, kind, 10 + i / 10))
+      p.policy.tick(20, settled)
+
+      expect(p.texts()).toEqual([
+        'Axe 21: Off heading, below minimum, above maximum, restricted area, wrong ordnance.',
+      ])
+    }
+  })
+
+  it('says every combination of reasons as one sentence on the clips for it', () => {
+    for (let mask = 1; mask < 1 << KINDS.length; mask++) {
+      const picked = KINDS.filter((_, i) => mask & 1 << i)
+      const sentence = REASONS.filter((_, i) => mask & 1 << i).join(', ')
+      const call = deviationRequest(picked, 'Axe 21')
+
+      expect(call.text).toBe(`Axe 21: ${sentence[0]!.toUpperCase()}${sentence.slice(1)}.`)
+      const clips = call.clips.map(id => manifest.clips.find(c => c.id === id))
+      expect(words(clips.map(c => c!.phrase).join(' ')), call.text).toBe(words(sentence))
+    }
+  })
+
+  it('waits for the window to close and for every release that could still join it', () => {
+    const p = made()
+    const run = {}
+    const heading = p.mistake(run, 'ATTACK_HEADING', 10)
+    p.policy.tick(10.9, settled)
+    // A release from before the window's end has not been judged yet.
+    p.policy.tick(30, () => 10.5)
+    expect(p.texts()).toEqual([])
+    expect(heading.spoken).toBe(false)
+
+    p.policy.tick(31, () => 12)
+
+    expect(p.texts()).toEqual(['Axe 21: Off heading.'])
+    expect(heading.spoken).toBe(true)
+  })
+
+  it('a closing pass is called with what is known, once', () => {
+    const p = made()
+    const run = {}
+    p.mistake(run, 'MIN_ALTITUDE', 10)
+    p.policy.close(run)
+    p.policy.close(run)
+    p.mistake(run, 'ATTACK_HEADING', 10)
+    p.policy.tick(20, settled)
+
+    expect(p.texts()).toEqual(['Axe 21: Below minimum.'])
+  })
+
+  it('a hushed mistake is never said and still counts towards an abort', () => {
+    const p = made()
+    p.mistake({}, 'MIN_ALTITUDE', 10)
+    p.policy.hush()
+    p.policy.tick(20, settled)
+    expect(p.texts()).toEqual([])
+
+    p.mistake({}, 'MIN_ALTITUDE', 30)
+    p.policy.tick(40, settled)
+
+    expect(p.texts()).toEqual(['Axe 21: Abort, abort, abort. Below minimum.'])
+    expect(p.said[0]).toMatchObject({ priority: 'abort', maxAgeSec: 5 })
+    expect(p.said[0]!.key).toBeUndefined()
   })
 })

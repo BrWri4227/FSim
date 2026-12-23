@@ -918,3 +918,203 @@ describe('the restricted sector', () => {
     expect(s.passes().map(p => [p.taskId, p.deviations.map(d => d.kind)])).toEqual([['treeline', ['RESTRICTED_SECTOR']]])
   })
 })
+
+/** Depot Ridge with a final attack heading as well as its altitude limits, and no sector. */
+const COMBINED_DEPOT: ScenarioDescriptor = {
+  ...DEPOT_RIDGE,
+  cas: {
+    ...DEPOT_RIDGE.cas!,
+    tasks: DEPOT_RIDGE.cas!.tasks.map(task => ({
+      ...task,
+      brief: { ...task.brief, finalAttackHeadingDeg: { from: 330, to: 30 }, restrictedSector: undefined },
+    })),
+  },
+}
+
+describe('one call a run, and an abort when it is repeated', () => {
+  const OFF_AND_LOW = 'Axe 21: Off heading, below minimum.'
+  const ABORT_OFF = 'Axe 21: Abort, abort, abort. Off heading.'
+
+  /** Asks for bombs, so a Maverick is the wrong weapon while one is aboard. */
+  async function combined() {
+    const s = await sortie(MIXED, COMBINED_DEPOT)
+    const trucks = s.units.filter(u => u.spec.id === 'ural' && u.role === 'TARGET')
+    const drop = (truck: number, altitudeFt: number, headingDeg: number) => {
+      const { north, east } = s.place(trucks[truck]!)
+      const heightM = ftToM(altitudeFt) - getTerrainHeightAtNED([north, east, 0])
+      return s.drop('mk82', trucks[truck]!, { heightM, headingDeg, wait: false })
+    }
+    return {
+      ...s, trucks,
+      /** Legal altitude, flown east. */
+      offHeading: (truck = 0) => drop(truck, 7000, 90),
+      /** Northbound as asked, under the floor. */
+      low: (truck = 1) => drop(truck, 5000, 0),
+      said: () => s.radio.calls.map(call => call.text)
+        .filter(text => /off heading|below minimum|above maximum|wrong ordnance|abort/i.test(text)),
+      /** Well away and flying off, so nothing is a run-in. */
+      away: (ticks: number) => fly(s, ticks * DT, () =>
+        ({ north: -20_000, east: 0, headingDeg: 180, altitudeFt: 9000 })),
+    }
+  }
+  /** Long enough for every bomb to land and the pass to close. */
+  const LANDED = 35 * 60
+  const marked = (s: Awaited<ReturnType<typeof combined>>) => s.passes()
+    .map(pass => pass.deviations.map(d => `${d.kind} ${d.spoken}`).sort())
+
+  it('off heading and below minimum within a second are one call', async () => {
+    const s = await combined()
+
+    await s.offHeading()
+    await s.away(29)
+    await s.low()
+    await s.away(3 * 60)
+    await s.launch('agm65d', s.trucks[2]!)
+    expect(s.said()).toEqual([])
+    await s.away(LANDED)
+
+    expect(s.said().join(' | ')).toBe(OFF_AND_LOW)
+    expect(s.radio.calls.find(call => call.text === OFF_AND_LOW)).toMatchObject({
+      clips: ['jtac.why_heading_mid', 'jtac.why_min_end'], priority: 'urgent', maxAgeSec: 5,
+    })
+    expect(marked(s)).toEqual([['ATTACK_HEADING true', 'MIN_ALTITUDE true', 'WRONG_ORDNANCE false']])
+  })
+
+  it.each([[59, OFF_AND_LOW], [60, 'Axe 21: Off heading.']])(
+    'a mistake exactly one second after the first joins it and one tick later does not: %i ticks between',
+    async (ticks, call) => {
+      const s = await combined()
+
+      await s.offHeading()
+      await s.away(ticks)
+      await s.low()
+      await s.away(LANDED)
+
+      const [first, second] = s.of('RELEASE')
+      expect(second!.t - first!.t).toBeCloseTo((ticks + 1) * DT, 6)
+      expect(s.said().join(' | ')).toBe(call)
+    })
+
+  it('the second run with the same mistake is an abort', async () => {
+    const s = await combined()
+
+    await s.offHeading()
+    await s.away(29)
+    await s.low()
+    await s.away(LANDED)
+    await s.offHeading(2)
+    await s.away(LANDED)
+
+    expect(s.said().join(' | ')).toBe(`${OFF_AND_LOW} | ${ABORT_OFF}`)
+    const abort = s.radio.calls.find(call => call.text === ABORT_OFF)!
+    expect(abort).toMatchObject({ clips: ['jtac.abort', 'jtac.why_heading_end'], priority: 'abort', maxAgeSec: 5 })
+    expect(abort.key).toBeUndefined()
+    expect(marked(s)[1]).toEqual(['ATTACK_HEADING true'])
+  })
+
+  it('a different mistake on the second run is still a normal call', async () => {
+    const s = await combined()
+
+    await s.offHeading()
+    await s.away(LANDED)
+    await s.low()
+    await s.away(LANDED)
+
+    expect(s.said()).toEqual(['Axe 21: Off heading.', 'Axe 21: Below minimum.'])
+  })
+
+  it('a later mistake in the same run reaches the debrief and not the radio', async () => {
+    const s = await combined()
+
+    await s.offHeading()
+    await s.away(4 * 60)
+    await s.low()
+    await s.away(LANDED)
+
+    expect(s.said().join(' | ')).toBe('Axe 21: Off heading.')
+    expect(marked(s)).toEqual([['ATTACK_HEADING true', 'MIN_ALTITUDE false']])
+  })
+
+  it('a corrected warning does not lead to an abort on the next run', async () => {
+    const s = await combined()
+
+    await runIn(s, 90, { altitudeFt: 7000 })
+    await runIn(s, 0, { altitudeFt: 7000 })
+    s.aim.at = { north: s.place(s.trucks[0]!).north + 15_000, east: s.place(s.trucks[0]!).east }
+    await s.offHeading()
+    await s.away(LANDED)
+    expect(s.said()).toEqual(['Axe 21: Off heading.'])
+    expect(marked(s)).toEqual([['ATTACK_HEADING false']])
+
+    // A warning the pilot heeded leaves the count alone.
+    const heeded = await combined()
+    await runIn(heeded, 90, { altitudeFt: 7000 })
+    await runIn(heeded, 0, { altitudeFt: 7000 })
+    await heeded.drop('mk82', heeded.trucks[0]!, { heightM: ftToM(7000) - 1000, wait: false })
+    await heeded.away(LANDED)
+    await heeded.offHeading(1)
+    await heeded.away(LANDED)
+    expect(heeded.said()).toEqual(['Axe 21: Off heading.', 'Axe 21: Off heading.'])
+  })
+
+  it('a warning of a mistake already made on an earlier run is an abort', async () => {
+    const s = await combined()
+
+    await s.offHeading()
+    await s.away(LANDED)
+    await runIn(s, 90, { altitudeFt: 7000 })
+
+    expect(s.said()).toEqual(['Axe 21: Off heading.', ABORT_OFF])
+    expect(s.radio.calls.find(call => call.text === ABORT_OFF)).toMatchObject({ priority: 'abort' })
+  })
+
+  it('an early warning does not silence a different mistake in the same run', async () => {
+    const s = await combined()
+
+    await runIn(s, 90, { altitudeFt: 7000 })
+    await s.drop('mk82', s.trucks[0]!, {
+      heightM: ftToM(5000) - getTerrainHeightAtNED([s.place(s.trucks[0]!).north, s.place(s.trucks[0]!).east, 0]),
+      headingDeg: 90, wait: false,
+    })
+    await s.away(LANDED)
+
+    expect(s.said()).toEqual(['Axe 21: Off heading.', 'Axe 21: Below minimum.'])
+    expect(marked(s)).toEqual([['ATTACK_HEADING false', 'MIN_ALTITUDE true']])
+  })
+
+  it('threat settlement cannot anchor a window or escalate the first real mistake', async () => {
+    const s = await sortie()
+    const aaa = s.units.find(u => u.spec.id === 'zu232')!
+    const away = (sec: number) => fly(s, sec, () => ({ north: -20_000, east: 0, headingDeg: 180, altitudeFt: 9000 }))
+    /** High over the defence, so it is the last thing to land. */
+    const onGun = () => s.drop('mk82', aaa, { heightM: 2500, diveDeg: 30, headingDeg: 180, wait: false })
+
+    await onGun()
+    await away(35)
+    await onGun()
+    await away(2)
+    await s.drop('mk82', s.tank, { ...DIVE, wait: false })
+    await away(8)
+    // The bomb on the tank is down and judged; the earlier one could still move the window.
+    expect(s.of('IMPACT')).toHaveLength(2)
+    expect(s.passes()[1]!.deviations.map(d => d.kind)).toEqual(['WRONG_ORDNANCE'])
+    expect(s.wrong()).toEqual([])
+    await away(30)
+
+    expect(s.wrong().map(call => call.text)).toEqual([WRONG_ORDNANCE])
+  })
+
+  it('keeps the count through a new tasking', async () => {
+    const s = await sortie(TIMBER_LOAD, TIMBER_EDGE)
+    await s.strafe(s.tank, 1)
+    await s.quiet()
+
+    s.flight.beginPhase(1)
+    const next = s.em.getGroundTargets().find(u => u.spec.id === 'ural' && u.role === 'TARGET')!
+    await s.maverick('agm65d', next)
+    await s.quiet()
+
+    expect(s.wrong().map(call => call.text))
+      .toEqual([WRONG_ORDNANCE, 'Axe 21: Abort, abort, abort. Wrong ordnance.'])
+  })
+})
