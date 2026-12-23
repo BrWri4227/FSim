@@ -356,6 +356,8 @@ export class MultiplayerClient {
 
       if (msg.type === 'ground-delta') {
         const { id, hp, destroyed, killerId, kind } = msg
+        // Kept for a later sortie on this connection, which gets no new welcome.
+        this.groundField.set(id, [id, hp, destroyed])
         if (this.inboundGround.length < MAX_INBOUND_GROUND) this.inboundGround.push({ id, hp, destroyed, killerId, kind })
         if (msg.killerId && msg.killerScore) {
           this.scores.set(msg.killerId, msg.killerScore)
