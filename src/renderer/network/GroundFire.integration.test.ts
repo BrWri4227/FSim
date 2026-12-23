@@ -2,6 +2,8 @@
 import { afterEach, expect, it, vi } from 'vitest'
 import { DT, defenceGames, type Game } from '../../test/defenceGame'
 import { waitFor } from '../../test/multiplayerClients'
+import type { MultiplayerClient } from './MultiplayerClient'
+import type { NetGroundFire, ServerMessage } from './MultiplayerTypes'
 
 vi.mock('../ui/RespawnOverlay', () => ({
   RespawnOverlay: vi.fn(class {
@@ -130,4 +132,79 @@ it('the running player\'s own warnings appear once', async () => {
   expect(warned.counted).toHaveBeenCalledTimes(1)
   // The guest, on the site's own side, is told nothing.
   expect(other.inbound()).toEqual([])
+})
+
+/** Resolves once the server has dealt with everything this client sent before. */
+function answered(client: MultiplayerClient): Promise<void> {
+  const socket = client['ws']!
+  const t = -Math.random()
+  return new Promise(resolve => {
+    function onMessage(event: MessageEvent): void {
+      const message = JSON.parse(String(event.data)) as ServerMessage
+      if (message.type !== 'pong' || message.t !== t) return
+      socket.removeEventListener('message', onMessage)
+      resolve()
+    }
+    socket.addEventListener('message', onMessage)
+    client['send']({ type: 'ping', t })
+  })
+}
+
+const frameOf = (id: string): NetGroundFire => ({
+  missiles: [{
+    id, shooterId: 'gt:site', positionNED: [0, 0, -3000], velocityNED: [500, 0, 0],
+    targetEntityId: 'peer_2', active: true, weaponId: 'sam_radar',
+  }],
+  tracks: [{ unitId: 'gt:site', targetId: 'peer_2', engaging: false }],
+})
+
+it('ground fire from anyone but the running player is ignored', async () => {
+  const { server, host, guest } = await groundWar()
+  const third = await joinClient(server.port, 'Wing', 'f16c', 'RED')
+  const heard: string[] = []
+  third['ws']!.addEventListener('message', event => {
+    const message = JSON.parse(String(event.data)) as ServerMessage
+    if (message.type === 'ground-fire') heard.push(message.missiles[0]!.id)
+  })
+  const epoch = host.client.getSimEpoch()
+
+  guest.client['send']({ type: 'ground-fire', epoch, ...frameOf('from_the_guest') })
+  await answered(guest.client)
+  host.client['send']({ type: 'ground-fire', epoch: epoch - 1, ...frameOf('from_before_the_handover') })
+  // A number too large to be finite.
+  host.client['ws']!.send(JSON.stringify({ type: 'ground-fire', epoch, ...frameOf('not_finite') })
+    .replace('-3000', '1e999'))
+  const tooMany = frameOf('too_many')
+  tooMany.missiles = Array.from({ length: 33 }, () => tooMany.missiles[0]!)
+  host.client['send']({ type: 'ground-fire', epoch, ...tooMany })
+  await answered(host.client)
+
+  host.client.sendGroundFire(frameOf('from_the_running_player'))
+  await waitFor(() => heard.includes('from_the_running_player'), 'the running player was not relayed')
+  expect(heard).toEqual(['from_the_running_player'])
+})
+
+it('rounding changes the message and not the missile', async () => {
+  const { host, guest } = await groundWar()
+  const site = unit(host, 'RED', 'sa8')
+  onlyUnits(host, site)
+  place(guest, site, -6000, 2500)
+  await arrive(host, guest)
+  let steps = 0
+  engage(host, () => samMissiles(host).length > 0 && ++steps > 30)
+  const missile = samMissiles(host)[0]!
+  const exact = { positionNED: [...missile.positionNED], velocityNED: [...missile.velocityNED] }
+  const tenths = (v: number[]) => v.map(x => Math.round(x * 10) / 10)
+  guest.client.consumeGroundFire()
+
+  host.session['publishAI'](1)
+  let frame: NetGroundFire | null = null
+  await waitFor(() => (frame ??= guest.client.consumeGroundFire()) !== null, 'no ground fire arrived')
+
+  expect(frame!.missiles[0]).toMatchObject({
+    positionNED: tenths(exact.positionNED), velocityNED: tenths(exact.velocityNED),
+  })
+  expect(frame!.missiles[0]!.positionNED).not.toEqual(exact.positionNED)
+  expect(missile.positionNED).toEqual(exact.positionNED)
+  expect(missile.velocityNED).toEqual(exact.velocityNED)
 })

@@ -17,6 +17,7 @@ import {
   MAX_CALLSIGN_LENGTH,
   sanitizeCallsign,
   sanitizeProfile,
+  isValidGroundFire,
 } from './validation'
 
 function makeState(pos: [number, number, number], overrides: Partial<NetPlayerState> = {}): NetPlayerState {
@@ -202,6 +203,40 @@ describe('network validation', () => {
         ['ENGINE', 1.001, 1], ['ENGINE', 0.1, 0], ['ENGINE', 0.1, 1.5]]) {
         expect(isValidCombatBatch({ air: [airHit, { ...airHit, targetId: 'peer_3', parts: [part] }] })).toBe(false)
       }
+    })
+  })
+
+  describe('isValidGroundFire', () => {
+    const missile = (id = 'm') => ({
+      id, shooterId: 'gt:site', positionNED: [0, 0, -3000], velocityNED: [500, 0, 0],
+      targetEntityId: 'peer_2', active: true, weaponId: 'sam_radar',
+    })
+    const track = (unitId = 'gt:site') => ({ unitId, targetId: 'peer_2', engaging: true })
+    const list = <T>(length: number, entry: () => T) => Array.from({ length }, entry)
+
+    it('accepts ground fire at every limit and refuses one past it', () => {
+      const long = 'x'.repeat(96)
+      expect(isValidGroundFire({ missiles: list(32, () => missile(long)), tracks: list(64, () => track(long)) })).toBe(true)
+      expect(isValidGroundFire({ missiles: [], tracks: [] })).toBe(true)
+      expect(isValidGroundFire({ missiles: list(33, missile), tracks: [] })).toBe(false)
+      expect(isValidGroundFire({ missiles: [], tracks: list(65, track) })).toBe(false)
+      expect(isValidGroundFire({ missiles: [missile(long + 'x')], tracks: [] })).toBe(false)
+      expect(isValidGroundFire({ missiles: [], tracks: [track(long + 'x')] })).toBe(false)
+    })
+
+    it('refuses the whole frame on one malformed entry', () => {
+      const badMissiles = [
+        { ...missile(), positionNED: [0, Infinity, 0] }, { ...missile(), velocityNED: [NaN, 0, 0] },
+        { ...missile(), shooterId: '' }, { ...missile(), shooterId: undefined }, { ...missile(), id: '' }, null,
+      ]
+      for (const bad of badMissiles) {
+        expect(isValidGroundFire({ missiles: [missile(), bad], tracks: [] })).toBe(false)
+      }
+      const badTracks = [{ ...track(), unitId: '' }, { ...track(), targetId: 7 }, { ...track(), engaging: 'yes' }, null]
+      for (const bad of badTracks) {
+        expect(isValidGroundFire({ missiles: [], tracks: [track(), bad] })).toBe(false)
+      }
+      for (const bad of [null, {}, { missiles: [] }, { tracks: [] }]) expect(isValidGroundFire(bad)).toBe(false)
     })
   })
 
