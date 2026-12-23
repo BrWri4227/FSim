@@ -19,6 +19,7 @@ import type {
   GroundSpawnRole, MissionPhase, ScenarioDescriptor, ScenarioGroundSpawn,
 } from '../../types/mission'
 import { column, layeredDefence } from '../airDefenceTemplates'
+import type { WeaponFamily } from './attackRules'
 import { briefLines, type CasBrief, type MapPoint } from './Brief'
 
 export type CasUnit = ScenarioGroundSpawn & { role: GroundSpawnRole }
@@ -37,6 +38,8 @@ export interface CasTaskDefinition {
   /** Radio call as the task opens. */
   message: string
   objective: string
+  /** What the JTAC asks to be used. The remark and the rules both read this. */
+  requestedWeapons: readonly [WeaponFamily, ...WeaponFamily[]]
   brief: CasTaskBrief
   units: readonly CasUnit[]
 }
@@ -72,11 +75,25 @@ export interface CasTask {
   readonly roster: readonly CasRosterUnit[]
   /** The units that must be destroyed: the TARGET ones. */
   readonly targetIds: readonly string[]
+  readonly requestedWeapons: readonly WeaponFamily[]
 }
 
 export interface CasMission extends Omit<CasMissionDefinition, 'tasks'> {
   readonly tasks: readonly CasTask[]
   readonly phases: MissionPhase[]
+}
+
+const FAMILY_WORDS: Record<WeaponFamily, string> = {
+  gun: 'gun', maverick: 'Maverick', bomb: 'unguided bomb', lgb: 'laser-guided bomb', jdam: 'GPS bomb',
+  cluster: 'cluster bomb', rocket: 'rockets', rocket_wp: 'WP rockets', aam: 'air-to-air missile',
+}
+const BOMB_FAMILIES: readonly WeaponFamily[] = ['bomb', 'lgb', 'jdam', 'cluster']
+
+/** The remark that names a task's requested weapons; all the bomb families together read "any bomb". */
+export function requestedWeaponsRemark(requested: readonly WeaponFamily[]): string {
+  const anyBomb = BOMB_FAMILIES.every(family => requested.includes(family))
+  const words = requested.map(family => anyBomb && BOMB_FAMILIES.includes(family) ? 'any bomb' : FAMILY_WORDS[family])
+  return `Requested: ${[...new Set(words)].join(' or ')}`
 }
 
 const TEAM_FOR_ROLE: Record<GroundSpawnRole, GroundTeam> = {
@@ -137,14 +154,18 @@ function buildTask(missionId: string, task: CasTaskDefinition): CasTask {
     }
     friendlies = { ...centreOf(friends), radiusM: friendlyZoneM }
   }
+  const { requestedWeapons } = task
   const brief: CasBrief = {
     ...authored,
+    remarks: [requestedWeaponsRemark(requestedWeapons), ...authored.remarks],
     target: { ...target, ...aim, count: targets.length, elevationFt: Math.round(groundAt(aim) / M_PER_FT / 10) * 10 },
     friendlies,
   }
   briefLines(brief) // Throws here, not in flight, for a point off the grid or a value with no words.
 
-  return Object.freeze({ id: task.id, brief, roster, targetIds: Object.freeze(targets.map(u => u.id)) })
+  return Object.freeze({
+    id: task.id, brief, roster, targetIds: Object.freeze(targets.map(u => u.id)), requestedWeapons,
+  })
 }
 
 /** Check a definition whole, then derive what is flown. Nothing is spawned from a faulty one. */
@@ -202,6 +223,7 @@ export const OPEN_FIELD_DEFINITION: CasMissionDefinition = {
     name: 'Attack',
     message: 'Cleared to engage the vehicles.',
     objective: 'Destroy the briefed vehicles',
+    requestedWeapons: ['maverick', 'gun'],
     brief: {
       id: 'open_field',
       jtac: 'Axe 21',
@@ -257,6 +279,7 @@ export const TIMBER_EDGE_DEFINITION: CasMissionDefinition = {
     name: 'Attack',
     message: 'Cleared to engage the tanks.',
     objective: 'Destroy the tanks on the tree line',
+    requestedWeapons: ['lgb', 'maverick'],
     brief: {
       id: 'timber_edge',
       jtac: 'Axe 21',
@@ -284,6 +307,7 @@ export const TIMBER_EDGE_DEFINITION: CasMissionDefinition = {
     name: 'New tasking',
     message: 'New tasking. Cleared to engage the column.',
     objective: 'Destroy the vehicle column',
+    requestedWeapons: ['gun', 'bomb', 'lgb', 'jdam', 'cluster'],
     brief: {
       id: 'timber_column',
       jtac: 'Axe 21',
@@ -341,6 +365,7 @@ export const DEPOT_RIDGE_DEFINITION: CasMissionDefinition = {
     name: 'Attack',
     message: 'Cleared to engage the depot.',
     objective: 'Destroy the shelter and the supply trucks',
+    requestedWeapons: ['bomb', 'lgb', 'jdam', 'cluster'],
     brief: {
       id: 'depot_ridge',
       jtac: 'Axe 21',

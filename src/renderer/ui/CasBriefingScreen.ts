@@ -195,6 +195,7 @@ export class CasBriefingScreen {
       this.section('THREATS', mission.threats),
       this.section('WEATHER', `${WEATHER_PRESET_LABELS[mission.weather]} · ${TIME_OF_DAY[mission.timeOfDay].label}`),
       ...this.restrictionSections(mission.tasks[0]?.brief),
+      this.section('REMARKS', ...mission.tasks[0]?.brief.remarks ?? []),
       this.recommendedSection(mission),
       this.startSection(),
       this.mapSection(mission.tasks[0]),

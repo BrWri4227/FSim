@@ -48,22 +48,21 @@ describe('C1: gun release and impact', () => {
     const s = await openFieldSortie()
     const events: CombatEvent[] = []
     s.bus.onAny(e => events.push(e))
-    const gun = <K extends 'RELEASE' | 'IMPACT'>(kind: K) => events
-      .filter((e): e is Extract<CombatEvent, { kind: K }> => e.kind === kind)
-      .filter(e => e.weaponClass === 'GUN')
+    const gunReleases = () => events.flatMap(e => e.kind === 'RELEASE' && e.weaponClass === 'GUN' ? [e] : [])
+    const gunImpacts = () => events.flatMap(e => e.kind === 'IMPACT' && e.weaponClass === 'GUN' ? [e] : [])
 
     await s.burst(s.clear)
     await s.flySec(3)
-    expect(gun('RELEASE')).toHaveLength(1)
-    expect(gun('RELEASE')[0]).toMatchObject({ shooterId: 'player', weaponId: 'gau8' })
-    expect(gun('RELEASE')[0]!.shooterState.positionNED).toHaveLength(3)
-    expect(gun('IMPACT').length).toBeGreaterThan(0)
-    for (const { impactNED } of gun('IMPACT')) {
+    expect(gunReleases()).toHaveLength(1)
+    expect(gunReleases()[0]).toMatchObject({ shooterId: 'player', weaponId: 'gau8' })
+    expect(gunReleases()[0]!.shooterState.positionNED).toHaveLength(3)
+    expect(gunImpacts().length).toBeGreaterThan(0)
+    for (const { impactNED } of gunImpacts()) {
       expect(-impactNED[2]).toBeCloseTo(getTerrainHeightAtNED(impactNED), 3)
     }
 
     await s.burst(s.clear)
-    expect(gun('RELEASE')).toHaveLength(2)
+    expect(gunReleases()).toHaveLength(2)
   })
 })
 
