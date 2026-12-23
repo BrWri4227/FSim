@@ -31,9 +31,9 @@ export const PASS_QUIET_SEC = 5
 export const END_PAUSE_SEC = 1.5
 /** With every target gone, a pass closes this long after even if a weapon is still out. */
 export const TERMINAL_PASS_SEC = 60
-/** Sim seconds a report may wait to get on the radio before it is shown as text. */
+/** Real seconds a report may wait to get on the radio before it is shown as text. */
 export const PLAYBACK_START_SEC = 20
-/** Sim seconds over its clips' length before playback counts as over. */
+/** Real seconds over its clips' length before playback counts as over. */
 export const PLAYBACK_GRACE_SEC = 2
 /** Absorbs rounding in the summed sim steps. */
 const EPSILON_SEC = 1e-9
@@ -87,7 +87,8 @@ interface Pass {
 interface Playback {
   report: CasReport
   controller: AbortController
-  deadlineSec: number
+  /** Real seconds it may still take; audio does not speed up with the sim. */
+  remainingSec: number
   shown: boolean
   done: boolean
 }
@@ -115,6 +116,8 @@ export class CasBda {
   private leftover = false
   /** Friendly vehicles of every tasking so far: an earlier one's stay protected. */
   private readonly friendlies = new Set<string>()
+  /** Enemy units of every tasking so far: an earlier one's defences may still be standing. */
+  private readonly enemies = new Set<string>()
   /** Friendlies the player's weapons have damaged since the last step. */
   private readonly hurt = new Set<string>()
   /** The check-fire not yet heard to its end. */
@@ -143,6 +146,9 @@ export class CasBda {
   /** Counts up with each tasking, so a later step can tell which one it waited on. */
   get generation(): number { return this.generationCount }
 
+  /** Every target is destroyed, reported or not. */
+  get allTargetsDown(): boolean { return this.allDownAtSec !== null }
+
   /** The tasking's final report has been heard, or has had all the time it gets. */
   get taskReported(): boolean { return this.closing !== null && this.closingHeardAtSec !== null }
 
@@ -155,7 +161,10 @@ export class CasBda {
   startTask(task: CasTask): void {
     this.silence()
     this.task = task
-    for (const unit of task.roster) if (unit.role === 'FRIENDLY') this.friendlies.add(unit.id)
+    for (const unit of task.roster) {
+      if (unit.role === 'FRIENDLY') this.friendlies.add(unit.id)
+      else if (unit.team === 'RED') this.enemies.add(unit.id)
+    }
     this.generationCount++
     this.latest = null
     this.pass = null
@@ -171,8 +180,16 @@ export class CasBda {
   /** One sim step, after this tick's events. */
   update(nowSec: number, field: CasFieldState): void {
     if (!this.task) return
+    const realSec = (nowSec - this.nowSec) / Math.max(1, this.deps.simRate?.() ?? 1)
     this.nowSec = nowSec
     this.field = field
+    for (const playback of this.pending) {
+      playback.remainingSec -= realSec
+      if (playback.remainingSec > EPSILON_SEC) continue
+      if (!playback.shown) this.showText(playback.report, false)
+      this.finish(playback)
+      playback.controller.abort()
+    }
     if (field.outstanding === 0) this.leftover = false // This tick's impacts are already in.
     this.checkFire()
     const pass = this.pass
@@ -185,12 +202,6 @@ export class CasBda {
       if (quiet || overdue) this.speak(this.close('pass'))
     } else if (this.allDownAtSec !== null && !this.closing && !this.lost) {
       this.speak(this.close('summary'))
-    }
-    for (const playback of this.pending) {
-      if (nowSec < playback.deadlineSec) continue
-      if (!playback.shown) this.showText(playback.report, false)
-      this.finish(playback)
-      playback.controller.abort()
     }
   }
 
@@ -247,15 +258,14 @@ export class CasBda {
     if (!pass || e.targetKind !== 'GROUND' || !(e.damage > 0)) return
     const unit = this.task!.roster.find(u => u.id === e.targetId)
     if (unit?.role === 'TARGET') pass.damaged.add(unit.id)
-    else if (unit?.team === 'RED') pass.otherHit = true
+    else if (this.enemies.has(e.targetId)) pass.otherHit = true
   }
 
   private destroyed(e: Extract<CombatEvent, { kind: 'DESTROYED' }>): void {
     if (!this.task || this.closing || this.lost || e.targetKind !== 'GROUND') return
     const unit = this.task.roster.find(u => u.id === e.targetId)
-    if (!unit) return
-    if (unit.role !== 'TARGET') {
-      if (this.pass && unit.team === 'RED') this.pass.otherHit = true
+    if (unit?.role !== 'TARGET') {
+      if (this.pass && this.enemies.has(e.targetId)) this.pass.otherHit = true
     } else if (!this.dead.has(unit.id)) {
       this.dead.set(unit.id, e.t)
       if (this.dead.size === this.task.targetIds.length) this.allDownAtSec = e.t
@@ -348,7 +358,7 @@ export class CasBda {
 
   private speak(report: CasReport): void {
     const playback: Playback = {
-      report, controller: new AbortController(), deadlineSec: this.after(PLAYBACK_START_SEC), shown: false, done: false,
+      report, controller: new AbortController(), remainingSec: PLAYBACK_START_SEC, shown: false, done: false,
     }
     this.pending.add(playback)
     void this.say(playback)
@@ -362,7 +372,7 @@ export class CasBda {
         onStart: start => {
           if (playback.done) return
           playback.shown = true
-          playback.deadlineSec = this.after(start.durationSec + PLAYBACK_GRACE_SEC)
+          playback.remainingSec = start.durationSec + PLAYBACK_GRACE_SEC
           this.deps.onText(start, false)
         },
       })
@@ -370,7 +380,7 @@ export class CasBda {
       if (outcome === 'completed' || outcome === 'unavailable' || outcome === 'cancelled') break
       // Only an urgent call interrupts, so that cannot repeat without a new one.
       if (outcome !== 'interrupted' && ++refusals >= MAX_REFUSALS) break
-      playback.deadlineSec = this.after(PLAYBACK_START_SEC)
+      playback.remainingSec = PLAYBACK_START_SEC
       await this.deps.radio.whenIdle()
       if (playback.done) return
       if (report !== this.latest) break // newer news has replaced it
@@ -387,11 +397,5 @@ export class CasBda {
 
   private showText(report: CasReport, lost: boolean): void {
     this.deps.onText({ speaker: 'jtac', text: report.call.text, audible: false, durationSec: TEXT_HOLD_SEC }, lost)
-  }
-
-  /** The sim time `realSec` of audio from now comes to. */
-  private after(realSec: number): number {
-    const rate = this.deps.simRate?.() ?? 1
-    return this.nowSec + realSec * Math.max(1, rate)
   }
 }

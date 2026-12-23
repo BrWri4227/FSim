@@ -6,6 +6,7 @@ import { PlayerAircraft } from '../entities/PlayerAircraft'
 import { DEV_TASKING, bearingDeg, briefLines, type CasBrief, type MapPoint } from '../mission/cas/Brief'
 import { Navigator } from '../mission/Excursion'
 import { applyPlayerSpawn, spawnScenario } from '../mission/ScenarioSpawner'
+import { TIMBER_EDGE_CAS } from '../mission/cas/CasCatalog'
 import { CAS_BRIEF_DEV } from '../mission/scenarios'
 import {
   briefNavigation, briefSteerpoints, drawBriefMap, mapView, targetHudLine, taskingView, unloadSteerpoints,
@@ -140,6 +141,18 @@ describe('the map cues', () => {
     expect(side({ x: offset[0]!, y: offset[1]! })).toBeGreaterThan(0)
     const egress = drawn.label('EGRESS').args
     expect(side({ x: egress[0]!, y: egress[1]! })).toBeGreaterThan(0)
+  })
+
+  it('names the run in and the way out on opposite sides of it, whichever side the offset is', () => {
+    for (const { brief } of TIMBER_EDGE_CAS.tasks) {
+      const cues = briefNavigation(brief)
+      const map = taskingView(cues, 400, 420)
+      const out = recorder()
+      drawBriefMap(out.ctx, map, cues)
+      const runInX = map.toScreen(cues.target).x // Both run in due north.
+      const side = (text: string) => Math.sign(out.label(text).args[0]! - runInX)
+      expect(side('INGRESS'), brief.id).toBe(-side('EGRESS'))
+    }
   })
 
   it('draws only the run in and the target on the theatre map', () => {

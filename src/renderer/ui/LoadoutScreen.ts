@@ -83,7 +83,7 @@ export interface LoadoutDraft {
   preflight?: PreflightConfig
 }
 
-/** Why this mission cannot be launched, or null when its task data are sound. */
+/** Why this mission cannot be launched, or null when its task data are sound. A second check: the catalog throws first. */
 export function casLaunchIssue(scenario: ScenarioDescriptor): string | null {
   const mission = scenario.cas
   if (!mission?.tasks[0]) return 'This mission has no task data, so it cannot be flown.'

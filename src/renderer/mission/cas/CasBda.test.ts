@@ -39,11 +39,11 @@ const AAA = TASK.roster.find(u => u.role === 'THREAT')!.id
 const LEFT = 'Two tanks, one truck remaining'
 
 /** A report keeper on its own bus and clock, for what a flown sortie cannot arrange. */
-function bench(task: CasTask = TASK, radio = fakeRadio()) {
+function bench(task: CasTask = TASK, radio = fakeRadio(), simRate = () => 1) {
   let now = 0
   const bus = new CombatEventBus(() => now)
   const shown: RadioStart[] = []
-  const bda = new CasBda({ bus, shooterId: 'player', radio, onText: start => shown.push(start) })
+  const bda = new CasBda({ bus, shooterId: 'player', radio, onText: start => shown.push(start), simRate })
   bda.startTask(task)
   const wrecks: { entityId: string; positionNED: Readonly<[number, number, number]> }[] = []
   let outstanding = 0
@@ -307,6 +307,20 @@ describe('a report on the radio', () => {
     expect(b.bda.taskReported).toBe(true)
     expect(b.radio.calls[0]!.signal!.aborted).toBe(true)
     expect(b.shown).toHaveLength(1)
+  })
+
+  it('is not cut off when time is sped up while it plays', async () => {
+    let rate = 1
+    const b = bench(TASK, fakeRadio(), () => rate)
+    b.impact()
+    await b.quiet()
+    expect(b.said()).toHaveLength(1)
+    rate = 4
+    // One second of audio and the grace are three real seconds: twelve of sim time at 4x.
+    await b.step(4 * (1 + PLAYBACK_GRACE_SEC) - 3)
+    expect(b.radio.calls[0]!.signal!.aborted).toBe(false)
+    await b.step(3.5)
+    expect(b.radio.calls[0]!.signal!.aborted).toBe(true)
   })
 
   it('is shown as text if the radio never starts it', async () => {

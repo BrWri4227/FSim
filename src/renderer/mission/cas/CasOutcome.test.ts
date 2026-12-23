@@ -145,6 +145,23 @@ describe('winning', () => {
     await s.fly(1)
     await s.wait(1)
     expect(s.outcomes()).toEqual(['success'])
+
+    // Flying on afterwards is not cut short by the same request.
+    s.flight.continueFlying()
+    await s.flySec(1)
+    await s.wait(1)
+    expect(s.outcomes()).toEqual(['success'])
+  })
+
+  it('does not turn an ejection during the last report into a win by aborting', async () => {
+    const s = await sortie()
+    await s.winningPass()
+    s.player.state.ejected = true
+    s.player.voluntaryEject = true
+    s.flight.missionAbortRequested = true
+    await s.fly(1)
+    await s.wait(1)
+    expect(s.outcomes()).toEqual(['ejected'])
   })
 
   it('leaves an abort before that an abort', async () => {
@@ -556,5 +573,27 @@ describe('a friendly vehicle damaged and still standing', () => {
     expect(radio.calls.map(c => c.text)).toEqual([CHECK_FIRE])
     bda.dispose()
     expect(radio.calls[0]!.signal!.aborted).toBe(true)
+  })
+})
+
+describe('a friendly caught by enemy fire', () => {
+  const hitBy = async (shooterId: string | null) => {
+    const s = await depotSortie({ judged: true })
+    vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] })
+    const friend = s.friends[0]!
+    s.bus.emit({
+      kind: 'HIT', shooterId: shooterId ?? s.threats[0]!.entityId, weaponId: 'x', weaponClass: 'MISSILE',
+      targetId: friend.entityId, targetKind: 'GROUND', damage: 1, impactNED: [0, 0, 0],
+    })
+    s.kill(friend)
+    await s.fly(2)
+    await vi.advanceTimersByTimeAsync(5000)
+    return s.onComplete.mock.calls.map(call => (call[0] as FlightResult).outcome)
+  }
+
+  it('does not fail the mission, while the pilot\'s own does', async () => {
+    expect(await hitBy(null)).toEqual([])
+    vi.useRealTimers()
+    expect(await hitBy('player')).toEqual(['failure'])
   })
 })

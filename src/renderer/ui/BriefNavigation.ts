@@ -318,9 +318,11 @@ export function drawBriefMap(
       friendsEast ? 'left' : 'right')
   }
   const middle = view.toScreen(between(nav.ip, nav.target, 0.5))
-  label('INGRESS', middle.x - 8, middle.y + 6, MAP_COLOURS.ingress, 'right')
-  label(`OFFSET ${nav.offset.toUpperCase()}`, tip.x + 5, tip.y, MAP_COLOURS.ingress)
   const out = view.toScreen(egressCurve(nav).apex)
+  // On the far side of the run in from the way out, so the two names do not meet.
+  const outWest = out.x < middle.x
+  label('INGRESS', middle.x + (outWest ? 8 : -8), middle.y + 6, MAP_COLOURS.ingress, outWest ? 'left' : 'right')
+  label(`OFFSET ${nav.offset.toUpperCase()}`, tip.x + 5, tip.y, MAP_COLOURS.ingress)
   const headings = nav.egressHeadingDeg
   label(headings ? `EGRESS ${briefedBearing(headings.from)}-${briefedBearing(headings.to)}` : 'EGRESS',
     out.x + 6, out.y, MAP_COLOURS.egress)

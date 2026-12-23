@@ -152,6 +152,16 @@ describe('the pause after a report', () => {
   })
 })
 
+describe('the first brief', () => {
+  it('does not start once its targets are gone', async () => {
+    const s = await timber('runway')
+    s.kill(...s.first)
+    s.turn(0, FIRST().brief.ip.north, FIRST().brief.ip.east)
+    await s.runSec(1)
+    expect(s.heard()).not.toContain(briefLines(FIRST().brief)[0]!.text)
+  })
+})
+
 describe('the second tasking', () => {
   it('is about three kilometres off, with its own units, IP and a white WP mark', () => {
     const [first, second] = [FIRST(), SECOND()]
@@ -328,6 +338,16 @@ describe('what was in the air at the handoff', () => {
 })
 
 describe('after the handoff', () => {
+  it('does not call destroying a defence of the first tasking No effect', async () => {
+    const s = await retasked()
+    const zsu = s.ground().find(u => u.spec.id === 'zsu234')!
+    s.impact()
+    s.kill(zsu)
+    await s.quiet()
+    await s.hearAll()
+    expect(s.heard().filter(text => /remaining/.test(text)).at(-1)).toMatch(/^Axe 21: No targets destroyed\./)
+  })
+
   it('still fails the mission for a friendly of the first tasking', async () => {
     const s = await retasked()
     s.kill(s.units.find(u => u.role === 'FRIENDLY')!)

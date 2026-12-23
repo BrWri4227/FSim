@@ -834,7 +834,10 @@ export class FlightSession {
     if (this.multiplayerConfig.mode !== 'single' ||
         !this.scenario.objectives.some(o => o.type === 'destroy_target_set')) return
     this.offObjectiveDeaths = this.combatEvents.on('DESTROYED', e => {
-      if (e.targetKind === 'GROUND') this.missionTracker?.recordGroundDestroyed(e.targetId)
+      if (e.targetKind !== 'GROUND') return
+      // A friendly caught by the enemy's own fire is not the pilot's fratricide.
+      if (e.friendlyToLocal && e.killerId !== null && e.killerId !== LOCAL_PLAYER_SOURCE_ID) return
+      this.missionTracker?.recordGroundDestroyed(e.targetId)
     })
   }
 
@@ -1332,7 +1335,7 @@ export class FlightSession {
       }
     }
     // [8] The JTAC (Track 2), after this tick's CombatEvents.
-    if (!this.completionScheduled && !this.missionAccomplished && !this.casWon) {
+    if (!this.completionScheduled && !this.missionAccomplished && !this.casBda?.allTargetsDown) {
       this.briefing?.tick(dt, this.briefApproach())
     }
     this.casBda?.update(this.simTimeSec, this.casField())
@@ -1414,9 +1417,10 @@ export class FlightSession {
     const playerEjected = this.player.state.ejected && this.player.voluntaryEject
 
     if (this.missionAbortRequested) {
-      // Leaving during the last damage report does not undo the win; a friendly death does.
+      // Leaving during the last damage report does not undo the win; a friendly death or a lost jet does.
+      const won = playerKilled ? 'killed' : playerEjected ? 'ejected' : 'success'
       this.scheduleMissionEnd(
-        this.missionTracker?.friendlyLost ? 'failure' : this.casWon ? 'success' : 'aborted', 0.5)
+        this.missionTracker?.friendlyLost ? 'failure' : this.casWon ? won : 'aborted', 0.5)
       return
     }
 
@@ -1990,6 +1994,7 @@ export class FlightSession {
     if (this.disposed) return
     this.missionAccomplished = true
     this.completionScheduled = false
+    this.missionAbortRequested = false // It has been answered; the pilot may have left during the last report.
     if (this.completionTimer !== null) {
       clearTimeout(this.completionTimer)
       this.completionTimer = null
