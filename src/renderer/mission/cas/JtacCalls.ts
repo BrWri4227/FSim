@@ -12,7 +12,7 @@
 import type { RadioRequest } from '../../audio/RadioVoice'
 import { COMBINE_WINDOW_SEC, JTAC_CALL_MAX_AGE_SEC } from './attackRules'
 import { jtacCall, sentence, type CallPart, type CallSentence } from './CasCalls'
-import type { DeviationKind, PassDeviation } from './casDebrief'
+import type { PassDeviation, SpokenKind } from './casDebrief'
 
 /** Absorbs rounding in the summed sim steps. */
 const EPSILON_SEC = 1e-6
@@ -63,7 +63,7 @@ export const JTAC_CALL_PARTS: readonly CallPart[] = [
 ]
 
 /** `order`: where the reason comes in a combined call. */
-const REASONS: Record<DeviationKind, { order: number; mid: CallPart; end: CallPart }> = {
+const REASONS: Record<SpokenKind, { order: number; mid: CallPart; end: CallPart }> = {
   WRONG_ORDNANCE: { order: 4, mid: WHY_ORDNANCE_MID, end: WHY_ORDNANCE_END },
   ATTACK_HEADING: { order: 0, mid: WHY_HEADING_MID, end: WHY_HEADING_END },
   MIN_ALTITUDE: { order: 1, mid: WHY_MIN_MID, end: WHY_MIN_END },
@@ -72,7 +72,7 @@ const REASONS: Record<DeviationKind, { order: number; mid: CallPart; end: CallPa
 }
 
 /** "Off heading, below minimum.": the reasons as one sentence, in their own order. */
-function reasonSentence(kinds: readonly DeviationKind[]): CallSentence {
+function reasonSentence(kinds: readonly SpokenKind[]): CallSentence {
   const reasons = [...kinds].sort((a, b) => REASONS[a].order - REASONS[b].order).map(kind => REASONS[kind])
   const parts = reasons.map((reason, i) => i < reasons.length - 1 ? reason.mid : reason.end)
   const said = parts.map(part => part.phrase.charAt(0).toLowerCase() + part.phrase.slice(1)).join(', ')
@@ -83,7 +83,7 @@ function reasonSentence(kinds: readonly DeviationKind[]): CallSentence {
  * The call for one or more mistakes, or for the early warning of one. No key:
  * a newer call must not replace one nobody has heard.
  */
-export function deviationRequest(kinds: readonly DeviationKind[], jtac: string, abort = false): RadioRequest {
+export function deviationRequest(kinds: readonly SpokenKind[], jtac: string, abort = false): RadioRequest {
   return {
     speaker: 'jtac', ...jtacCall(jtac, abort ? sentence(ABORT) : null, reasonSentence(kinds)),
     priority: abort ? 'abort' : 'urgent', maxAgeSec: JTAC_CALL_MAX_AGE_SEC,
@@ -92,18 +92,20 @@ export function deviationRequest(kinds: readonly DeviationKind[], jtac: string, 
 
 /** Every call this module can put on the air. A new call is added here, so its clips are checked. */
 export function reachableCalls(jtac: string): readonly RadioRequest[] {
-  return (Object.keys(REASONS) as DeviationKind[]).map(kind => deviationRequest([kind], jtac))
+  return (Object.keys(REASONS) as SpokenKind[]).map(kind => deviationRequest([kind], jtac))
 }
+
+type SpokenDeviation = PassDeviation & { kind: SpokenKind }
 
 /** A confirmed mistake waiting to be said. The pass's own record, so its time stays true. */
 interface Due {
-  deviation: PassDeviation
+  deviation: SpokenDeviation
   jtac: string
 }
 
 interface RunCalls {
   /** Kinds warned of or confirmed on this run. */
-  told: Set<DeviationKind>
+  told: Set<SpokenKind>
   due: Due[]
   /** The run has had its mistake call. */
   called: boolean
@@ -113,21 +115,21 @@ interface RunCalls {
 export class JtacCallPolicy {
   private readonly runs = new Map<object, RunCalls>()
   /** The runs each kind has been a mistake on. */
-  private readonly mistakes = new Map<DeviationKind, Set<object>>()
+  private readonly mistakes = new Map<SpokenKind, Set<object>>()
 
-  /** `say` puts a request on the air and runs `heard` if it gets there. */
-  constructor(private readonly say: (request: RadioRequest, heard: () => void) => void) {}
+  /** `say` puts a request about `run` on the air and runs `heard` if it gets there. */
+  constructor(private readonly say: (request: RadioRequest, heard: () => void, run: object) => void) {}
 
   /** The early warning of a limit, said at once and on its own. It counts for nothing. */
-  warn(run: object, kind: DeviationKind, jtac: string): void {
+  warn(run: object, kind: SpokenKind, jtac: string): void {
     const { told } = this.of(run)
     if (told.has(kind)) return
     told.add(kind)
-    this.say(deviationRequest([kind], jtac, this.repeated(kind, run)), () => {})
+    this.say(deviationRequest([kind], jtac, this.repeated(kind, run)), () => {}, run)
   }
 
   /** A mistake that can no longer be taken back. `quiet` counts it and never says it. */
-  confirm(run: object, deviation: PassDeviation, jtac: string, quiet: boolean): void {
+  confirm(run: object, deviation: SpokenDeviation, jtac: string, quiet: boolean): void {
     const { kind } = deviation
     this.mistakes.set(kind, (this.mistakes.get(kind) ?? new Set()).add(run))
     const calls = this.of(run)
@@ -169,11 +171,12 @@ export class JtacCallPolicy {
     this.say(
       deviationRequest(kinds, said[0]!.jtac, kinds.some(kind => this.repeated(kind, run))),
       () => { for (const { deviation } of said) deviation.spoken = true },
+      run,
     )
   }
 
   /** The kind was already a mistake on some other run. */
-  private repeated(kind: DeviationKind, run: object): boolean {
+  private repeated(kind: SpokenKind, run: object): boolean {
     const runs = this.mistakes.get(kind)
     return runs !== undefined && (runs.size > 1 || !runs.has(run))
   }

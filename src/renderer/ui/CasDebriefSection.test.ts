@@ -100,6 +100,8 @@ describe('the CAS passes on the debrief', () => {
   it('lists released after abort first, ahead of the mistake that drew the abort', async () => {
     const s = await sortie()
     const [first, second] = s.tanksOf()
+    // A bomb aimed at a dead tank would pass for one aimed at the guns behind it.
+    const truck = s.units.find(u => u.spec.id === 'ural' && u.role === 'TARGET')!
     const aborted = () => s.radio.calls.some(call => /abort/i.test(call.text))
     await s.drop('mk82', first!, { heightM: 700, diveDeg: 30 })
     await s.quiet()
@@ -109,7 +111,7 @@ describe('the CAS passes on the debrief', () => {
     for (let i = 0; i < 40 && !aborted(); i++) await s.flySec(0.25)
     expect(aborted()).toBe(true)
     await s.flySec(2)
-    await s.drop('mk82', second!, { heightM: 700, diveDeg: 30 })
+    await s.drop('mk82', truck, { heightM: 700, diveDeg: 30 })
     await s.quiet()
     const result = await s.leave()
 

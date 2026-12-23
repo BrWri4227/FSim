@@ -38,6 +38,8 @@ export function weaponFamily(weaponId: string, weaponClass?: WeaponClass): Weapo
 export const COMBINE_WINDOW_SEC = 1
 /** How old a call about how an attack is flown may be and still go on the air. */
 export const JTAC_CALL_MAX_AGE_SEC = 5
+/** A release this long or longer after an abort goes on the air was made through it; sooner, it was already leaving. */
+export const ABORT_GRACE_SEC = 2
 
 /** A release is aimed at the vehicle this close to its direction of flight. */
 export const AIM_CONE_DEG = 10

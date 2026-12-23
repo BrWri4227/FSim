@@ -7,7 +7,10 @@ import type { RestrictionKind, WeaponFamily } from './attackRules'
 import type { CasReport } from './CasBda'
 import type { TargetTally } from './CasCalls'
 
-export type DeviationKind = 'WRONG_ORDNANCE' | RestrictionKind
+/** A mistake the JTAC has words for. */
+export type SpokenKind = 'WRONG_ORDNANCE' | RestrictionKind
+/** A release through an abort is for the debrief alone. */
+export type DeviationKind = SpokenKind | 'RELEASED_AFTER_ABORT'
 
 export interface PassDeviation {
   kind: DeviationKind

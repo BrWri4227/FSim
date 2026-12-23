@@ -31,7 +31,7 @@ import { A10C } from '../../data/aircraft/a10c'
 import { buildStationLoadout } from '../../data/weapons/stationLoadout'
 import { OPEN_FIELD, SCENARIO_CATALOG } from '../scenarios'
 import { JTAC_CALL_MAX_AGE_SEC } from './attackRules'
-import type { DeviationKind } from './casDebrief'
+import type { SpokenKind } from './casDebrief'
 import { JtacCallPolicy, deviationRequest, reachableCalls } from './JtacCalls'
 
 beforeEach(() => stubBrowser())
@@ -157,7 +157,7 @@ describe('the wrong-ordnance call on a sortie', () => {
 })
 
 describe('the JTAC call policy', () => {
-  const KINDS: DeviationKind[] = [
+  const KINDS: SpokenKind[] = [
     'ATTACK_HEADING', 'MIN_ALTITUDE', 'MAX_ALTITUDE', 'RESTRICTED_SECTOR', 'WRONG_ORDNANCE',
   ]
   const REASONS = ['off heading', 'below minimum', 'above maximum', 'restricted area', 'wrong ordnance']
@@ -165,7 +165,7 @@ describe('the JTAC call policy', () => {
     const said: RadioRequest[] = []
     const policy = new JtacCallPolicy((request, heard) => { said.push(request); heard() })
     const texts = () => said.map(request => request.text)
-    const mistake = (run: object, kind: DeviationKind, t: number) => {
+    const mistake = (run: object, kind: SpokenKind, t: number) => {
       const deviation = { kind, t, spoken: false }
       policy.confirm(run, deviation, 'Axe 21', false)
       return deviation
@@ -264,7 +264,7 @@ function policyOnRadio(hold?: string) {
   }
   const policy = new JtacCallPolicy((request, heard) => play({ ...request, onStart: heard }))
   /** Confirm a mistake on a run and make its call. */
-  const mistake = (run: object, kind: DeviationKind) => {
+  const mistake = (run: object, kind: SpokenKind) => {
     const deviation = { kind, t: 0, spoken: false }
     policy.confirm(run, deviation, 'Axe 21', false)
     policy.tick(10, () => Infinity)

@@ -5,6 +5,7 @@
  * still correct. A warning is not a mistake: only a release is. A run is one
  * approach, ended by its pass closing or by breaking off with nothing released.
  * JtacCallPolicy decides what is said of a run's warnings and mistakes, and when.
+ * An abort stops nothing: a release made after it went on the air is listed.
  *
  * The bus listeners only buffer. `tick` runs at the session's comms step, before
  * the damage report's, on what is left aboard and in the air after that tick. A
@@ -28,7 +29,7 @@ import type { Vec3 } from '../../types/common'
 import type { AISkill } from '../../types/mission'
 import type { LoadedStore } from '../../types/weapons'
 import {
-  AIM_CONE_DEG, RUN_IN, SECTOR_RULES, brokenRestrictions, insideSector, isFinitePose, isRunningIn, releasedTowards,
+  ABORT_GRACE_SEC, AIM_CONE_DEG, RUN_IN, SECTOR_RULES, brokenRestrictions, insideSector, isFinitePose, isRunningIn, releasedTowards,
   restrictionMargin, weaponFamily, weaponFootprintM, type RunInPose, type WeaponFamily,
 } from './attackRules'
 import { distanceM, restrictedBearings, type MapPoint, type RestrictedBearings } from './Brief'
@@ -36,7 +37,7 @@ import type { BriefRadio } from './BriefSequencer'
 import type { CasReport } from './CasBda'
 import type { TargetTally } from './CasCalls'
 import type { CasRosterUnit, CasTask } from './CasCatalog'
-import type { CasDebrief, DeviationKind, PassDeviation, PassRecord, PassWeapon } from './casDebrief'
+import type { CasDebrief, DeviationKind, PassDeviation, PassRecord, PassWeapon, SpokenKind } from './casDebrief'
 import { JtacCallPolicy } from './JtacCalls'
 
 type CarriedStore = Pick<LoadedStore, 'hardpointId' | 'weaponId' | 'remainingRounds'>
@@ -205,7 +206,11 @@ export class AttackAssessor {
   private readonly watches = new Set<EgressWatch>()
   private readonly calls = new Set<AbortController>()
   /** Lasts the sortie, so a re-task keeps the counts. */
-  private readonly policy = new JtacCallPolicy((request, heard) => void this.transmit(request, heard))
+  private readonly policy = new JtacCallPolicy((request, heard, run) => void this.transmit(request, heard, run))
+  /** When the first abort of a run went on the air; a run with none heard is not here. */
+  private readonly abortedSec = new WeakMap<object, number>()
+  /** Sim time of the latest tick, which is when a call starting now is heard. */
+  private nowSec = 0
   private run = newRun()
   private runningIn = false
   /** When the jet came onto the line it has held since. */
@@ -250,6 +255,7 @@ export class AttackAssessor {
 
   /** One sim step, after this tick's events. */
   tick(snapshot: AttackSnapshot): void {
+    this.nowSec = snapshot.nowSec
     for (const release of this.releases.splice(0)) this.record(release, snapshot)
     // One gun fires one burst at a time, so the rounds gone this tick are the latest burst's.
     if (this.burst) this.burst.count += Math.max(0, this.gunRounds - snapshot.gunRounds)
@@ -548,6 +554,7 @@ export class AttackAssessor {
     entry.onThreat = this.spentOnThreat(entry)
     entry.exemptWp = !entry.onThreat && this.onlyMarked(entry)
     if (entry.onThreat) return
+    this.judgeAbort(entry)
     this.judgeRestrictions(entry, pilotLost)
     if (entry.exemptWp || this.task!.requestedWeapons.includes(entry.family)) return
     // Once the requested weapons are gone anything goes, unless none were ever loaded.
@@ -569,6 +576,13 @@ export class AttackAssessor {
     }
   }
 
+  /** Made through its run's abort, whatever that was called for (D-12). Judged by when it left. */
+  private judgeAbort(entry: Entry): void {
+    const heardSec = this.abortedSec.get(entry.run)
+    if (heardSec === undefined || entry.t - heardSec < ABORT_GRACE_SEC - 1e-6) return
+    this.note(entry.pass, 'RELEASED_AFTER_ABORT', entry.t)
+  }
+
   /** A WP rocket that hurt no briefed target was a mark. */
   private onlyMarked(entry: Entry): boolean {
     return entry.family === 'rocket_wp' && !this.damagedRequired(entry)
@@ -585,15 +599,20 @@ export class AttackAssessor {
     return earliest
   }
 
-  /** One of each kind for a pass, at its earliest; `quiet` records it without a call. */
-  private mistake(run: Run, pass: OpenPass, kind: DeviationKind, t: number, quiet: boolean): void {
-    let deviation = pass.deviations.find(d => d.kind === kind)
+  /** One of each kind for a pass, at its earliest. */
+  private note<K extends DeviationKind>(pass: OpenPass, kind: K, t: number): PassDeviation & { kind: K } {
+    let deviation = pass.deviations.find((d): d is PassDeviation & { kind: K } => d.kind === kind)
     if (deviation) deviation.t = Math.min(deviation.t, t)
     else pass.deviations.push(deviation = { kind, t, spoken: false })
-    this.policy.confirm(run, deviation, this.task!.brief.jtac, quiet)
+    return deviation
   }
 
-  private async transmit(request: RadioRequest, heard?: () => void): Promise<void> {
+  /** A mistake the JTAC may speak of; `quiet` records and counts it without a call. */
+  private mistake(run: Run, pass: OpenPass, kind: SpokenKind, t: number, quiet: boolean): void {
+    this.policy.confirm(run, this.note(pass, kind, t), this.task!.brief.jtac, quiet)
+  }
+
+  private async transmit(request: RadioRequest, heard: () => void, run: object): Promise<void> {
     const controller = new AbortController()
     this.calls.add(controller)
     await this.deps.radio.play({
@@ -602,7 +621,9 @@ export class AttackAssessor {
       onStart: start => {
         // A call withdrawn with its session or tasking says nothing afterwards.
         if (controller.signal.aborted) return
-        heard?.()
+        // Shown as text is heard too.
+        if (request.priority === 'abort' && !this.abortedSec.has(run)) this.abortedSec.set(run, this.nowSec)
+        heard()
         this.deps.onText(start)
       },
     })

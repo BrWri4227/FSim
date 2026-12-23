@@ -21,7 +21,11 @@ const MISTAKES: Record<DeviationKind, string> = {
   MIN_ALTITUDE: 'Below minimum altitude',
   MAX_ALTITUDE: 'Above maximum altitude',
   RESTRICTED_SECTOR: 'Flew through the restricted area',
+  RELEASED_AFTER_ABORT: 'Released after abort',
 }
+
+/** The heavier mistake is listed first. */
+const weight = (kind: DeviationKind): number => kind === 'RELEASED_AFTER_ABORT' ? 1 : 0
 
 function weaponText({ weaponId, family, count }: PassWeapon): string {
   if (family === 'gun') return `Gun ${count} rounds`
@@ -39,7 +43,8 @@ export function casDebriefRows(cas: CasDebrief): CasDebriefRow[] {
     passId: pass.passId,
     timeSec: pass.startSec,
     heading: `Pass ${index + 1}   ${clockText(pass.startSec)}   ${pass.weapons.map(weaponText).join(', ')}`,
-    mistakes: pass.deviations.map(deviation => MISTAKES[deviation.kind]),
+    mistakes: [...pass.deviations].sort((a, b) => weight(b.kind) - weight(a.kind))
+      .map(deviation => MISTAKES[deviation.kind]),
   }))
 }
 
