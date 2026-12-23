@@ -48,6 +48,10 @@ export interface CasBrief {
   finalAttackHeadingDeg?: { from: number; to: number }
   /** No overflight within this half angle and range of the friendlies' bearing from the target. */
   restrictedSector?: { halfAngleDeg: number; radiusM: number }
+  /** Altitudes to stay between in the target area, feet above sea level. */
+  altitudeLimitsFt?: { floor: number; ceiling: number }
+  /** Headings allowed on the way out, clockwise `from` to `to`. */
+  egressHeadingDeg?: { from: number; to: number }
   remarks: readonly string[]
 }
 

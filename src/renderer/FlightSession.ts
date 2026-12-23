@@ -1382,8 +1382,9 @@ export class FlightSession {
     const playerEjected = this.player.state.ejected && this.player.voluntaryEject
 
     if (this.missionAbortRequested) {
-      // Leaving during the last damage report does not undo the win.
-      this.scheduleMissionEnd(this.casWon ? 'success' : 'aborted', 0.5)
+      // Leaving during the last damage report does not undo the win; a friendly death does.
+      this.scheduleMissionEnd(
+        this.missionTracker?.friendlyLost ? 'failure' : this.casWon ? 'success' : 'aborted', 0.5)
       return
     }
 

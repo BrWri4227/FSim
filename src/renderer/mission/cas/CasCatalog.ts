@@ -120,6 +120,11 @@ function buildTask(missionId: string, task: CasTaskDefinition): CasTask {
 
   const { target, friendlyZoneM, ...authored } = task.brief
   requireFinite(where, authored.ip.north, authored.ip.east, authored.egress.north, authored.egress.east)
+  const { altitudeLimitsFt: altitude, egressHeadingDeg: egress } = authored
+  if (egress) requireFinite(where, egress.from, egress.to)
+  if (altitude && !(altitude.floor < altitude.ceiling && Number.isFinite(altitude.ceiling - altitude.floor))) {
+    throw new Error(`${where}: the altitude floor must be below the ceiling`)
+  }
 
   const aim = centreOf(targets)
   const friends = roster.filter(u => u.role === 'FRIENDLY')
@@ -216,3 +221,70 @@ export const OPEN_FIELD_DEFINITION: CasMissionDefinition = {
 }
 
 export const OPEN_FIELD_CAS = buildCasMission(OPEN_FIELD_DEFINITION)
+
+// ── Mission 3: a defended depot ───────────────────────────────────────────────
+
+const SLATE = { name: 'Slate', north: 8000, east: -6000 }
+/** The way out is west, away from the friendlies. */
+const COBALT = { name: 'Cobalt', north: 15000, east: -11000 }
+const DEPOT = { forward: 15500, right: -6000 }
+
+/** The trucks stand 80 m round the shelter, so the briefed point falls on it. */
+const supplyTruck = (forward: number, right: number): ScenarioGroundSpawn =>
+  ({ targetId: 'ural', group: 'depot', headingDeg: 90, offsetM: { forward, right } })
+
+export const DEPOT_RIDGE_DEFINITION: CasMissionDefinition = {
+  id: 'cas_depot_ridge',
+  name: 'Depot Ridge',
+  description: 'Destroy a defended supply depot on coordinates alone. Missiles, AAA and friendlies close by.',
+  situation:
+    'A hardened shelter and three supply trucks make up an enemy depot on the rise north of the field. ' +
+    'Destroy all four. Friendly trucks with orange panels are parked 700 m east of it: do not hit them. ' +
+    'The JTAC cannot mark this target, so work from the grid. ' +
+    'The shelter takes two 500 lb bombs.',
+  threats:
+    'An SA-8 missile vehicle, a ZSU-23-4 and a ZU-23 gun cover the depot from the north. ' +
+    'Killing them is optional.',
+  weather: 'BROKEN',
+  timeOfDay: 'DAY',
+  recommended: { aircraftId: 'a10c', preset: 'BOMBS' },
+  starts: {
+    air: { positionNED: [5500, -6000, -2400], velocityNED: [150, 0, 0] },
+    runway: { onRunway: true },
+  },
+  tasks: [{
+    id: 'depot',
+    name: 'Attack',
+    message: 'Cleared to engage the depot.',
+    objective: 'Destroy the shelter and the supply trucks',
+    brief: {
+      id: 'depot_ridge',
+      jtac: 'Axe 21',
+      ip: SLATE,
+      offset: 'left',
+      target: { kind: 'depot targets', radiusM: 120 },
+      mark: 'none',
+      laserCode: 1688,
+      friendlyZoneM: 150,
+      egress: COBALT,
+      altitudeLimitsFt: { floor: 6000, ceiling: 15000 },
+      egressHeadingDeg: { from: 240, to: 300 },
+      remarks: ['SA-8 and guns north of the target', 'Friendly trucks wear orange panels'],
+    },
+    units: [
+      ...withRole('TARGET', [
+        { targetId: 'shelter', group: 'depot', headingDeg: 180, offsetM: DEPOT },
+        supplyTruck(15580, -6000),
+        supplyTruck(15460, -5931),
+        supplyTruck(15460, -6069),
+      ]),
+      ...withRole('THREAT', layeredDefence({ forward: 16100, right: -6000 }, {
+        group: 'air_defence', sam: 'sa8', aaa: 1, towedAaa: 1, manpads: 0, aaaRingM: 300,
+      })),
+      ...withRole('FRIENDLY', column({ forward: 15520, right: -5300 }, 0, ['ural', 'ural'], 'friendly')
+        .map(unit => ({ ...unit, team: 'BLUE' as const }))),
+    ],
+  }],
+}
+
+export const DEPOT_RIDGE_CAS = buildCasMission(DEPOT_RIDGE_DEFINITION)

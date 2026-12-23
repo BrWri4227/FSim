@@ -109,7 +109,7 @@ function readWav(file: string) {
 const settle = () => new Promise<void>(done => setTimeout(done, 0))
 
 /** A radio on a clock the test drives, decoding the durations from the real WAV headers. */
-function radio(missing: (path: string) => boolean = () => false) {
+function radio(missing: (path: string) => boolean = () => false, stepSec = 0.5) {
   const sources: { duration: number; startAt: number; done: boolean; onended: (() => void) | null }[] = []
   const context = {
     currentTime: 0,
@@ -152,7 +152,7 @@ function radio(missing: (path: string) => boolean = () => false) {
   const until = async (done: () => boolean) => {
     for (let i = 0; i < 2000 && !done(); i++) {
       await settle()
-      context.currentTime += 0.5
+      context.currentTime += stepSec
       for (const source of sources) {
         if (source.done || source.startAt + source.duration > context.currentTime) continue
         source.done = true
@@ -267,7 +267,8 @@ describe('the bundled Depot Ridge speech', () => {
 
 describe('the bundled damage reports', () => {
   it('speaks every report a catalog tasking can give, saying what it shows', async () => {
-    const r = radio()
+    // Long steps: there are hundreds of reports, and each only has to play through.
+    const r = radio(undefined, 30)
     const calls = TASKS.flatMap(reportCalls)
     expect(calls.length).toBeGreaterThan(20)
     for (const call of calls) {
@@ -277,7 +278,7 @@ describe('the bundled damage reports', () => {
     }
     for (const call of calls) expect(await r.play(call), call.text).toBe('completed')
     expect(r.shown.every(s => s.audible)).toBe(true)
-  }, 60000)
+  }, 20000)
 
   it('has a clip for the longer distances a wreck can be from the next target', () => {
     for (let metres = 50; metres <= 500; metres += 50) {

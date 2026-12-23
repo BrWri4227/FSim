@@ -75,6 +75,7 @@ const unitType = (one: string, many: string): [CallPart, CallPart] =>
 const UNIT_TYPES: Record<string, [CallPart, CallPart]> = {
   t90: unitType('tank', 'tanks'),
   ural: unitType('truck', 'trucks'),
+  shelter: unitType('shelter', 'shelters'),
 }
 
 /** Every part a call can be made of. */

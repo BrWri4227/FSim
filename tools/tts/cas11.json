@@ -38,6 +38,8 @@
     {"id": "jtac.unit_tanks", "speaker": "jtac", "phrase": "tanks", "spoken": "tanks,"},
     {"id": "jtac.unit_truck", "speaker": "jtac", "phrase": "truck", "spoken": "truck"},
     {"id": "jtac.unit_trucks", "speaker": "jtac", "phrase": "trucks", "spoken": "trucks,"},
+    {"id": "jtac.unit_shelter", "speaker": "jtac", "phrase": "shelter", "spoken": "shelter"},
+    {"id": "jtac.unit_shelters", "speaker": "jtac", "phrase": "shelters", "spoken": "shelters,"},
     {"id": "jtac.brief_open_field_line1", "speaker": "jtac", "phrase": "Line 1. IP Granite", "spoken": "Line one. I P Granite."},
     {"id": "jtac.brief_open_field_line2", "speaker": "jtac", "phrase": "Line 2. Heading 356, offset right", "spoken": "Line two. Heading three fife six, offset right."},
     {"id": "jtac.brief_open_field_line3", "speaker": "jtac", "phrase": "Line 3. Distance 4.1 miles", "spoken": "Line three. Distance four point one miles."},
@@ -46,6 +48,15 @@
     {"id": "jtac.brief_open_field_line6", "speaker": "jtac", "phrase": "Line 6. Grid FS 489 640", "spoken": "Line six. Grid, Foxtrot Sierra, four eight niner, six four zero."},
     {"id": "jtac.brief_open_field_line7", "speaker": "jtac", "phrase": "Line 7. Mark is red smoke", "spoken": "Line seven. Mark is red smoke."},
     {"id": "jtac.brief_open_field_line8", "speaker": "jtac", "phrase": "Line 8. No friendlies nearby", "spoken": "Line eight. No friendlies nearby."},
-    {"id": "jtac.brief_open_field_line9", "speaker": "jtac", "phrase": "Line 9. Egress south to IP Granite", "spoken": "Line niner. Egress south, to I P Granite."}
+    {"id": "jtac.brief_open_field_line9", "speaker": "jtac", "phrase": "Line 9. Egress south to IP Granite", "spoken": "Line niner. Egress south, to I P Granite."},
+    {"id": "jtac.brief_depot_ridge_line1", "speaker": "jtac", "phrase": "Line 1. IP Slate", "spoken": "Line one. I P Slate."},
+    {"id": "jtac.brief_depot_ridge_line2", "speaker": "jtac", "phrase": "Line 2. Heading 360, offset left", "spoken": "Line two. Heading three six zero, offset left."},
+    {"id": "jtac.brief_depot_ridge_line3", "speaker": "jtac", "phrase": "Line 3. Distance 4.0 miles", "spoken": "Line three. Distance four point zero miles."},
+    {"id": "jtac.brief_depot_ridge_line4", "speaker": "jtac", "phrase": "Line 4. Elevation 820 feet", "spoken": "Line four. Elevation eight two zero feet."},
+    {"id": "jtac.brief_depot_ridge_line5", "speaker": "jtac", "phrase": "Line 5. Target is 4 depot targets", "spoken": "Line fife. Target is four depot targets."},
+    {"id": "jtac.brief_depot_ridge_line6", "speaker": "jtac", "phrase": "Line 6. Grid FS 440 655", "spoken": "Line six. Grid, Foxtrot Sierra, four four zero, six fife fife."},
+    {"id": "jtac.brief_depot_ridge_line7", "speaker": "jtac", "phrase": "Line 7. No mark, grid only", "spoken": "Line seven. No mark, grid only."},
+    {"id": "jtac.brief_depot_ridge_line8", "speaker": "jtac", "phrase": "Line 8. Friendlies east 700 metres", "spoken": "Line eight. Friendlies east, seven hundred metres."},
+    {"id": "jtac.brief_depot_ridge_line9", "speaker": "jtac", "phrase": "Line 9. Egress west to IP Cobalt", "spoken": "Line niner. Egress west, to I P Cobalt."}
   ]
 }

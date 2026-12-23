@@ -57,6 +57,9 @@ export class MissionTracker {
   private readonly latched = new Set<string>()
   /** Named ground units confirmed destroyed, for `destroy_target_set`. */
   private readonly destroyedTargets = new Set<string>()
+  /** Friendly vehicles of every leg started so far: an earlier leg's stay protected. */
+  private readonly friendlies = new Set<string>()
+  private friendlyDestroyed = false
 
   constructor(scenario: ScenarioDescriptor, spawnCounts: { enemies: number; groundTargets: number }) {
     this.scenario = scenario
@@ -68,6 +71,12 @@ export class MissionTracker {
       enemies: spawnCounts.enemies,
       groundTargets: spawnCounts.groundTargets,
     }
+    this.retainFriendlies()
+  }
+
+  /** A friendly vehicle has been destroyed. */
+  get friendlyLost(): boolean {
+    return this.friendlyDestroyed
   }
 
   /** The phase now being flown, or null for a mission without phases. */
@@ -92,9 +101,10 @@ export class MissionTracker {
     return this.latched.has(id)
   }
 
-  /** A ground unit is confirmed destroyed. Units no active target set names are ignored. */
+  /** A ground unit is confirmed destroyed. Neither a friendly nor named by an active target set: ignored. */
   recordGroundDestroyed(id: string): void {
-    if (this.activeObjectives.some(o => o.type === 'destroy_target_set' && o.targetIds?.includes(id))) {
+    if (this.friendlies.has(id)) this.friendlyDestroyed = true
+    else if (this.activeObjectives.some(o => o.type === 'destroy_target_set' && o.targetIds?.includes(id))) {
       this.destroyedTargets.add(id)
     }
   }
@@ -113,6 +123,12 @@ export class MissionTracker {
       enemies: spawnCounts.enemies,
       groundTargets: spawnCounts.groundTargets,
     }
+    this.retainFriendlies()
+  }
+
+  private retainFriendlies(): void {
+    const task = this.scenario.cas?.tasks.find(t => t.id === this.currentPhase?.id)
+    for (const unit of task?.roster ?? []) if (unit.role === 'FRIENDLY') this.friendlies.add(unit.id)
   }
 
   evaluate(state: MissionTickState): MissionEvaluation {
@@ -128,6 +144,10 @@ export class MissionTracker {
       }
       if (this.scenario.loseConditions.includes('player_killed') && state.playerKilled) {
         return { outcome: 'killed', completedObjectiveIds, phaseToStart: null }
+      }
+      // Ahead of any win or next leg, even one the same blast earned.
+      if (this.scenario.loseConditions.includes('fratricide') && this.friendlyDestroyed) {
+        return { outcome: 'failure', completedObjectiveIds, phaseToStart: null }
       }
       if (
         this.scenario.loseConditions.includes('time_limit') &&

@@ -702,6 +702,26 @@
       "sha256": "eab677da7cc30b7547a0f2ab7a5b4f082cd426db42bea68eee4fdcfb5b4521eb"
     },
     {
+      "id": "jtac.unit_shelter",
+      "speaker": "jtac",
+      "voice": "am_michael",
+      "phrase": "shelter",
+      "spoken": "shelter",
+      "file": "jtac.unit_shelter.wav",
+      "durationSec": 0.739,
+      "sha256": "706ebd3108c3035e7960429038725b2f4d18da8c99abc88783d5a7fc380ad848"
+    },
+    {
+      "id": "jtac.unit_shelters",
+      "speaker": "jtac",
+      "voice": "am_michael",
+      "phrase": "shelters",
+      "spoken": "shelters,",
+      "file": "jtac.unit_shelters.wav",
+      "durationSec": 0.827,
+      "sha256": "d12c2f00761b638df6a5497a73e5afd619a0579de25ffad346dc01080224aae1"
+    },
+    {
       "id": "jtac.brief_open_field_line1",
       "speaker": "jtac",
       "voice": "am_michael",
@@ -790,6 +810,96 @@
       "file": "jtac.brief_open_field_line9.wav",
       "durationSec": 3.174,
       "sha256": "127436f3da001d3d5e026b79004c9c435c83a455dd57d7577d180cc95d2a516c"
+    },
+    {
+      "id": "jtac.brief_depot_ridge_line1",
+      "speaker": "jtac",
+      "voice": "am_michael",
+      "phrase": "Line 1. IP Slate",
+      "spoken": "Line one. I P Slate.",
+      "file": "jtac.brief_depot_ridge_line1.wav",
+      "durationSec": 1.776,
+      "sha256": "faf0987ca80e0965cb0dcd3b6020d05b8db0ca5b04ef257cf3ae439ed2d3e8a2"
+    },
+    {
+      "id": "jtac.brief_depot_ridge_line2",
+      "speaker": "jtac",
+      "voice": "am_michael",
+      "phrase": "Line 2. Heading 360, offset left",
+      "spoken": "Line two. Heading three six zero, offset left.",
+      "file": "jtac.brief_depot_ridge_line2.wav",
+      "durationSec": 3.51,
+      "sha256": "a7dee2389092aecad14b8d1da2f83be90db0436dc05be4eb9c564b1ea71a57f1"
+    },
+    {
+      "id": "jtac.brief_depot_ridge_line3",
+      "speaker": "jtac",
+      "voice": "am_michael",
+      "phrase": "Line 3. Distance 4.0 miles",
+      "spoken": "Line three. Distance four point zero miles.",
+      "file": "jtac.brief_depot_ridge_line3.wav",
+      "durationSec": 3.264,
+      "sha256": "33cced032e83fdaee5b0de5e2696397e30502990cdcbc853ddbdf2be51030775"
+    },
+    {
+      "id": "jtac.brief_depot_ridge_line4",
+      "speaker": "jtac",
+      "voice": "am_michael",
+      "phrase": "Line 4. Elevation 820 feet",
+      "spoken": "Line four. Elevation eight two zero feet.",
+      "file": "jtac.brief_depot_ridge_line4.wav",
+      "durationSec": 3.133,
+      "sha256": "3add91ca15582667a62a3cf1a00a16b5ecbb1423be9467557335b2cdc04a4b06"
+    },
+    {
+      "id": "jtac.brief_depot_ridge_line5",
+      "speaker": "jtac",
+      "voice": "am_michael",
+      "phrase": "Line 5. Target is 4 depot targets",
+      "spoken": "Line fife. Target is four depot targets.",
+      "file": "jtac.brief_depot_ridge_line5.wav",
+      "durationSec": 3.055,
+      "sha256": "c48b1735c7ddf09baa03550bba11e596fcb496edcbc8d7a3c4da460cef75b16f"
+    },
+    {
+      "id": "jtac.brief_depot_ridge_line6",
+      "speaker": "jtac",
+      "voice": "am_michael",
+      "phrase": "Line 6. Grid FS 440 655",
+      "spoken": "Line six. Grid, Foxtrot Sierra, four four zero, six fife fife.",
+      "file": "jtac.brief_depot_ridge_line6.wav",
+      "durationSec": 5.033,
+      "sha256": "6793fbbf1bd6af6c07af855ee99476021f4af0264c178fe91d5296d0c7b414bf"
+    },
+    {
+      "id": "jtac.brief_depot_ridge_line7",
+      "speaker": "jtac",
+      "voice": "am_michael",
+      "phrase": "Line 7. No mark, grid only",
+      "spoken": "Line seven. No mark, grid only.",
+      "file": "jtac.brief_depot_ridge_line7.wav",
+      "durationSec": 2.545,
+      "sha256": "6c6a5b18d9207e82144bb1020638c08b8701ac5a44f17ef95f94eb8ea834f436"
+    },
+    {
+      "id": "jtac.brief_depot_ridge_line8",
+      "speaker": "jtac",
+      "voice": "am_michael",
+      "phrase": "Line 8. Friendlies east 700 metres",
+      "spoken": "Line eight. Friendlies east, seven hundred metres.",
+      "file": "jtac.brief_depot_ridge_line8.wav",
+      "durationSec": 3.604,
+      "sha256": "c600ad713ab9aec4844069222c68078f75a919600c70687141b157840c336e07"
+    },
+    {
+      "id": "jtac.brief_depot_ridge_line9",
+      "speaker": "jtac",
+      "voice": "am_michael",
+      "phrase": "Line 9. Egress west to IP Cobalt",
+      "spoken": "Line niner. Egress west, to I P Cobalt.",
+      "file": "jtac.brief_depot_ridge_line9.wav",
+      "durationSec": 3.29,
+      "sha256": "03b5b036f1f258390918a13a651e874baff5baea8c745bcb31be5d37c7c3dc99"
     }
   ]
 }

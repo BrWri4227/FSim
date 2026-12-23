@@ -121,7 +121,7 @@ export interface ScenarioGroundSpawn {
 }
 
 export type WinCondition = 'primary_objectives_complete' | 'all_enemies_destroyed'
-export type LoseCondition = 'player_killed' | 'player_ejected' | 'time_limit'
+export type LoseCondition = 'player_killed' | 'player_ejected' | 'time_limit' | 'fratricide'
 
 /**
  * How a scenario plays in a LAN session.

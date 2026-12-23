@@ -3,7 +3,7 @@ import type { MissionPhase, ScenarioDescriptor } from '../types/mission'
 import { hasOnboardRadar } from '../data/aircraft/capabilities'
 import { column, layeredDefence } from './airDefenceTemplates'
 import { DEV_TASKING, type MapPoint } from './cas/Brief'
-import { OPEN_FIELD_CAS, type CasMission } from './cas/CasCatalog'
+import { DEPOT_RIDGE_CAS, OPEN_FIELD_CAS, type CasMission } from './cas/CasCatalog'
 
 /**
  * How far ahead a hostile fighter spawns in a PvE scenario.
@@ -628,6 +628,7 @@ export const VALLEY_SHIELD: ScenarioDescriptor = chainedMission({
 
 /** A CAS mission from the catalog (`cas/CasCatalog`) as a solo card. */
 function casScenario(mission: CasMission): ScenarioDescriptor {
+  const hasFriendlies = mission.tasks.some(task => task.roster.some(u => u.role === 'FRIENDLY'))
   return chainedMission({
     id: mission.id,
     name: mission.name,
@@ -638,7 +639,7 @@ function casScenario(mission: CasMission): ScenarioDescriptor {
     phases: mission.phases,
     brief: mission.tasks[0]!.brief,
     cas: mission,
-    loseConditions: ['player_killed', 'player_ejected'],
+    loseConditions: ['player_killed', 'player_ejected', ...(hasFriendlies ? ['fratricide' as const] : [])],
     timeOfDay: mission.timeOfDay,
     weather: mission.weather,
     multiplayer: 'none',
@@ -646,6 +647,7 @@ function casScenario(mission: CasMission): ScenarioDescriptor {
 }
 
 export const OPEN_FIELD: ScenarioDescriptor = casScenario(OPEN_FIELD_CAS)
+export const DEPOT_RIDGE: ScenarioDescriptor = casScenario(DEPOT_RIDGE_CAS)
 
 export const BARRIER_CAP: ScenarioDescriptor = chainedMission({
   id: 'barrier_cap',
@@ -866,6 +868,7 @@ export const SCENARIO_CATALOG: ScenarioDescriptor[] = [
   BASE_DEFENSE,
   BARRIER_CAP,
   OPEN_FIELD,
+  DEPOT_RIDGE,
 ]
 
 export function getScenarioById(id: string): ScenarioDescriptor | null {
