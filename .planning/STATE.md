@@ -3,17 +3,17 @@ gsd_state_version: "1.0"
 current_phase: 13
 current_phase_name: Multiplayer Integration
 status: executing
-stopped_at: Phase 13 plan 13 complete, next plan 13-14
-last_updated: "2026-12-23T17:46:36.231Z"
+stopped_at: Phase 13 plan 14 complete, next plan 13-15
+last_updated: "2026-12-23T18:00:58.624Z"
 last_activity: 2026-12-23
 last_activity_desc: Phase 13 execution resumed (wave continue)
-state_head: 10e5b35ee03d665f3d87e24434f94cc2eec42257
+state_head: 07ca407824f77abb8c99c1e27faeaa8c6160532a
 progress:
   total_phases: 14
   completed_phases: 9
   total_plans: 91
-  completed_plans: 68
-  percent: 75
+  completed_plans: 69
+  percent: 76
 ---
 
 # Project State
@@ -28,16 +28,16 @@ See: .planning/PROJECT.md (updated 2026-12-21)
 ## Current Position
 
 Phase: 13 (Multiplayer Integration) — EXECUTING
-Plan: 14 of 19
+Plan: 15 of 19
 Status: Ready to execute
 Last activity: 2026-12-23 — Phase 13 execution resumed (wave continue)
 
-Progress: [████████░░] 75% of numbered plans (68/91). 9 of 14 phases implemented and merged (64%).
+Progress: [████████░░] 76% of numbered plans (69/91). 9 of 14 phases implemented and merged (64%).
 
 **Track positions**
 - Track 1 / Session A (Dogfighting) — Verify packaged radio calls in a sortie.
 - Track 2 / Session B (A-10 + CAS + JTAC) — Phase 10 (6/6) and Phase 11 (9/9) await simulator UAT, then Phase 12 (0/17). Phase 12 planning review passed for all seven requirements and 21 decisions.
-- Shared — Phase 13 is in progress (13/19). The A-10C is available in the lobby. Live-client tests cover lethal hits, protocol v3, respawn, remote stores, grouped hits, shared Ground War placement, sustained hit traffic and full missile damage. Ground War can be picked in the lobby as a team-only match, and the server has the unit health and armour table. The server holds ground health: every air-to-ground weapon leaves the same wrecks in every game, and the server limits each claim by damage, range and side. Destroyed units and shot-down aircraft score Ground War points, each pilot has a ground-kill count, and the match ends by points, time or a cleared field; and every destroyed unit shows in each kill feed, with a ground-kill column on the held board and end-of-match table. Whoever joins, reconnects or flies again mid-match sees the current wrecks and damage without announcements, and a new match starts with every unit standing and every score at zero. One flying pilot at a time runs the battlefield (AI, ground units, air defences), named by the server apart from the room host; when he drops out or returns to the lobby another takes it over with the wrecks and scores kept, and co-op missions open with the same AI as before. The host keeps the lobby controls while he is out of the air, the old owner's AI goes without credit before a fresh wave, and a handover clears ground fire and holds it for 5 seconds (air defences stay off in a session until 13-14). Open: rockets and missiles in flight are still lost when their pilot is shot down (bombs are kept). Phase 13.1 (visible weapons, co-op CAS) follows Phases 10 to 12 and 13. Release Phases 13 and 13.1 together. Both tracks edit `FlightSession.ts`, so use separate checkouts for concurrent work.
+- Shared — Phase 13 is in progress (14/19). The A-10C is available in the lobby. Live-client tests cover lethal hits, protocol v3, respawn, remote stores, grouped hits, shared Ground War placement, sustained hit traffic and full missile damage. Ground War can be picked in the lobby as a team-only match, and the server has the unit health and armour table. The server holds ground health: every air-to-ground weapon leaves the same wrecks in every game, and the server limits each claim by damage, range and side. Destroyed units and shot-down aircraft score Ground War points, each pilot has a ground-kill count, and the match ends by points, time or a cleared field; and every destroyed unit shows in each kill feed, with a ground-kill column on the held board and end-of-match table. Whoever joins, reconnects or flies again mid-match sees the current wrecks and damage without announcements, and a new match starts with every unit standing and every score at zero. One flying pilot at a time runs the battlefield (AI, ground units, air defences), named by the server apart from the room host; when he drops out or returns to the lobby another takes it over with the wrecks and scores kept, and co-op missions open with the same AI as before. The host keeps the lobby controls while he is out of the air, the old owner's AI goes without credit before a fresh wave, and a handover clears ground fire and holds it for 5 seconds (a new match starts with fresh sites). Both sides' air defences run on that pilot's machine and engage the nearest enemy pilot they can see; hits on the other pilots are not delivered until 13-15, and they do not see the fire until 13-16. Open: rockets and missiles in flight are still lost when their pilot is shot down (bombs are kept). Phase 13.1 (visible weapons, co-op CAS) follows Phases 10 to 12 and 13. Release Phases 13 and 13.1 together. Both tracks edit `FlightSession.ts`, so use separate checkouts for concurrent work.
 
 **Simulator acceptance**
 - Phases 2, 3 and 8 passed UAT.
@@ -46,7 +46,7 @@ Progress: [████████░░] 75% of numbered plans (68/91). 9 of 1
 ## Performance Metrics
 
 **Velocity:**
-- Total numbered plans completed: 68 of 91 (excludes single-pass Phases 7 and 9)
+- Total numbered plans completed: 69 of 91 (excludes single-pass Phases 7 and 9)
 - Average duration: -
 - Total execution time: 0.0 hours
 
@@ -95,6 +95,7 @@ Progress: [████████░░] 75% of numbered plans (68/91). 9 of 1
 | Phase 13 P11 | 11min | 2 tasks | 16 files |
 | Phase 13 P12 | 12min | 3 tasks | 19 files |
 | Phase 13 P13 | 5min | 3 tasks | 9 files |
+| Phase 13 P14 | 11min | 2 tasks | 5 files |
 
 ## Accumulated Context
 
@@ -155,6 +156,8 @@ Recent decisions affecting current work:
 - [Phase 13]: 13-12: session flights spawn the opening AI only when named with handover false, so a takeover does not repeat it
 - [Phase 13]: 13-13: return-to-lobby is sent as the flight is torn down, so a debrief does not stall the battlefield
 - [Phase 13]: 13-13: the 5-second air-defence pause follows a handover in a live match only
+- [Phase 13]: 13-14: a site keeps its pilot until another is at 0.8 of his distance or he stays unseen for a track's decay time
+- [Phase 13]: 13-14: a pilot who has ejected or lost the airframe is no target, in single player too
 
 ### Pending Todos
 
@@ -179,6 +182,6 @@ Items acknowledged and deferred at milestone close, most recent first:
 
 ## Session Continuity
 
-Last session: 2026-12-23T17:46:34.981Z
-Stopped at: Phase 13 plan 13 complete, next plan 13-14
+Last session: 2026-12-23T18:00:56.915Z
+Stopped at: Phase 13 plan 14 complete, next plan 13-15
 Resume file: None
