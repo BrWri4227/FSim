@@ -478,11 +478,11 @@ export class EntityManager {
 
   /**
    * Take the server's word on a shared unit; the next update makes the wreck.
-   * False when the unit is not in this world.
+   * Health only goes down. False when the unit has not appeared in this world.
    */
   applyServerGroundState({ id, hp, destroyed, killerId, kind }: GroundDelta): boolean {
     const gt = this.groundTargets.find(g => g.entityId === id)
-    if (!gt) return false
+    if (!gt) return this.wrecks.getWrecks().some(w => w.entityId === id)
     if (gt.state.destroyed) return true
     gt.state.hp = destroyed ? 0 : Math.min(gt.state.hp, hp)
     if (!destroyed) return true
@@ -498,8 +498,11 @@ export class EntityManager {
     if (idx < 0) return
     const gt = this.groundTargets[idx]!
     const credit = this.getKillCredit(gt.entityId)
-    // By the part the scenario gave it: units without one count as they always have.
-    const friendly = gt.role === 'FRIENDLY'
+    // A shared unit is friendly to its own side. Solo goes by the part the scenario
+    // gave it: units without one count as they always have.
+    const friendly = gt.serverOwned
+      ? !this.isFreeForAll() && gt.team === this.getLocalTeam()
+      : gt.role === 'FRIENDLY'
     this.bus.emit({
       kind: 'DESTROYED',
       targetId: gt.entityId,
