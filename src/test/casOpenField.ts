@@ -76,7 +76,7 @@ export async function casSortie(scenario: ScenarioDescriptor, options: SortieOpt
   /** Long enough for an open pass to close. */
   const quiet = () => flySec(PASS_QUIET_SEC + 1)
 
-  return { ...s, units, place, clear, fly, flySec, burst, bomb, kill, impact, reports, said, quiet }
+  return { ...s, units, place, clear, aim, fly, flySec, burst, bomb, kill, impact, reports, said, quiet }
 }
 
 /** Open Field, with its units by name. */
