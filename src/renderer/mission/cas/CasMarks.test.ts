@@ -135,7 +135,7 @@ describe('the first inbound run of an Open Field sortie', () => {
     // Fixed in the world, on the ground, and drifting with the wind: air from the west moves east.
     for (const puff of puffs) {
       expect([puff.north, puff.east]).toEqual([origin.north, origin.east])
-      expect(puff.y).toBeCloseTo(getTerrainHeightAtNED([origin.north, origin.east, 0]), 0)
+      expect(puff.y).toBeCloseTo(getTerrainHeightAtNED([origin.north, origin.east, 0]) + 1, 3)
       expect(puff.vx).toBeCloseTo(6, 3)
       expect(puff.vz).toBeCloseTo(0, 3)
     }

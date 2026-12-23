@@ -89,7 +89,7 @@ export const DEV_TASKING: RestrictedBrief = {
 }
 
 const DIGITS = ['zero', 'one', 'two', 'three', 'four', 'fife', 'six', 'seven', 'eight', 'niner']
-const COMPASS = ['north', 'north east', 'east', 'south east', 'south', 'south west', 'west', 'north west']
+export const COMPASS = ['north', 'north east', 'east', 'south east', 'south', 'south west', 'west', 'north west']
 const METRES_PER_NM = 1852
 
 /** Line 7 as the card shows it and as it is said. */
@@ -131,7 +131,8 @@ function briefedBearing(deg: number): string {
   return String(((Math.round(deg) + 359) % 360) + 1).padStart(3, '0')
 }
 
-function compass(deg: number): string {
+/** The nearest of the eight compass points, as said. */
+export function compass(deg: number): string {
   return COMPASS[Math.round(deg / 45) % 8]!
 }
 

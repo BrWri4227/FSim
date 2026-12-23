@@ -87,6 +87,7 @@ import { setAirTime } from './physics/TurbulenceNoise'
 import { keyLabel, preferences } from './input/PilotPreferences'
 import { getTerrainHeightAtNED } from './scene/TerrainHeight'
 import { podDragDegrees, wheelNotches } from './input/podPointer'
+import { CasMarks, type CasJet } from './battlefield/CasMarks'
 import { Marks } from './battlefield/Marks'
 import { getWeather, setWeather, type WeatherConfig } from './physics/WeatherState'
 import { gateRadius, gates, relayAltitude, type RelayStatus } from '../shared/network/Formation'
@@ -247,6 +248,8 @@ export class FlightSession {
   private readonly radioVoice: RadioVoice
   /** The 9-line of the tasking being flown, if it has one. */
   private briefing: BriefSequencer | null = null
+  /** The CAS JTAC's mark for the active tasking. */
+  private casMarks: CasMarks | null = null
   /** Where the active tasking is; the HUD and map view read it. */
   private taskingNav: BriefNavigation | null = null
   /** The tasking's IP and target, as they were put on the route. */
@@ -845,6 +848,20 @@ export class FlightSession {
     this.hud.showCaption(start.text, 2, holdSec)
   }
 
+  /** A JTAC call outside the brief: on the comms line, with no caption over the gunsight. */
+  private presentJtacCall(start: RadioStart): void {
+    this.radioText = start.text
+    this.radioUntil = this.simTimeSec + Math.max(TEXT_HOLD_SEC, start.durationSec)
+    this.practiceClockSec = 0
+  }
+
+  /** The jet as the JTAC sees it when marking; null once there is nobody to mark for. */
+  private casJet(): CasJet | null {
+    const { positionNED, velocityNED, onGround, ejected } = this.player.state
+    if (ejected || this.completionScheduled || this.missionAccomplished) return null
+    return { positionNED, velocityNED, airborne: !onGround }
+  }
+
   /** Read the tasking's 9-line, if it has one. Controls are not involved. */
   private startBriefing(): void {
     const brief = this.scenario.brief
@@ -874,6 +891,14 @@ export class FlightSession {
     // A CAS mission's 9-line is read at the IP; the cues above are up already.
     if (this.scenario.cas) sequencer.hold(brief, this.briefApproach())
     else sequencer.start(brief)
+    const task = this.scenario.cas?.tasks[0]
+    if (task) {
+      this.casMarks = new CasMarks(task, {
+        scene: this.sceneManager.scene,
+        radio: this.radioVoice,
+        onText: start => this.presentJtacCall(start),
+      })
+    }
   }
 
   private briefApproach(): BriefApproach {
@@ -897,6 +922,7 @@ export class FlightSession {
   /** The tasking is over: silence the brief and take its cues off every view. */
   private endTasking(): void {
     this.briefing?.stop()
+    this.casMarks = null
     if (!this.taskingNav) return
     this.taskingNav = null
     if (this.player) {
@@ -1139,12 +1165,11 @@ export class FlightSession {
    *  [4]  syncMultiplayer.
    *  [5]  entityManager.update (AI, their weapons, ground units, credit).
    *  [5b] Insertion point: AirDefence.tick (Track 2, Phase 7).
-   *  [6]  Insertion point: Marks.tick (Track 2, Phase 8).
+   *  [6]  CasMarks.update: the CAS JTAC's run watch, mark flight and smoke.
    *  [7]  AWACS picture, inbound-missile RWR and CMDS notifications, sortie
    *       incoming count.
-   *  [8]  Insertion point: JtacDirector.tick / CommsSequencer.tick (Track 2,
-   *       Phase 8). They run after [5]-[7] so they consume this tick's
-   *       CombatEvents.
+   *  [8]  The JTAC: BriefSequencer.tick, then CasMarks.transmit. They run after
+   *       [5]-[7] so they consume this tick's CombatEvents.
    *  [9]  audioManager.update and the SHOOT cue.
    *  [10] Mission tracking and end: sampleFlightState, updateCoopWaves,
    *       updateMissionEnd.
@@ -1214,7 +1239,9 @@ export class FlightSession {
     // [5] Entities: AI aircraft, their weapons, ground units and kill credit.
     this.entityManager.update(dt, this.player)
     // [5b] Insertion point: AirDefence.tick (Track 2, Phase 7).
-    // [6] Insertion point: Marks.tick (Track 2, Phase 8).
+    // [6] The CAS JTAC's mark (Track 2).
+    this.casMarks?.update(dt, this.casJet(), this.entityManager.getGroundTargets(),
+      this.briefing?.delivered.some(line => line.number === 7) === true)
     // [7] Awareness: AWACS picture, RWR and CMDS threat notifications.
     // AWACS builds the whole picture and colours it itself, so it needs both
     // sides — handing it only hostiles would erase teammates from the datalink.
@@ -1255,9 +1282,9 @@ export class FlightSession {
         this.sortieStats.onIncomingMissile()
       }
     }
-    // [8] Insertion point: JtacDirector.tick / CommsSequencer.tick (Track 2,
-    //     Phase 8). They consume this tick's CombatEvents.
+    // [8] The JTAC (Track 2), after this tick's CombatEvents.
     if (!this.completionScheduled && !this.missionAccomplished) this.briefing?.tick(dt, this.briefApproach())
+    this.casMarks?.transmit()
     // [9] Audio and the SHOOT cue.
     this.audioManager.update(this.player, controls, this.entityManager.getHostiles(),
       [...this.entityManager.getAllAircraft(), ...this.entityManager.getWingmen()])
