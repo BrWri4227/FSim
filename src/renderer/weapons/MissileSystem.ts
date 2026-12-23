@@ -274,6 +274,8 @@ export class MissileSystem {
     this.missiles.push(missile)
     this.eventSink?.({
       kind: 'RELEASE',
+      releaseId: missile.id,
+      aimTargetId: targetId,
       shooterId: shooterEntityId,
       weaponId: spec.id,
       weaponClass: this.eventWeaponClass,
@@ -607,6 +609,7 @@ export class MissileSystem {
               zone,
               damage: severity,
               impactNED: [m.positionNED[0], m.positionNED[1], m.positionNED[2]],
+              releaseId: m.id,
             })
             // Proximity blast: secondary fragments can hit adjacent zones.
             // Silent — the primary zone above already reported the detonation,
@@ -734,6 +737,7 @@ export class MissileSystem {
       weaponClass: this.eventWeaponClass,
       damage,
       impactNED: [m.positionNED[0], m.positionNED[1], m.positionNED[2]],
+      releaseId: m.id,
     })
   }
 
@@ -741,6 +745,7 @@ export class MissileSystem {
   private emitImpact(m: MissileState): void {
     this.eventSink?.({
       kind: 'IMPACT',
+      releaseId: m.id,
       shooterId: m.shooterEntityId,
       weaponId: m.spec.id,
       weaponClass: this.eventWeaponClass,

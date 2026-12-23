@@ -42,10 +42,10 @@ export interface ReleaseSnapshot {
 }
 
 /**
- * `releaseId` names one store from the moment it leaves the jet to its last
- * effect, so a listener can tell overlapping releases apart. It is local to
- * this session: it is not replicated, and weapons that do not allocate one
- * leave it out.
+ * `releaseId` names one store, or one gun burst, from the moment it leaves the
+ * jet to its last effect, so a listener can tell overlapping releases apart. It
+ * is local to this session: it is not replicated, and a reporter that does not
+ * allocate one leaves it out.
  */
 export type CombatEvent =
   | {
@@ -56,6 +56,8 @@ export type CombatEvent =
     weaponClass: WeaponClass
     shooterState: ReleaseSnapshot
     releaseId?: string
+    /** The unit a guided missile was launched at, kept after the missile is gone. */
+    aimTargetId?: string
   }
   | {
     kind: 'HIT'

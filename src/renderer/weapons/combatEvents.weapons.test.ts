@@ -306,8 +306,8 @@ describe('missile release identity', () => {
       move(farTank!, -1000)
       move(nearTank!, 1000)
 
-      // The first from 1500 m out, the second from 600 m, so they arrive in reverse.
-      await s.launch('agm65d', farTank!, { north: base.north - 900, east: base.east - 1000 })
+      // The first from 1000 m out, the second from 600 m, so they arrive in reverse.
+      await s.launch('agm65d', farTank!, { north: base.north - 400, east: base.east - 1000 })
       await s.fly(30)
       await s.launch('agm65d', nearTank!)
 
