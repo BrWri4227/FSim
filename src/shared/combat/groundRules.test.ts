@@ -1,6 +1,12 @@
-import { describe, expect, it } from 'vitest'
+import { describe, expect, expectTypeOf, it } from 'vitest'
+import * as damageTable from '../../renderer/combat/DamageTable'
+import { GROUND_TARGET_SPECS } from '../../renderer/data/groundTargets/catalog'
+import { armourOf, type ArmourClass as CatalogArmourClass } from '../../renderer/types/groundTarget'
 import { DEFAULT_MATCH_CONFIG, type MatchConfig } from '../network/MultiplayerTypes'
-import { matchConfigForScenario, scenarioRules } from './groundRules'
+import {
+  armouredDamage, groundDamageMultiplier, GROUND_UNIT_RULES, matchConfigForScenario, scenarioRules,
+  type ArmourClass,
+} from './groundRules'
 
 const freeForAll: MatchConfig = { ...DEFAULT_MATCH_CONFIG, mode: 'FFA' }
 
@@ -32,5 +38,36 @@ describe('scenario rules', () => {
       expect(scenarioRules(id)).toMatchObject({ kind: 'STANDARD', teamsRequired: false, friendlyGroundHits: true })
       expect(matchConfigForScenario(freeForAll, id)).toMatchObject({ mode: 'FFA', scoreLimit: 25, timeLimitSec: 720 })
     }
+  })
+})
+
+describe('ground unit rules', () => {
+  it('the shared rules match the ground unit catalog', () => {
+    expectTypeOf<ArmourClass>().toEqualTypeOf<CatalogArmourClass>()
+    expect(Object.keys(GROUND_UNIT_RULES).sort()).toEqual(Object.keys(GROUND_TARGET_SPECS).sort())
+    for (const [id, spec] of Object.entries(GROUND_TARGET_SPECS)) {
+      expect(GROUND_UNIT_RULES[id as keyof typeof GROUND_UNIT_RULES], id)
+        .toEqual({ hpMax: spec.hpMax, armour: armourOf(spec), samRounds: spec.samRounds })
+    }
+  })
+
+  it('every armour multiplier is the same as before', () => {
+    const armour = ['SOFT', 'LIGHT', 'HEAVY', 'STRUCTURE', 'SHIP'] as const
+    const before = {
+      GUN_HEI: [1.0, 0.35, 0.02, 0.05, 0.05],
+      GUN_API: [1.0, 1.0, 0.3, 0.1, 0.15],
+      AAM_FRAG: [1.0, 0.5, 0.15, 0.2, 0.3],
+      AGM: [1.5, 1.6, 2.0, 1.2, 1.0],
+      BOMB: [1.5, 1.2, 1.0, 1.0, 1.0],
+      CLUSTER: [1.5, 1.3, 1.0, 0.3, 0.3],
+      ROCKET: [1.5, 1.0, 0.3, 0.4, 0.4],
+    } as const
+    for (const kind of Object.keys(before) as (keyof typeof before)[]) {
+      expect(armour.map(cls => groundDamageMultiplier(kind, cls)), kind).toEqual(before[kind])
+    }
+    expect(armouredDamage(10, 'GUN_HEI', 'LIGHT')).toBeCloseTo(3.5, 9)
+    expect(armouredDamage(10, undefined, 'HEAVY')).toBe(10)
+    expect(damageTable.groundDamageMultiplier).toBe(groundDamageMultiplier)
+    expect(damageTable.armouredDamage).toBe(armouredDamage)
   })
 })

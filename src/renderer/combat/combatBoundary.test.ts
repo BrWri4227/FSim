@@ -132,6 +132,16 @@ describe('boundary scanner self-check', () => {
     expect(violation('./HitVolume')).toBeNull()
     expect(violation('../types/damage')).toBeNull()
   })
+
+  it('combat code may import the shared combat rules and nothing else outside', () => {
+    expect(violation('../../shared/combat/groundRules')).toBeNull()
+    for (const outside of [
+      '../../shared/network/validation', '../../shared/registry/ids', '../../shared/combat',
+      '../mission/scenarios', '../data/groundTargets/catalog', '../network/MultiplayerClient',
+    ]) {
+      expect(violation(outside), outside).not.toBeNull()
+    }
+  })
 })
 
 describe('combat/ is render-free', () => {
