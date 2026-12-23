@@ -24,7 +24,9 @@ vi.mock('../../ui/BriefKneeboard', () => ({
 }))
 
 import { DT, fakeRadio, launchSortie, settle, stubBrowser, type Sortie } from '../../../test/casSession'
-import { CasMarks, MARK_TRANSIT_SEC, MAX_MARK_OFFSET_M, type CasJet } from '../../battlefield/CasMarks'
+import {
+  CasMarks, INGRESS_ENTER_DEG, INGRESS_RESET_DEG, MARK_TRANSIT_SEC, MAX_MARK_OFFSET_M, SMOKE_SEC, type CasJet,
+} from '../../battlefield/CasMarks'
 import { resetWeather, setWeather } from '../../physics/WeatherState'
 import { getTerrainHeightAtNED } from '../../scene/TerrainHeight'
 import { getTrailFields } from '../../scene/TrailSmoke'
@@ -258,5 +260,327 @@ describe('a mark with a known landing point', () => {
     for (const unit of dead.state.live) unit.state.destroyed = true
     await dead.step(dead.jet(), MARK_TRANSIT_SEC + 1)
     expect(dead.heard()).toEqual([])
+  })
+})
+
+// ── Repeat runs ──────────────────────────────────────────────────────────────
+
+/** Long enough for a mark just asked for to land and burn out. */
+const BURN_OUT_SEC = MARK_TRANSIT_SEC + SMOKE_SEC + 1
+const HEAD_IN = INBOUND_DEG
+const HEAD_AWAY = INBOUND_DEG + 180
+
+type Harness = ReturnType<typeof harness>
+const onTheWay = (h: Harness) => h.heard().filter(text => text === ON_THE_WAY).length
+
+describe('a renewed ingress after the smoke has faded', () => {
+  it('restores the mark on the next run of an Open Field sortie', async () => {
+    const s = await airSortie()
+    const red = watchSmoke(s.scene)
+    turnTo(s, HEAD_IN)
+    await fly(s, AIR_BRIEF_DELAY_SEC / DT)
+    await hearBriefTo(s, 9)
+    await fly(s, TRANSIT_TICKS + 1)
+    expect(markCalls(s)).toHaveLength(2)
+
+    turnTo(s, HEAD_AWAY)
+    await fly(s, BURN_OUT_SEC / DT)
+    const laid = red().length
+    await fly(s, 120)
+    expect(red()).toHaveLength(laid) // burnt out, and nothing while flying away
+    expect(markCalls(s)).toHaveLength(2)
+
+    turnTo(s, bearingDeg({ north: s.player.state.positionNED[0], east: s.player.state.positionNED[1] }, TARGET))
+    await fly(s, TRANSIT_TICKS + 60)
+    expect(markCalls(s)).toHaveLength(4)
+    expect(markCalls(s)[2]!.text).toBe(ON_THE_WAY)
+    expect(red().length).toBeGreaterThan(laid)
+  })
+
+  it('lays smoke for sixty sim seconds and no longer', async () => {
+    const h = harness()
+    await h.step(h.jet(), MARK_TRANSIT_SEC + SMOKE_SEC - 2)
+    const before = h.red().length
+    await h.step(h.jet(), 1)
+    expect(h.red().length).toBeGreaterThan(before)
+    await h.step(h.jet(), 2)
+    const after = h.red().length
+    await h.step(h.jet(), 10)
+    expect(h.red()).toHaveLength(after)
+    expect(onTheWay(h)).toBe(1) // one long run asks once
+  })
+
+  it('counts exactly thirty degrees off as heading in, and no more', async () => {
+    const wide = harness()
+    await wide.step(wide.jet(HEAD_IN + INGRESS_ENTER_DEG + 0.5), 1)
+    await wide.step(wide.jet(HEAD_IN - INGRESS_ENTER_DEG - 0.5), 1)
+    expect(wide.heard()).toEqual([])
+    await wide.step(wide.jet(HEAD_IN - INGRESS_ENTER_DEG))
+    expect(wide.heard()).toEqual([ON_THE_WAY])
+  })
+
+  it.each([
+    ['inside fifty degrees is still the same run', INGRESS_RESET_DEG - 0.5, 1],
+    ['past fifty degrees ends the run', INGRESS_RESET_DEG + 0.5, 2],
+  ])('%s', async (_case, offDeg, marks) => {
+    const h = harness()
+    await h.step(h.jet(), BURN_OUT_SEC)
+    await h.step(h.jet(HEAD_IN + offDeg), 1)
+    await h.step(h.jet(), 1)
+    expect(onTheWay(h)).toBe(marks)
+  })
+
+  it('does not repeat itself on samples either side of a threshold', async () => {
+    const h = harness()
+    for (let i = 0; i < 120; i++) {
+      await h.step(h.jet(HEAD_IN + INGRESS_ENTER_DEG + (i % 2 ? 0.1 : -0.1)))
+    }
+    expect(onTheWay(h)).toBe(1)
+  })
+
+  it('marks again on a run during which the old smoke fades', async () => {
+    const h = harness()
+    await h.step(h.jet(), MARK_TRANSIT_SEC + SMOKE_SEC - 10)
+    await h.step(h.jet(HEAD_AWAY), 1)
+    await h.step(h.jet(), 5)
+    expect(onTheWay(h)).toBe(1) // the old smoke is still up
+    await h.step(h.jet(), 10)
+    expect(onTheWay(h)).toBe(2)
+  })
+
+  it('waits for a new run when the smoke fades on the way out', async () => {
+    const h = harness()
+    await h.step(h.jet(), MARK_TRANSIT_SEC + SMOKE_SEC - 10)
+    await h.step(h.jet(HEAD_AWAY), 1)
+    await h.step(h.jet(), 2)
+    await h.step(h.jet(HEAD_AWAY), 20)
+    expect(onTheWay(h)).toBe(1)
+    await h.step(h.jet())
+    expect(onTheWay(h)).toBe(2)
+  })
+
+  it('takes a new run without going back to the IP', async () => {
+    const h = harness()
+    await h.step(h.jet(), BURN_OUT_SEC)
+    const far = { north: TARGET.north + 6000, east: TARGET.east + 3000 }
+    await h.step(h.jet(bearingDeg(far, TARGET) + 180, far), 1)
+    await h.step(h.jet(bearingDeg(far, TARGET), far))
+    expect(onTheWay(h)).toBe(2)
+  })
+
+  it('has no bearing over the target itself, so neither starts nor ends a run', async () => {
+    const h = harness()
+    await h.step(h.jet(0, TARGET), 1)
+    expect(h.heard()).toEqual([])
+    await h.step(h.jet(), BURN_OUT_SEC)
+    await h.step(h.jet(0, TARGET), 1)
+    await h.step(h.jet(), 1)
+    expect(onTheWay(h)).toBe(1)
+  })
+})
+
+describe('time the sim is not running', () => {
+  it('neither flies the round, lays smoke nor ages it', async () => {
+    const h = harness()
+    await h.step(h.jet())
+    for (let i = 0; i < 1000; i++) h.marks.update(0, h.jet(), h.state.live, true)
+    h.marks.transmit()
+    expect(h.heard()).toEqual([ON_THE_WAY])
+    expect(h.red()).toEqual([])
+  })
+
+  it('gives newly laid puffs the new wind from the same spot', async () => {
+    setWeather({ surfaceWindFromDeg: 270, surfaceWindMS: 6, upperWindFromDeg: 270, upperWindMS: 6 })
+    const h = harness()
+    await h.step(h.jet(), MARK_TRANSIT_SEC + 1)
+    const old = h.red().length
+    setWeather({ surfaceWindFromDeg: 0, surfaceWindMS: 4, upperWindFromDeg: 0, upperWindMS: 4 })
+    await h.step(h.jet(), 1)
+    const fresh = h.red().slice(old)
+    expect(fresh.length).toBeGreaterThan(0)
+    for (const puff of fresh) {
+      expect(puff.vx).toBeCloseTo(0, 3)
+      expect(puff.vz).toBeCloseTo(4, 3) // from the north blows south, which is +z
+      expect([puff.x, puff.z]).toEqual([h.red()[0]!.x, h.red()[0]!.z])
+    }
+  })
+})
+
+describe('a mark that is no longer wanted', () => {
+  it('is withdrawn whole when disposed: no smoke, no call, nothing left to say', async () => {
+    const h = harness()
+    await h.step(h.jet())
+    h.marks.dispose()
+    expect(h.radio.calls[0]!.signal!.aborted).toBe(true)
+    await h.step(h.jet(), BURN_OUT_SEC)
+    await h.step(h.jet(HEAD_AWAY), 1)
+    await h.step(h.jet(), 1)
+    expect(h.heard()).toEqual([ON_THE_WAY])
+    expect(h.red()).toEqual([])
+  })
+
+  it('takes its queued call off the radio once nobody is there to hear it', async () => {
+    const h = harness()
+    await h.step(h.jet())
+    await h.step(null)
+    expect(h.radio.calls[0]!.signal!.aborted).toBe(true)
+    await h.step(null, MARK_TRANSIT_SEC + 1)
+    expect(h.heard()).toEqual([ON_THE_WAY])
+  })
+
+  it.each([
+    ['the tasking ends', (s: Sortie) => s.flight.endTasking()],
+    ['the session is disposed', (s: Sortie) => s.flight.dispose()],
+  ])('stops when %s, and a new sortie starts clean', async (_case, end) => {
+    const first = await airSortie()
+    const red = watchSmoke(first.scene)
+    turnTo(first, HEAD_IN)
+    await fly(first, AIR_BRIEF_DELAY_SEC / DT)
+    await hearBriefTo(first, 9)
+    end(first)
+    expect(markCalls(first)[0]!.signal!.aborted).toBe(true)
+    await fly(first, TRANSIT_TICKS * 2)
+    expect(markCalls(first)).toHaveLength(1)
+    expect(red()).toEqual([])
+
+    const second = await airSortie()
+    turnTo(second, HEAD_IN)
+    await fly(second, AIR_BRIEF_DELAY_SEC / DT)
+    expect(markCalls(second)).toEqual([])
+  })
+
+  it('repeats a call an urgent one cut off, unless a later call has replaced it', async () => {
+    const h = harness({ scatter: southOfTarget })
+    await h.step(h.jet())
+    h.radio.finish('interrupted')
+    await settle()
+    expect(h.heard()).toEqual([ON_THE_WAY, ON_THE_WAY])
+    await h.step(h.jet(), MARK_TRANSIT_SEC + 1)
+    const onTop = 'Axe 21: Mark on top. From mark, north one hundred'
+    h.radio.finish('interrupted') // the repeat of "on the way", now stale
+    await settle()
+    expect(h.heard()).toEqual([ON_THE_WAY, ON_THE_WAY, onTop])
+    h.radio.finish('interrupted')
+    await settle()
+    expect(h.heard()).toEqual([ON_THE_WAY, ON_THE_WAY, onTop, onTop])
+  })
+})
+
+// ── Which unit, and where ────────────────────────────────────────────────────
+
+describe('the unit the smoke is aimed at', () => {
+  const place = (h: Harness, index: number, north: number, east: number) => {
+    h.state.live[index]!.state.positionNED = [TARGET.north + north, TARGET.east + east, 0]
+  }
+  const aimed = (scatter: ReturnType<typeof vi.fn>, call = 0) => (scatter.mock.calls[call]![0] as { id: string }).id
+
+  it('is the first in the roster of two equally near, however the units are listed', async () => {
+    for (const reversed of [false, true]) {
+      const scatter = vi.fn(southOfTarget)
+      const h = harness({ scatter })
+      place(h, 0, 0, 50)
+      place(h, 1, 300, 0)
+      place(h, 2, 0, -50)
+      if (reversed) h.state.live.reverse()
+      await h.step(h.jet())
+      expect(aimed(scatter)).toBe(TASK.roster[0]!.id)
+    }
+  })
+
+  it('is the last target left when it is alone', async () => {
+    const scatter = vi.fn(southOfTarget)
+    const h = harness({ scatter })
+    h.state.live[0]!.state.destroyed = true
+    h.state.live[1]!.state.destroyed = true
+    await h.step(h.jet())
+    expect(aimed(scatter)).toBe(TASK.roster[2]!.id)
+  })
+
+  it('is replaced if it dies before the smoke lands', async () => {
+    const h = harness({ scatter: southOfTarget })
+    place(h, 2, 0, 80)
+    await h.step(h.jet())
+    h.state.live[1]!.state.destroyed = true
+    place(h, 0, 500, 0)
+    await h.step(h.jet(), MARK_TRANSIT_SEC + 1)
+    // The nearest survivor is 80 m east: the same spot is in reach and is called from.
+    const from = southOfTarget({ north: AIM.positionNED[0], east: AIM.positionNED[1] })
+    const to = { north: TARGET.north, east: TARGET.east + 80 }
+    expect(h.heard()[1]).toBe(expectedOnTop(from, to))
+  })
+
+  it('sends the round at the new unit when the old spot is out of its reach', async () => {
+    const h = harness({ scatter: southOfTarget })
+    place(h, 0, 1000, 0)
+    place(h, 2, 0, 900)
+    await h.step(h.jet())
+    h.state.live[1]!.state.destroyed = true
+    await h.step(h.jet(), MARK_TRANSIT_SEC + 1)
+    expect(h.heard()[1]).toBe('Axe 21: Mark on top. From mark, north one hundred')
+    expect(h.red()[0]!.east).toBeCloseTo(TARGET.east + 900, 3)
+  })
+
+  it('leaves no smoke and no call when every target dies before it lands', async () => {
+    const h = harness()
+    await h.step(h.jet())
+    for (const unit of h.state.live) unit.state.destroyed = true
+    await h.step(h.jet(), MARK_TRANSIT_SEC + 1)
+    expect(h.heard()).toEqual([ON_THE_WAY])
+    expect(h.red()).toEqual([])
+  })
+
+  it('is a survivor once the first smoke has faded', async () => {
+    const scatter = vi.fn(southOfTarget)
+    const h = harness({ scatter })
+    await h.step(h.jet(), MARK_TRANSIT_SEC + 1)
+    h.state.live[1]!.state.destroyed = true
+    await h.step(h.jet(), SMOKE_SEC)
+    await h.step(h.jet(HEAD_AWAY), 1)
+    await h.step(h.jet())
+    expect(scatter).toHaveBeenCalledTimes(2)
+    expect(aimed(scatter, 1)).not.toBe(AIM.id)
+  })
+})
+
+describe('the correction from where the smoke landed', () => {
+  const at = (north: number, east: number) => (aim: MapPoint) => ({ north: aim.north + north, east: aim.east + east })
+  const onTop = async (scatter: (aim: MapPoint) => MapPoint) => {
+    const h = harness({ scatter })
+    await h.step(h.jet(), MARK_TRANSIT_SEC + 1)
+    return h
+  }
+
+  it.each([
+    [-60, -80, 'north east one hundred'],
+    [60, -80, 'south east one hundred'],
+    [80, 60, 'south west one hundred'],
+    [-30, 45, 'north west fifty'],
+  ])('points from the mark to the target (mark %d north, %d east of it)', async (north, east, words) => {
+    const h = await onTop(at(north, east))
+    expect(h.heard()[1]).toBe(`Axe 21: Mark on top. From mark, ${words}`)
+  })
+
+  it('reaches out to exactly 150 m', async () => {
+    const h = await onTop(at(-MAX_MARK_OFFSET_M, 0))
+    expect(h.heard()[1]).toBe('Axe 21: Mark on top. From mark, north one hundred fifty')
+    expect(h.red()[0]!.north).toBeCloseTo(AIM.positionNED[0] - MAX_MARK_OFFSET_M, 3)
+  })
+
+  it('pulls a mark further off back to 150 m on the same bearing', async () => {
+    const h = await onTop(at(0, 400))
+    expect(h.heard()[1]).toBe('Axe 21: Mark on top. From mark, west one hundred fifty')
+    expect(h.red()[0]!.east).toBeCloseTo(AIM.positionNED[1] + MAX_MARK_OFFSET_M, 3)
+  })
+
+  it('gives no direction for a mark on the target', async () => {
+    const h = await onTop(at(0, 0))
+    expect(h.heard()[1]).toBe('Axe 21: Mark on top')
+    expect(h.radio.calls[1]!.clips).toEqual(['jtac.mark_on_top'])
+  })
+
+  it('marks nothing at a point that is not a place', async () => {
+    const h = await onTop(at(Number.NaN, 0))
+    expect(h.heard()).toEqual([])
+    expect(h.red()).toEqual([])
   })
 })

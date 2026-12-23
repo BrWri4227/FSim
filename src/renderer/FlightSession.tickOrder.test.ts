@@ -29,7 +29,7 @@ function tickHarness() {
   const player = {
     enginesStarted: true,
     spec: { engine: { afterburnerThrottleMin: 0.8 }, nation: 'USA' },
-    state: { ejected: false, throttle: 0.5, positionNED: [0, 0, -1000] },
+    state: { ejected: false, throttle: 0.5, positionNED: [0, 0, -1000], velocityNED: [150, 0, 0], onGround: false },
     autopilot: { navTarget: null, spdActive: false },
     update: vi.fn().mockName('player.update'),
     stepJettisoned: vi.fn(),
@@ -52,6 +52,8 @@ function tickHarness() {
   const syncMultiplayer = vi.fn().mockName('syncMultiplayer')
   const updateMissionEnd = vi.fn().mockName('updateMissionEnd')
   const radio = vi.fn()
+  const briefing = { delivered: [{ number: 7 }], tick: vi.fn().mockName('briefing.tick') }
+  const casMarks = { update: vi.fn().mockName('casMarks.update'), transmit: vi.fn().mockName('casMarks.transmit') }
   const session: FlightSession = Object.assign(Object.create(FlightSession.prototype), {
     simTimeSec: 0,
     isMultiplayerLive: () => false,
@@ -77,8 +79,10 @@ function tickHarness() {
     sampleFlightState: vi.fn(),
     updateCoopWaves: vi.fn(),
     updateMissionEnd,
+    briefing,
+    casMarks,
   })
-  return { session, scene, player, entityManager, awacs, audioManager, syncMultiplayer, updateMissionEnd, radio }
+  return { session, scene, player, entityManager, awacs, audioManager, syncMultiplayer, updateMissionEnd, radio, briefing, casMarks }
 }
 
 describe('FlightSession tick order', () => {
@@ -101,6 +105,21 @@ describe('FlightSession tick order', () => {
       h.audioManager.update, h.updateMissionEnd]) {
       expect(step).toHaveBeenCalledTimes(1)
     }
+  })
+
+  it('marks at [6] after the entities, and calls it at [8] before the mission is judged at [10]', () => {
+    const h = tickHarness()
+
+    h.session['tick'](DT)
+
+    expect(h.entityManager.update).toHaveBeenCalledBefore(h.casMarks.update)
+    expect(h.casMarks.update).toHaveBeenCalledBefore(h.awacs.update)
+    expect(h.awacs.update).toHaveBeenCalledBefore(h.briefing.tick)
+    expect(h.briefing.tick).toHaveBeenCalledBefore(h.casMarks.transmit)
+    expect(h.casMarks.transmit).toHaveBeenCalledBefore(h.updateMissionEnd)
+    expect(h.casMarks.update).toHaveBeenCalledExactlyOnceWith(
+      DT, expect.objectContaining({ airborne: true }), [], true)
+    expect(h.casMarks.transmit).toHaveBeenCalledTimes(1)
   })
 
   it('voices an inbound missile once, when it is first seen', () => {
