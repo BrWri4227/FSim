@@ -30,6 +30,8 @@ const RTT_SMOOTHING = 0.3
 const MAX_INBOUND_HITS = 256
 /** Deaths are far rarer than hits, but the queue still needs a ceiling. */
 const MAX_INBOUND_DEATHS = 64
+/** Ground changes wait here while the player is in the lobby. */
+const MAX_INBOUND_GROUND = 256
 /** Outbound state snapshots — 20 Hz instead of sim rate (60 Hz). */
 const STATE_SEND_INTERVAL_SEC = 1 / 20
 /** Full countermeasure re-sync cadence while flares/chaff are active (they age locally between). */
@@ -120,6 +122,7 @@ export class MultiplayerClient {
   private remotePlayers = new Map<string, RemoteSnapshot>()
   private inboundHits: AirHit[] = []
   private inboundDeaths: DeathEvent[] = []
+  private inboundGround: GroundDelta[] = []
   /** Server-authoritative standings, keyed by player id (local player included). */
   private scores = new Map<string, NetScore>()
   /** Whose rules the server takes. Only this peer may configure or start a match. */
@@ -276,6 +279,7 @@ export class MultiplayerClient {
         this.localPlayerId = msg.playerId
         this.remotePlayers.clear()
         this.inboundHits.length = 0
+        this.inboundGround.length = 0
         this.scores.clear()
         this.hostId = msg.hostId
         this.matchConfig = msg.config
@@ -344,6 +348,12 @@ export class MultiplayerClient {
         return
       }
 
+      if (msg.type === 'ground-delta') {
+        const { id, hp, destroyed, killerId, kind } = msg
+        if (this.inboundGround.length < MAX_INBOUND_GROUND) this.inboundGround.push({ id, hp, destroyed, killerId, kind })
+        return
+      }
+
       if (msg.type === 'ai-state') {
         // The whole live set each frame, so anything missing has gone.
         this.remoteAI = msg.entities
@@ -374,6 +384,8 @@ export class MultiplayerClient {
 
       if (msg.type === 'match-state') {
         const previousPhase = this.matchState.phase
+        // Unit ids repeat from match to match; an old loss must not reach the new field.
+        if (msg.match.startedAtMs !== this.matchState.startedAtMs) this.inboundGround.length = 0
         this.matchState = msg.match
         // The transition into ENDED is the moment the session has to react to —
         // queue it the way deaths are queued rather than making the session poll.
@@ -400,6 +412,7 @@ export class MultiplayerClient {
       this.stopPinging()
       this.remotePlayers.clear()
       this.inboundHits.length = 0
+      this.inboundGround.length = 0
       this.scores.clear()
       this.localPlayerId = null
       this.rttMs = null
@@ -628,10 +641,16 @@ export class MultiplayerClient {
   // ── Ground units (server-owned) ────────────────────────────────────────────
 
   /** Host only, once per match. The server drops it from anyone else. */
-  sendGroundManifest(_units: readonly GroundManifestUnit[]): void {}
+  sendGroundManifest(units: readonly GroundManifestUnit[]): void {
+    if (!this.isConnected()) return
+    this.send({
+      type: 'ground-manifest',
+      units: units.map(({ id, unitType, team, positionNED, phaseId }) => ({ id, unitType, team, positionNED, phaseId })),
+    })
+  }
 
   consumeGroundDeltas(): GroundDelta[] {
-    return []
+    return this.inboundGround.splice(0)
   }
 
   // ── Match ──────────────────────────────────────────────────────────────────
@@ -688,6 +707,7 @@ export class MultiplayerClient {
     this.localPlayerId = null
     this.inboundHits.length = 0
     this.inboundDeaths.length = 0
+    this.inboundGround.length = 0
     this.scores.clear()
     this.hostId = null
     this.matchConfig = { ...DEFAULT_MATCH_CONFIG }

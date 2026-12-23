@@ -35,6 +35,10 @@ const T: Readonly<Record<GroundDamageKind, Readonly<Record<ArmourClass, number>>
   ROCKET:    { SOFT: 1.5,  LIGHT: 1.0,  HEAVY: 0.3,  STRUCTURE: 0.4,  SHIP: 0.4 },
 })
 
+export function isGroundDamageKind(v: unknown): v is GroundDamageKind {
+  return typeof v === 'string' && Object.hasOwn(T, v)
+}
+
 /** Multiplier applied to a weapon's raw damage against a unit of this armour class. */
 export function groundDamageMultiplier(kind: GroundDamageKind, armour: ArmourClass): number {
   return T[kind][armour]

@@ -25,7 +25,8 @@ import { GroundTarget } from './GroundTarget'
 import { AirDefence } from '../battlefield/AirDefence'
 import { GroundWrecks } from '../scene/GroundWrecks'
 import type { GroundTargetSpec } from '../types/groundTarget'
-import type { DamageZone, NetPlayerState, Team } from '../network/MultiplayerTypes'
+import type { DamageZone, GroundDelta, NetPlayerState, Team } from '../network/MultiplayerTypes'
+import type { GroundDamageKind } from '../combat/DamageTable'
 import { DEFAULT_TEAM, opposingTeam } from '../network/MultiplayerTypes'
 import { CombatEventBus } from '../combat/CombatEventBus'
 import type { CombatEvent, CombatEventDraft, ExtraHit, WeaponClass } from '../combat/CombatEvents'
@@ -58,6 +59,10 @@ const WINGMAN_THREAT_BONUS = 0.6
 const WINGMAN_CALLSIGNS = ['Two', 'Three', 'Four'] as const
 /** Shooter id the player's own weapons report hits under. */
 export const LOCAL_PLAYER_SOURCE_ID = 'player'
+/** The weapon a server-confirmed ground loss is put down to. */
+const GROUND_WEAPON_CLASS: Readonly<Record<GroundDamageKind, WeaponClass>> = {
+  GUN_HEI: 'GUN', GUN_API: 'GUN', AAM_FRAG: 'MISSILE', AGM: 'MISSILE', BOMB: 'BOMB', CLUSTER: 'BOMB', ROCKET: 'ROCKET',
+}
 
 /**
  * An active missile closing on a watched entity. Locally simulated missiles
@@ -469,6 +474,23 @@ export class EntityManager {
       aircraft.mesh, pos, meshQuat, aircraft.mesh.scale, vel, new THREE.Vector3(), axis, 0.8 + Math.random(), 0.0006,
       at => booms.spawn(at, { onGround: true, scale: blewUp ? 0.75 : 1 }),
     )
+  }
+
+  /**
+   * Take the server's word on a shared unit; the next update makes the wreck.
+   * False when the unit is not in this world.
+   */
+  applyServerGroundState({ id, hp, destroyed, killerId, kind }: GroundDelta): boolean {
+    const gt = this.groundTargets.find(g => g.entityId === id)
+    if (!gt) return false
+    if (gt.state.destroyed) return true
+    gt.state.hp = destroyed ? 0 : Math.min(gt.state.hp, hp)
+    if (!destroyed) return true
+    gt.state.destroyed = true
+    // The server's killer stands, whoever hit the unit last in this game.
+    if (killerId === null) this.lastHitBy.delete(id)
+    else this.recordHit(id, killerId, GROUND_WEAPON_CLASS[kind])
+    return true
   }
 
   private despawnGround(entityId: string): void {
