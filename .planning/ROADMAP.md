@@ -424,7 +424,7 @@ Plans:
   3. Ground units exist in a Ground War match, owned by teams, and the server validates their hits and state. A late joiner sees the current state, including wrecks. AAA and SAMs engage players on the opposing team under a single authority.
   4. Ground kills are credited to the right player in scores and the kill feed. Players respawn into the shared match after death.
   5. When the host leaves or returns to the lobby, another flying player's game takes over the same battlefield after a short notice.
-**Plans**: 14/19 plans executed across 17 waves. Two plans run side by side in waves 1 and 4, the rest are serial because they share `FlightSession.ts`, `GameServer.ts` and the message types. Do not publish a build before Phase 13.1 is finished.
+**Plans**: 15/19 plans executed across 17 waves. Two plans run side by side in waves 1 and 4, the rest are serial because they share `FlightSession.ts`, `GameServer.ts` and the message types. Do not publish a build before Phase 13.1 is finished.
 **Wave 1**
 - [x] 13-01-PLAN.md — Wave 1 — Count lethal missile hits, refuse old versions and prove the respawn
 - [x] 13-02-PLAN.md — Wave 1 — Pick the A-10C in the lobby, launch it loaded and see it on other machines
@@ -464,7 +464,7 @@ Plans:
 - [x] 13-14-PLAN.md — Wave 12 — Let both sides' air defences choose fairly among enemy pilots
 
 **Wave 13** *(blocked on Wave 12 completion)*
-- [ ] 13-15-PLAN.md — Wave 13 — Deliver flak and SAM hits to the right pilot and score the loss correctly
+- [x] 13-15-PLAN.md — Wave 13 — Deliver flak and SAM hits to the right pilot and score the loss correctly
 
 **Wave 14** *(blocked on Wave 13 completion)*
 - [ ] 13-16-PLAN.md — Wave 14 — Show and announce surface-to-air missiles on every machine
@@ -530,5 +530,5 @@ Phase 1 first (serial). Then Track 1 (2 → 3 → 4 → 5) and Track 2 (6 → 7 
 | 10. Targeting Pod & Precision Weapons | 6/6 | UAT pending | - |
 | 11. CAS Missions | 9/9 | UAT pending | - |
 | 12. JTAC Callouts & CAS Debrief | 0/17 | Planned | - |
-| 13. Multiplayer Integration | 14/19 | In Progress | - |
+| 13. Multiplayer Integration | 15/19 | In Progress | - |
 | 13.1. Multiplayer Weapons and Co-op CAS | 0/TBD | Context gathered | - |
