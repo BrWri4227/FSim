@@ -9,6 +9,7 @@ import type { MapPoint } from '../renderer/mission/cas/Brief'
 import { BOMB_SPECS } from '../renderer/data/weapons/bombs'
 import type { ControlInputs } from '../renderer/types/aircraft'
 import type { Vec3 } from '../renderer/types/common'
+import { quatRotateVec } from '../renderer/utils/MathUtils'
 import { getTerrainHeightAtNED } from '../renderer/scene/TerrainHeight'
 import { predictBombImpact } from '../renderer/weapons/BombBallistics'
 import type { casSortie } from './casOpenField'
@@ -61,25 +62,50 @@ export function attacker(s: CasSortie) {
     await until(() => unit.state.destroyed, 12)
   }
 
-  /** Fly level and northbound to where this bomb falls onto the unit, and drop it. */
-  const drop = async (weaponId: string, unit: GroundTarget) => {
+  /**
+   * Put the jet where this bomb falls onto the unit or point, and drop it: level
+   * and northbound unless a dive or another heading is asked for.
+   */
+  const drop = async (
+    weaponId: string, target: GroundTarget | MapPoint,
+    { heightM = DROP_HEIGHT_M, diveDeg = 0, headingDeg = 0 } = {},
+  ) => {
     await select(weaponId)
     const store = s.player.state.loadedStores.find(st => st.weaponId === weaponId && st.remainingRounds > 0)!
-    const [bx, by, bz] = s.player.stationBodyM(store)!
-    const at = s.place(unit)
-    const height = getTerrainHeightAtNED([at.north, at.east, 0]) + DROP_HEIGHT_M
-    const velocity: Vec3 = [DROP_SPEED_MS, 0, 0]
+    const at = 'state' in target ? s.place(target) : target
+    const height = getTerrainHeightAtNED([at.north, at.east, 0]) + heightM
+    const heading = headingDeg * Math.PI / 180
+    const dive = diveDeg * Math.PI / 180
+    const along = [Math.cos(heading), Math.sin(heading)] as const
+    const velocity: Vec3 = [
+      DROP_SPEED_MS * Math.cos(dive) * along[0], DROP_SPEED_MS * Math.cos(dive) * along[1],
+      DROP_SPEED_MS * Math.sin(dive),
+    ]
+    // Yawed to the heading, then pitched nose down.
+    const [cy, sy] = [Math.cos(heading / 2), Math.sin(heading / 2)]
+    const [cp, sp] = [Math.cos(-dive / 2), Math.sin(-dive / 2)]
+    const q: [number, number, number, number] = [cy * cp, -sy * sp, cy * sp, sy * cp]
+    const off = quatRotateVec(q, s.player.stationBodyM(store)!)
+    const offAlong = off[0] * along[0] + off[1] * along[1]
+    const offAcross = off[1] * along[0] - off[0] * along[1]
     let back = 1000
-    for (let i = 0; i < 4; i++) {
-      const hit = predictBombImpact(
-        BOMB_SPECS[weaponId]!, [at.north - back + bx, at.east, -height + bz], velocity, getTerrainHeightAtNED)!
-      back += hit.impactNED[0] - at.north
+    // The station's sideways offset is taken out, so the bomb leaves from over the line through the target.
+    const releaseAt = (): Vec3 => [
+      at.north - (back - offAlong) * along[0], at.east - (back - offAlong) * along[1], -height + off[2],
+    ]
+    for (let i = 0; i < 6; i++) {
+      const hit = predictBombImpact(BOMB_SPECS[weaponId]!, releaseAt(), velocity, getTerrainHeightAtNED)!
+      back += (hit.impactNED[0] - at.north) * along[0] + (hit.impactNED[1] - at.east) * along[1]
     }
     // The jet moves one tick before the release.
-    const position: Vec3 = [at.north - back - DROP_SPEED_MS * DT, at.east - by, -height]
+    const position: Vec3 = [
+      at.north - back * along[0] - velocity[0] * DT + offAcross * along[1],
+      at.east - back * along[1] - velocity[1] * DT - offAcross * along[0],
+      -height - velocity[2] * DT,
+    ]
     Object.assign(s.player.state, {
-      positionNED: position, velocityNED: velocity, attitudeQuat: [1, 0, 0, 0], onGround: false,
-      sv: [...position, ...velocity, 1, 0, 0, 0, 0, 0, 0],
+      positionNED: position, velocityNED: velocity, attitudeQuat: q, onGround: false,
+      sv: [...position, ...velocity, ...q, 0, 0, 0],
     })
     const before = left(weaponId)
     await press('fireMissile', async () => {
@@ -87,7 +113,7 @@ export function attacker(s: CasSortie) {
       await settle()
     })
     spent(weaponId, before)
-    await until(() => s.player.bombs.outstandingCount === 0, 20)
+    await until(() => s.player.bombs.outstandingCount === 0, 30)
   }
 
   /** Gun passes at the unit until it burns, or the passes run out. */
@@ -98,5 +124,5 @@ export function attacker(s: CasSortie) {
     }
   }
 
-  return { launch, maverick, drop, strafe, left }
+  return { launch, maverick, drop, strafe, left, select }
 }
