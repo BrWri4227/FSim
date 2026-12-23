@@ -1,0 +1,83 @@
+import { Scene } from 'three'
+import { expect, it } from 'vitest'
+import { groundUnitId } from '../battlefield/groundIds'
+import { F16C } from '../data/aircraft/f16c'
+import { EntityManager } from '../entities/EntityManager'
+import { PlayerAircraft } from '../entities/PlayerAircraft'
+import { getTerrainHeightAtNED } from '../scene/TerrainHeight'
+import type { Vec3 } from '../types/common'
+import type { MissionPhase, ScenarioDescriptor, ScenarioGroundSpawn } from '../types/mission'
+import { groundPlacements } from './groundPlacement'
+import { applyPlayerSpawn, spawnPhase, spawnScenario } from './ScenarioSpawner'
+import { FREE_FLIGHT, SOLO_SCENARIOS } from './scenarios'
+
+it('uses the scenario heading and keeps stable ids for opening and phase units', () => {
+  const unit: ScenarioGroundSpawn = { targetId: 'ural', team: 'BLUE', group: 'test-column', offsetM: { forward: 300, right: 200 } }
+  const scenario: ScenarioDescriptor = {
+    ...FREE_FLIGHT,
+    id: 'ground_frame_test',
+    playerSpawn: { positionNED: [1000, -2000, -5000], velocityNED: [0, 250, -40] },
+    groundTargets: [{ ...unit, targetId: 'unknown' }, unit],
+    phases: [{ id: 'second', name: 'Second', message: '', objectives: [], groundTargets: [{ ...unit, headingDeg: 42 }] }],
+  }
+  const positionNED: Vec3 = [800, -1700, 0]
+  positionNED[2] = -getTerrainHeightAtNED(positionNED)
+  const placements = groundPlacements(scenario)
+  expect(placements).toEqual([
+    { id: groundUnitId(scenario.id, 'main', 1), unitType: 'ural', team: 'BLUE', groupId: 'test-column', positionNED, headingDeg: 90, phaseId: null },
+    { id: groundUnitId(scenario.id, 'second', 0), unitType: 'ural', team: 'BLUE', groupId: 'test-column', positionNED, headingDeg: 42, phaseId: 'second' },
+  ])
+})
+
+/** Baseline from the solo spawner before introducing the shared scenario frame. */
+function expectedSoloPlacements(scenario: ScenarioDescriptor, player: PlayerAircraft, phase?: MissionPhase) {
+  const [playerNorth, playerEast] = player.state.positionNED
+  const [vn, ve, vd] = player.state.velocityNED
+  const world = phase?.anchor === 'world'
+  const [north, east] = world ? [0, 0] : [playerNorth, playerEast]
+  const [forwardN, forwardE, vertical] = phase && (world || Math.hypot(vn, ve) <= 30) ? [250, 0, 0] : [vn, ve, vd]
+  const speed = Math.hypot(forwardN, forwardE, vertical) || 250
+  const spawns = phase ? phase.groundTargets ?? [] : scenario.groundTargets
+
+  return spawns.map(({ targetId, headingDeg, offsetM, team, group }, index) => {
+    const position: Vec3 = [
+      north + forwardN / speed * offsetM.forward - forwardE / speed * offsetM.right,
+      east + forwardE / speed * offsetM.forward + forwardN / speed * offsetM.right,
+      0,
+    ]
+    position[2] = -getTerrainHeightAtNED(position)
+    return {
+      id: groundUnitId(scenario.id, phase?.id ?? 'main', index), targetId,
+      position, heading: headingDeg ?? Math.atan2(forwardE / speed, forwardN / speed) * (180 / Math.PI),
+      team: team ?? 'RED', group: group ?? null, serverOwned: false,
+    }
+  })
+}
+
+it('single-player ground units have not moved', () => {
+  for (const scenario of SOLO_SCENARIOS) {
+    const scene = new Scene()
+    const player = new PlayerAircraft(F16C, [], scene, true, false)
+    const manager = new EntityManager(scene, player)
+    const snapshot = (since = 0) => manager.getGroundTargets().slice(since).map(unit => ({
+      id: unit.entityId, targetId: unit.spec.id, position: unit.state.positionNED, heading: unit.state.headingDeg,
+      team: unit.team, group: unit.groupId, serverOwned: unit.serverOwned,
+    }))
+    try {
+      applyPlayerSpawn(player, scenario)
+      const opening = scenario.phases?.[0]
+      const expected = expectedSoloPlacements(scenario, player, opening)
+      spawnScenario(scenario, manager, player)
+      expect(snapshot(), scenario.id).toEqual(expected)
+      for (const phase of scenario.phases?.slice(1) ?? []) {
+        const since = manager.getGroundTargetCount()
+        const expectedPhase = expectedSoloPlacements(scenario, player, phase)
+        spawnPhase(phase, manager, player, scenario.id)
+        expect(snapshot(since), `${scenario.id}/${phase.id}`).toEqual(expectedPhase)
+      }
+    } finally {
+      manager.dispose()
+      player.dispose()
+    }
+  }
+})

@@ -3,6 +3,7 @@ import type { MissionPhase, ScenarioDescriptor } from '../types/mission'
 import { hasOnboardRadar } from '../data/aircraft/capabilities'
 import { column, layeredDefence } from './airDefenceTemplates'
 import { DEV_TASKING, type MapPoint } from './cas/Brief'
+import { GROUND_WAR } from './groundWar'
 
 /**
  * How far ahead a hostile fighter spawns in a PvE scenario.
@@ -833,6 +834,7 @@ export const SCENARIO_CATALOG: ScenarioDescriptor[] = [
   RAMP_START,
   FREE_FLIGHT,
   DOGFIGHT,
+  GROUND_WAR,
   HEAD_ON_BVR,
   CAP_WITH_WINGMAN,
   STRIKE_PACKAGE,

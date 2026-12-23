@@ -94,6 +94,7 @@ export class EntityManager {
   private samMissiles: MissileSystem
   /** Ground air defence: SAM engagement against the player, stepped after the ground units. */
   private readonly airDefence: AirDefence
+  private groundDefenceEnabled = true
   /** Burning wrecks the destroyed ground units leave behind. */
   private readonly wrecks: GroundWrecks
   /** Bandits the local player is credited with destroying. */
@@ -374,6 +375,10 @@ export class EntityManager {
 
   getGroundTargets(): GroundTarget[] {
     return this.groundTargets
+  }
+
+  setGroundDefenceEnabled(enabled: boolean): void {
+    this.groundDefenceEnabled = enabled
   }
 
   getEnemyCount(): number {
@@ -832,7 +837,7 @@ export class EntityManager {
     // SAM engagement, SAM rounds and the RWR emitter push (battlefield/AirDefence).
     // Same reverse site order as the loop above: each site's engagement reads
     // only its own freshly stepped state and its own rounds in the air.
-    this.airDefence.tick(dt, player, this.groundTargets)
+    if (this.groundDefenceEnabled) this.airDefence.tick(dt, player, this.groundTargets)
     this.wrecks.update(dt)
   }
 

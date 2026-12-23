@@ -1,6 +1,7 @@
 import { Scene } from 'three'
-import { expect, it } from 'vitest'
+import { expect, it, vi } from 'vitest'
 import { multiplayerClients, waitFor } from '../../test/multiplayerClients'
+import { armouredDamage } from '../combat/DamageTable'
 import { F16C } from '../data/aircraft/f16c'
 import { EntityManager } from '../entities/EntityManager'
 import { PlayerAircraft } from '../entities/PlayerAircraft'
@@ -65,5 +66,46 @@ it('both sides see the same units in the same places whichever line they start f
       manager.dispose()
       player.dispose()
     }
+  }
+})
+
+it('a guest has the ground units without running AI', async () => {
+  const { red } = await startGroundWar()
+  const { manager, player } = buildWorld(red)
+  const tickGroundDefence = vi.spyOn(manager['airDefence'], 'tick')
+  try {
+    expect(red.isHost()).toBe(false)
+    expect(manager.getEnemyCount()).toBe(0)
+    expect(manager.getWingmen()).toHaveLength(0)
+    expect(manager.getGroundTargets()).toHaveLength(30)
+    expect(manager.getGroundTargets().every(unit => unit.serverOwned)).toBe(true)
+    manager.update(1 / 60, player)
+    expect(tickGroundDefence).not.toHaveBeenCalled()
+  } finally {
+    tickGroundDefence.mockRestore()
+    manager.dispose()
+    player.dispose()
+  }
+})
+
+it('a session unit reports its loss but keeps its health', async () => {
+  const { blue } = await startGroundWar()
+  const { manager, player } = buildWorld(blue)
+  const tickGroundDefence = vi.spyOn(manager['airDefence'], 'tick')
+  try {
+    const tank = manager.getGroundTargets().find(unit => unit.spec.id === 't90')!
+    expect(tank.serverOwned).toBe(true)
+    const health = tank.state.hp
+    expect(tank.applyDamage(10, 'ROCKET')).toBe(armouredDamage(10, 'ROCKET', tank.armour))
+    expect(tank.applyDamage(health * 10, 'BOMB')).toBe(health)
+    expect(tank.state.hp).toBe(health)
+    expect(tank.state.destroyed).toBe(false)
+    manager.update(1 / 60, player)
+    expect(tickGroundDefence).not.toHaveBeenCalled()
+    expect(manager.getGroundTargets()).toContain(tank)
+  } finally {
+    tickGroundDefence.mockRestore()
+    manager.dispose()
+    player.dispose()
   }
 })

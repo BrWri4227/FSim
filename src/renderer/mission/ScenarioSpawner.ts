@@ -21,6 +21,7 @@ import { getRunwaySpawnNED, sampleTerrainHeightM } from '../scene/TerrainHeight'
 import { getGroundClearance } from '../scene/PlaceholderMeshes'
 import { parkingSpots } from '../scene/airbase/AirbaseLayout'
 import { liftSpawnClearOfTerrain } from '../ai/TerrainAvoidance'
+import { groundPlacements } from './groundPlacement'
 
 const DEFAULT_IR_STORES: LoadedStore[] = [
   {
@@ -159,16 +160,10 @@ function offsetToWorld(
 }
 
 export interface SpawnOptions {
-  /**
-   * Suppress AI aircraft and ground targets.
-   *
-   * AI is not replicated: each client runs its own copy from the same
-   * descriptor, diverging within seconds. Two players in the same lobby would
-   * be shooting at private ghosts and reporting kills nobody else saw, and
-   * mission objectives counted against those local spawns would complete at
-   * different times on each machine.
-   */
+  /** Only the host spawns aircraft AI in multiplayer. */
   suppressAI?: boolean
+  /** Every peer spawns the same server-owned ground units in the scenario frame. */
+  multiplayer?: boolean
 }
 
 /** Spawn all scenario entities relative to the player's current position/heading. */
@@ -181,9 +176,14 @@ export function spawnScenario(
   const ps = player.state.positionNED
   const vel = player.state.velocityNED
   const basis = horizontalBasis(vel)
+  const phase0 = scenario.phases?.[0]
+  const multiplayerScenario = options.multiplayer ? scenario : undefined
 
   if (options.suppressAI) {
-    return { enemies: 0, groundTargets: 0 }
+    return {
+      enemies: 0,
+      groundTargets: multiplayerScenario ? spawnSharedGroundTargets(multiplayerScenario, phase0?.id ?? null, entityManager) : 0,
+    }
   }
 
   for (const wingman of scenario.wingmen) {
@@ -206,10 +206,12 @@ export function spawnScenario(
     entityManager.spawnWingman(spec, [], spawnPos, [...vel] as Vec3)
   }
 
-  const phase0 = scenario.phases?.[0]
-  if (phase0) return spawnPhase(phase0, entityManager, player, scenario.id)
+  if (phase0) return spawnPhase(phase0, entityManager, player, scenario.id, { multiplayerScenario })
 
   spawnEnemies(scenario, entityManager, ps, vel)
+  if (multiplayerScenario) {
+    return { enemies: scenario.enemies.length, groundTargets: spawnSharedGroundTargets(multiplayerScenario, null, entityManager) }
+  }
   spawnGroundTargets(scenario.groundTargets, entityManager, ps, basis, scenario.id, MAIN_GROUND_GROUP)
 
   return {
@@ -232,6 +234,7 @@ export function spawnPhase(
   entityManager: EntityManager,
   player: PlayerAircraft,
   scenarioId = 'adhoc',
+  options: { multiplayerScenario?: ScenarioDescriptor; suppressAI?: boolean } = {},
 ): SpawnCounts {
   const world = phase.anchor === 'world'
   const ps = player.state.positionNED
@@ -240,11 +243,27 @@ export function spawnPhase(
   // Sitting on the ramp there is no direction of travel to lay a phase along.
   const moving = Math.hypot(pv[0], pv[1]) > 30
   const vel: Vec3 = world || !moving ? WORLD_HEADING : [...pv] as Vec3
-  const enemies = phase.enemies ?? []
+  const enemies = options.suppressAI ? [] : phase.enemies ?? []
   const ground = phase.groundTargets ?? []
   spawnEnemyList(enemies, entityManager, origin, vel)
+  if (options.multiplayerScenario) {
+    return { enemies: enemies.length, groundTargets: spawnSharedGroundTargets(options.multiplayerScenario, phase.id, entityManager) }
+  }
   spawnGroundTargets(ground, entityManager, origin, horizontalBasis(vel), scenarioId, phase.id)
   return { enemies: enemies.length, groundTargets: ground.length }
+}
+
+function spawnSharedGroundTargets(scenario: ScenarioDescriptor, phaseId: string | null, entityManager: EntityManager): number {
+  entityManager.setGroundDefenceEnabled(false)
+  const placements = groundPlacements(scenario).filter(placement => placement.phaseId === phaseId)
+  for (const placement of placements) {
+    const spec = GROUND_TARGET_SPECS[placement.unitType]!
+    const unit = entityManager.spawnGroundTarget(spec, placement.positionNED, placement.headingDeg, placement.id)
+    unit.team = placement.team
+    unit.groupId = placement.groupId
+    unit.serverOwned = true
+  }
+  return placements.length
 }
 
 function spawnGroundTargets(

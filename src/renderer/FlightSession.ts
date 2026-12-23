@@ -790,10 +790,12 @@ export class FlightSession {
     // initMultiplayer has resolved by here, so `multiplayer` is settled.
     // AI is placed relative to the player's position, so it goes in while the
     // host still sits on the scenario start, before the session spawn moves it.
+    const multiplayer = this.isMultiplayerLive()
     const spawnCounts = spawnScenario(this.scenario, this.entityManager, this.player, {
       // Only the host runs AI in a session. Everyone else receives it, so the
       // world is one set of bandits rather than a private copy each.
-      suppressAI: this.isMultiplayerLive() && !this.isSessionHost(),
+      suppressAI: multiplayer && !this.isSessionHost(),
+      multiplayer,
     })
     const mpSpawn = this.multiplayerSpawnInput()
     if (mpSpawn) this.applySpawnPose(initialSpawn(mpSpawn))
@@ -1361,9 +1363,11 @@ export class FlightSession {
     const tracker = this.missionTracker
     const phase = this.scenario.phases?.[index]
     if (!tracker || !phase) return
-    const counts = this.isMultiplayerLive() && !this.isSessionHost()
-      ? { enemies: 0, groundTargets: 0 }
-      : spawnPhase(phase, this.entityManager, this.player, this.scenario.id)
+    const multiplayer = this.isMultiplayerLive()
+    const counts = spawnPhase(phase, this.entityManager, this.player, this.scenario.id, {
+      multiplayerScenario: multiplayer ? this.scenario : undefined,
+      suppressAI: multiplayer && !this.isSessionHost(),
+    })
     tracker.startPhase(index, counts, {
       enemyKills: this.entityManager.enemiesDestroyed,
       groundKills: this.entityManager.groundKillCount,

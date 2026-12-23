@@ -21,6 +21,8 @@ export class GroundTarget {
   team: GroundTeam = 'RED'
   /** Scenario group (a layered-defence cluster, a column), for briefs and BDA. */
   groupId: string | null = null
+  /** Shared ground units apply only health changes confirmed by the server. */
+  serverOwned = false
   state: GroundTargetState
   /** SAM missiles left in the launcher (Infinity when the spec sets none). */
   samRoundsRemaining: number
@@ -74,11 +76,12 @@ export class GroundTarget {
   /**
    * Take damage. With a damage kind the amount is scaled by the weapon-vs-armour
    * table (combat/DamageTable); without one it is applied as given. Returns the
-   * hp actually removed.
+   * armoured loss. Server-owned units keep their local health until confirmed.
    */
   applyDamage(amount: number, kind?: GroundDamageKind): number {
     if (this.state.destroyed || this.state.invincible) return 0
     const dealt = Math.min(this.state.hp, Math.max(0, armouredDamage(amount, kind, this.armour)))
+    if (this.serverOwned) return dealt
     this.state.hp -= dealt
     if (this.state.hp <= 0) this.state.destroyed = true
     return dealt
@@ -87,7 +90,7 @@ export class GroundTarget {
   /** Simple integration: ships drift along heading, statics do nothing. */
   update(dt: number, targetNED?: [number, number, number]): void {
     if (this.state.destroyed) return
-    if (this.spec.speedMS > 0) {
+    if (!this.serverOwned && this.spec.speedMS > 0) {
       const hdgRad = this.state.headingDeg * (Math.PI / 180)
       const vN = Math.cos(hdgRad) * this.spec.speedMS
       const vE = Math.sin(hdgRad) * this.spec.speedMS
