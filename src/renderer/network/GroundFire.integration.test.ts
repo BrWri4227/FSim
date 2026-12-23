@@ -2,6 +2,8 @@
 import { afterEach, expect, it, vi } from 'vitest'
 import { DT, defenceGames, type Game } from '../../test/defenceGame'
 import { waitFor } from '../../test/multiplayerClients'
+import { FlightSession } from '../FlightSession'
+import { ExplosionManager } from '../scene/ExplosionEffect'
 import type { MultiplayerClient } from './MultiplayerClient'
 import type { NetGroundFire, ServerMessage } from './MultiplayerTypes'
 
@@ -207,4 +209,88 @@ it('rounding changes the message and not the missile', async () => {
   expect(frame!.missiles[0]!.positionNED).not.toEqual(exact.positionNED)
   expect(missile.positionNED).toEqual(exact.positionNED)
   expect(missile.velocityNED).toEqual(exact.velocityNED)
+})
+
+it('a remote pilot\'s flares can defeat the missile', async () => {
+  const { host, guest } = await groundWar()
+  const site = unit(host, 'RED', 'sa13')
+  onlyUnits(host, site)
+  place(guest, site, -3000, 800)
+  await arrive(host, guest)
+  const warned = listen(guest)
+  listen(host)
+  const decoyed = vi.fn()
+  host.manager.onAIMissileDecoyed = decoyed
+  host.manager['samMissiles'].setRng(() => 0)
+  // Dropped late, with the missile about 900 m out.
+  const [north, east, down] = guest.player.state.positionNED
+  const hits = engage(host, () => samMissiles(host).some(m =>
+    Math.hypot(m.positionNED[0] - north, m.positionNED[1] - east) < 900))
+  await stepUntil([host, guest], () => warned.inbound().length > 0, 'the missile warning did not come')
+
+  guest.player.cmds.dispenseFlare([north, east + 250, down + 100], [0, 80, 20])
+  const off = host.manager.combatEvents.on('HIT', e => { hits.push(e as typeof hits[number]) })
+  await stepUntil([host, guest], () => decoyed.mock.calls.length > 0, 'the flare did not take the missile')
+  await stepUntil([host, guest], () => warned.inbound().length === 0, 'the warning did not end')
+  for (let i = 0; i < 60; i++) [host, guest].forEach(step)
+  off()
+
+  expect(decoyed).toHaveBeenCalledWith('FLARE', guest.client.getLocalPlayerId())
+  expect(hits).toEqual([])
+  expect(warned.inbound()).toEqual([])
+  expect(threats(guest, 'MISSILE')).toEqual([])
+})
+
+/** A RED host runs the battlefield, a BLUE guest is under fire and a RED wingman watches. */
+async function underFire() {
+  const { server, host, guest } = await groundWar()
+  const third = await game(await joinClient(server.port, 'Wing', 'f16c', 'RED'))
+  const site = unit(host, 'RED', 'sa8')
+  onlyUnits(host, site)
+  place(guest, site, -6000, 2500)
+  place(third, site, -3000, 2000)
+  await arrive(host, guest)
+  for (const pilot of [host, guest, third]) listen(pilot)
+  engage(host, () => samMissiles(host).length > 0)
+  await stepUntil([host, guest, third], () => [guest, third].every(p => replicas(p).length > 0),
+    'the others never saw the missile')
+  return { server, host, guest, third }
+}
+
+it('a change of owner takes the copies with it', async () => {
+  const { host, guest, third } = await underFire()
+  // Frames the others have not yet taken in when the role moves.
+  for (let i = 0; i < 6; i++) step(host)
+  const bursts = vi.spyOn(ExplosionManager.prototype, 'spawn')
+
+  host.client.returnToLobby()
+  await waitFor(() => guest.client.isSimulator() && third.client.getSimEpoch() === guest.client.getSimEpoch(),
+    'the battlefield did not change hands')
+  step(guest)
+  step(third)
+
+  expect(replicas(guest)).toEqual([])
+  expect(replicas(third)).toEqual([])
+  expect(threats(guest, 'MISSILE')).toEqual([])
+  expect(bursts).not.toHaveBeenCalled()
+})
+
+it('a new match, the end of the sortie and a lost link take the copies with them', async () => {
+  const { server, guest, third } = await underFire()
+  const held = replicas(guest)[0]!
+
+  guest.manager.clearGroundUnits()
+  expect(replicas(guest)).toEqual([])
+
+  guest.manager.remoteGroundFire.apply({
+    missiles: [{ ...frameOf(held.id).missiles[0]!, targetEntityId: held.targetEntityId }], tracks: [],
+  }, id => id)
+  guest.leaveCockpit()
+  expect(replicas(guest)).toEqual([])
+
+  // The harness leaves the session deaf to the link; give it back its ears.
+  FlightSession.prototype['watchForDisconnect'].call(third.session)
+  await server.close()
+  await waitFor(() => !third.client.isConnected(), 'the link never dropped')
+  expect(replicas(third)).toEqual([])
 })
