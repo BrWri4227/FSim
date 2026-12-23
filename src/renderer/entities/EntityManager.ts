@@ -251,12 +251,12 @@ export class EntityManager {
     return wm
   }
 
-  // ── AI replication (host only) ─────────────────────────────────────────────
+  // ── AI replication (simulator only) ────────────────────────────────────────────
 
   /**
    * Told when one of our AI hits a remote player.
    *
-   * Only the host simulates AI, and remote players are invincible locally, so
+   * Only the simulator runs AI, and remote players are invincible locally, so
    * the damage has to be reported to the victim's own client — nobody else is
    * in a position to know it happened.
    */
@@ -319,7 +319,7 @@ export class EntityManager {
    *
    * Returns true when the AI was destroyed by it, so the caller can report the
    * kill. Damage stays client-authoritative, as it is for players — the
-   * difference is that for AI the authority is the host rather than the victim.
+   * difference is that for AI the authority is the simulator rather than the victim.
    */
   applyHitToAI(aiEntityId: string, zone: DamageZone, severity: number, sourceId?: string): boolean {
     const ai = this.getSimulatedAI().find(a => a.entityId === aiEntityId)
@@ -331,7 +331,7 @@ export class EntityManager {
   }
 
   /**
-   * Mirror the host's AI as ordinary remote aircraft.
+   * Mirror the simulator's AI as ordinary remote aircraft.
    *
    * Reusing [upsertRemotePlayer] is the whole trick: an AI arriving over the
    * wire is indistinguishable from a human as far as interpolation, team
@@ -423,7 +423,7 @@ export class EntityManager {
     this.invalidateContactCaches()
     this.enemiesDestroyed++
     // Only the player's own kills are the player's. Wingman kills, bandits
-    // that flew into terrain, and (on a multiplayer host) bandits a peer shot
+    // that flew into terrain, and (on a multiplayer simulator) bandits a peer shot
     // down all used to be announced as "You" with a kill sound.
     if (this.isPlayerKill(ai.entityId)) {
       this.killCount++
@@ -610,7 +610,7 @@ export class EntityManager {
     for (const ai of this.enemies) {
       for (const m of ai.missiles.getMissiles()) add(m)
     }
-    // Shots from other players. Only the host simulates AI, and it used to
+    // Shots from other players. Only the simulator runs AI, and it used to
     // see nothing but its own pilot's missiles, so a bandit never defended
     // against anyone else in the session.
     for (const remote of this.remotePlayers.values()) {
@@ -630,7 +630,7 @@ export class EntityManager {
 
   /**
    * Every pilot the bandits fight: the local player plus each human on the
-   * local side. Host AI used to fight only the host, so in a session every
+   * local side. Session AI used to fight only its owner, so in a session every
    * other pilot was ignored — never chased, locked or shot at.
    *
    * Bandits play for the side opposite ours (see FlightSession.publishAI), so
@@ -806,7 +806,7 @@ export class EntityManager {
       }
 
       // Culled only when every pilot it could fight is out of range, so a
-      // bandit near a distant teammate keeps flying on the host.
+      // bandit near a distant teammate keeps flying on the simulator.
       let distM = Infinity
       for (const t of banditTargets) {
         distM = Math.min(distM, this.horizontalDistM(ai.state.positionNED, t.state.positionNED))
@@ -1018,14 +1018,14 @@ export class EntityManager {
     return out
   }
 
-  /** Flares from other players and from the host's AI, for the effects. */
+  /** Flares from other players and from the simulator's AI, for the effects. */
   getAllRemoteFlares(): FlareContact[] {
     const out: FlareContact[] = []
     for (const r of this.remotePlayers.values()) out.push(...r.cmds.getActiveFlares())
     return out
   }
 
-  /** Chaff from other players and from the host's AI, for the effects. */
+  /** Chaff from other players and from the simulator's AI, for the effects. */
   getAllRemoteChaff(): ChaffCloud[] {
     const out: ChaffCloud[] = []
     for (const r of this.remotePlayers.values()) out.push(...r.cmds.getActiveChaffClouds())

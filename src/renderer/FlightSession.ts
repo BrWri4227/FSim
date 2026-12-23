@@ -227,7 +227,7 @@ export class FlightSession {
   private coopWaveTimerSec = FlightSession.COOP_WAVE_DELAY_SEC
   /** Outbound AI snapshot rate, matching the 20 Hz player state stream. */
   private static readonly AI_SEND_INTERVAL_SEC = 1 / 20
-  /** Full flare/chaff re-sync cadence for the host's AI, matching our own. */
+  /** Full flare/chaff re-sync cadence for the simulator's AI, matching our own. */
   private static readonly CM_RESYNC_SEC = 0.5
   private frameDt = FIXED_DT
   private glocEnabled: boolean
@@ -1040,7 +1040,7 @@ export class FlightSession {
 
   /**
    * Every pilot for themselves. Only a versus scenario can be one: co-op is a
-   * side against the host's AI by definition.
+   * side against the AI by definition.
    */
   private isFreeForAll(): boolean {
     return this.scenario.multiplayer === 'versus' &&
@@ -1163,7 +1163,7 @@ export class FlightSession {
   }
 
   // Solo waits for an explicit Resume. Multiplayer stays live hands-off,
-  // including host AI. Only one of the timer and RAF may advance the world.
+  // including simulator AI. Only one of the timer and RAF may advance the world.
   private onVisibility(): void {
     if (this.disposed) return
     if (this.multiplayerConfig.mode === 'single') {
@@ -1893,8 +1893,8 @@ export class FlightSession {
     const snap = this.multiplayer.getRemoteSnapshots().find(s => s.playerId === playerId)
     if (snap) return snap.profile.callsign || playerId
 
-    // AI, which is not in the peer roster. The host has the real aircraft;
-    // everyone else has the label the host sent.
+    // AI, which is not in the peer roster. The simulator has the real aircraft;
+    // everyone else has the label the simulator sent.
     const localAI = this.entityManager.getSimulatedAI().find(a => a.entityId === playerId)
     if (localAI) return localAI.spec.displayName
     const remoteAI = this.multiplayer.getRemoteAI().find(e => e.id === playerId)
@@ -2292,9 +2292,9 @@ export class FlightSession {
       for (const id of this.aiCmSync.keys()) if (!live.has(id)) this.aiCmSync.delete(id)
     }
 
-    // An AI that died from local damage — terrain, a wingman, or the host's own
-    // guns — still owes everyone a kill-feed line, and owes the host the credit
-    // for its own kills. Without the damage map every host kill was reported
+    // An AI that died from local damage — terrain, a wingman, or the simulator's own
+    // guns — still owes everyone a kill-feed line, and owes the simulator the credit
+    // for its own kills. Without the damage map every such kill was reported
     // with no killer at all.
     for (const ai of this.entityManager.getSimulatedAI()) {
       const down = ai.state.ejected || ai.damage.structuralFailure
@@ -2310,7 +2310,7 @@ export class FlightSession {
    * An AI's flares and chaff for its `ai-state` entry, throttled like our own
    * (MultiplayerClient): sent when one is dispensed or expires and on a 0.5 s
    * re-sync while any are live, `null` ("unchanged") otherwise. Without this
-   * the host's AI dispensed flares nobody else could see or be decoyed by.
+   * the simulator's AI dispensed flares nobody else could see or be decoyed by.
    */
   private aiCountermeasures(
     id: string,
@@ -2414,7 +2414,7 @@ export class FlightSession {
    */
   private shuffleOwnTeam(): void {
     if (!this.multiplayer) return
-    // Co-op is one side against the host's AI, and FFA has no sides at all.
+    // Co-op is one side against the AI, and FFA has no sides at all.
     if (this.scenario.multiplayer === 'coop' || this.isFreeForAll()) return
     const current = this.multiplayer.getProfile().team ?? DEFAULT_TEAM
     this.multiplayer.updateProfile({ team: opposingTeam(current) })
@@ -2467,7 +2467,7 @@ export class FlightSession {
     this.cockpit.update(this.player, this.entityManager, this.awacs.picture, cockpitView,
       this.simTimeSec, this.sceneManager.sunDir, this.sceneManager.sunlightIntensity, maverick)
 
-    // Countermeasure visual effects: ours, local AI, other players and the host's AI
+    // Countermeasure visual effects: ours, local AI, other players and the simulator's AI
     // Frozen while paused: render() still runs then, but frameDt is stale.
     const fxDt = this.paused ? 0 : this.frameDt
     this.flareEffect.update([
@@ -2522,11 +2522,11 @@ export class FlightSession {
     // Kill credit (who hit it last) is recorded by EntityManager's own HIT
     // subscriber; what is left here is replication.
     if (!this.multiplayer || !this.localNetworkId) return
-    // Peers, and replicated AI belonging to the host. A local AI needs no
-    // message: on the host the damage has already been applied directly.
+    // Peers, and replicated AI belonging to the simulator. A local AI needs no
+    // message: on the simulator the damage has already been applied directly.
     const isRemoteTarget = targetId.startsWith('peer_') || this.trackedAIIds.has(targetId)
     if (!isRemoteTarget) {
-      // A local AI, which only the host has. The damage is already applied;
+      // A local AI, which only the simulator has. The damage is already applied;
       // what is missing is the credit when it dies, which is reported from
       // the sweep in publishAI.
       if (this.localNetworkId) this.aiLastDamageBy.set(targetId, this.localNetworkId)
