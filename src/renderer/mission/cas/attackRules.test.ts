@@ -3,8 +3,8 @@ import { WEAPON_IDS, type WeaponId } from '../../../shared/registry/ids'
 import { AIRCRAFT_ROSTER } from '../../data/aircraft/catalog'
 import type { AISkill } from '../../types/mission'
 import {
-  RELEASE_JUDGE_MAX_M, RUN_IN, WEAPON_FAMILIES, altitudeOutside, brokenRestrictions, headingOutside, isRunningIn,
-  releasedTowards, restrictionMargin, weaponFamily, type RunInPose, type WeaponFamily,
+  RELEASE_JUDGE_MAX_M, RUN_IN, WEAPON_FAMILIES, altitudeOutside, brokenRestrictions, headingOutside, insideSector,
+  isRunningIn, releasedTowards, restrictionMargin, weaponFamily, type RunInPose, type WeaponFamily,
 } from './attackRules'
 
 const FAMILIES: Record<WeaponId, WeaponFamily> = {
@@ -134,5 +134,20 @@ describe('the altitude limit rule', () => {
     expect(brokenRestrictions(flying(5000), {}, margin)).toEqual([])
     expect(brokenRestrictions(flying(Infinity), brief, margin)).toEqual([])
     expect(brokenRestrictions(flying(5000, Number.NaN), brief, margin)).toEqual([])
+  })
+})
+
+describe('the restricted sector', () => {
+  const target = { north: 1000, east: 2000 }
+  const sector = { fromDeg: 340, toDeg: 20, radiusM: 1500 }
+  const at = (bearing: number, rangeM: number): [number, number, number] => [
+    target.north + rangeM * Math.cos(bearing * Math.PI / 180),
+    target.east + rangeM * Math.sin(bearing * Math.PI / 180), -500,
+  ]
+
+  it('takes a sector across north, out to its radius', () => {
+    for (const bearing of [341, 0, 19]) expect([bearing, insideSector(at(bearing, 1499), target, sector)]).toEqual([bearing, true])
+    for (const bearing of [339, 21, 180]) expect([bearing, insideSector(at(bearing, 1499), target, sector)]).toEqual([bearing, false])
+    expect(insideSector(at(0, 1501), target, sector)).toBe(false)
   })
 })

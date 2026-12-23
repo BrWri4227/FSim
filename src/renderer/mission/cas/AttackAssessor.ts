@@ -13,6 +13,10 @@
  * release still unjudged when its pass is filed stays in the list as a weapon
  * used and counts as no mistake.
  *
+ * The restricted sector judges the way out only: it is watched from a release
+ * until the jet is clear, and a mistake there joins the pass that released, even
+ * one already filed.
+ *
  * It keeps its own copy of the tasking, so it does not depend on the brief being
  * on screen.
  */
@@ -24,10 +28,10 @@ import type { Vec3 } from '../../types/common'
 import type { AISkill } from '../../types/mission'
 import type { LoadedStore } from '../../types/weapons'
 import {
-  AIM_CONE_DEG, RUN_IN, brokenRestrictions, isFinitePose, isRunningIn, releasedTowards, restrictionMargin,
-  weaponFamily, weaponFootprintM, type RunInPose, type WeaponFamily,
+  AIM_CONE_DEG, RUN_IN, SECTOR_RULES, brokenRestrictions, insideSector, isFinitePose, isRunningIn, releasedTowards,
+  restrictionMargin, weaponFamily, weaponFootprintM, type RunInPose, type WeaponFamily,
 } from './attackRules'
-import { distanceM } from './Brief'
+import { distanceM, restrictedBearings, type MapPoint, type RestrictedBearings } from './Brief'
 import type { BriefRadio } from './BriefSequencer'
 import type { CasReport } from './CasBda'
 import type { TargetTally } from './CasCalls'
@@ -122,6 +126,8 @@ interface Entry {
   settled: boolean
   onThreat: boolean
   exemptWp: boolean
+  /** When the jet, on its way out, had since been in the restricted sector long enough. */
+  crossedSec: number | null
 }
 
 /** One place a release struck. */
@@ -136,9 +142,24 @@ interface Contact {
 interface Run {
   released: boolean
   told: Set<DeviationKind>
+  egress: EgressWatch | null
 }
 
-const newRun = (): Run => ({ released: false, told: new Set() })
+/** The way out after a run's releases, over the sector of the tasking they were made on. */
+interface EgressWatch {
+  run: Run
+  pass: OpenPass
+  target: MapPoint
+  sector: RestrictedBearings
+  /** The run's releases, oldest first. */
+  entries: Entry[]
+  insideSinceSec: number | null
+  rangeM: number
+  /** The jet is clear of the sector, or on another attack: nothing more is counted. */
+  over: boolean
+}
+
+const newRun = (): Run => ({ released: false, told: new Set(), egress: null })
 
 /** Effects this close on one tick are the same contact. */
 const SAME_CONTACT_M = 1
@@ -181,7 +202,8 @@ export class AttackAssessor {
   private gunRounds: number
   private readonly entries = new Map<string, Entry>()
   private readonly open = new Map<number, OpenPass>()
-  private readonly filed: PassRecord[] = []
+  private readonly filed: { pass: OpenPass; record: PassRecord }[] = []
+  private readonly watches = new Set<EgressWatch>()
   private readonly calls = new Set<AbortController>()
   private run = newRun()
   private runningIn = false
@@ -241,6 +263,7 @@ export class AttackAssessor {
         }
       }
     }
+    this.followEgress(snapshot)
   }
 
   /** CasBda closed the pass: file it and forget its releases. */
@@ -254,7 +277,11 @@ export class AttackAssessor {
   /** The sortie so far. Takes nothing away, so the pilot can fly on. */
   buildDebrief(): CasDebrief {
     this.drain()
-    const passes = [...this.filed, ...[...this.open.values()].map(pass => this.passRecord(pass, null))]
+    const passes = [
+      // A filed pass can still gain a mistake on the way out.
+      ...this.filed.map(({ pass, record }) => ({ ...record, deviations: pass.deviations.map(d => ({ ...d })) })),
+      ...[...this.open.values()].map(pass => this.passRecord(pass, null)),
+    ]
     const ids = [...this.targets]
     return {
       passes: passes.sort((a, b) => a.passId - b.passId),
@@ -277,6 +304,7 @@ export class AttackAssessor {
     this.effects = []
     this.entries.clear()
     this.open.clear()
+    this.watches.clear()
     this.burst = null
     this.task = null
   }
@@ -314,11 +342,63 @@ export class AttackAssessor {
       settled: false,
       onThreat: false,
       exemptWp: false,
+      crossedSec: null,
     }
     if (family === 'gun') this.burst = entry
     this.run.released = true
     pass.entries.push(entry)
     this.entries.set(keyOf(e), entry)
+    this.watchEgress(entry, task)
+  }
+
+  private watchEgress(entry: Entry, task: CasTask): void {
+    const sector = restrictedBearings(task.brief)
+    if (!sector) return
+    const watch = entry.run.egress ??= {
+      run: entry.run, pass: entry.pass, target: task.brief.target, sector,
+      entries: [], insideSinceSec: null, rangeM: Infinity, over: false,
+    }
+    // Time before a gap in the watching does not count.
+    if (watch.over || !this.watches.has(watch)) Object.assign(watch, { insideSinceSec: null, rangeM: Infinity, over: false })
+    watch.entries.push(entry)
+    // Once in a run: a pass that has the mistake is not watched again.
+    if (!entry.pass.deviations.some(d => d.kind === 'RESTRICTED_SECTOR')) this.watches.add(watch)
+  }
+
+  /**
+   * Count the time each watched way out spends in its sector, and judge the run
+   * once its first release not spent on a threat is known.
+   */
+  private followEgress({ nowSec, pose, pilotLost }: AttackSnapshot): void {
+    for (const watch of this.watches) {
+      // A release on a later run takes the way out from this one.
+      if (pilotLost || (this.run.released && watch.run !== this.run)) watch.over = true
+      if (!watch.over && isFinitePose(pose)) this.countInside(watch, pose, nowSec)
+      const armed = watch.entries.find(entry => !entry.settled || !entry.onThreat)
+      if (armed?.settled && armed.crossedSec !== null) {
+        this.mistake(watch.pass, 'RESTRICTED_SECTOR', armed.crossedSec, pilotLost || this.stoodDown)
+        this.watches.delete(watch)
+      } else if (watch.over && (!armed || armed.settled)) {
+        this.watches.delete(watch)
+      }
+    }
+  }
+
+  /** Time inside counts only while the range to the target is opening, so never on the way in. */
+  private countInside(watch: EgressWatch, { positionNED, airborne }: RunInPose, nowSec: number): void {
+    const rangeM = distanceM({ north: positionNED[0], east: positionNED[1] }, watch.target)
+    const opening = rangeM > watch.rangeM
+    watch.rangeM = rangeM
+    if (!airborne || !opening || !insideSector(positionNED, watch.target, watch.sector)) {
+      watch.insideSinceSec = null
+    } else {
+      watch.insideSinceSec ??= nowSec
+      for (const entry of watch.entries) {
+        const sinceSec = Math.max(watch.insideSinceSec, entry.t)
+        if (nowSec - sinceSec >= SECTOR_RULES.holdSec - 1e-6) entry.crossedSec ??= nowSec
+      }
+    }
+    if (opening && rangeM > watch.sector.radiusM + SECTOR_RULES.disarmBeyondM) watch.over = true
   }
 
   /** Warn once in a run, on the way in, of each limit the pilot can still correct to. */
@@ -362,7 +442,11 @@ export class AttackAssessor {
 
   private file(pass: OpenPass, report: CasReport | null): void {
     this.open.delete(pass.passId)
-    this.filed.push(this.passRecord(pass, report))
+    this.filed.push({ pass, record: this.passRecord(pass, report) })
+    // A release filed unjudged never will be, so it can arm nothing.
+    for (const watch of this.watches) {
+      if (watch.pass === pass) watch.entries = watch.entries.filter(entry => entry.settled)
+    }
     for (const [key, entry] of this.entries) {
       if (entry.pass === pass) this.entries.delete(key)
     }

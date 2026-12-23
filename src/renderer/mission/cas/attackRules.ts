@@ -10,7 +10,7 @@ import { ROCKET_SPECS } from '../../data/weapons/rockets'
 import type { Vec3 } from '../../types/common'
 import type { AISkill } from '../../types/mission'
 import { mToFt } from '../../utils/Units'
-import { bearingDeg, distanceM, type CasBrief, type MapPoint } from './Brief'
+import { bearingDeg, distanceM, type CasBrief, type MapPoint, type RestrictedBearings } from './Brief'
 
 export const WEAPON_FAMILIES = [
   'gun', 'maverick', 'bomb', 'lgb', 'jdam', 'cluster', 'rocket', 'rocket_wp', 'aam',
@@ -86,7 +86,23 @@ export function restrictionMargin(skill: AISkill | undefined): Readonly<Restrict
   return RESTRICTION_MARGINS[skill ?? 'REGULAR']
 }
 
-export type RestrictionKind = 'ATTACK_HEADING' | 'MIN_ALTITUDE' | 'MAX_ALTITUDE'
+export type RestrictionKind = 'ATTACK_HEADING' | 'MIN_ALTITUDE' | 'MAX_ALTITUDE' | 'RESTRICTED_SECTOR'
+
+/** The restricted sector judges the way out only. */
+export const SECTOR_RULES = {
+  /** This long inside without a break is a mistake. */
+  holdSec: 1,
+  /** Opening this far past the sector's reach, the jet is clear of it. */
+  disarmBeyondM: 500,
+} as const
+
+/** Whether a point is in the sector the map draws round the target, its edges included. */
+export function insideSector(at: Readonly<Vec3>, target: MapPoint, sector: RestrictedBearings): boolean {
+  const point = { north: at[0], east: at[1] }
+  const span = (sector.toDeg - sector.fromDeg + 360) % 360
+  return distanceM(target, point) <= sector.radiusM &&
+    (bearingDeg(target, point) - sector.fromDeg + 360) % 360 <= span
+}
 
 /** Where the jet is and where it is going; a RELEASE event's shooterState is one. */
 export interface Flight {

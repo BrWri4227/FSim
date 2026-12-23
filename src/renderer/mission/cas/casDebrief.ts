@@ -11,7 +11,7 @@ export type DeviationKind = 'WRONG_ORDNANCE' | RestrictionKind
 
 export interface PassDeviation {
   kind: DeviationKind
-  /** Sim time of the release it was judged on. */
+  /** Sim time of the release it was judged on; in the restricted sector, of the crossing. */
   t: number
   /** The JTAC's call for it has gone out. */
   spoken: boolean

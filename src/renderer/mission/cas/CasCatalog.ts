@@ -175,6 +175,11 @@ function buildTask(missionId: string, task: CasTaskDefinition, carried: Readonly
   if (altitude && !(altitude.floor < altitude.ceiling && Number.isFinite(altitude.ceiling - altitude.floor))) {
     throw new Error(`${where}: the altitude floor must be below the ceiling`)
   }
+  const sector = authored.restrictedSector
+  if (sector && !(sector.halfAngleDeg > 0 && sector.halfAngleDeg < 180 &&
+    sector.radiusM > 0 && Number.isFinite(sector.radiusM))) {
+    throw new Error(`${where}: the restricted sector needs a width under a full circle and a radius`)
+  }
 
   const aim = centreOf(targets)
   const friends = roster.filter(u => u.role === 'FRIENDLY')
@@ -185,6 +190,7 @@ function buildTask(missionId: string, task: CasTaskDefinition, carried: Readonly
     }
     friendlies = { ...centreOf(friends), radiusM: friendlyZoneM }
   }
+  if (sector && !friendlies) throw new Error(`${where}: a restricted sector is drawn round friendlies`)
   checkRequested(where, task.requestedWeapons, carried)
   const requestedWeapons = Object.freeze([...task.requestedWeapons])
   const brief: CasBrief = {
@@ -409,6 +415,7 @@ export const DEPOT_RIDGE_DEFINITION: CasMissionDefinition = {
       laserCode: 1688,
       friendlyZoneM: 150,
       egress: COBALT,
+      restrictedSector: { halfAngleDeg: 30, radiusM: 1500 },
       altitudeLimitsFt: { floor: 6000, ceiling: 15000 },
       egressHeadingDeg: { from: 240, to: 300 },
       remarks: ['SA-8 and guns north of the target', 'Friendly trucks wear orange panels'],

@@ -50,7 +50,7 @@ export interface CasBrief {
   restrictedSector?: { halfAngleDeg: number; radiusM: number }
   /** Altitudes to stay between in the target area, feet above sea level. */
   altitudeLimitsFt?: { floor: number; ceiling: number }
-  /** Headings allowed on the way out, clockwise `from` to `to`. */
+  /** Headings advised on the way out, clockwise `from` to `to`. Only the restricted sector is judged. */
   egressHeadingDeg?: { from: number; to: number }
   remarks: readonly string[]
 }
@@ -197,7 +197,8 @@ export function briefRestrictions(brief: CasBrief): string[] {
   const altitude = brief.altitudeLimitsFt
   if (altitude) restrictions.push(`Altitude ${altitude.floor} to ${altitude.ceiling} ft`)
   const out = brief.egressHeadingDeg
-  if (out) restrictions.push(`Egress heading ${briefedBearing(out.from)} to ${briefedBearing(out.to)}`)
+  if (out) restrictions.push(
+    `Egress heading ${briefedBearing(out.from)} to ${briefedBearing(out.to)}, advisory only`)
   return restrictions.length ? restrictions : ['No restrictions']
 }
 

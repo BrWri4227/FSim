@@ -20,6 +20,7 @@ const MISTAKES: Record<DeviationKind, string> = {
   ATTACK_HEADING: 'Off heading',
   MIN_ALTITUDE: 'Below minimum altitude',
   MAX_ALTITUDE: 'Above maximum altitude',
+  RESTRICTED_SECTOR: 'Flew through the restricted area',
 }
 
 function weaponText({ weaponId, family, count }: PassWeapon): string {

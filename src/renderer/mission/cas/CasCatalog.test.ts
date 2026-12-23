@@ -282,7 +282,7 @@ describe('the depot restrictions', () => {
 
   it('are listed for the card', () => {
     expect(briefRestrictions(brief)).toEqual([
-      'No overflight 058 to 118 from target, 1500 m', 'Altitude 6000 to 15000 ft',
+      'No overflight 060 to 120 from target, 1500 m', 'Altitude 6000 to 15000 ft',
       'Egress heading 240 to 300, advisory only',
     ])
   })

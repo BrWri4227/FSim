@@ -780,11 +780,11 @@ describe('the restricted sector', () => {
     await release(s, truck(s))
     await landed(s)
 
-    // The sector runs from 058 to 118.
-    for (const bearing of [0, 50, 126, 180, 270]) await radial(s, bearing, 100, 1800)
+    // The sector runs from 060 to 120.
+    for (const bearing of [0, 56, 124, 180, 270]) await radial(s, bearing, 100, 1800)
     expect(saidOf(s)).toEqual([])
 
-    await radial(s, 60)
+    await radial(s, 63)
     expect(saidOf(s)).toEqual([RESTRICTED])
   })
 
@@ -798,11 +798,13 @@ describe('the restricted sector', () => {
       await outbound(s, 150, 0, 30)
       await outbound(s, EAST, 30, 30)
       vi.stubGlobal('requestAnimationFrame', vi.fn())
-      const flight = s.flight as unknown as Record<string, any>
+      const flight = s.flight as unknown as {
+        loop?: (now: number) => void, paused: boolean, inputManager: { getFrameActions: () => object }
+      }
       delete flight.loop
       Object.assign(flight, { drawFrame: vi.fn(), awayTimer: null, lastTime: 0, accumulator: 0, paused: true })
       flight.inputManager.getFrameActions = () => ({})
-      for (let now = 100; now <= 5000; now += 100) flight.loop(now)
+      for (let now = 100; now <= 5000; now += 100) flight.loop!(now)
       flight.paused = false
       await outbound(s, EAST, 60, inside - 30)
       await outbound(s, 150, 30 + inside, 30)
@@ -829,12 +831,13 @@ describe('the restricted sector', () => {
   })
 
   it('never charges the next run with the way out from the last, nor the last with the next', async () => {
-    const s = await depot()
+    const s = await sortie({ W2: 'targeting_pod', E3: 'mk82*3' }, UNLIMITED_DEPOT)
 
-    await release(s, truck(s))
-    await landed(s)
-    await release(s, truck(s, 1))
-    await landed(s)
+    // Low enough to drop from inside 2000 m, so the first way out is still being watched.
+    await s.drop('mk82', truck(s))
+    await s.quiet()
+    await s.drop('mk82', truck(s, 1))
+    await s.quiet()
     await radial(s, EAST)
 
     expect(saidOf(s)).toEqual([RESTRICTED])
@@ -870,12 +873,13 @@ describe('the restricted sector', () => {
     const required = await depot()
     await release(required, truck(required), 10_000)
     await radial(required, EAST)
-    expect(required.of('IMPACT')).toEqual([])
+    const landedYet = () => required.of('IMPACT').filter(e => e.shooterId === 'player')
+    expect(landedYet()).toEqual([])
     expect(saidOf(required)).toEqual([])
     expect(required.passes()[0]!.deviations).toEqual([])
     await landed(required)
     expect(saidOf(required)).toEqual([RESTRICTED])
-    const [impact] = required.of('IMPACT')
+    const [impact] = landedYet()
     expect(required.passes()[0]!.deviations[0]!.t).toBeLessThan(impact!.t)
 
     // The way out made on the gun's bomb is not held against a truck bomb dropped after it.

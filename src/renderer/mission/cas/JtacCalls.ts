@@ -29,6 +29,10 @@ export const WHY_MAX_END: CallPart = {
   clipId: 'jtac.why_max_end', phrase: 'Above maximum.', spoken: 'Above maximum.',
 }
 
+export const WHY_SECTOR_END: CallPart = {
+  clipId: 'jtac.why_sector_end', phrase: 'Restricted area.', spoken: 'Restricted area.',
+}
+
 /** Every part these calls are made of; tools/tts/cas11.json holds the same, as for CAS_CALL_PARTS. */
 export const JTAC_CALL_PARTS: readonly CallPart[] = [WHY_ORDNANCE_MID, WHY_ORDNANCE_END]
 
@@ -37,6 +41,7 @@ const REASONS: Record<DeviationKind, CallPart> = {
   ATTACK_HEADING: WHY_HEADING_END,
   MIN_ALTITUDE: WHY_MIN_END,
   MAX_ALTITUDE: WHY_MAX_END,
+  RESTRICTED_SECTOR: WHY_SECTOR_END,
 }
 
 /**
