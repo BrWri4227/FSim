@@ -104,6 +104,7 @@ interface PeerRecord {
   /** Sliding one-second message counter for rate limiting. */
   msgWindowStart: number
   msgCount: number
+  combatBatchCount: number
   /** Server-authoritative score, so every client shows the same standings. */
   kills: number
   deaths: number
@@ -116,6 +117,7 @@ interface PeerRecord {
  * simply buggy — would otherwise inflate its killer's score without limit.
  */
 const DEATH_DEBOUNCE_MS = 3000
+const COMBAT_BATCH_RATE_LIMIT = 20
 
 export function createGameServer(opts: GameServerOptions): Promise<GameServer> {
   const host = opts.host ?? '0.0.0.0'
@@ -339,6 +341,7 @@ export function createGameServer(opts: GameServerOptions): Promise<GameServer> {
     if (now - peer.msgWindowStart >= 1000) {
       peer.msgWindowStart = now
       peer.msgCount = 0
+      peer.combatBatchCount = 0
     }
     peer.msgCount++
     return peer.msgCount <= msgRateLimit
@@ -387,6 +390,7 @@ export function createGameServer(opts: GameServerOptions): Promise<GameServer> {
       isAlive: true,
       msgWindowStart: Date.now(),
       msgCount: 0,
+      combatBatchCount: 0,
       kills: 0,
       deaths: 0,
     }
@@ -649,7 +653,7 @@ export function createGameServer(opts: GameServerOptions): Promise<GameServer> {
 
       if (msg['type'] === 'combat-batch') {
         const batch = msg['batch']
-        if (!peer.profile || !peer.state || !isValidCombatBatch(batch)) return
+        if (!peer.profile || !peer.state || ++peer.combatBatchCount > COMBAT_BATCH_RATE_LIMIT || !isValidCombatBatch(batch)) return
         const byVictim = new Map<PeerRecord, AirHit[]>()
         for (const hit of batch.air) {
           if (hit.sourceId !== peerId) continue

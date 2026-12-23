@@ -7,6 +7,9 @@ import { DEFAULT_TEAM, MAX_NET_AI_ENTITIES, MAX_NET_RADAR_TRACKS, MAX_NET_STORES
 import { isAircraftId } from '../registry/ids'
 
 export const MAX_MESSAGE_BYTES = 64 * 1024
+export const MAX_BATCH_AIR = 32
+export const MAX_HIT_PARTS = 8
+export const MAX_PART_REPEATS = 30
 export const MAX_HIT_SEVERITY: Readonly<Record<HitEvent['weapon'], number>> = Object.freeze({
   GUN: 1.0,
   MISSILE: 1.15,
@@ -114,7 +117,7 @@ function isAirHit(entry: unknown): entry is AirHit {
   if (typeof sourceId !== 'string' || sourceId.length === 0 || sourceId.length > 96 ||
       typeof targetId !== 'string' || targetId.length === 0 || targetId.length > 96 || sourceId === targetId ||
       typeof weapon !== 'string' || !Object.hasOwn(MAX_HIT_SEVERITY, weapon) ||
-      !Array.isArray(parts) || parts.length === 0) return false
+      !Array.isArray(parts) || parts.length === 0 || parts.length > MAX_HIT_PARTS) return false
 
   const limit = MAX_HIT_SEVERITY[weapon as HitEvent['weapon']]
   return parts.every(part => {
@@ -122,14 +125,14 @@ function isAirHit(entry: unknown): entry is AirHit {
     const [zone, severity, repeats] = part as unknown[]
     return typeof zone === 'string' && VALID_DAMAGE_ZONES.has(zone) &&
       typeof severity === 'number' && Number.isFinite(severity) && severity >= 0 && severity <= limit &&
-      typeof repeats === 'number' && Number.isSafeInteger(repeats) && repeats >= 1
+      typeof repeats === 'number' && Number.isInteger(repeats) && repeats >= 1 && repeats <= MAX_PART_REPEATS
   })
 }
 
 export function isValidCombatBatch(batch: unknown): batch is CombatBatch & { air: AirHit[] } {
   if (typeof batch !== 'object' || batch === null) return false
   const { air } = batch as Record<string, unknown>
-  return Array.isArray(air) && air.length > 0 && air.every(isAirHit)
+  return Array.isArray(air) && air.length > 0 && air.length <= MAX_BATCH_AIR && air.every(isAirHit)
 }
 
 export function isValidHitEvent(h: unknown, senderId: string): h is HitEvent {
