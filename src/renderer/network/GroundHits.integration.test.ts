@@ -1,14 +1,22 @@
 import { Scene } from 'three'
-import { expect, it } from 'vitest'
+import { expect, it, vi } from 'vitest'
 import { GroundLedger } from '../../server/GroundLedger'
 import { multiplayerClients, pushState, waitFor } from '../../test/multiplayerClients'
+import { CombatEventBus } from '../combat/CombatEventBus'
+import type { CombatEvent } from '../combat/CombatEvents'
+import { createSeededRng } from '../combat/rng'
 import { F16C } from '../data/aircraft/f16c'
+import { CBU87, MK82 } from '../data/weapons/bombs'
 import { EntityManager, LOCAL_PLAYER_SOURCE_ID } from '../entities/EntityManager'
 import { PlayerAircraft } from '../entities/PlayerAircraft'
+import { FlightSession } from '../FlightSession'
 import { groundPlacements } from '../mission/groundPlacement'
 import { GROUND_WAR } from '../mission/groundWar'
 import { spawnScenario } from '../mission/ScenarioSpawner'
+import { getTerrainHeightAtNED } from '../scene/TerrainHeight'
+import type { Vec3 } from '../types/common'
 import { BattlefieldSync } from './BattlefieldSync'
+import { CombatBatcher } from './CombatBatcher'
 import type { MultiplayerClient } from './MultiplayerClient'
 import type { GroundDelta, GroundHit } from './MultiplayerTypes'
 
@@ -141,4 +149,152 @@ it('two hits on the same truck make one kill', async () => {
   const round: GroundHit = { targetId: listed, kind: 'GUN_HEI', raw: 0.1, rounds: 1 }
   const changes = Array.from({ length: 250 }, () => ledger.applyHit(round, 'gunner'))
   expect(changes.at(-1)).toMatchObject({ hp: 0, destroyed: true })
+})
+
+const DT = 1 / 60
+
+/** One pilot's flight: the real weapons, event bus and session sync, with no screen. */
+function fly(client: MultiplayerClient | null) {
+  const scene = new Scene()
+  const player = new PlayerAircraft(F16C, [], scene, true, false)
+  Object.assign(player.state, { positionNED: [0, 0, -5000], velocityNED: [250, 0, 0] })
+  const manager = new EntityManager(scene, player)
+  const bus = new CombatEventBus(() => 0)
+  player.setCombatEventBus(bus, LOCAL_PLAYER_SOURCE_ID)
+  manager.setCombatEventBus(bus)
+  if (client) manager.setLocalTeam(client.getProfile().team!)
+  spawnScenario(GROUND_WAR, manager, player,
+    client ? { multiplayer: true, suppressAI: !client.isHost() } : {})
+  const batcher = new CombatBatcher()
+  const session: FlightSession = Object.assign(Object.create(FlightSession.prototype), {
+    multiplayer: client, multiplayerConfig: { mode: client ? 'join' : 'single' },
+    localNetworkId: client?.getLocalPlayerId() ?? null, scenario: GROUND_WAR, player, entityManager: manager,
+    combatBatcher: batcher, trackedAIIds: new Set(), _aiIdSwap: new Set(), trackedRemoteIds: new Set(),
+    aiSendAccumSec: 0, aiCmSync: new Map(), reportedAIDeaths: new Set(), aiLastDamageBy: new Map(),
+    hud: {
+      setLocalNetworkId() {}, setScoreboard() {}, notifyKill() {}, setLinkQuality() {}, setMatchStatus() {},
+    },
+  })
+  const hits: Array<Extract<CombatEvent, { kind: 'HIT' }>> = []
+  bus.on('HIT', e => {
+    hits.push(e)
+    session['replicateLocalHit'](e)
+  })
+  const unit = (id: string) => manager.getGroundTargets().find(u => u.entityId === id)
+  return {
+    player, manager, batcher, hits, unit,
+    tick() {
+      manager.update(DT, player)
+      session['syncSessionEvents'](DT)
+    },
+    /** A real Mk-82, armed, a metre above the ground beside the unit. */
+    bomb(id: string, offsetM: number): Vec3 {
+      const [n, e] = unit(id)!.state.positionNED
+      const at: Vec3 = [n + offsetM, e, -getTerrainHeightAtNED([n + offsetM, e, 0]) - 0.2]
+      player.bombs.drop({ ...MK82, armingSec: 0 }, at, [0, 0, 30], [1, 0, 0, 0])
+      player.bombs.update(DT, manager.getGroundTargets())
+      return at
+    },
+    dispose() {
+      manager.dispose()
+      player.dispose()
+    },
+  }
+}
+
+/** Run both games until the predicate holds. */
+async function flyUntil(games: ReadonlyArray<ReturnType<typeof fly>>, predicate: () => boolean, message: string) {
+  await waitFor(() => {
+    for (const game of games) game.tick()
+    return predicate()
+  }, message)
+}
+
+/** Raw Mk-82 splash damage at a horizontal distance from the unit. */
+const splash = (distanceM: number) => MK82.damageAtCenter * (1 - distanceM / MK82.lethalRadiusM) * 0.85
+
+const wrecks = (game: ReturnType<typeof fly>) => game.manager.getGroundWrecks().map(w => w.entityId)
+
+it('a bombed truck becomes a wreck for every player', async () => {
+  const { blue, red } = await startGroundWar()
+  const games = [fly(blue), fly(red)] as const
+  const truck = unitId('RED', 'ural')
+  const sent = vi.spyOn(blue, 'sendCombatBatch')
+  try {
+    for (const game of games) game.tick()
+    games[0].bomb(truck, 5)
+    await flyUntil(games, () => games.every(game => wrecks(game).includes(truck)), 'no wreck in both games')
+
+    const entry = sent.mock.calls.flatMap(([batch]) => batch.ground ?? []).find(hit => hit.targetId === truck)!
+    expect(entry).toMatchObject({ kind: 'BOMB', rounds: 1 })
+    expect(entry.raw).toBeCloseTo(splash(5), 6)
+    expect(games[0].manager.playerGroundKillCount).toBe(1)
+    expect(games[1].manager.playerGroundKillCount).toBe(0)
+  } finally {
+    for (const game of games) game.dispose()
+  }
+})
+
+it('a unit keeps its health until the server confirms the hit', async () => {
+  const { blue, red } = await startGroundWar()
+  const games = [fly(blue), fly(red)] as const
+  const tank = unitId('RED', 't90')
+  // Far enough out to hurt the tank without killing it.
+  const offsetM = MK82.lethalRadiusM * (1 - 50 / (MK82.damageAtCenter * 0.85))
+  try {
+    for (const game of games) game.tick()
+    games[0].bomb(tank, offsetM)
+
+    const own = games[0].unit(tank)!
+    expect(own.state.hp).toBe(own.spec.hpMax)
+    // The hit is announced at once, with the loss after armour, for the hit marker.
+    const hit = games[0].hits.find(e => e.targetId === tank)!
+    expect(hit.damage).toBeCloseTo(50, 6)
+    await flyUntil(games, () => games.every(game => game.unit(tank)!.state.hp < own.spec.hpMax), 'no health change')
+    for (const game of games) {
+      expect(game.unit(tank)!.state.hp).toBeCloseTo(own.spec.hpMax - 50, 6)
+      expect(wrecks(game)).not.toContain(tank)
+    }
+  } finally {
+    for (const game of games) game.dispose()
+  }
+})
+
+it('a cluster bomb reports every unit it hit', async () => {
+  const { blue, red } = await startGroundWar()
+  const games = [fly(blue), fly(red)] as const
+  const trucks = [0, 1, 2, 3].map(nth => unitId('RED', 'ural', nth))
+  const sent = vi.spyOn(blue, 'sendCombatBatch')
+  try {
+    for (const game of games) game.tick()
+    // Parked together in the bomber's world, so one dispenser covers all four.
+    const [n, e] = games[0].unit(trucks[0]!)!.state.positionNED
+    trucks.forEach((id, i) => {
+      const p = games[0].unit(id)!.state.positionNED
+      games[0].unit(id)!.state.positionNED = [n + (i < 2 ? -12 : 12), e + (i % 2 ? -12 : 12), p[2]]
+    })
+    const { bombs } = games[0].player
+    bombs.setRng(createSeededRng(7))
+    bombs.drop({ ...CBU87, armingSec: 0 }, [n, e, -getTerrainHeightAtNED([n, e, 0]) - 440], [0, 0, 30], [1, 0, 0, 0])
+    for (let t = 0; t < 40 && bombs.outstandingCount > 0; t += DT) bombs.update(DT, games[0].manager.getGroundTargets())
+    await flyUntil(games, () => games.every(game => trucks.every(id => wrecks(game).includes(id))), 'not all wrecked')
+
+    const reported = sent.mock.calls.flatMap(([batch]) => batch.ground ?? [])
+    expect(reported.map(hit => hit.targetId).sort()).toEqual([...trucks].sort())
+    expect(reported.every(hit => hit.kind === 'CLUSTER' && hit.rounds === 1 && hit.raw > 0)).toBe(true)
+  } finally {
+    for (const game of games) game.dispose()
+  }
+})
+
+it('a bomb in single player still removes health at once', () => {
+  const game = fly(null)
+  const tank = game.manager.getGroundTargets().find(u => u.spec.id === 't90')!
+  try {
+    game.bomb(tank.entityId, MK82.lethalRadiusM * (1 - 50 / (MK82.damageAtCenter * 0.85)))
+    expect(tank.state.hp).toBeCloseTo(tank.spec.hpMax - 50, 6)
+    expect(game.batcher.flushNow()).toBeNull()
+  } finally {
+    game.dispose()
+  }
 })

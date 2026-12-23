@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { isValidCombatBatch } from '../../shared/network/validation'
+import { isValidCombatBatch, MAX_BATCH_GROUND } from '../../shared/network/validation'
 import { BATCH_INTERVAL_SEC, CombatBatcher } from './CombatBatcher'
 import type { HitEvent } from './MultiplayerTypes'
 
@@ -76,5 +76,20 @@ describe('CombatBatcher', () => {
     expect(withManyTargets.flushNow()?.air?.[0]).toEqual({
       sourceId: 'peer_1', targetId: 'target_32', weapon: 'GUN', parts: [['ENGINE', 0.05, 1]],
     })
+  })
+  it('ground hits are summed by unit and kind, up to the limits of one entry and one batch', () => {
+    const batcher = new CombatBatcher()
+    const round = { targetId: 'gt:a', kind: 'GUN_API' as const, raw: 2, rounds: 1 }
+    for (let i = 0; i < 31; i++) batcher.addGround(round)
+    batcher.addGround({ ...round, kind: 'BOMB' })
+    const first = batcher.flushNow()
+    expect(first).toEqual({ ground: [{ ...round, raw: 60, rounds: 30 }] })
+    expect(isValidCombatBatch(first)).toBe(true)
+    expect(batcher.flushNow()?.ground).toEqual([round, { ...round, kind: 'BOMB' }])
+
+    for (let i = 0; i <= MAX_BATCH_GROUND; i++) batcher.addGround({ ...round, targetId: `gt:${i}` })
+    expect(batcher.flush(BATCH_INTERVAL_SEC)?.ground).toHaveLength(MAX_BATCH_GROUND)
+    expect(batcher.flush(BATCH_INTERVAL_SEC)?.ground).toEqual([{ ...round, targetId: `gt:${MAX_BATCH_GROUND}` }])
+    expect(batcher.flushNow()).toBeNull()
   })
 })
