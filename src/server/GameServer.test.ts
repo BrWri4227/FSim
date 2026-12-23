@@ -321,18 +321,67 @@ describe('GameServer', () => {
     right.close()
   })
 
-  it('refuses a build whose protocol it does not speak', async () => {
+  it('the session protocol is version 3', () => {
+    expect(PROTOCOL_VERSION).toBe(3)
+  })
+
+  it('refuses version 2 and says why', async () => {
     const srv = await startServer()
-
+    const host = await connect(srv.port)
+    host.send(JSON.stringify(joinMsg(PROFILE)))
+    await nextMessageOfType(host, 'welcome')
     const stale = await connect(srv.port)
-    // A client predating the field sends no version at all.
-    stale.send(JSON.stringify({ type: 'join', profile: PROFILE }))
+    const closed = new Promise<number>(resolve => stale.once('close', resolve))
+    stale.send(JSON.stringify(joinMsg({ aircraftId: 'unknown' }, { protocolVersion: 2 })))
     expect((await nextMessageOfType(stale, 'join-rejected'))['reason']).toBe('version')
-    expect(await new Promise<number>(resolve => stale.once('close', resolve))).toBe(4004)
+    expect(await closed).toBe(4004)
+    expect(srv.playerCount()).toBe(1)
+    expect(inboxes.get(host)!.queue.some(message => message['type'] === 'peer-join')).toBe(false)
+  })
 
-    const future = await connect(srv.port)
-    future.send(JSON.stringify(joinMsg(PROFILE, { protocolVersion: PROTOCOL_VERSION + 1 })))
-    expect((await nextMessageOfType(future, 'join-rejected'))['reason']).toBe('version')
+  it('refuses a missing, null or non-numeric version without waiting', async () => {
+    const srv = await startServer()
+    await Promise.all([undefined, null, '3', {}].map(async protocolVersion => {
+      const client = await connect(srv.port)
+      const closed = new Promise<number>(resolve => client.once('close', resolve))
+      client.send(JSON.stringify(joinMsg(PROFILE, { protocolVersion })))
+      expect((await nextMessageOfType(client, 'join-rejected'))['reason']).toBe('version')
+      expect(await closed).toBe(4004)
+    }))
+  })
+
+  it('accepts only exactly version 3', async () => {
+    const srv = await startServer()
+    await Promise.all([2.999, 3.001, 4].map(async protocolVersion => {
+      const client = await connect(srv.port)
+      client.send(JSON.stringify(joinMsg(PROFILE, { protocolVersion })))
+      expect((await nextMessageOfType(client, 'join-rejected'))['reason']).toBe('version')
+    }))
+    const accepted = await connect(srv.port)
+    accepted.send(JSON.stringify(joinMsg(PROFILE, { protocolVersion: 3 })))
+    expect((await nextMessageOfType(accepted, 'welcome'))['playerId']).toBeTruthy()
+  })
+
+  it('reports version, then build, then password, then full', async () => {
+    const build = '0.2.0+aaaaaaa'
+    const password = 'test-room'
+    const srv = await startServer({ maxPeers: 1, password })
+    const host = await connect(srv.port)
+    host.send(JSON.stringify(joinMsg(PROFILE, { build, password })))
+    await nextMessageOfType(host, 'welcome')
+
+    const otherBuild = '0.2.0+bbbbbbb'
+    const attempts = [
+      { protocolVersion: 2, build: otherBuild, password: 'wrong', reason: 'version' },
+      { protocolVersion: 3, build: otherBuild, password: 'wrong', reason: 'build' },
+      { protocolVersion: 3, build, password: 'wrong', reason: 'bad-password' },
+      { protocolVersion: 3, build, password, reason: 'full' },
+    ]
+    for (const { reason, ...profileOptions } of attempts) {
+      const client = await connect(srv.port)
+      client.send(JSON.stringify(joinMsg(PROFILE, profileOptions)))
+      expect((await nextMessageOfType(client, 'join-rejected'))['reason']).toBe(reason)
+    }
   })
 
   it('pins the session to the first build and refuses another', async () => {
