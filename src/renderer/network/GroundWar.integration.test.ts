@@ -1,14 +1,20 @@
+import { connect, createServer, type AddressInfo, type Socket } from 'node:net'
 import { Scene } from 'three'
 import { expect, it, vi } from 'vitest'
-import { multiplayerClients, waitFor } from '../../test/multiplayerClients'
+import { groundGame } from '../../test/groundGame'
+import { multiplayerClients, pushState, waitFor } from '../../test/multiplayerClients'
 import { armouredDamage } from '../combat/DamageTable'
 import { F16C } from '../data/aircraft/f16c'
 import { EntityManager } from '../entities/EntityManager'
 import { PlayerAircraft } from '../entities/PlayerAircraft'
+import { groundPlacements } from '../mission/groundPlacement'
+import { GROUND_WAR } from '../mission/groundWar'
 import { initialSpawn, spawnSlot } from '../mission/multiplayerSpawn'
 import { spawnScenario } from '../mission/ScenarioSpawner'
 import { getMultiplayerScenario } from '../mission/scenarios'
+import { WRECK_BURN_SEC } from '../scene/GroundWrecks'
 import type { MultiplayerClient } from './MultiplayerClient'
+import type { GroundDelta, GroundHit } from './MultiplayerTypes'
 
 const { startServer, joinClient } = multiplayerClients()
 
@@ -107,5 +113,141 @@ it('a session unit reports its loss but keeps its health', async () => {
     tickGroundDefence.mockRestore()
     manager.dispose()
     player.dispose()
+  }
+})
+
+const UNITS = groundPlacements(GROUND_WAR)
+
+function unitId(side: 'BLUE' | 'RED', unitType: string, nth = 0): string {
+  return UNITS.filter(unit => unit.team === side && unit.unitType === unitType)[nth]!.id
+}
+
+const bombHit = (targetId: string, raw = 150): GroundHit => ({ targetId, kind: 'BOMB', raw, rounds: 1 })
+
+/** A live Ground War with the unit list on the server and both pilots in the air. */
+async function liveField(through: (port: number) => number = port => port) {
+  const server = await startServer()
+  const blue = await joinClient(server.port, 'Blue', 'f16c', 'BLUE')
+  const red = await joinClient(through(server.port), 'Red', 'f16c', 'RED')
+  blue.setMatchConfig({ ...blue.getMatchConfig(), mode: 'TDM', scenarioId: GROUND_WAR.id, scoreLimit: 500 })
+  await waitFor(() => red.getMatchConfig().scoreLimit === 500, 'the rules did not reach the guest')
+  blue.startMatch()
+  await waitFor(() => [blue, red].every(c => c.getMatchState().phase === 'LIVE'), 'Ground War did not start')
+  pushState(blue, [-15000, 0, -5000])
+  pushState(red, [15000, 0, -5000])
+  blue.sendGroundManifest(UNITS)
+  return { server, blue, red }
+}
+
+/** Sends the hits and returns the server's word on each, as `listener` heard it. */
+async function hit(shooter: MultiplayerClient, listener: MultiplayerClient, ...hits: GroundHit[]) {
+  listener.consumeGroundDeltas()
+  shooter.sendCombatBatch({ ground: hits })
+  const heard: GroundDelta[] = []
+  await waitFor(() => {
+    heard.push(...listener.consumeGroundDeltas())
+    return heard.length >= hits.length
+  }, 'the server did not confirm the hits')
+  return heard
+}
+
+type Game = ReturnType<typeof groundGame>
+
+const hpOf = (game: Game) => Object.fromEntries(game.manager.getGroundTargets().map(u => [u.entityId, u.state.hp]))
+
+/** The field a game shows must be the whole one, with these units lost and these hurt. */
+function expectField(game: Game, lost: string[], hurt: GroundDelta[]) {
+  expect(game.wrecks().sort()).toEqual([...lost].sort())
+  expect(game.manager.getGroundTargets()).toHaveLength(UNITS.length - lost.length)
+  for (const unit of game.manager.getGroundTargets()) {
+    const change = hurt.find(c => c.id === unit.entityId)
+    expect(unit.state.hp, unit.entityId).toBe(change ? change.hp : unit.spec.hpMax)
+  }
+}
+
+/** Nothing about losses that are already history: no line, sound, call, mark or count. */
+function expectSilent(game: Game) {
+  expect(game.destroyed).toEqual([])
+  expect(game.hud.notifyKill).not.toHaveBeenCalled()
+  expect(game.hud.notifyKillScored).not.toHaveBeenCalled()
+  expect(game.audio.play).not.toHaveBeenCalled()
+  expect(game.transmit).not.toHaveBeenCalled()
+  expect(game.replay.mark).not.toHaveBeenCalled()
+  expect(game.manager.groundKillCount).toBe(0)
+  expect(game.manager.playerGroundKillCount).toBe(0)
+}
+
+it('a late joiner sees wrecks and damage without any announcement', async () => {
+  const { server, blue } = await liveField()
+  const lost = [unitId('RED', 'ural'), unitId('RED', 't90')]
+  const hurt = unitId('RED', 'ural', 1)
+  const changes = await hit(blue, blue, ...lost.map(id => bombHit(id)), bombHit(hurt, 5))
+  expect(changes.map(c => c.destroyed)).toEqual([true, true, false])
+
+  const late = await joinClient(server.port, 'Late', 'f16c', 'RED')
+  const game = groundGame(late)
+  try {
+    game.tick()
+    game.tick()
+    expectField(game, lost, [changes[2]!])
+    expect(game.manager.getGroundWrecks().every(w => w.ageSec >= WRECK_BURN_SEC)).toBe(true)
+    expectSilent(game)
+  } finally {
+    game.dispose()
+  }
+})
+
+/** Passes a connection through so that a test can cut it, as a dropped link would. */
+async function droppableLink() {
+  const sockets: Socket[] = []
+  let target = 0
+  const proxy = createServer(from => {
+    const to = connect(target, '127.0.0.1')
+    for (const socket of [from, to]) socket.on('error', () => {})
+    from.pipe(to).pipe(from)
+    sockets.push(from, to)
+  })
+  await new Promise<void>(resolve => proxy.listen(0, '127.0.0.1', resolve))
+  const drop = () => { for (const socket of sockets.splice(0)) socket.destroy() }
+  return {
+    to(port: number) {
+      target = port
+      return (proxy.address() as AddressInfo).port
+    },
+    drop,
+    close() {
+      drop()
+      proxy.close()
+    },
+  }
+}
+
+it('a reconnecting pilot sees the current field', async () => {
+  const link = await droppableLink()
+  try {
+    const { server, blue, red } = await liveField(link.to)
+    const redId = red.getLocalPlayerId()!
+    const own = unitId('BLUE', 'ural')
+    await hit(red, red, bombHit(own))
+    link.drop()
+    await waitFor(() => !red.isConnected() && blue.getRemoteSnapshots().length === 0, 'the link did not drop')
+    const theirs = unitId('RED', 'ural')
+    const hurt = unitId('RED', 'ural', 1)
+    const changes = await hit(blue, blue, bombHit(theirs), bombHit(hurt, 5))
+
+    const back = await joinClient(link.to(server.port), 'Red', 'f16c', 'RED')
+    expect(back.getLocalPlayerId()).toBe(redId)
+    expect(back.getScore(redId).groundKills).toBe(1)
+    const game = groundGame(back)
+    try {
+      game.tick()
+      game.tick()
+      expectField(game, [own, theirs], [changes[1]!])
+      expectSilent(game)
+    } finally {
+      game.dispose()
+    }
+  } finally {
+    link.close()
   }
 })

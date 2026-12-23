@@ -1149,6 +1149,23 @@ describe('GameServer — reconnect grace period', () => {
     host.close(); back.close()
   })
 
+  it('the welcome carries the ground state only when a match has a unit list', async () => {
+    const srv = await startServer()
+    const join = async () => {
+      const socket = await connect(srv.port)
+      socket.send(JSON.stringify(joinMsg(PROFILE)))
+      return { socket, welcome: await nextMessageOfType(socket, 'welcome') }
+    }
+    const host = await join()
+    expect(host.welcome).not.toHaveProperty('ground')
+    // A live match in a scenario with no ground units sends no list, so there is no state either.
+    host.socket.send(JSON.stringify({ type: 'start-match' }))
+    await nextMessageOfType(host.socket, 'match-state')
+    const late = await join()
+    expect(late.welcome).not.toHaveProperty('ground')
+    host.socket.close(); late.socket.close()
+  })
+
   it('tells everyone when the window closes and forgets the seat', async () => {
     const srv = await startServer({ reconnectGraceMs: 150 })
     const { a, b, bId, bToken } = await liveMatch(srv)

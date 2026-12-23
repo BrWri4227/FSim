@@ -58,3 +58,14 @@ describe('GroundLedger forces', () => {
     expect(ledger.hadUnits('RED')).toBe(false)
   })
 })
+
+describe('GroundLedger snapshot', () => {
+  it('lists every unit that is not at full health', () => {
+    const ledger = new GroundLedger()
+    ledger.load(['whole', 'hurt', 'lost'].map(id => ({ id, unitType: 'ural', team: 'RED' as const, positionNED: [0, 0, 0] as [number, number, number], phaseId: null })))
+    expect(ledger.snapshot()).toEqual([])
+    const hurt = ledger.applyHit({ ...hit('BOMB', 5), targetId: 'hurt' }, above, false)!
+    ledger.applyHit({ ...hit('BOMB', 150), targetId: 'lost' }, above, false)
+    expect(ledger.snapshot()).toEqual([['hurt', hurt.hp, false], ['lost', 0, true]])
+  })
+})

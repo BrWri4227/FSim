@@ -7,7 +7,7 @@ import { EntityManager, LOCAL_PLAYER_SOURCE_ID } from '../entities/EntityManager
 import { PlayerAircraft } from '../entities/PlayerAircraft'
 import type { GroundTeam } from '../types/groundTarget'
 import { BattlefieldSync } from './BattlefieldSync'
-import type { GroundDelta } from './MultiplayerTypes'
+import type { GroundDelta, GroundSnapshotUnit } from './MultiplayerTypes'
 
 const LOCAL = 'peer_1'
 
@@ -22,6 +22,7 @@ function plainWorld() {
   const applied: GroundDelta[] = []
   return {
     present, applied,
+    restoreGroundState: (id: string) => present.has(id),
     standingGroundUnit: (id: string) =>
       present.has(id) && !applied.some(c => c.id === id && c.destroyed)
         ? { name: id, team: 'RED' as const } : undefined,
@@ -115,6 +116,50 @@ describe('BattlefieldSync', () => {
       expect(world.sync.sync([], LOCAL)).toEqual([])
     } finally {
       world.dispose()
+    }
+  })
+
+  it('snapshot and delta give the same field in any order', () => {
+    const snapshot: GroundSnapshotUnit[] = [['gt:a', 0, true], ['gt:b', 10, false], ['gt:c', 0, true]]
+    // The changes that travel with it: a repeat, a later hit, and an older report of a unit since lost.
+    const changes = [loss('gt:a'), damage('gt:b', 5), damage('gt:c', 10)]
+    type World = ReturnType<typeof liveWorld>
+    const spawn = (world: World) => { for (const id of ['gt:a', 'gt:b', 'gt:c']) world.truck(id, 'RED') }
+    const orders: Record<string, (world: World) => unknown[]> = {
+      'snapshot before the world': world => {
+        world.sync.restore(snapshot)
+        const early = world.sync.sync(changes, LOCAL)
+        spawn(world)
+        return [...early, ...world.sync.sync([], LOCAL)]
+      },
+      'snapshot after the world': world => {
+        spawn(world)
+        world.sync.restore(snapshot)
+        return world.sync.sync([], LOCAL).concat(world.sync.sync(changes, LOCAL))
+      },
+      'snapshot together with the delta': world => {
+        spawn(world)
+        world.sync.restore(snapshot)
+        return world.sync.sync(changes, LOCAL)
+      },
+      // Heard before the snapshot, the loss is news, and the field is still the same.
+      'delta before the snapshot': world => {
+        spawn(world)
+        world.sync.sync(changes, LOCAL)
+        world.sync.restore(snapshot)
+        return []
+      },
+    }
+    for (const [order, run] of Object.entries(orders)) {
+      const world = liveWorld()
+      try {
+        expect(run(world), order).toEqual([])
+        world.step()
+        expect(world.manager.getGroundWrecks().map(w => w.entityId).sort(), order).toEqual(['gt:a', 'gt:c'])
+        expect(world.manager.getGroundTargets().map(u => [u.entityId, u.state.hp]), order).toEqual([['gt:b', 5]])
+      } finally {
+        world.dispose()
+      }
     }
   })
 

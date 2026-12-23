@@ -1,18 +1,11 @@
-import { Scene } from 'three'
 import { expect, it, vi } from 'vitest'
 import { matchConfigForScenario } from '../../shared/combat/groundRules'
 import { multiplayerClients, pushState, waitFor } from '../../test/multiplayerClients'
+import { groundGame as game } from '../../test/groundGame'
 import { radioCalls } from '../audio/RadioVoice'
-import { F16C } from '../data/aircraft/f16c'
 import { T90, URAL } from '../data/groundTargets/catalog'
-import { EntityManager, LOCAL_PLAYER_SOURCE_ID } from '../entities/EntityManager'
-import { PlayerAircraft } from '../entities/PlayerAircraft'
-import { FlightSession } from '../FlightSession'
 import { groundPlacements } from '../mission/groundPlacement'
 import { GROUND_WAR } from '../mission/groundWar'
-import { spawnScenario } from '../mission/ScenarioSpawner'
-import { createCombatFeedback } from '../ui/combatFeedback'
-import { CombatBatcher } from './CombatBatcher'
 import type { MultiplayerClient } from './MultiplayerClient'
 import type { GroundHit, MatchConfig, NetScore, TeamScores } from './MultiplayerTypes'
 
@@ -178,54 +171,6 @@ it('time runs out and the side with more points wins', async () => {
   expect(await matchEnd([level.blue, level.red], 3000))
     .toMatchObject({ winner: null, teamScores: { BLUE: 1, RED: 1 } })
 })
-
-/** One pilot's game: the real session sync and combat feedback, with what he sees and hears recorded. */
-function game(client: MultiplayerClient) {
-  const scene = new Scene()
-  const player = new PlayerAircraft(F16C, [], scene, true, false)
-  const manager = new EntityManager(scene, player)
-  manager.setLocalTeam(client.getProfile().team!)
-  spawnScenario(GROUND_WAR, manager, player, { multiplayer: true, suppressAI: !client.isHost() })
-  const hud = {
-    notifyKill: vi.fn(), notifyKillScored: vi.fn(),
-    setLocalNetworkId() {}, setScoreboard() {}, setLinkQuality() {}, setMatchStatus() {},
-  }
-  const audio = { play: vi.fn() }
-  const replay = { mark: vi.fn(), recording: () => null, landing: null, snapshot: () => null, marks: () => [] }
-  const transmit = vi.fn()
-  const onComplete = vi.fn()
-  const session: FlightSession = Object.assign(Object.create(FlightSession.prototype), {
-    multiplayer: client, multiplayerConfig: { mode: 'join' }, localNetworkId: client.getLocalPlayerId(),
-    scenario: GROUND_WAR, player, entityManager: manager, hud, audioManager: audio, replay, transmit, onComplete,
-    combatBatcher: new CombatBatcher(), trackedAIIds: new Set(), _aiIdSwap: new Set(), trackedRemoteIds: new Set(),
-    aiSendAccumSec: 0, aiCmSync: new Map(), reportedAIDeaths: new Set(), aiLastDamageBy: new Map(),
-    // What the end of a sortie reads.
-    simTimeSec: 0, sessionDeaths: 0, missionTracker: null, sortieStats: { finalize: () => ({}) },
-    landingRecord: { goArounds: 0, last: null }, nav: { distance: 0 }, exitPodControl() {}, endTasking() {},
-  })
-  createCombatFeedback(manager.combatEvents, {
-    hud, audio, replay,
-    stats: { onWeaponHit() {}, onMissileLaunch() {} },
-    localShooterId: LOCAL_PLAYER_SOURCE_ID,
-    localDisplayName: () => client.getProfile().callsign!,
-    announceSplash: transmit,
-    killerName: id => id,
-    isMultiplayerLive: () => session['isMultiplayerLive'](),
-    slots: {},
-  })
-  return {
-    client, hud, audio, replay, transmit, onComplete, manager, session,
-    wrecks: () => manager.getGroundWrecks().map(w => w.entityId),
-    tick() {
-      manager.update(1 / 60, player)
-      session['syncSessionEvents'](1 / 60)
-    },
-    dispose() {
-      manager.dispose()
-      player.dispose()
-    },
-  }
-}
 
 /** A live Ground War with two BLUE pilots and one RED, each in his own game. */
 async function threeGames() {
