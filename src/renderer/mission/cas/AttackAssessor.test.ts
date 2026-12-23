@@ -223,20 +223,47 @@ describe('delayed, reversed and multiple effects', () => {
   })
 
   it('reversed same-model releases and repeated splash keep only the required-target mistake', async () => {
+    for (const gunFirst of [true, false]) {
+      const s = await sortie()
+      const aaa = named(s, 'zu232', 'THREAT')
+      // Whichever is released first falls from higher up, so it lands last.
+      const high = 2500
+      const onGun = () => s.drop('mk82', aaa, { heightM: gunFirst ? high : 700, diveDeg: 30, headingDeg: 180, wait: false })
+      const onArmour = () => s.drop('mk82', s.tank2, { heightM: gunFirst ? 700 : high, diveDeg: 30, wait: false })
+      for (const release of gunFirst ? [onGun, onArmour] : [onArmour, onGun]) await release()
+      await s.flySec(30)
+
+      const [first, second] = s.of('RELEASE')
+      expect(s.of('IMPACT').map(e => e.releaseId)).toEqual([second!.releaseId, first!.releaseId])
+      expect(s.of('HIT').length).toBeGreaterThan(1)
+      expect(s.wrong()).toHaveLength(1)
+      expect(s.passes()[0]!.weapons).toEqual([{ weaponId: 'mk82', family: 'bomb', count: 2, onThreat: 1, exemptWp: 0 }])
+      expect(s.passes()[0]!.deviations)
+        .toEqual([{ kind: 'WRONG_ORDNANCE', t: (gunFirst ? second : first)!.t, spoken: true }])
+    }
+  })
+
+  it('judges a level bomb, aimed at nothing, when it lands', async () => {
     const s = await sortie()
-    const aaa = named(s, 'zu232', 'THREAT')
 
-    // The first falls on the gun and lands last; the second lands on the armour first.
-    await s.drop('mk82', aaa, { heightM: 2500, diveDeg: 30, headingDeg: 180, wait: false })
-    await s.drop('mk82', s.tank2, { ...DIVE, wait: false })
-    await s.flySec(30)
+    await s.drop('mk82', s.tank, { wait: false })
+    await s.flySec(2)
+    expect(s.wrong()).toEqual([])
+    expect(s.passes()[0]!.deviations).toEqual([])
 
-    const [onGun, onArmour] = s.of('RELEASE')
-    expect(s.of('IMPACT').map(e => e.releaseId)).toEqual([onArmour!.releaseId, onGun!.releaseId])
-    expect(s.of('HIT').length).toBeGreaterThan(1)
+    await s.flySec(15)
+    expect(offNoseDeg(s.of('RELEASE')[0]!.shooterState, s.tank.state.positionNED)).toBeGreaterThan(10)
     expect(s.wrong()).toHaveLength(1)
-    expect(s.passes()[0]!.weapons).toEqual([{ weaponId: 'mk82', family: 'bomb', count: 2, onThreat: 1, exemptWp: 0 }])
-    expect(s.passes()[0]!.deviations).toEqual([{ kind: 'WRONG_ORDNANCE', t: onArmour!.t, spoken: true }])
+  })
+
+  it('counts a cluster bomb once', async () => {
+    const s = await sortie({ W2: 'targeting_pod', W3: 'agm65d*3', E3: 'cbu87' })
+
+    await s.drop('cbu87', s.tank)
+
+    expect(s.of('HIT').length).toBeGreaterThan(0)
+    expect(s.wrong()).toHaveLength(1)
+    expect(s.passes()[0]!.weapons).toEqual([{ weaponId: 'cbu87', family: 'cluster', count: 1, onThreat: 0, exemptWp: 0 }])
   })
 
   it('threat aim, mixed bursts, expired shots, WP and rearm settle once by release ID', async () => {
