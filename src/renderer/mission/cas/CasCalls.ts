@@ -4,6 +4,7 @@
  * said come from one place. tools/tts/cas11.json holds the same parts for the
  * generator; CasRadio.test.ts fails until the two agree.
  */
+import { GROUND_TARGET_SPECS } from '../../data/groundTargets/catalog'
 import { COMPASS, bearingDeg, compass, distanceM, type MapPoint } from './Brief'
 
 export interface CallPart {
@@ -48,6 +49,60 @@ export const CAS_CALL_PARTS: readonly CallPart[] = [
 ]
 
 export const sentence = (only: CallPart): CallSentence => ({ phrase: only.phrase, parts: [only] })
+
+export const DESTROYED = part('destroyed', 'destroyed', 'destroyed,')
+export const REMAINING = part('remaining', 'remaining', 'remaining.')
+export const NO_TARGETS_REMAINING = part('no_targets_remaining', 'no targets remaining', 'No targets remaining.')
+
+/** How many of one kind of unit. */
+export interface TargetTally {
+  targetId: string
+  count: number
+}
+
+/** Count words, one upwards. */
+const COUNTS: readonly CallPart[] = ['one', 'two', 'three', 'four', 'five', 'six']
+  .map((word, i) => part(`count_${i + 1}`, word, word))
+
+const unitType = (one: string, many: string): [CallPart, CallPart] =>
+  [part(`unit_${one}`, one, one), part(`unit_${many}`, many, `${many},`)]
+
+/** What a destroyed or surviving unit is called, one and several. A new target type needs an entry. */
+const UNIT_TYPES: Record<string, [CallPart, CallPart]> = {
+  t90: unitType('tank', 'tanks'),
+  ural: unitType('truck', 'trucks'),
+}
+
+/** "two tanks"; a count or a type with no words is shown by number and catalog name. */
+function tallySentence({ targetId, count }: TargetTally): CallSentence {
+  const number = COUNTS[count - 1]
+  const unit = UNIT_TYPES[targetId]?.[count === 1 ? 0 : 1]
+  return {
+    phrase: `${number?.phrase ?? count} ${unit?.phrase ?? GROUND_TARGET_SPECS[targetId]?.displayName ?? targetId}`,
+    parts: number && unit ? [number, unit] : null,
+  }
+}
+
+/** The pieces run together as one sentence, text only if any piece has no clip. */
+function joined(pieces: readonly CallSentence[], separator: string): CallSentence {
+  return {
+    phrase: pieces.map(p => p.phrase).join(separator),
+    parts: pieces.every(p => p.parts) ? pieces.flatMap(p => p.parts!) : null,
+  }
+}
+
+/** "two tanks, one truck destroyed" */
+const listed = (tallies: readonly TargetTally[], tail: CallPart): CallSentence =>
+  joined([joined(tallies.map(tallySentence), ', '), sentence(tail)], ' ')
+
+/** "Two tanks destroyed, one truck remaining." */
+export function statusSentence(destroyed: readonly TargetTally[], remaining: readonly TargetTally[]): CallSentence {
+  const { phrase, parts } = joined([
+    ...(destroyed.length ? [listed(destroyed, DESTROYED)] : []),
+    remaining.length ? listed(remaining, REMAINING) : sentence(NO_TARGETS_REMAINING),
+  ], ', ')
+  return { phrase: phrase.charAt(0).toUpperCase() + phrase.slice(1), parts }
+}
 
 /** "From mark, north one hundred": where `to` is from `from`. Null when they coincide. */
 export function offsetSentence(reference: CallPart, from: MapPoint, to: MapPoint): CallSentence | null {

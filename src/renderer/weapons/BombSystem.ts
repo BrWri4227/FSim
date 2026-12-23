@@ -112,6 +112,11 @@ export class BombSystem {
     })
   }
 
+  /** Bombs still falling, and dispensers whose bomblets have yet to land. */
+  get outstandingCount(): number {
+    return this.bombs.length + this.pendingClusters.length
+  }
+
   /** True while a falling laser bomb is near enough to the ground to need the laser. */
   needsLaser(): boolean {
     return this.bombs.some(b => b.terminal)

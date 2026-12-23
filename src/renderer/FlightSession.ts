@@ -88,6 +88,7 @@ import { keyLabel, preferences } from './input/PilotPreferences'
 import { getTerrainHeightAtNED } from './scene/TerrainHeight'
 import { podDragDegrees, wheelNotches } from './input/podPointer'
 import { CasMarks, type CasJet } from './battlefield/CasMarks'
+import { CasBda, type CasFieldState } from './mission/cas/CasBda'
 import { Marks } from './battlefield/Marks'
 import { getWeather, setWeather, type WeatherConfig } from './physics/WeatherState'
 import { gateRadius, gates, relayAltitude, type RelayStatus } from '../shared/network/Formation'
@@ -250,6 +251,8 @@ export class FlightSession {
   private briefing: BriefSequencer | null = null
   /** The CAS JTAC's mark for the active tasking. */
   private casMarks: CasMarks | null = null
+  /** The CAS JTAC's damage reports: one for the sortie, restarted for each tasking. */
+  private casBda: CasBda | null = null
   /** Where the active tasking is; the HUD and map view read it. */
   private taskingNav: BriefNavigation | null = null
   /** The tasking's IP and target, as they were put on the route. */
@@ -862,6 +865,17 @@ export class FlightSession {
     return { positionNED, velocityNED, airborne: !onGround }
   }
 
+  /** What the JTAC can see for a damage report: our weapons still in the air, the units and the wrecks. */
+  private casField(): CasFieldState {
+    const p = this.player
+    return {
+      outstanding: p.gun.activeRoundCount + p.bombs.outstandingCount +
+        p.rockets.getRockets().length + p.missiles.getMissiles().length,
+      live: this.entityManager.getGroundTargets(),
+      wrecks: this.entityManager.getGroundWrecks(),
+    }
+  }
+
   /** Read the tasking's 9-line, if it has one. Controls are not involved. */
   private startBriefing(): void {
     const brief = this.scenario.brief
@@ -898,6 +912,13 @@ export class FlightSession {
         radio: this.radioVoice,
         onText: start => this.presentJtacCall(start),
       })
+      this.casBda ??= new CasBda({
+        bus: this.combatEvents,
+        shooterId: LOCAL_PLAYER_SOURCE_ID,
+        radio: this.radioVoice,
+        onText: start => this.presentJtacCall(start),
+      })
+      this.casBda.startTask(task)
     }
   }
 
@@ -1169,8 +1190,8 @@ export class FlightSession {
    *  [6]  CasMarks.update: the CAS JTAC's run watch, mark flight and smoke.
    *  [7]  AWACS picture, inbound-missile RWR and CMDS notifications, sortie
    *       incoming count.
-   *  [8]  The JTAC: BriefSequencer.tick, then CasMarks.transmit. They run after
-   *       [5]-[7] so they consume this tick's CombatEvents.
+   *  [8]  The JTAC: BriefSequencer.tick, CasBda.update, then CasMarks.transmit.
+   *       They run after [5]-[7] so they consume this tick's CombatEvents.
    *  [9]  audioManager.update and the SHOOT cue.
    *  [10] Mission tracking and end: sampleFlightState, updateCoopWaves,
    *       updateMissionEnd.
@@ -1285,6 +1306,7 @@ export class FlightSession {
     }
     // [8] The JTAC (Track 2), after this tick's CombatEvents.
     if (!this.completionScheduled && !this.missionAccomplished) this.briefing?.tick(dt, this.briefApproach())
+    this.casBda?.update(this.simTimeSec, this.casField())
     this.casMarks?.transmit()
     // [9] Audio and the SHOOT cue.
     this.audioManager.update(this.player, controls, this.entityManager.getHostiles(),

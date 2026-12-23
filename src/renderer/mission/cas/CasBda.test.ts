@@ -163,11 +163,7 @@ describe('one weapon pass on Open Field', () => {
   it('covers cluster bomblets that land after the dispenser and gunfire overlapping them', async () => {
     const s = await sortie()
     s.bomb('cbu87', s.place(s.tanks[1]!), 900)
-    let opened = false
-    while (!opened) {
-      await s.fly(1)
-      opened = s.player.bombs.getBombs().length === 0
-    }
+    while (s.player.bombs.getBombs().length > 0) await s.fly(6)
     expect(s.player.bombs.outstandingCount).toBe(1) // the bomblets on their way down
     await s.burst(s.clear)
     await s.flySec(25)
