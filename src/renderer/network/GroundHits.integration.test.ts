@@ -1,0 +1,144 @@
+import { Scene } from 'three'
+import { expect, it } from 'vitest'
+import { GroundLedger } from '../../server/GroundLedger'
+import { multiplayerClients, pushState, waitFor } from '../../test/multiplayerClients'
+import { F16C } from '../data/aircraft/f16c'
+import { EntityManager, LOCAL_PLAYER_SOURCE_ID } from '../entities/EntityManager'
+import { PlayerAircraft } from '../entities/PlayerAircraft'
+import { groundPlacements } from '../mission/groundPlacement'
+import { GROUND_WAR } from '../mission/groundWar'
+import { spawnScenario } from '../mission/ScenarioSpawner'
+import { BattlefieldSync } from './BattlefieldSync'
+import type { MultiplayerClient } from './MultiplayerClient'
+import type { GroundDelta, GroundHit } from './MultiplayerTypes'
+
+const { startServer, joinClient } = multiplayerClients()
+const UNITS = groundPlacements(GROUND_WAR)
+
+function unitId(side: 'BLUE' | 'RED', unitType: string, nth = 0): string {
+  return UNITS.filter(unit => unit.team === side && unit.unitType === unitType)[nth]!.id
+}
+
+const bombHit = (targetId: string, raw = 100): GroundHit => ({ targetId, kind: 'BOMB', raw, rounds: 1 })
+
+/** Ground War, started by BLUE, who is flying as the host of a real session is. */
+async function startGroundWar() {
+  const server = await startServer()
+  const blue = await joinClient(server.port, 'Blue', 'f16c', 'BLUE')
+  const red = await joinClient(server.port, 'Red', 'f16c', 'RED')
+  blue.setMatchConfig({ ...blue.getMatchConfig(), mode: 'TDM', scenarioId: GROUND_WAR.id })
+  await waitFor(() => red.getMatchConfig().scenarioId === GROUND_WAR.id, 'the scenario did not reach the guest')
+  blue.startMatch()
+  await waitFor(() => [blue, red].every(c => c.getMatchState().phase === 'LIVE'), 'Ground War did not start')
+  pushState(blue, [-15000, 0, -5000])
+  return { server, blue, red }
+}
+
+function buildWorld(client: MultiplayerClient) {
+  const scene = new Scene()
+  const player = new PlayerAircraft(F16C, [], scene, true, false)
+  Object.assign(player.state, { positionNED: [0, 0, -5000], velocityNED: [250, 0, 0] })
+  const manager = new EntityManager(scene, player)
+  manager.setLocalTeam(client.getProfile().team!)
+  spawnScenario(GROUND_WAR, manager, player, { multiplayer: true, suppressAI: !client.isHost() })
+  const deaths: Array<{ id: string; killerId: string | null }> = []
+  manager.combatEvents.on('DESTROYED', e => { deaths.push({ id: e.targetId, killerId: e.killerId }) })
+  return { manager, player, deaths, sync: new BattlefieldSync(manager, LOCAL_PLAYER_SOURCE_ID) }
+}
+
+/** Everything the server has confirmed to this client so far. */
+function inbox(client: MultiplayerClient) {
+  const seen: GroundDelta[] = []
+  return () => {
+    seen.push(...client.consumeGroundDeltas())
+    return seen
+  }
+}
+
+it('a confirmed loss becomes a wreck for every player', async () => {
+  const { blue, red } = await startGroundWar()
+  const pilots = [blue, red].map(client => ({ client, world: buildWorld(client), read: inbox(client) }))
+  const truck = unitId('RED', 'ural')
+  try {
+    blue.sendGroundManifest(UNITS)
+    blue.sendCombatBatch({ ground: [bombHit(truck)] })
+    await waitFor(() => pilots.every(p => p.read().length > 0), 'the server sent no ground change')
+
+    for (const { client, world, read } of pilots) {
+      expect(read()).toEqual([{ id: truck, hp: 0, destroyed: true, killerId: blue.getLocalPlayerId(), kind: 'BOMB' }])
+      world.sync.sync(read(), client.getLocalPlayerId())
+      world.manager.update(1 / 60, world.player)
+      expect(world.manager.getGroundTargets().map(u => u.entityId)).not.toContain(truck)
+      expect(world.manager.getGroundWrecks().map(w => w.entityId)).toEqual([truck])
+    }
+    const [own, other] = pilots.map(p => p.world)
+    expect(other!.manager.getGroundWrecks()[0]!.positionNED).toEqual(own!.manager.getGroundWrecks()[0]!.positionNED)
+    expect(own!.deaths).toEqual([{ id: truck, killerId: LOCAL_PLAYER_SOURCE_ID }])
+    expect(other!.deaths).toEqual([{ id: truck, killerId: blue.getLocalPlayerId() }])
+    expect(own!.manager.playerGroundKillCount).toBe(1)
+    expect(other!.manager.playerGroundKillCount).toBe(0)
+  } finally {
+    for (const { world } of pilots) {
+      world.manager.dispose()
+      world.player.dispose()
+    }
+  }
+})
+
+it('accepts one unit list from the host and refuses the rest', async () => {
+  const { blue, red } = await startGroundWar()
+  const truck = unitId('RED', 'ural')
+  const unlisted = unitId('RED', 'ural', 1)
+  const marker = unitId('RED', 'ural', 2)
+  const one = UNITS.find(unit => unit.id === truck)!
+  const extra = (count: number) => Array.from({ length: count }, (_, i) => ({ ...one, id: `gt:ground_war:extra:${i}` }))
+  const read = inbox(blue)
+
+  // Each of these holds the truck: had any been taken, the hit below would count.
+  blue.sendGroundManifest([{ ...one, unitType: 'battleship' }])
+  blue.sendGroundManifest([{ ...one, unitType: 'toString' }])
+  blue.sendGroundManifest([one, one])
+  blue.sendGroundManifest([one, { ...one, id: 'gt:dogfight:main:0' }])
+  blue.sendGroundManifest([one, ...extra(64)])
+  red.sendGroundManifest([one])
+  red.updateProfile({ callsign: 'Checked' })
+  await waitFor(() => blue.getRemoteSnapshots()[0]?.profile.callsign === 'Checked', 'the guest was not heard')
+  blue.sendCombatBatch({ ground: [bombHit(truck)] })
+
+  blue.sendGroundManifest(UNITS.filter(unit => unit.id !== unlisted))
+  blue.sendGroundManifest(UNITS)
+  blue.sendCombatBatch({ ground: [bombHit(unlisted), bombHit(marker)] })
+  await waitFor(() => read().length > 0, 'the server sent no ground change')
+  expect(read().map(change => change.id)).toEqual([marker])
+})
+
+it('two hits on the same truck make one kill', async () => {
+  const { server, blue, red } = await startGroundWar()
+  const wingman = await joinClient(server.port, 'Blue 2', 'f16c', 'BLUE')
+  const [truck, first, second, listed] = [0, 1, 2, 3].map(nth => unitId('RED', 'ural', nth)) as [string, string, string, string]
+  const inboxes = [blue, wingman, red].map(inbox)
+  blue.sendGroundManifest(UNITS)
+  blue.sendCombatBatch({ ground: [bombHit(listed)] })
+  await waitFor(() => inboxes.every(read => read().length === 1), 'the server took no unit list')
+
+  // Each pilot's second entry shows that the server has handled his first.
+  blue.sendCombatBatch({ ground: [bombHit(truck), bombHit(first)] })
+  wingman.sendCombatBatch({ ground: [bombHit(truck), bombHit(second)] })
+  await waitFor(() => inboxes.every(read => [first, second].every(id => read().some(c => c.id === id))),
+    'the server did not handle both pilots')
+
+  const kills = inboxes.map(read => read().filter(change => change.id === truck))
+  expect(kills[0]).toHaveLength(1)
+  expect([blue.getLocalPlayerId(), wingman.getLocalPlayerId()]).toContain(kills[0]![0]!.killerId)
+  expect(kills[1]).toEqual(kills[0])
+  expect(kills[2]).toEqual(kills[0])
+
+  const ledger = new GroundLedger()
+  ledger.load(UNITS)
+  expect(ledger.applyHit(bombHit(truck), 'first')).toMatchObject({ destroyed: true, killerId: 'first' })
+  expect(ledger.applyHit(bombHit(truck), 'second')).toBeNull()
+  // A truck has 25 hit points; 250 rounds of 0.1 leave only rounding behind.
+  const round: GroundHit = { targetId: listed, kind: 'GUN_HEI', raw: 0.1, rounds: 1 }
+  const changes = Array.from({ length: 250 }, () => ledger.applyHit(round, 'gunner'))
+  expect(changes.at(-1)).toMatchObject({ hp: 0, destroyed: true })
+})

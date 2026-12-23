@@ -1,4 +1,4 @@
-import type { AirHit, CombatBatch, MultiplayerConfig, NetPlayerProfile, NetPlayerState, ServerMessage, ClientMessage, NetScore, MatchConfig, MatchState, JoinRejectionReason, NetAIEntity } from './MultiplayerTypes'
+import type { AirHit, CombatBatch, MultiplayerConfig, NetPlayerProfile, NetPlayerState, ServerMessage, ClientMessage, NetScore, MatchConfig, MatchState, JoinRejectionReason, NetAIEntity, GroundDelta, GroundManifestUnit } from './MultiplayerTypes'
 
 import { DEFAULT_MATCH_CONFIG, PROTOCOL_VERSION, lobbyMatchState, isTeam } from './MultiplayerTypes'
 
@@ -623,6 +623,15 @@ export class MultiplayerClient {
   sendAIDeath(aiId: string, killerId: string | null): void {
     if (!this.isConnected()) return
     this.send({ type: 'ai-death', aiId, killerId })
+  }
+
+  // ── Ground units (server-owned) ────────────────────────────────────────────
+
+  /** Host only, once per match. The server drops it from anyone else. */
+  sendGroundManifest(_units: readonly GroundManifestUnit[]): void {}
+
+  consumeGroundDeltas(): GroundDelta[] {
+    return []
   }
 
   // ── Match ──────────────────────────────────────────────────────────────────

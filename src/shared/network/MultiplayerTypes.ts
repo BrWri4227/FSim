@@ -336,8 +336,36 @@ export interface AirHit extends Pick<HitEvent, 'sourceId' | 'targetId' | 'weapon
   parts: HitPart[]
 }
 
+/** A claim that the sender's weapons hit one shared ground unit, before armour. */
+export interface GroundHit {
+  targetId: string
+  kind: import('../combat/groundRules').GroundDamageKind
+  raw: number
+  rounds: number
+}
+
 export interface CombatBatch {
   air?: AirHit[]
+  ground?: GroundHit[]
+}
+
+/** One ground unit as the host's game placed it. */
+export interface GroundManifestUnit {
+  id: string
+  unitType: string
+  team: Team
+  positionNED: [number, number, number]
+  phaseId: string | null
+}
+
+/** The server's word on one ground unit after a hit. */
+export interface GroundDelta {
+  id: string
+  hp: number
+  destroyed: boolean
+  /** The pilot whose hit destroyed it; null while it stands. */
+  killerId: string | null
+  kind: import('../combat/groundRules').GroundDamageKind
 }
 
 /** Scoreboard entry. Maintained by the server so every client agrees. */
@@ -405,6 +433,11 @@ export type ClientMessage =
    * and there is no peer whose death count should rise.
    */
   | { type: 'ai-death'; aiId: string; killerId: string | null }
+  /**
+   * Host only, once per live match. The ground units everyone fights over;
+   * the server takes their health and armour from its own table.
+   */
+  | { type: 'ground-manifest'; units: GroundManifestUnit[] }
 
 export type ServerMessage =
   /** Reply to `query`. The socket closes straight after. */
@@ -476,6 +509,8 @@ export type ServerMessage =
     }
   /** Server only. Delivers accepted hits to the peer that applies their damage. */
   | { type: 'combat-hits'; hits: AirHit[] }
+  /** Server only, to everyone: a ground unit lost health. */
+  | ({ type: 'ground-delta' } & GroundDelta)
   /** Relayed from the host, unchanged. */
   | { type: 'ai-state'; entities: NetAIEntity[] }
   /** An AI was destroyed. `killerScore` is the killer's new authoritative total. */
