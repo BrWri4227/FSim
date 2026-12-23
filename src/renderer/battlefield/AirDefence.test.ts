@@ -9,7 +9,7 @@
  *   beyond detection it is silent; behind a ridge it is silent;
  * - envelope limits: minimum range and minimum altitude hold fire;
  * - IR sites launch without ever showing on the RWR;
- * - BLUE units never engage, launchers run dry;
+ * - units of the player's own side never engage, launchers run dry;
  * - end to end through EntityManager.update, the launch reaches the session
  *   bus as a RELEASE with weaponClass SAM.
  * AAA:
@@ -24,7 +24,7 @@
  */
 import { describe, expect, it } from 'vitest'
 import * as THREE from 'three'
-import { AirDefence, solveAaaLead } from './AirDefence'
+import { AirDefence, solveAaaLead, type AirTarget } from './AirDefence'
 import { EntityManager } from '../entities/EntityManager'
 import { PlayerAircraft } from '../entities/PlayerAircraft'
 import { GroundTarget } from '../entities/GroundTarget'
@@ -78,10 +78,14 @@ function setup(playerPos: Vec3, spec: GroundTargetSpec = SA10, heightAt: HeightA
   return { scene, player, samMissiles, airDefence, site, events }
 }
 
+/** The one pilot of a single-player sortie. */
+const solo = (player: PlayerAircraft): AirTarget[] =>
+  [{ entityId: player.entityId, side: 'BLUE', aircraft: player, isLocal: true }]
+
 /** Tick until just short of `sec` of track, without letting the player move. */
 function holdTrack(ad: AirDefence, player: PlayerAircraft, units: GroundTarget[], sec: number): void {
   const n = Math.floor(sec / DT) - 1
-  for (let i = 0; i < n; i++) ad.tick(DT, player, units)
+  for (let i = 0; i < n; i++) ad.tick(DT, solo(player), units)
 }
 
 const samThreats = (player: PlayerAircraft) => player.rwr.state.threats.filter(t => t.type === 'SAM')
@@ -91,15 +95,15 @@ describe('AirDefence SAM engagement', () => {
     const { player, samMissiles, airDefence, site } = setup(IN_ENGAGEMENT)
     expect(site.samReadyToFire()).toBe(true)
 
-    airDefence.tick(DT, player, [site])
+    airDefence.tick(DT, solo(player), [site])
     expect(samMissiles.getMissiles()).toHaveLength(0)
     expect(samThreats(player)).toEqual([expect.objectContaining({ entityId: site.entityId, priority: 3 })])
 
     holdTrack(airDefence, player, [site], SA10.samReactionSec!)
     expect(samMissiles.getMissiles()).toHaveLength(0)
     player.rwr.state.threats = []
-    airDefence.tick(DT, player, [site])
-    airDefence.tick(DT, player, [site])
+    airDefence.tick(DT, solo(player), [site])
+    airDefence.tick(DT, solo(player), [site])
 
     const rounds = samMissiles.getMissiles()
     expect(rounds).toHaveLength(1)
@@ -112,13 +116,13 @@ describe('AirDefence SAM engagement', () => {
   it('keeps one round in the air per site, even once reloaded', () => {
     const { player, samMissiles, airDefence, site } = setup(IN_ENGAGEMENT)
     holdTrack(airDefence, player, [site], SA10.samReactionSec! + 0.1)
-    airDefence.tick(DT, player, [site])
+    airDefence.tick(DT, solo(player), [site])
     expect(samMissiles.getMissiles()).toHaveLength(1)
 
     site.update(SA10.samReloadSec! + 1)
     expect(site.samReadyToFire()).toBe(true)
     player.rwr.state.threats = []
-    airDefence.tick(DT, player, [site])
+    airDefence.tick(DT, solo(player), [site])
 
     expect(samMissiles.getMissiles().filter(m => m.active)).toHaveLength(1)
     expect(samThreats(player)).toEqual([expect.objectContaining({ entityId: site.entityId, priority: 3 })])
@@ -128,7 +132,7 @@ describe('AirDefence SAM engagement', () => {
     const { player, samMissiles, airDefence, site } = setup(DETECT_ONLY)
     holdTrack(airDefence, player, [site], 10)
     player.rwr.state.threats = []
-    airDefence.tick(DT, player, [site])
+    airDefence.tick(DT, solo(player), [site])
 
     expect(samMissiles.getMissiles()).toHaveLength(0)
     expect(site.samReadyToFire()).toBe(true)
@@ -161,7 +165,7 @@ describe('AirDefence SAM engagement', () => {
     // Pop up to 2,500 m: clear of the ridge.
     player.state.positionNED = [6000, 0, agl(2500)]
     holdTrack(airDefence, player, [site], SA8.samReactionSec! + 0.5)
-    airDefence.tick(DT, player, [site])
+    airDefence.tick(DT, solo(player), [site])
     expect(samMissiles.getMissiles()).toHaveLength(1)
   })
 
@@ -179,14 +183,14 @@ describe('AirDefence SAM engagement', () => {
   it('launches an IR round from an IR site without ever showing on the RWR', () => {
     const { player, samMissiles, airDefence, site } = setup([3000, 0, agl(800)], SA13)
     holdTrack(airDefence, player, [site], SA13.samReactionSec! + 0.5)
-    airDefence.tick(DT, player, [site])
+    airDefence.tick(DT, solo(player), [site])
     const rounds = samMissiles.getMissiles()
     expect(rounds).toHaveLength(1)
     expect(rounds[0]!.spec.category).toBe('IR_MISSILE')
     expect(samThreats(player)).toHaveLength(0)
   })
 
-  it('a BLUE unit never engages', () => {
+  it("a unit of the player's own side never engages", () => {
     const { player, samMissiles, airDefence, site } = setup(IN_ENGAGEMENT)
     site.team = 'BLUE'
     holdTrack(airDefence, player, [site], 10)
@@ -197,12 +201,12 @@ describe('AirDefence SAM engagement', () => {
   it('a MANPADS team fires its two rounds and then has nothing left', () => {
     const { player, samMissiles, airDefence, site } = setup([3000, 0, agl(500)], MANPADS)
     holdTrack(airDefence, player, [site], MANPADS.samReactionSec! + 0.5)
-    airDefence.tick(DT, player, [site])
+    airDefence.tick(DT, solo(player), [site])
     expect(samMissiles.getMissiles()).toHaveLength(1)
     for (const m of samMissiles.getMissiles()) m.active = false
     samMissiles.update(DT, player.state, [], undefined)
     site.update(MANPADS.samReloadSec! + 1)
-    airDefence.tick(DT, player, [site])
+    airDefence.tick(DT, solo(player), [site])
     expect(site.samRoundsRemaining).toBe(0)
     for (const m of samMissiles.getMissiles()) m.active = false
     samMissiles.update(DT, player.state, [], undefined)
@@ -264,7 +268,7 @@ function crossingRun(spec: GroundTargetSpec, rangeM: number, altM: number, sec: 
   let prevCount = 0
   for (let t = 0; t < sec; t += DT) {
     player.state.positionNED = [rangeM, start + 150 * t, agl(altM)]
-    ad.tick(DT, player, [site])
+    ad.tick(DT, solo(player), [site])
     const n = ad.getRounds().length
     if (n > prevCount) fired += n - prevCount
     prevCount = n
@@ -282,14 +286,14 @@ describe('AirDefence AAA', () => {
     const ad = new AirDefence(new MissileSystem(scene), { rng: createSeededRng(1), heightAt: flat })
     const site = new GroundTarget(ZSU234, scene, [0, 0, 0], 0, 'zsu')
       // Spawn hold: the unit has not been stepped yet.
-    for (let i = 0; i < 120; i++) ad.tick(DT, player, [site])
+    for (let i = 0; i < 120; i++) ad.tick(DT, solo(player), [site])
     expect(ad.getRounds()).toHaveLength(0)
     site.update(SPAWN_FIRE_DELAY_SEC)
     const fresh = new AirDefence(new MissileSystem(scene), { rng: createSeededRng(1), heightAt: flat })
     holdTrack(fresh, player, [site], ZSU234.aaa!.reactionSec)
     expect(fresh.getRounds()).toHaveLength(0)
-    fresh.tick(DT, player, [site])
-    fresh.tick(DT, player, [site])
+    fresh.tick(DT, solo(player), [site])
+    fresh.tick(DT, solo(player), [site])
     expect(fresh.getRounds().length).toBeGreaterThan(0)
   })
 
@@ -310,7 +314,7 @@ describe('AirDefence AAA', () => {
     let seen = 0
     let total = 0
     for (let i = 0; i < 12 / DT; i++) {
-      gun.tick(DT, player, [site])
+      gun.tick(DT, solo(player), [site])
       const n = gun.getRounds().length
       // Rounds leave the list on self-destruct; count only the newly fired ones.
       const fired = Math.max(0, n - seen)
@@ -407,7 +411,7 @@ describe('AirDefence after a handover', () => {
   const AAA_POS: Vec3 = [1200, 0, agl(600)]
 
   function ticks(n: number, ad: AirDefence, player: PlayerAircraft, units: GroundTarget[]): void {
-    for (let i = 0; i < n; i++) ad.tick(DT, player, units)
+    for (let i = 0; i < n; i++) ad.tick(DT, solo(player), units)
   }
 
   it('air defences hold fire for five seconds after a handover', () => {
