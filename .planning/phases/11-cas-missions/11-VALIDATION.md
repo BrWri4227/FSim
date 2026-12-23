@@ -72,9 +72,9 @@ Fly each mission from both starts. Check map alignment, ground visibility, audib
 | 11-05-1 | 4 | npm run test -- CasBda FlightSession.tickOrder | pass |
 | 11-05-2 | 4 | npm run test -- CasBda CasOutcome FlightSession.tickOrder MissionTracker | pass |
 | 11-05-3 | 4 | npm run test -- CasRadio CasBda CasOutcome | pass |
-| 11-06-1 | 5 | npm run test -- CasOutcome MissionTracker combatFeedback | pending |
-| 11-06-2 | 5 | npm run test -- CasOutcome CasCatalog CasBda | pending |
-| 11-06-3 | 5 | npm run test -- CasMarks CasStarts CasCatalog a10cScenarios | pending |
+| 11-06-1 | 5 | npm run test -- CasOutcome MissionTracker combatFeedback | pass |
+| 11-06-2 | 5 | npm run test -- CasOutcome CasCatalog CasBda | pass |
+| 11-06-3 | 5 | npm run test -- CasMarks CasStarts CasCatalog a10cScenarios | pass |
 | 11-07-1 | 5 | npm run test -- CasRearm Practice | pending |
 | 11-07-2 | 5 | npm run test -- CasRearm racks hardpointFit a10Weapons | pending |
 | 11-08-1 | 6 | npm run test -- CasMarks CasCatalog Marks MaverickSeeker laserGuidance | pending |
