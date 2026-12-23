@@ -1,5 +1,6 @@
 import type {
-  AirHit, GroundHit, GroundManifestUnit, CombatBatch, HitEvent, MatchConfig, NetAIEntity, NetPlayerProfile, NetPlayerState, NetRadarState,
+  AirHit, GroundHit, GroundManifestUnit, CombatBatch, HitEvent, MatchConfig, NetAIEntity, NetGroundFire, NetPlayerProfile, NetPlayerState,
+  NetRadarState,
 } from './MultiplayerTypes'
 import { DEFAULT_TEAM, MAX_NET_AI_ENTITIES, MAX_NET_RADAR_TRACKS, MAX_NET_STORES, MAX_NET_DAMAGE_PARTS, isTeam } from './MultiplayerTypes'
 // Wire ids only: the registry is pure literals, so the standalone server stays
@@ -237,6 +238,26 @@ function isNetMissile(v: unknown): boolean {
     typeof o['active'] === 'boolean' &&
     (o['weaponId'] === undefined || (typeof o['weaponId'] === 'string' && o['weaponId'].length <= 32))
   )
+}
+
+/** One round a site at most, and every unit on the field tracking. */
+export const MAX_NET_GROUND_MISSILES = 32
+export const MAX_NET_GROUND_TRACKS = 64
+
+const isEntityId = (v: unknown): boolean => typeof v === 'string' && v.length > 0 && v.length <= 96
+
+/** All or nothing, like an `ai-state` frame; an empty one is how the others hear that it is over. */
+export function isValidGroundFire(frame: unknown): frame is NetGroundFire {
+  if (typeof frame !== 'object' || frame === null) return false
+  const { missiles, tracks } = frame as Record<string, unknown>
+  return Array.isArray(missiles) && missiles.length <= MAX_NET_GROUND_MISSILES &&
+    missiles.every(m => isNetMissile(m) && isEntityId((m as Record<string, unknown>)['shooterId'])) &&
+    Array.isArray(tracks) && tracks.length <= MAX_NET_GROUND_TRACKS &&
+    tracks.every(t => {
+      if (typeof t !== 'object' || t === null) return false
+      const { unitId, targetId, engaging } = t as Record<string, unknown>
+      return isEntityId(unitId) && isEntityId(targetId) && typeof engaging === 'boolean'
+    })
 }
 
 function isNetCountermeasures(v: unknown): boolean {

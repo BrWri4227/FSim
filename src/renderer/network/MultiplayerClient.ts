@@ -6,7 +6,7 @@ import { DEFAULT_MATCH_CONFIG, PROTOCOL_VERSION, lobbyMatchState, isTeam } from 
 export type DeathEvent = Extract<ServerMessage, { type: 'death' }>
 /** The server's `ai-death` broadcast, as handed to the session. */
 export type AIDeathEvent = Extract<ServerMessage, { type: 'ai-death' }>
-import { quantizePlayerState, missileSetKey } from '../../shared/network/serialization'
+import { quantizeGroundFire, quantizePlayerState, missileSetKey } from '../../shared/network/serialization'
 import { isValidCombatBatch } from '../../shared/network/validation'
 import { resolveSessionUrl } from './sessionAddress'
 export { resolveSessionUrl } from './sessionAddress'
@@ -696,7 +696,7 @@ export class MultiplayerClient {
   /** Simulator only. */
   sendGroundFire(frame: NetGroundFire): void {
     if (!this.isConnected()) return
-    this.send({ type: 'ground-fire', epoch: this.simEpoch, ...frame })
+    this.send({ type: 'ground-fire', epoch: this.simEpoch, ...quantizeGroundFire(frame) })
   }
 
   /** The newest ground fire not yet taken, or null when none has arrived. */

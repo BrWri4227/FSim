@@ -1,6 +1,7 @@
 import type {
   NetPlayerState,
   NetCountermeasureState,
+  NetGroundFire,
   NetMissileState,
 } from './MultiplayerTypes'
 
@@ -37,6 +38,7 @@ const THROTTLE_DP = 3
 const CM_POS_DP = 1   // 10 cm — decoys don't need better
 const CM_VEL_DP = 2
 const CM_SCALAR_DP = 2
+const GROUND_FIRE_DP = 1   // 10 cm and 10 cm/s: only drawn and warned of
 
 function quantizeMissile(m: NetMissileState): NetMissileState {
   return {
@@ -63,6 +65,18 @@ export function quantizeCountermeasures(cm: NetCountermeasureState): NetCounterm
       rcsM2: round(c.rcsM2, CM_SCALAR_DP),
       ageSec: round(c.ageSec, CM_SCALAR_DP),
     })),
+  }
+}
+
+/** Ground fire as it is sent; the machine flying the missiles keeps its own values. */
+export function quantizeGroundFire({ missiles, tracks }: NetGroundFire): NetGroundFire {
+  return {
+    missiles: missiles.map(m => ({
+      ...m,
+      positionNED: roundVec3(m.positionNED, GROUND_FIRE_DP),
+      velocityNED: roundVec3(m.velocityNED, GROUND_FIRE_DP),
+    })),
+    tracks,
   }
 }
 
