@@ -1,8 +1,73 @@
 /**
- * Ground War rules shared by the lobby, the server and the game.
+ * Ground unit and Ground War rules shared by the lobby, the server and the game.
  * Imports nothing outside src/shared, because the server builds only that.
  */
 import { DEFAULT_MATCH_CONFIG, DEFAULT_MATCH_SCENARIO_ID, type MatchConfig } from '../network/MultiplayerTypes'
+import type { GroundTargetId } from '../registry/ids'
+
+/** How well a ground unit resists each kind of weapon; see renderer/types/groundTarget. */
+export type ArmourClass = 'SOFT' | 'LIGHT' | 'HEAVY' | 'STRUCTURE' | 'SHIP'
+
+/** The kind of damage a weapon does to a ground unit. */
+export type GroundDamageKind =
+  /** 20-23 mm high-explosive incendiary (fighter cannon, AAA). */
+  | 'GUN_HEI'
+  /** 30 mm armour-piercing incendiary mix (GAU-8, GSh-30). */
+  | 'GUN_API'
+  /** Air-to-air missile blast-fragmentation warhead. */
+  | 'AAM_FRAG'
+  /** Air-to-ground missile shaped charge or heavy blast (Maverick). */
+  | 'AGM'
+  /** General-purpose and laser-guided bomb blast. */
+  | 'BOMB'
+  /** Cluster bomblet (shaped charge, many small hits). */
+  | 'CLUSTER'
+  /** Unguided rocket HE warhead. */
+  | 'ROCKET'
+
+const T: Readonly<Record<GroundDamageKind, Readonly<Record<ArmourClass, number>>>> = Object.freeze({
+  GUN_HEI:   { SOFT: 1.0,  LIGHT: 0.35, HEAVY: 0.02, STRUCTURE: 0.05, SHIP: 0.05 },
+  GUN_API:   { SOFT: 1.0,  LIGHT: 1.0,  HEAVY: 0.3,  STRUCTURE: 0.1,  SHIP: 0.15 },
+  AAM_FRAG:  { SOFT: 1.0,  LIGHT: 0.5,  HEAVY: 0.15, STRUCTURE: 0.2,  SHIP: 0.3 },
+  AGM:       { SOFT: 1.5,  LIGHT: 1.6,  HEAVY: 2.0,  STRUCTURE: 1.2,  SHIP: 1.0 },
+  BOMB:      { SOFT: 1.5,  LIGHT: 1.2,  HEAVY: 1.0,  STRUCTURE: 1.0,  SHIP: 1.0 },
+  CLUSTER:   { SOFT: 1.5,  LIGHT: 1.3,  HEAVY: 1.0,  STRUCTURE: 0.3,  SHIP: 0.3 },
+  ROCKET:    { SOFT: 1.5,  LIGHT: 1.0,  HEAVY: 0.3,  STRUCTURE: 0.4,  SHIP: 0.4 },
+})
+
+/** Multiplier applied to a weapon's raw damage against a unit of this armour class. */
+export function groundDamageMultiplier(kind: GroundDamageKind, armour: ArmourClass): number {
+  return T[kind][armour]
+}
+
+/** Damage after armour. A missing kind (legacy callers, tests) passes the raw amount through. */
+export function armouredDamage(raw: number, kind: GroundDamageKind | undefined, armour: ArmourClass): number {
+  if (kind === undefined) return raw
+  return raw * groundDamageMultiplier(kind, armour)
+}
+
+export interface GroundUnitRule {
+  hpMax: number
+  armour: ArmourClass
+  /** Missiles a SAM carries. Absent for other units and for unlimited launchers. */
+  samRounds?: number
+}
+
+/** The server's copy of the ground unit catalog; a test keeps the two equal. */
+export const GROUND_UNIT_RULES: Readonly<Record<GroundTargetId, Readonly<GroundUnitRule>>> = Object.freeze({
+  sa10: { hpMax: 100, armour: 'LIGHT' },
+  t90: { hpMax: 100, armour: 'HEAVY' },
+  frigate: { hpMax: 250, armour: 'SHIP' },
+  shelter: { hpMax: 200, armour: 'STRUCTURE' },
+  sa8: { hpMax: 70, armour: 'LIGHT', samRounds: 6 },
+  sa15: { hpMax: 80, armour: 'LIGHT', samRounds: 8 },
+  sa13: { hpMax: 60, armour: 'LIGHT', samRounds: 4 },
+  manpads: { hpMax: 10, armour: 'SOFT', samRounds: 2 },
+  zsu234: { hpMax: 50, armour: 'LIGHT' },
+  zu232: { hpMax: 20, armour: 'SOFT' },
+  bmp2: { hpMax: 60, armour: 'LIGHT' },
+  ural: { hpMax: 25, armour: 'SOFT' },
+})
 
 export interface ScenarioRules {
   kind: 'STANDARD' | 'GROUND_WAR'
