@@ -1,19 +1,19 @@
 ---
 gsd_state_version: "1.0"
 current_phase: 12
-current_phase_name: "JTAC Callouts & CAS Debrief"
+current_phase_name: JTAC Callouts & CAS Debrief
 status: executing
-stopped_at: Phase 12 execution started, next plan 12-01
-last_updated: "2026-12-23T15:43:26.584Z"
+stopped_at: Completed 12-01-PLAN.md
+last_updated: "2026-12-23T20:21:33.566Z"
 last_activity: 2026-12-23
 last_activity_desc: Phase 12 execution started
-state_head: dcf191bbfc921f7bca219dc214dd5ce4403ed0f2
+state_head: 5be7effa5e3a8bd907041d3f55fb7913801256a4
 progress:
   total_phases: 14
   completed_phases: 9
   total_plans: 91
-  completed_plans: 59
-  percent: 65
+  completed_plans: 60
+  percent: 64
 ---
 
 # Project State
@@ -28,15 +28,15 @@ See: .planning/PROJECT.md (updated 2026-12-21)
 ## Current Position
 
 Phase: 12 (JTAC Callouts & CAS Debrief) — EXECUTING
-Plan: 1 of 17
-Status: Executing Phase 12
-Last activity: 2026-12-23 — Phase 12 execution started
+Plan: 2 of 17
+Status: Ready to execute
+Last activity: 2026-12-23 — Completed 12-01 (contract check, requested weapons on the CAS cards)
 
-Progress: [██████░░░░] 65% of numbered plans (59/91). 9 of 14 phases implemented and merged (64%).
+Progress: [██████░░░░] 66% of numbered plans (60/91). 9 of 14 phases implemented and merged (64%).
 
 **Track positions**
 - Track 1 / Session A (Dogfighting) — Verify packaged radio calls in a sortie.
-- Track 2 / Session B (A-10 + CAS + JTAC) — Phase 10 (6/6) awaits simulator UAT. Phase 11 (9/9) awaits simulator UAT, and Phase 12 (0/17) is executing on `claude/phase-12-jtac-debrief`. Phase 12 planning review passed for all seven requirements and 21 decisions.
+- Track 2 / Session B (A-10 + CAS + JTAC) — Phase 10 (6/6) awaits simulator UAT. Phase 11 (9/9) awaits simulator UAT, and Phase 12 (1/17) is executing on `claude/phase-12-jtac-debrief`; next is 12-02. Phase 12 planning review passed for all seven requirements and 21 decisions.
 - Shared — Phase 13 is in progress (4/19). The A-10C is available in the lobby. Live-client tests cover lethal hits, protocol v3, respawn, remote stores, grouped hits, and shared Ground War placement. Plan 13-05 tests sustained hit traffic and replicates direct missile damage. Phase 13.1 (visible weapons, co-op CAS) follows Phases 10 to 12 and 13. Release Phases 13 and 13.1 together. Both tracks edit `FlightSession.ts`, so use separate checkouts for concurrent work.
 
 **Simulator acceptance**
@@ -87,6 +87,7 @@ Progress: [██████░░░░] 65% of numbered plans (59/91). 9 of 1
 | Phase 13 P02 | 8min | 3 tasks | 9 files |
 | Phase 13 P03 | 12min | 3 tasks | 12 files |
 | Phase 13 P04 | 6min | 2 tasks | 10 files |
+| Phase 12 P01 | 9 min | 3 tasks | 7 files |
 
 ## Accumulated Context
 
@@ -135,6 +136,8 @@ Recent decisions affecting current work:
 - [Phase 08]: Kneeboard is F7, keyboard only; saved keyboards already using F7 keep their key
 - [Phase 08]: A tasking's target steerpoint is held after an overfly; other waypoints sequence as before
 - [Phase 08]: The flight panel map frames the active tasking; the theatre view shows only the run in and target
+- [Phase 12]: 12-01: requested weapons are CasTask.requestedWeapons (families in mission/cas/attackRules.ts); the card remark is built from it and remarks stay card-only
+- [Phase 12]: 12-01: CasBda exposes no pass id or start time (12-04 adds pass identity); no CAS task authors a restrictedSector yet (12-07 adds it)
 
 ### Pending Todos
 
@@ -159,6 +162,6 @@ Items acknowledged and deferred at milestone close, most recent first:
 
 ## Session Continuity
 
-Last session: 2026-12-23T15:43:26.584Z
-Stopped at: Phase 13 plan 04 complete
-Resume file: .planning/phases/13-multiplayer-integration/13-05-PLAN.md
+Last session: 2026-12-23T20:21:32.126Z
+Stopped at: Completed 12-01-PLAN.md
+Resume file: None
