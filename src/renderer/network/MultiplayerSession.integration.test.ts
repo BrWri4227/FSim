@@ -343,6 +343,30 @@ describe('multiplayer session (client ↔ server, end to end)', () => {
       return { id, aircraftId: 'mig29', team, label: 'Bandit', state: playerState(pos) }
     }
 
+    it("an AI's burst reaches the player it hit", async () => {
+      const server = await startServer()
+      const host = await joinClient(server.port, 'Host', 'f16c', 'BLUE')
+      const victim = await joinClient(server.port, 'Victim', 'mig29', 'RED')
+      host.sendAIState([aiEntity('ai_1', 'BLUE', [0, 0, -5000])])
+      pushState(victim, [400, 0, -5000])
+      await waitFor(() => victim.getRemoteAI()[0]?.id === 'ai_1' &&
+        host.getRemoteSnapshots()[0]?.state?.positionNED[0] === 400, 'AI and pilot states did not propagate')
+
+      const batcher = new CombatBatcher()
+      const targetId = victim.getLocalPlayerId()!
+      for (let index = 0; index < 3; index++) {
+        batcher.add({ sourceId: 'ai_1', targetId, zone: 'ENGINE', severity: 0.05, weapon: 'GUN' })
+      }
+      host.sendCombatBatch(batcher.flushNow()!)
+
+      const received: ReturnType<MultiplayerClient['consumeInboundHits']> = []
+      await expect.poll(() => {
+        received.push(...victim.consumeInboundHits())
+        return received
+      }, { timeout: 1200 }).toEqual([{ sourceId: 'ai_1', targetId, weapon: 'GUN', parts: [['ENGINE', 0.05, 3]] }])
+      expect(host.consumeInboundHits()).toHaveLength(0)
+    })
+
     it('reaches the other players, and nobody else can send it', async () => {
       const srv = await startServer()
       const host = await joinClient(srv.port, 'Host', 'f16c', 'BLUE')
