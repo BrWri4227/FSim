@@ -301,3 +301,46 @@ describe('MultiplayerClient battlefield messages', () => {
     expect(epochs).toEqual([3, 3, 3, 3, undefined])
   })
 })
+
+describe('MultiplayerClient ground fire', () => {
+  it('ignores ground fire from before the latest handover', async () => {
+    const listeners = new Map<string, Array<(event: unknown) => void>>()
+    vi.stubGlobal('WebSocket', class {
+      static OPEN = 1
+      readyState = 1
+      addEventListener(type: string, listener: (event: unknown) => void): void {
+        listeners.set(type, [...listeners.get(type) ?? [], listener])
+      }
+      removeEventListener(): void {}
+      send(): void {}
+      close(): void {}
+    })
+    const hear = (type: string, data?: object) => {
+      for (const listener of listeners.get(type) ?? []) listener({ data: JSON.stringify(data) })
+    }
+    const client = new MultiplayerClient({ aircraftId: 'f16c' })
+    try {
+      const joined = client.connect({ mode: 'join', host: '127.0.0.1', port: 8787 })
+      hear('open')
+      hear('message', {
+        type: 'welcome', playerId: 'peer_1', peers: [], score: { kills: 0, deaths: 0, groundKills: 0 },
+        simulatorId: null, simEpoch: 2, match: { startedAtMs: 0, phase: 'LIVE' },
+      })
+      await joined
+      const fire = (epoch: number, rounds: number) => hear('message', {
+        type: 'ground-fire', epoch, missiles: [], tracks: [],
+        bursts: [{ unitId: 'gt:gun', direction: [0, 0, -1], rounds }],
+      })
+
+      hear('message', { type: 'sim-changed', playerId: 'peer_2', epoch: 3, handover: true })
+      fire(2, 9)
+      expect(client.consumeGroundFire()).toBeNull()
+      fire(3, 4)
+      fire(2, 9)
+      expect(client.consumeGroundFire()!.bursts.map(b => b.rounds)).toEqual([4])
+    } finally {
+      client.disconnect()
+      vi.unstubAllGlobals()
+    }
+  })
+})

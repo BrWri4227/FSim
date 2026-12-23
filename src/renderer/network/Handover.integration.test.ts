@@ -526,3 +526,72 @@ it('a count goes out though its unit is lost and the first frame did not leave',
   guest.tick()
   expect(copy.samRoundsRemaining).toBe(6)
 })
+
+/** What the warning step last told this pilot is inbound. */
+function inboundOf(pilot: Defender) {
+  const pictured = vi.fn<(missiles: Array<{ id: string }>) => void>()
+  Object.assign(pilot.session, {
+    hud: { ...pilot.session['hud'], setInboundPicture: pictured },
+    seenInboundMissileIds: new Set<string>(), transmit() {}, sortieStats: { onIncomingMissile() {} },
+  })
+  return () => pictured.mock.lastCall?.[0] ?? []
+}
+
+/** The parts of the session's fixed step that matter here, in its order; nobody's jet moves. */
+function step(pilot: Defender): void {
+  pilot.player.rwr.update(pilot.manager.getHostiles(), pilot.player.state)
+  pilot.player.cmds.update(1 / 60)
+  pilot.tick()
+  pilot.manager.update(1 / 60, pilot.player)
+  pilot.manager.updateMeshes()
+  pilot.session['updateThreatWarnings']()
+}
+
+const copies = (pilot: Defender) =>
+  [pilot.manager.remoteGroundFire.getMissiles().length, pilot.manager.remoteGroundFire.getRounds().length]
+
+/** A missile and gun rounds of the RED host's units on their way to the BLUE guest, drawn for him and a bystander. */
+async function ablaze() {
+  const { server, host, guest } = await defences.groundWar()
+  const third = await defences.game(await defences.joinClient(server.port, 'Wing', 'f16c', 'RED'))
+  const gun = defences.unit(host, 'RED', 'zu232')
+  defences.onlyUnits(host, gun, defences.unit(host, 'RED', 'sa8'))
+  defences.place(guest, gun, -2000, 1000)
+  defences.place(third, gun, 3000, 800)
+  await defences.arrive(host, guest)
+  const inbound = inboundOf(guest)
+  inboundOf(host)
+  inboundOf(third)
+  const missiles = () => host.manager['samMissiles'].getMissiles()
+  defences.engage(host, () => missiles().length > 0 && host.manager.airDefence.getRounds().length > 0)
+  await waitFor(() => {
+    for (const pilot of [host, guest, third]) step(pilot)
+    return [guest, third].every(p => copies(p).every(n => n > 0)) && inbound().length > 0
+  }, 'the fire was not drawn')
+  return { host, guest, third, inbound, missiles }
+}
+
+it('all drawn ground fire vanishes at a handover', async () => {
+  const { host, guest, third, inbound, missiles } = await ablaze()
+  // Frames the others have not yet taken in when the role moves.
+  for (let i = 0; i < 6; i++) step(host)
+
+  host.client.returnToLobby()
+  await waitFor(() => guest.client.isSimulator() && third.client.getSimEpoch() === guest.client.getSimEpoch(),
+    'the battlefield did not change hands')
+  for (const pilot of [host, guest, third]) step(pilot)
+
+  expect([missiles(), host.manager.airDefence.getRounds()]).toEqual([[], []])
+  expect([guest, third].map(copies)).toEqual([[0, 0], [0, 0]])
+  expect(guest.manager['samMissiles'].getMissiles()).toEqual([])
+  expect(inbound()).toEqual([])
+  expect(guest.player.rwr.state.threats.filter(t => t.type === 'MISSILE')).toEqual([])
+})
+
+it('a new match takes the drawn ground fire with it', async () => {
+  const { host, guest } = await ablaze()
+  host.client.requestRematch()
+  await waitFor(() => guest.client.getMatchState().phase === 'LOBBY', 'the rematch was not heard')
+  guest.tick()
+  expect(copies(guest)).toEqual([0, 0])
+})

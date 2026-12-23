@@ -69,3 +69,25 @@ describe('GroundLedger snapshot', () => {
     expect(ledger.snapshot()).toEqual([['hurt', hurt.hp, false], ['lost', 0, true]])
   })
 })
+
+describe('GroundLedger ammunition', () => {
+  const units: GroundManifestUnit[] = ['sa8', 'zu232', 'sa10'].map(unitType =>
+    ({ id: unitType, unitType, team: 'RED', positionNED: [0, 0, 0], phaseId: null }))
+
+  it('reported ammunition never goes up during a match', () => {
+    const ledger = new GroundLedger()
+    ledger.load(units)
+    // More than the rules give a launcher, and a launcher without a limit: neither is kept.
+    ledger.reportAmmo([{ unitId: 'sa8', sam: 7 }, { unitId: 'sa10', sam: 3 }, { unitId: 'nobody', sam: 0 }])
+    expect(ledger.ammo()).toEqual([])
+
+    ledger.reportAmmo([{ unitId: 'sa8', sam: 2 }, { unitId: 'zu232', gun: 300 }])
+    ledger.reportAmmo([{ unitId: 'sa8', sam: 5 }, { unitId: 'zu232', gun: 100 }])
+    expect(ledger.ammo()).toEqual([{ unitId: 'sa8', sam: 2 }, { unitId: 'zu232', gun: 100 }])
+    ledger.reportAmmo([{ unitId: 'zu232', gun: 400 }])
+    expect(ledger.ammo()).toEqual([{ unitId: 'sa8', sam: 2 }, { unitId: 'zu232', gun: 100 }])
+
+    ledger.load(units)
+    expect(ledger.ammo()).toEqual([])
+  })
+})

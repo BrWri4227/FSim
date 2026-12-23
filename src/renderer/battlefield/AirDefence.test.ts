@@ -470,6 +470,23 @@ describe('AirDefence after a handover', () => {
     }
   })
 
+  it('restored sites still hold their fire for five seconds', () => {
+    const sam = setup([3000, 0, agl(500)], MANPADS)
+    const gun = setup(AAA_POS, ZSU234)
+    const left = () => gun.airDefence['sites'].get(gun.site.entityId)!.aaa!.roundsLeft
+    for (const s of [sam, gun]) s.airDefence.holdFire(HANDOVER_HOLD_FIRE_SEC)
+    sam.site.samRoundsRemaining = 1
+    gun.airDefence.limitGunRounds(gun.site, 200)
+    for (const s of [sam, gun]) ticks(HOLD_TICKS - 1, s.airDefence, s.player, [s.site])
+    expect(sam.samMissiles.getMissiles()).toHaveLength(0)
+    expect(gun.airDefence.getRounds()).toHaveLength(0)
+    expect([sam.site.samRoundsRemaining, left()]).toEqual([1, 200])
+
+    for (const s of [sam, gun]) ticks(Math.round(3 / DT), s.airDefence, s.player, [s.site])
+    expect(sam.site.samRoundsRemaining).toBe(0)
+    expect(left()).toBeLessThan(200)
+  })
+
   it('a second handover restarts the pause', () => {
     const { player, samMissiles, airDefence, site } = setup(IN_ENGAGEMENT)
     airDefence.holdFire(HANDOVER_HOLD_FIRE_SEC)

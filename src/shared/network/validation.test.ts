@@ -236,6 +236,23 @@ describe('network validation', () => {
       expect(isValidGroundFire({ missiles: [], tracks: [] })).toBe(false)
     })
 
+    it('refuses an impossible ammunition count', () => {
+      const long = 'x'.repeat(96)
+      const entry = (unitId = 'gt:site') => ({ unitId, sam: 0, gun: 400 })
+      const ok = (part: object) => isValidGroundFire(frame({ ammo: [entry(), { ...entry(), ...part }] }))
+      expect(isValidGroundFire(frame({ ammo: list(64, () => entry(long)) }))).toBe(true)
+      expect(isValidGroundFire(frame({ ammo: list(65, entry) }))).toBe(false)
+      expect(isValidGroundFire(frame({ ammo: [{ unitId: 'a' }, { unitId: 'b', sam: 3 }, { unitId: 'c', gun: 0 }] }))).toBe(true)
+      for (const count of [-1, 1.5, NaN, Infinity, null, '3']) {
+        expect(ok({ sam: count })).toBe(false)
+        expect(ok({ gun: count })).toBe(false)
+      }
+      expect(ok({ unitId: '' })).toBe(false)
+      expect(ok({ unitId: long + 'x' })).toBe(false)
+      expect(isValidGroundFire(frame({ ammo: [null] }))).toBe(false)
+      expect(isValidGroundFire(frame({ ammo: {} }))).toBe(false)
+    })
+
     it('accepts ground fire at every limit and refuses one past it', () => {
       const long = 'x'.repeat(96)
       expect(isValidGroundFire(frame({ missiles: list(32, () => missile(long)), tracks: list(64, () => track(long)) }))).toBe(true)
