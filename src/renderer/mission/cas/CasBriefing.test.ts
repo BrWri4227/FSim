@@ -40,7 +40,7 @@ import {
   CasBriefingScreen, casMapItems, placeCasLabels, recommendedLoadout, type CasMapItem,
 } from '../../ui/CasBriefingScreen'
 import { LoadoutScreen } from '../../ui/LoadoutScreen'
-import { OPEN_FIELD, SOLO_SCENARIOS } from '../scenarios'
+import { DEPOT_RIDGE, OPEN_FIELD, SOLO_SCENARIOS, TIMBER_EDGE } from '../scenarios'
 import { OPEN_FIELD_CAS, OPEN_FIELD_DEFINITION, buildCasMission, type CasMission } from './CasCatalog'
 import { briefLines } from './Brief'
 
@@ -580,3 +580,50 @@ describe('the Depot Ridge briefing', () => {
     expect(maybe('RESTRICTIONS')).toBeUndefined()
   })
 })
+
+describe.each([OPEN_FIELD, TIMBER_EDGE, DEPOT_RIDGE].map(scenario => [scenario.name, scenario] as const))(
+  '%s from its card', (name, scenario) => {
+    const cas = scenario.cas!
+    const choose = (): void => {
+      openMissionSelect()
+      card(name).onclick!()
+      click('CONTINUE TO BRIEFING')
+    }
+
+    it.each([['air', 'AIR START NEAR IP'], ['runway', 'RUNWAY START']] as const)(
+      'briefs it and launches the %s start with the recommended load', async (kind, toggle) => {
+        choose()
+        find(cas.situation)
+        find(cas.threats)
+        expect(mapTexts()).toContain(`IP ${cas.tasks[0]!.brief.ip.name}`)
+        click(toggle)
+        click('CONTINUE TO LOADOUT')
+        const flown = await launch()
+        const { spec, stations } = recommendedLoadout(cas)
+        expect(flown.spec).toBe(spec)
+        expect(flown.stores).toEqual(buildStationLoadout(spec, stations).stores)
+        expect(flown.scenario.id).toBe(scenario.id)
+        expect(flown.scenario.playerSpawn).toEqual(cas.starts[kind])
+        expect(flown.options).toMatchObject({ weather: cas.weather, timeOfDay: cas.timeOfDay })
+        expectSavedChoicesUntouched()
+      })
+
+    it('flies another jet if asked, and holds back a load with an unknown store', async () => {
+      const app = openMissionSelect()
+      card(name).onclick!()
+      click('CONTINUE TO BRIEFING')
+      click('CONTINUE TO LOADOUT')
+      jet(F16C.displayName)
+      expect((await launch()).spec.id).toBe('f16c')
+
+      app['enterLoadout']()
+      jet(A10C.displayName)
+      click('← BRIEFING')
+      app['casSortie']!.loadout.loadouts.a10c!.stations.W3 = 'agm999'
+      click('CONTINUE TO LOADOUT')
+      const before = flights.length
+      expect(find('LAUNCH MISSION').disabled).toBe(true)
+      find('LAUNCH MISSION').onclick!()
+      expect(flights).toHaveLength(before)
+    })
+  })

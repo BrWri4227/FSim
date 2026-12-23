@@ -512,3 +512,28 @@ describe('Timber Edge', () => {
     expect(TIMBER_EDGE_CAS.starts.runway).toEqual({ onRunway: true })
   })
 })
+
+describe('the three cards', () => {
+  const cards = SCENARIO_CATALOG.filter(s => s.cas)
+
+  it('are solo only, with four taskings and two starts each', () => {
+    expect(cards.map(s => s.name)).toEqual(['Open Field', 'Timber Edge', 'Depot Ridge'])
+    expect(cards.map(s => s.cas!.tasks.length)).toEqual([1, 2, 1])
+    expect(MULTIPLAYER_SCENARIOS.filter(s => cards.some(card => card.id === s.id))).toEqual([])
+    for (const { cas } of cards) expect(cas!.starts.runway).toEqual({ onRunway: true })
+    const airStarts = cards.map(s => String(s.cas!.starts.air.positionNED))
+    expect(new Set(airStarts).size).toBe(3)
+  })
+
+  it('get harder in order: the missiles, the friendlies and the restrictions', () => {
+    const measured = cards.map(({ cas }) => {
+      const { roster, brief } = cas!.tasks[0]!
+      const threats = roster.filter(u => u.role === 'THREAT').map(u => GROUND_TARGET_SPECS[u.targetId]!)
+      const missiles = threats.some(s => s.category === 'SAM_SITE') ? 'vehicle'
+        : threats.some(s => s.id === 'manpads') ? 'shoulder' : 'none'
+      const restrictions = briefRestrictions(brief).filter(text => text !== 'No restrictions').length
+      return [missiles, roster.filter(u => u.role === 'FRIENDLY').length, restrictions]
+    })
+    expect(measured).toEqual([['none', 0, 0], ['shoulder', 2, 1], ['vehicle', 2, 2]])
+  })
+})

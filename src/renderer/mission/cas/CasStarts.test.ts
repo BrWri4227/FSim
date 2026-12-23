@@ -1,7 +1,9 @@
 /**
  * Both CAS starts on the real launch, spawn and tick paths: navigation is up at
- * once, and line 1 waits for the jet to be at the IP. Sim time is the ticks run
- * here; the radio is a stand-in that records each call.
+ * once, and line 1 waits for the jet to be at the IP. Then all six launches,
+ * each won with real releases from its recommended load and each lost. Sim time
+ * is the ticks run here; the radio is a stand-in that records each call. The
+ * jet is placed by the test, not flown.
  */
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 
@@ -28,6 +30,14 @@ import { DT, fakeRadio, launchSortie, settle, stubBrowser, type Sortie } from '.
 import { DEPOT_RIDGE, OPEN_FIELD, TIMBER_EDGE } from '../scenarios'
 import { recommendedLoadout } from '../../ui/CasBriefingScreen'
 import { depotSortie } from '../../../test/casDepot'
+import { attacker } from '../../../test/casAttack'
+import { casSortie } from '../../../test/casOpenField'
+import { JTAC_LASER_SOURCE } from '../../battlefield/CasMarks'
+import manifest from '../../audio/radioManifest.json'
+import { getAircraftById } from '../../data/aircraft/catalog'
+import { HOME } from '../../scene/Fields'
+import type { Vec3 } from '../../types/common'
+import { RETASK_PAUSE_SEC } from './CasRetask'
 import { A10C } from '../../data/aircraft/a10c'
 import { buildStationLoadout } from '../../data/weapons/stationLoadout'
 import type { FlightResult } from '../../types/mission'
@@ -285,3 +295,173 @@ describe('Depot Ridge from either start', () => {
     vi.useRealTimers()
   })
 })
+
+// ── All six launches, both ways out ──────────────────────────────────────────
+
+const words = (text: string) => text.replace(/[.,]/g, '').toLowerCase()
+
+/** Every JTAC call of a sortie is on committed clips that say what it shows. */
+function expectVoiced(calls: ReturnType<typeof fakeRadio>['calls']): void {
+  const jtac = calls.filter(call => call.speaker === 'jtac')
+  expect(jtac.length).toBeGreaterThan(0)
+  for (const call of jtac) {
+    const phrases = call.clips.map(id => manifest.clips.find(c => c.id === id)?.phrase ?? id)
+    expect(words(`Axe 21: ${phrases.join(' ')}`), call.text).toBe(words(call.text))
+  }
+}
+
+async function sortie(scenario: ScenarioDescriptor, kind: CasStart) {
+  const { spec, stations } = recommendedLoadout(scenario.cas!)
+  const stores = buildStationLoadout(spec, stations).stores
+  const s = await casSortie(scenario, { start: kind, judged: true, stores: structuredClone(stores) })
+  vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] })
+  const results = () => s.onComplete.mock.calls.map(c => (c[0] as FlightResult).outcome)
+  const hearAll = async () => {
+    for (let i = 0; i < 40; i++) {
+      s.radio.finish()
+      await settle()
+    }
+  }
+  /** Run over a point heading north and level, hearing each call out. */
+  const listen = async (at: { north: number; east: number }, sec: number) => {
+    const position: Vec3 = [at.north, at.east, -2500]
+    for (let t = 0; t < sec; t += 0.5) {
+      Object.assign(s.player.state, {
+        positionNED: [...position], velocityNED: [150, 0, 0], attitudeQuat: [1, 0, 0, 0], onGround: false,
+        sv: [...position, 150, 0, 0, 1, 0, 0, 0, 0, 0, 0],
+      })
+      await s.run(30)
+      s.radio.finish()
+      await settle()
+    }
+  }
+  return { ...s, stores, results, hearAll, listen, ...attacker(s) }
+}
+
+type Flown = Awaited<ReturnType<typeof sortie>>
+const unitsOf = (s: Flown, task: number, role: string) => {
+  const ids = new Set(s.flight.scenario.cas.tasks[task].roster.filter((u: { role: string }) => u.role === role)
+    .map((u: { id: string }) => u.id))
+  return s.em.getGroundTargets().filter(u => ids.has(u.entityId))
+}
+
+/** How each card is won with its own load, and what is left on the pylons afterwards. */
+const WINS: Record<string, { fly: (s: Flown) => Promise<void>; spare: Record<string, number> }> = {
+  cas_open_field: {
+    fly: async s => {
+      const [first, second, truck] = unitsOf(s, 0, 'TARGET')
+      await s.maverick('agm65d', first!)
+      await s.maverick('agm65d', second!)
+      await s.strafe(truck!)
+    },
+    spare: { agm65d: 1, agm65h: 3 },
+  },
+  cas_timber_edge: {
+    fly: async s => {
+      // Leg one: the run from the IP brings the brief and the JTAC's laser.
+      await s.listen(TIMBER_EDGE.cas!.tasks[0]!.brief.ip, 14)
+      const spot = () => s.player.marks['spots'].get(JTAC_LASER_SOURCE)
+      const tanks = unitsOf(s, 0, 'TARGET')
+      const lased = tanks.find(u => u.state.positionNED.every((v, i) => v === spot()?.positionNED[i]))!
+      expect(lased, 'no tank under the JTAC laser').toBeDefined()
+      await s.maverick('agm65e', lased)
+      await s.maverick('agm65d', tanks.find(u => u !== lased)!)
+      await s.quiet()
+      await s.hearAll()
+      await s.run(Math.round((RETASK_PAUSE_SEC + 0.5) / DT))
+
+      // Leg two, on the same jet and load.
+      await s.listen(TIMBER_EDGE.cas!.tasks[1]!.brief.ip, 14)
+      const [tank, ...trucks] = unitsOf(s, 1, 'TARGET')
+      expect(tank!.spec.id).toBe('t90')
+      await s.drop('mk82', tank!)
+      for (const truck of trucks) await s.strafe(truck)
+    },
+    spare: { gbu12: 1, gbu38: 1, hydra70_wp: 7 },
+  },
+  cas_depot_ridge: {
+    fly: async s => {
+      const targets = unitsOf(s, 0, 'TARGET')
+      const shelter = targets.find(u => u.spec.id === 'shelter')!
+      await s.drop('mk82', shelter)
+      await s.drop('mk82', shelter)
+      for (const truck of targets.filter(u => u.spec.id === 'ural')) {
+        if (!truck.state.destroyed) await s.drop('mk82', truck)
+      }
+    },
+    spare: { gbu12: 2, gbu38: 1 },
+  },
+}
+
+describe.each([OPEN_FIELD, TIMBER_EDGE, DEPOT_RIDGE].map(scenario => [scenario.name, scenario] as const))(
+  '%s', (_name, scenario) => {
+    afterEach(() => vi.useRealTimers())
+
+    describe.each(['air', 'runway'] as const)('from the %s start', kind => {
+      const cas = scenario.cas!
+
+      it('stands its roster and load where briefed, and is won with that load', async () => {
+        const s = await sortie(scenario, kind)
+        const roster = cas.tasks[0]!.roster
+        expect(s.em.getGroundTargets().map(u => [u.entityId, u.role, ...u.state.positionNED.map(Math.round)]))
+          .toEqual(roster.map(u => [u.id, u.role, ...u.positionNED.map(Math.round)]))
+        expect(s.player.spec).toBe(getAircraftById('a10c'))
+        expect(s.player.state.loadedStores).toEqual(s.stores)
+        expect(s.flight.briefing.brief).toBe(cas.tasks[0]!.brief)
+        expect(s.nav.route.map(p => p.name)).toEqual([`IP ${cas.tasks[0]!.brief.ip.name}`, 'TGT'])
+        const [north, east] = s.player.state.positionNED
+        if (kind === 'air') expect([north, east]).toEqual(cas.starts.air.positionNED!.slice(0, 2))
+        else {
+          expect(s.player.state.onGround).toBe(true)
+          expect(Math.hypot(north - HOME.north, east - HOME.east)).toBeLessThan(HOME.half + 100)
+        }
+
+        await WINS[scenario.id]!.fly(s)
+        await s.quiet()
+        await s.hearAll()
+        await s.flySec(END_PAUSE_SEC + 1)
+        await vi.advanceTimersByTimeAsync(5000)
+
+        expect(s.results()).toEqual(['success'])
+        expect(s.onComplete.mock.calls[0]![0]).toMatchObject({
+          objectivesCompleted: cas.tasks.length, objectivesTotal: cas.tasks.length, canContinue: true,
+        })
+        const history = s.flight.casBda.history as { taskId: string; final: boolean; call: { text: string } }[]
+        expect(history.filter(r => r.final).map(r => r.taskId)).toEqual(cas.tasks.map(t => t.id))
+        expect(history.at(-1)!.call.text).toContain('no targets remaining')
+        for (const [weaponId, count] of Object.entries(WINS[scenario.id]!.spare)) {
+          expect(s.left(weaponId), weaponId).toBe(count)
+        }
+        for (const friend of s.em.getGroundTargets().filter(u => u.role === 'FRIENDLY')) {
+          expect(friend.state.hp).toBe(friend.spec.hpMax)
+        }
+        expectVoiced(s.radio.calls)
+
+        // Flying on brings no second report and no second result.
+        const reports = history.length
+        s.flight.continueFlying()
+        await s.burst(s.clear)
+        await s.quiet()
+        await vi.advanceTimersByTimeAsync(5000)
+        expect(s.flight.casBda.history).toHaveLength(reports)
+        expect(s.results()).toEqual(['success'])
+      })
+
+      it('reports a pass that hits nothing, and is lost with the pilot', async () => {
+        const s = await sortie(scenario, kind)
+        await s.listen(cas.tasks[0]!.brief.ip, 6)
+        await s.burst(s.clear)
+        await s.quiet()
+        await s.hearAll()
+        const history = s.flight.casBda.history as { effect: string; call: { text: string } }[]
+        expect(history.map(r => r.effect)).toEqual(['none'])
+        expect(history[0]!.call.text).toMatch(/^Axe 21: No effect\. .*remaining/)
+        expectVoiced(s.radio.calls)
+
+        s.player.state.ejected = true
+        await s.fly(1)
+        await vi.advanceTimersByTimeAsync(5000)
+        expect(s.results()).toEqual(['killed'])
+      })
+    })
+  })
