@@ -253,14 +253,14 @@ describe('radar-mode key in a jet with no radar', () => {
 })
 
 describe('every existing single-player mission in the A-10C', () => {
-  it('lists the A-10C on the jet-select menu for each one and leaves multiplayer unchanged', () => {
+  it('lists the A-10C on the jet-select menu and in the multiplayer lobby', () => {
     expect(SOLO_SCENARIOS.length).toBeGreaterThan(0)
     for (const scenario of SOLO_SCENARIOS) {
       // The menu draws the whole roster whatever the mission, and the jet resolves by id.
       expect(AIRCRAFT_ROSTER.some(spec => spec.id === 'a10c'), scenario.id).toBe(true)
       expect(getAircraftById('a10c'), scenario.id).toBe(A10C)
     }
-    expect(MULTIPLAYER_ROSTER.some(spec => spec.id === 'a10c')).toBe(false)
+    expect(MULTIPLAYER_ROSTER).toContain(A10C)
   })
 
   it.each(SOLO_SCENARIOS.map(s => [s.id, s] as const))('%s: starts, spawns its opening and can be completed', (_id, scenario) => {

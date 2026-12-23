@@ -150,11 +150,10 @@ describe('A-10C free-flight sortie from the picker', () => {
     return { player, stores }
   }
 
-  it('is offered by the single-player picker and not by the multiplayer lobby', () => {
+  it('the lobby offers every aircraft on the roster, the A-10C included', () => {
     expect(AIRCRAFT_ROSTER.map(s => s.id)).toContain('a10c')
-    expect(MULTIPLAYER_ROSTER.map(s => s.id)).not.toContain('a10c')
     // Everything else is still offered to both.
-    expect(MULTIPLAYER_ROSTER.map(s => s.id)).toEqual(AIRCRAFT_ROSTER.map(s => s.id).filter(id => id !== 'a10c'))
+    expect(MULTIPLAYER_ROSTER.map(s => s.id)).toEqual(AIRCRAFT_ROSTER.map(s => s.id))
   })
 
   it('is shown as a close-air-support attacker with its own name', () => {
