@@ -26,6 +26,7 @@ import {
   lobbyMatchState,
 } from '../shared/network/MultiplayerTypes'
 import { isValidMatchConfig } from '../shared/network/validation'
+import { scenarioRules } from '../shared/combat/groundRules'
 import {
   MAX_MESSAGE_BYTES,
   isPlausibleHit,
@@ -532,7 +533,8 @@ export function createGameServer(opts: GameServerOptions): Promise<GameServer> {
         // Assign atomically here so simultaneous joins see each other's choices.
         const scenario = matchConfig.scenarioId ?? DEFAULT_MATCH_SCENARIO_ID
         if (msg['autoTeam'] === true && matchConfig.mode === 'TDM' &&
-            (scenario === DEFAULT_MATCH_SCENARIO_ID || scenario === 'free_flight')) {
+            (scenario === DEFAULT_MATCH_SCENARIO_ID || scenario === 'free_flight' ||
+             scenarioRules(scenario).teamsRequired)) {
           let balance = 0
           for (const p of peers.values()) {
             if (p.profile) balance += teamOf(p) === 'BLUE' ? 1 : -1
@@ -590,7 +592,9 @@ export function createGameServer(opts: GameServerOptions): Promise<GameServer> {
         // Rules are fixed once the shooting starts; changing them mid-match
         // would move the finish line under everyone.
         if (match.phase === 'LIVE') return
-        matchConfig = msg['config']
+        const config = msg['config']
+        const teamsRequired = scenarioRules(config.scenarioId ?? DEFAULT_MATCH_SCENARIO_ID).teamsRequired
+        matchConfig = teamsRequired ? { ...config, mode: 'TDM' } : config
         broadcast({ type: 'match-config', config: matchConfig })
         return
       }

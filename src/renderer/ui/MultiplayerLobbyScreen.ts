@@ -20,6 +20,7 @@ import { buildStationLoadout } from '../data/weapons/stationLoadout'
 import { loadSettings, saveSettings, MAX_SAVED_SERVERS, type SavedServer } from '../persistence'
 import { MAX_CALLSIGN_LENGTH, sanitizeCallsign } from '../../shared/network/validation'
 import { MULTIPLAYER_SCENARIOS, getMultiplayerScenario } from '../mission/scenarios'
+import { matchConfigForScenario, scenarioRules } from '../../shared/combat/groundRules'
 
 export interface LobbyLaunchArgs {
   spec: AircraftSpec
@@ -906,6 +907,7 @@ export class MultiplayerLobbyScreen {
     // Mode. Free-for-all only makes sense player against player: co-op is a
     // side against the host's AI by definition.
     const versus = this.selectedScenario(client).multiplayer === 'versus'
+    const teamsOnly = scenarioRules(this.selectedScenario(client).id).teamsRequired
     const modeRow = document.createElement('div')
     modeRow.style.cssText = 'display:flex;align-items:center;gap:8px;margin:6px 0 3px'
     const modeLbl = document.createElement('span')
@@ -923,7 +925,8 @@ export class MultiplayerLobbyScreen {
         client.setMatchConfig({ ...config, mode: m.id })
         this.render()
       })
-      btn.disabled = !isHost || !versus
+      btn.disabled = !isHost || !versus || (teamsOnly && m.id === 'FFA')
+      if (teamsOnly && m.id === 'FFA') btn.title = 'Ground War is always team against team.'
       if (btn.disabled && !active) btn.style.opacity = '0.4'
       modeRow.appendChild(btn)
     }
@@ -933,6 +936,12 @@ export class MultiplayerLobbyScreen {
       coopModeNote.textContent = 'Co-op scenarios are always one team against the AI.'
       coopModeNote.style.cssText = 'font-size:10px;color:#446644'
       box.appendChild(coopModeNote)
+    }
+    if (teamsOnly) {
+      const teamNote = document.createElement('div')
+      teamNote.textContent = 'Ground War is always team against team.'
+      teamNote.style.cssText = 'font-size:10px;color:#446644'
+      box.appendChild(teamNote)
     }
 
     const scenarioLabel = document.createElement('div')
@@ -958,11 +967,8 @@ export class MultiplayerLobbyScreen {
       if (isHost) {
         card.onclick = () => {
           // Co-op has no free-for-all: switching to one puts the mode back to teams.
-          client.setMatchConfig({
-            ...config,
-            scenarioId: scenario.id,
-            mode: scenario.multiplayer === 'coop' ? 'TDM' : config.mode,
-          })
+          const next = matchConfigForScenario(config, scenario.id)
+          client.setMatchConfig(scenario.multiplayer === 'coop' ? { ...next, mode: 'TDM' } : next)
           this.render()
         }
       }
