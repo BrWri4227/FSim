@@ -3,17 +3,17 @@ gsd_state_version: "1.0"
 current_phase: 13
 current_phase_name: Multiplayer Integration
 status: executing
-stopped_at: Phase 13 plan 08 complete, next plan 13-09
-last_updated: "2026-12-23T16:47:53.610Z"
+stopped_at: Phase 13 plan 09 complete, next plan 13-10
+last_updated: "2026-12-23T16:55:39.513Z"
 last_activity: 2026-12-23
 last_activity_desc: Phase 13 execution resumed (wave continue)
-state_head: ce2bf469828fa376cead3b421c70093444124b39
+state_head: ff077f8aaa10c34cd624ade55d03070af8c4074a
 progress:
   total_phases: 14
   completed_phases: 9
   total_plans: 91
-  completed_plans: 63
-  percent: 69
+  completed_plans: 64
+  percent: 70
 ---
 
 # Project State
@@ -28,16 +28,16 @@ See: .planning/PROJECT.md (updated 2026-12-21)
 ## Current Position
 
 Phase: 13 (Multiplayer Integration) — EXECUTING
-Plan: 9 of 19
+Plan: 10 of 19
 Status: Ready to execute
 Last activity: 2026-12-23 — Phase 13 execution resumed (wave continue)
 
-Progress: [███████░░░] 69% of numbered plans (63/91). 9 of 14 phases implemented and merged (64%).
+Progress: [███████░░░] 70% of numbered plans (64/91). 9 of 14 phases implemented and merged (64%).
 
 **Track positions**
 - Track 1 / Session A (Dogfighting) — Verify packaged radio calls in a sortie.
 - Track 2 / Session B (A-10 + CAS + JTAC) — Phase 10 (6/6) and Phase 11 (9/9) await simulator UAT, then Phase 12 (0/17). Phase 12 planning review passed for all seven requirements and 21 decisions.
-- Shared — Phase 13 is in progress (8/19). The A-10C is available in the lobby. Live-client tests cover lethal hits, protocol v3, respawn, remote stores, grouped hits, shared Ground War placement, sustained hit traffic and full missile damage. Ground War can be picked in the lobby as a team-only match, and the server has the unit health and armour table. The server holds ground health: every air-to-ground weapon leaves the same wrecks in every game, and the server limits each claim by damage, range and side. Open: rockets and missiles in flight are still lost when their pilot is shot down (bombs are kept); a pilot who returns to the lobby mid-match and flies again sees destroyed units standing. Phase 13.1 (visible weapons, co-op CAS) follows Phases 10 to 12 and 13. Release Phases 13 and 13.1 together. Both tracks edit `FlightSession.ts`, so use separate checkouts for concurrent work.
+- Shared — Phase 13 is in progress (9/19). The A-10C is available in the lobby. Live-client tests cover lethal hits, protocol v3, respawn, remote stores, grouped hits, shared Ground War placement, sustained hit traffic and full missile damage. Ground War can be picked in the lobby as a team-only match, and the server has the unit health and armour table. The server holds ground health: every air-to-ground weapon leaves the same wrecks in every game, and the server limits each claim by damage, range and side. Destroyed units and shot-down aircraft score Ground War points, each pilot has a ground-kill count, and the match ends by points, time or a cleared field; the boards and kill feed show ground kills from 13-10. Open: rockets and missiles in flight are still lost when their pilot is shot down (bombs are kept); a pilot who returns to the lobby mid-match and flies again sees destroyed units standing; clients keep old pilot scores after a rematch until the next score event. Phase 13.1 (visible weapons, co-op CAS) follows Phases 10 to 12 and 13. Release Phases 13 and 13.1 together. Both tracks edit `FlightSession.ts`, so use separate checkouts for concurrent work.
 
 **Simulator acceptance**
 - Phases 2, 3 and 8 passed UAT.
@@ -46,7 +46,7 @@ Progress: [███████░░░] 69% of numbered plans (63/91). 9 of 1
 ## Performance Metrics
 
 **Velocity:**
-- Total numbered plans completed: 63 of 91 (excludes single-pass Phases 7 and 9)
+- Total numbered plans completed: 64 of 91 (excludes single-pass Phases 7 and 9)
 - Average duration: -
 - Total execution time: 0.0 hours
 
@@ -90,6 +90,7 @@ Progress: [███████░░░] 69% of numbered plans (63/91). 9 of 1
 | Phase 13 P06 | 5min | 2 tasks | 7 files |
 | Phase 13 P07 | 12min | 3 tasks | 15 files |
 | Phase 13 P08 | 7min | 3 tasks | 14 files |
+| Phase 13 P09 | 6min | 2 tasks | 10 files |
 
 ## Accumulated Context
 
@@ -142,6 +143,7 @@ Recent decisions affecting current work:
 - [Phase 13]: 13-07: ground-delta carries absolute health per unit; the server confirms every change to a shared unit
 - [Phase 13]: Ground claims are cut to rounds times the weapon's maximum; range and own side are checked on the server
 - [Phase 13]: A session respawn keeps bombs already falling, so a shot-down pilot's bomb still counts
+- [Phase 13]: 13-09: team points and the cleared-field win apply to Ground War only; ships and shelters are worth armour's points
 
 ### Pending Todos
 
@@ -166,6 +168,6 @@ Items acknowledged and deferred at milestone close, most recent first:
 
 ## Session Continuity
 
-Last session: 2026-12-23T16:47:52.357Z
-Stopped at: Phase 13 plan 08 complete, next plan 13-09
-Resume file: .planning/phases/13-multiplayer-integration/13-09-PLAN.md
+Last session: 2026-12-23T16:55:38.141Z
+Stopped at: Phase 13 plan 09 complete, next plan 13-10
+Resume file: .planning/phases/13-multiplayer-integration/13-10-PLAN.md
