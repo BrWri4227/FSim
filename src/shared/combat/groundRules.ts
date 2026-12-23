@@ -74,20 +74,22 @@ export interface GroundUnitRule {
   worth: Exclude<keyof typeof GROUND_WAR_POINTS, 'aircraft'>
   /** Missiles a SAM carries. Absent for other units and for unlimited launchers. */
   samRounds?: number
+  /** How far an air defence detects or engages, whichever is further. Absent for units that cannot fire at aircraft. */
+  reachM?: number
 }
 
 /** The server's copy of the ground unit catalog; a test keeps the two equal. */
 export const GROUND_UNIT_RULES: Readonly<Record<GroundTargetId, Readonly<GroundUnitRule>>> = Object.freeze({
-  sa10: { hpMax: 100, armour: 'LIGHT', worth: 'airDefence' },
+  sa10: { hpMax: 100, armour: 'LIGHT', worth: 'airDefence', reachM: 60_000 },
   t90: { hpMax: 100, armour: 'HEAVY', worth: 'armour' },
   frigate: { hpMax: 250, armour: 'SHIP', worth: 'armour' },
   shelter: { hpMax: 200, armour: 'STRUCTURE', worth: 'armour' },
-  sa8: { hpMax: 70, armour: 'LIGHT', worth: 'airDefence', samRounds: 6 },
-  sa15: { hpMax: 80, armour: 'LIGHT', worth: 'airDefence', samRounds: 8 },
-  sa13: { hpMax: 60, armour: 'LIGHT', worth: 'airDefence', samRounds: 4 },
-  manpads: { hpMax: 10, armour: 'SOFT', worth: 'airDefence', samRounds: 2 },
-  zsu234: { hpMax: 50, armour: 'LIGHT', worth: 'airDefence' },
-  zu232: { hpMax: 20, armour: 'SOFT', worth: 'airDefence' },
+  sa8: { hpMax: 70, armour: 'LIGHT', worth: 'airDefence', samRounds: 6, reachM: 30_000 },
+  sa15: { hpMax: 80, armour: 'LIGHT', worth: 'airDefence', samRounds: 8, reachM: 25_000 },
+  sa13: { hpMax: 60, armour: 'LIGHT', worth: 'airDefence', samRounds: 4, reachM: 10_000 },
+  manpads: { hpMax: 10, armour: 'SOFT', worth: 'airDefence', samRounds: 2, reachM: 7000 },
+  zsu234: { hpMax: 50, armour: 'LIGHT', worth: 'airDefence', reachM: 20_000 },
+  zu232: { hpMax: 20, armour: 'SOFT', worth: 'airDefence', reachM: 6000 },
   bmp2: { hpMax: 60, armour: 'LIGHT', worth: 'armour' },
   ural: { hpMax: 25, armour: 'SOFT', worth: 'truck' },
 })

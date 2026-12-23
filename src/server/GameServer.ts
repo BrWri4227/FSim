@@ -32,6 +32,7 @@ import { isValidMatchConfig } from '../shared/network/validation'
 import { GROUND_WAR_POINTS, scenarioRules } from '../shared/combat/groundRules'
 import { GroundLedger } from './GroundLedger'
 import {
+  HIT_RANGE_SLACK_M,
   MAX_MESSAGE_BYTES,
   isPlausibleHit,
   isValidAIStateFrame,
@@ -396,11 +397,20 @@ export function createGameServer(opts: GameServerOptions): Promise<GameServer> {
     return peer.profile?.team ?? DEFAULT_TEAM
   }
 
-  /** The pilot a ground unit's fire is passed on to: only the battlefield's owner speaks for the units. */
+  /**
+   * The pilot a ground unit's fire is passed on to: only the battlefield's owner
+   * speaks for the units, against the other side and within the unit's reach. A
+   * destroyed unit still counts, since what it had in the air flies on.
+   */
   function groundFireVictim(sender: PeerRecord, hit: AirHit, epoch: unknown): PeerRecord | undefined {
     const victim = peers.get(hit.targetId)
-    if (!fromSimulator(sender.id, epoch) || !ground.get(hit.sourceId) || !victim?.state || victim.state.ejected) return
-    return victim
+    const unit = ground.get(hit.sourceId)
+    if (!fromSimulator(sender.id, epoch) || !unit || !victim?.state || victim.state.ejected) return
+    const { reachM } = unit.rule
+    if (reachM === undefined || unit.team === teamOf(victim)) return
+    const [north, east] = victim.state.positionNED
+    const distanceM = Math.hypot(north - unit.positionNED[0], east - unit.positionNED[1])
+    return distanceM <= reachM + HIT_RANGE_SLACK_M ? victim : undefined
   }
 
   function combatRecipient(sender: PeerRecord, hit: AirHit, epoch: unknown): PeerRecord | undefined {
