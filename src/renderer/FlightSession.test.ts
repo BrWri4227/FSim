@@ -205,6 +205,25 @@ describe('multiplayer respawn', () => {
       vi.useRealTimers()
     }
   })
+
+  it('waiting hits are sent before a death report', () => {
+    vi.useFakeTimers()
+    const { session, player, sendDeath } = respawnSession()
+    const batch = { air: [{ sourceId: 'peer_2', targetId: 'peer_1', weapon: 'GUN', parts: [['ENGINE', 0.1, 1]] }] }
+    const sendCombatBatch = vi.fn()
+    Object.assign(session, {
+      combatBatcher: { flushNow: vi.fn().mockReturnValueOnce(batch).mockReturnValue(null) },
+    })
+    Object.assign(session['multiplayer']!, { sendCombatBatch })
+    try {
+      session['beginRespawn']('killed')
+      expect(sendCombatBatch).toHaveBeenCalledExactlyOnceWith(batch)
+      expect(sendCombatBatch).toHaveBeenCalledBefore(sendDeath)
+    } finally {
+      player.dispose()
+      vi.useRealTimers()
+    }
+  })
 })
 
 describe('combat radio', () => {
