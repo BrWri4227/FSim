@@ -181,9 +181,11 @@ function fly(client: MultiplayerClient | null, spec: AircraftSpec = F16C) {
     combatBatcher: batcher, trackedAIIds: new Set(), _aiIdSwap: new Set(), trackedRemoteIds: new Set(),
     aiSendAccumSec: 0, aiCmSync: new Map(), reportedAIDeaths: new Set(), aiLastDamageBy: new Map(),
     hud: {
-      setLocalNetworkId() {}, setScoreboard() {}, notifyKill() {}, setLinkQuality() {}, setMatchStatus() {},
-      acknowledgeDamage() {}, setEjectionView() {},
+      setLocalNetworkId() {}, setScoreboard() {}, notifyKill() {}, notifyKillScored() {}, setLinkQuality() {},
+      setMatchStatus() {}, acknowledgeDamage() {}, setEjectionView() {},
     },
+    // The kill confirmation: radio call, sound and replay mark.
+    transmit() {}, audioManager: { play() {} }, replay: { mark() {} },
     // What the session needs to hand the pilot a new jet, at the scenario's start point.
     sceneManager: { scene }, cameraManager: { setOverrideFocus() {} }, seenInboundMissileIds: new Set(),
     multiplayerSpawnInput: () => null,
