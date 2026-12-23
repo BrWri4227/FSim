@@ -34,6 +34,9 @@ import { createAttackRun } from '../../test/casAttackRun'
 import { stubBrowser } from '../../test/casSession'
 import { buildStationLoadout } from '../data/weapons/stationLoadout'
 import { A10C } from '../data/aircraft/a10c'
+import { HYDRA70_HE, HYDRA70_WP, type RocketSpec } from '../data/weapons/rockets'
+import { predictRocketImpact, rocketLaunchVelocity } from './RocketBallistics'
+import { RocketSystem } from './RocketSystem'
 import { MissileSystem } from './MissileSystem'
 import { BombSystem } from './BombSystem'
 import { MK82 } from '../data/weapons/bombs'
@@ -392,6 +395,79 @@ describe('release identity on a CAS sortie', () => {
     s.player.reloadWeapons()
     s.bomb('mk82', s.clear, 800)
     expect(s.of('RELEASE').at(-1)!.releaseId).toBe('player:BOMB:3')
+  })
+})
+
+describe('rocket release identity on a CAS sortie', () => {
+  beforeEach(() => stubBrowser())
+  afterEach(() => vi.unstubAllGlobals())
+
+  it('overlapping rockets keep their identities through splash and expiry', async () => {
+    const s = await createAttackRun()
+    const units = () => s.em.getGroundTargets()
+    /** A rocket with no scatter, the way to fire it, and where it will come down. */
+    const shot = (spec: RocketSpec, eastOffsetM: number, heightM: number) => {
+      const from: Vec3 = [s.clear.north, s.clear.east + eastOffsetM, 0]
+      from[2] = getTerrainHeightAtNED(from) * -1 - heightM
+      const nose: Vec3 = [Math.cos(0.35), 0, Math.sin(0.35)]
+      const exact = { ...spec, dispersionMrad: 0 }
+      const at = predictRocketImpact(
+        exact, from, rocketLaunchVelocity([0, 0, 0], nose), getTerrainHeightAtNED)!.impactNED
+      return { spec: exact, from, nose, at }
+    }
+    const far = shot(HYDRA70_HE, 0, 500)
+    const mark = shot(HYDRA70_WP, 300, 300)
+    const near = shot(HYDRA70_HE, 600, 120)
+    const theirs = shot(HYDRA70_HE, 900, 200)
+
+    const [first, second] = s.tanksOf()
+    const gunTruck = s.units.find(u => u.spec.id === 'zu232')!
+    const truck = s.units.find(u => u.spec.id === 'ural')!
+    const move = (unit: typeof truck, at: Vec3, eastM = 0) => { unit.state.positionNED = [at[0], at[1] + eastM, at[2]] }
+    move(first!, far.at, -4)
+    move(second!, far.at, 4)
+    move(truck, near.at)
+    move(gunTruck, theirs.at)
+
+    const fire = (r: ReturnType<typeof shot>) => s.player.rockets.fire(r.spec, r.from, [0, 0, 0], r.nose)
+    fire(far)
+    fire(mark)
+    fire(near)
+    // Level, far too high to come down before it is given up on.
+    s.player.rockets.fire(HYDRA70_HE, [s.clear.north, s.clear.east, -12_000], [0, 0, 0], [1, 0, 0])
+    // Another shooter's first rocket, on the same bus, numbered from one as well.
+    const foreign = new RocketSystem(s.scene)
+    foreign.setCombatEventSink(e => s.bus.emit(e), 'bandit')
+    foreign.fire(theirs.spec, theirs.from, [0, 0, 0], theirs.nose)
+
+    const ids = s.of('RELEASE').map(e => e.releaseId)
+    expect(ids.join()).toBe('player:ROCKET:1,player:ROCKET:2,player:ROCKET:3,player:ROCKET:4,bandit:ROCKET:1')
+    const [farId, markId, nearId, lostId, theirId] = ids
+    const mine = [farId, markId, nearId, lostId]
+    expect(s.player.rockets.getRockets().map(r => r.releaseId)).toEqual(mine)
+    expect(s.player.rockets.unresolvedReleaseIds).toEqual(mine)
+
+    await s.flySec(12)
+    for (let t = 0; t < 12; t += DT) foreign.update(DT, units())
+
+    const hitBy = (id: string | undefined) =>
+      s.of('HIT').filter(e => e.releaseId === id).map(e => e.targetId).sort()
+    expect(hitBy(farId)).toEqual([first!.entityId, second!.entityId].sort())
+    expect(hitBy(nearId)).toEqual([truck.entityId])
+    expect(hitBy(theirId)).toEqual([gunTruck.entityId])
+    expect(hitBy(markId)).toEqual([])
+    expect(s.of('HIT')).toHaveLength(4)
+    // They came down nearest first, not in the order they left.
+    expect(s.of('IMPACT').map(e => e.releaseId)).toEqual([nearId, markId, farId, theirId])
+    expect(foreign.unresolvedReleaseIds).toEqual([])
+    // The mark still smokes, but its rocket is spent.
+    expect(s.player.rockets.getMarks()).toHaveLength(1)
+    expect(s.player.rockets.unresolvedReleaseIds).toEqual([lostId])
+
+    const effects = s.of('HIT').length + s.of('IMPACT').length
+    await s.flySec(15)
+    expect(s.player.rockets.unresolvedReleaseIds).toEqual([])
+    expect(s.of('HIT').length + s.of('IMPACT').length).toBe(effects)
   })
 })
 
