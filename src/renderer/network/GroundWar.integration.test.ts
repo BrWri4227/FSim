@@ -136,6 +136,9 @@ async function liveField(through: (port: number) => number = port => port) {
   pushState(blue, [-15000, 0, -5000])
   pushState(red, [15000, 0, -5000])
   blue.sendGroundManifest(UNITS)
+  // Sent behind the list, so the list has been handled once the guest hears it.
+  blue.updateProfile({ ready: true })
+  await waitFor(() => red.getRemoteSnapshots().some(p => p.profile.ready), 'the unit list did not reach the server')
   return { server, blue, red }
 }
 
@@ -303,8 +306,9 @@ it('a rematch starts with every unit alive and no points', async () => {
   try {
     const [theirs, own] = [unitId('RED', 'ural'), unitId('BLUE', 'ural')]
     const hurt = unitId('RED', 'ural', 1)
-    await hit(blue, blue, bombHit(theirs), bombHit(hurt, 5))
-    await hit(red, red, bombHit(own))
+    for (const game of games) game.tick()
+    blue.sendCombatBatch({ ground: [bombHit(theirs), bombHit(hurt, 5)] })
+    red.sendCombatBatch({ ground: [bombHit(own)] })
     await tickUntil(() => games.every(g => g.wrecks().length === 2), 'the first match left no wrecks')
 
     const manifests = vi.spyOn(blue, 'sendGroundManifest')
@@ -330,7 +334,7 @@ it('a rematch starts with every unit alive and no points', async () => {
     expect(manifests).toHaveBeenCalledOnce()
 
     // The new field is live: the same unit can be lost again, and is announced once.
-    await hit(blue, blue, bombHit(theirs))
+    blue.sendCombatBatch({ ground: [bombHit(theirs)] })
     await tickUntil(() => games.every(g => g.wrecks().includes(theirs)), 'no loss in the next match')
     for (const game of games) {
       expectField(game, [theirs], [])

@@ -174,6 +174,8 @@ export function createGameServer(opts: GameServerOptions): Promise<GameServer> {
   let matchConfig: MatchConfig = { ...DEFAULT_MATCH_CONFIG }
   let match: MatchState = lobbyMatchState()
   let relayScorer: RelayScorer | null = null
+  /** The last match's start stamp. Changes are told apart by it, so no two may share one. */
+  let lastStartedAtMs = 0
   /** Ground health for the match in progress, loaded from the host's unit list. */
   const ground = new GroundLedger()
   /** Whose settings the server accepts. The first joined peer, re-elected on leave. */
@@ -278,10 +280,11 @@ export function createGameServer(opts: GameServerOptions): Promise<GameServer> {
     if (relay && pair.length !== 2) return
     clearReservations()
     clearTimeLimit()
+    lastStartedAtMs = Math.max(Date.now(), lastStartedAtMs + 1)
     match = {
       phase: 'LIVE',
       ...(relay ? { relay: newRelay(pair.sort((a, b) => Number(b === hostId) - Number(a === hostId))) } : {}),
-      startedAtMs: Date.now(),
+      startedAtMs: lastStartedAtMs,
       teamScores: emptyTeamScores(),
       winner: null,
     }
