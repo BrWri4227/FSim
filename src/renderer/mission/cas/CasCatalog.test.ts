@@ -7,7 +7,10 @@ import { Scene } from 'three'
 import { A10C } from '../../data/aircraft/a10c'
 import { GROUND_TARGET_SPECS } from '../../data/groundTargets/catalog'
 import { Forest } from '../../scene/Forest'
-import { presetsFor } from '../../data/hardpoints/presets'
+import { buildPreset, presetsFor } from '../../data/hardpoints/presets'
+import { getAircraftById } from '../../data/aircraft/catalog'
+import { A10_POD_ID } from '../../data/weapons/groundStores'
+import { buildStationLoadout } from '../../data/weapons/stationLoadout'
 import { EntityManager } from '../../entities/EntityManager'
 import { PlayerAircraft } from '../../entities/PlayerAircraft'
 import { getTerrainHeightAtNED, sampleTerrainHeightM } from '../../scene/TerrainHeight'
@@ -26,9 +29,11 @@ import { launchSortie, stubBrowser } from '../../../test/casSession'
 import { casStartScenario } from '../../ui/CasBriefingScreen'
 import { bearingDeg, briefLines, briefRestrictions, mapGrid, type MapPoint } from './Brief'
 import {
-  DEPOT_RIDGE_CAS, DEPOT_RIDGE_DEFINITION, OPEN_FIELD_DEFINITION, TIMBER_EDGE_CAS, buildCasMission,
+  DEPOT_RIDGE_CAS, DEPOT_RIDGE_DEFINITION, OPEN_FIELD_CAS, OPEN_FIELD_DEFINITION, TIMBER_EDGE_CAS,
+  TIMBER_EDGE_DEFINITION, buildCasMission, requestedWeaponsRemark,
   type CasMissionDefinition, type CasTaskDefinition, type CasUnit,
 } from './CasCatalog'
+import { weaponFamily, type WeaponFamily } from './attackRules'
 
 function openField(): ScenarioDescriptor {
   const scenario = getScenarioById('cas_open_field')!
@@ -600,5 +605,55 @@ describe('the requested weapons on the card', () => {
         vi.unstubAllGlobals()
       }
     }
+  })
+})
+
+describe('requested weapons', () => {
+  const ANY_BOMB: WeaponFamily[] = ['bomb', 'lgb', 'jdam', 'cluster']
+
+  /** The families on the pylons of a mission's recommended load; the gun is left out. */
+  function carried({ recommended }: CasMissionDefinition | typeof OPEN_FIELD_CAS): (WeaponFamily | null)[] {
+    const spec = getAircraftById(recommended.aircraftId)!
+    return buildStationLoadout(spec, buildPreset(spec, recommended.preset)).stores
+      .filter(store => store.weaponId !== A10_POD_ID)
+      .map(store => weaponFamily(store.weaponId))
+  }
+
+  it('each card and recommended preset agree with its requested weapons', () => {
+    const cards = [OPEN_FIELD_CAS, TIMBER_EDGE_CAS, DEPOT_RIDGE_CAS].flatMap(cas => cas.tasks.map(t => {
+      expect(carried(cas)).not.toContain(null)
+      expect(carried(cas).filter(family => family && t.requestedWeapons.includes(family)), t.id).not.toEqual([])
+      expect(t.brief.remarks[0]).toBe(requestedWeaponsRemark(t.requestedWeapons))
+      return [t.id, [...t.requestedWeapons], t.brief.remarks[0]]
+    }))
+    expect(cards).toEqual([
+      ['armour', ['maverick', 'gun'], 'Requested: Maverick or gun'],
+      ['treeline', ['lgb', 'maverick'], 'Requested: laser-guided bomb or Maverick'],
+      ['column', ['gun', ...ANY_BOMB], 'Requested: gun or any bomb'],
+      ['depot', ANY_BOMB, 'Requested: any bomb'],
+    ])
+  })
+
+  it('keeps the authored remarks after the request', () => {
+    const definitions = [OPEN_FIELD_DEFINITION, TIMBER_EDGE_DEFINITION, DEPOT_RIDGE_DEFINITION]
+    for (const [index, cas] of [OPEN_FIELD_CAS, TIMBER_EDGE_CAS, DEPOT_RIDGE_CAS].entries()) {
+      expect(cas.tasks.map(t => t.brief.remarks.slice(1)))
+        .toEqual(definitions[index]!.tasks.map(t => t.brief.remarks))
+    }
+  })
+
+  const asking = (...families: string[]) =>
+    mission(task({ requestedWeapons: families as unknown as CasTaskDefinition['requestedWeapons'] }))
+
+  it.each<[string, CasMissionDefinition, RegExp]>([
+    ['an empty request', asking(), /requested weapons/],
+    ['an unknown family', asking('gun', 'napalm'), /unknown weapon family "napalm"/],
+    ['a load with nothing that was asked for', asking('rocket'), /carries none of the requested weapons/],
+    ['a preset the jet does not have',
+      { ...OPEN_FIELD_DEFINITION, recommended: { aircraftId: 'a10c', preset: 'BVR' } }, /no "BVR" preset/],
+    ['a jet that does not exist',
+      { ...OPEN_FIELD_DEFINITION, recommended: { aircraftId: 'a10z', preset: 'TANK_KILLER' } }, /unknown aircraft "a10z"/],
+  ])('refuses %s before anything is spawned', (_case, definition, message) => {
+    expect(() => buildCasMission(definition)).toThrow(message)
   })
 })
