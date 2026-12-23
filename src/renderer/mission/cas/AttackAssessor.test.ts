@@ -478,7 +478,8 @@ describe('the final attack heading on Timber Edge', () => {
     const unwarned = await timber()
     await unwarned.drop('gbu12', unwarned.tank, { headingDeg: 90, wait: false })
     expect(saidOf(unwarned)).toEqual([])
-    await unwarned.quiet()
+    // The bomb's fall, then the pass going quiet.
+    await unwarned.flySec(15)
 
     expect(saidOf(unwarned)).toEqual([OFF_HEADING])
     expect(unwarned.passes()[0]!.deviations)
@@ -489,17 +490,19 @@ describe('the final attack heading on Timber Edge', () => {
     const s = await timber()
     const gun = s.units.find(u => u.spec.id === 'zsu234')!
 
-    await s.drop('gbu12', gun, { headingDeg: 90 })
-    await s.quiet()
-    expect(saidOf(s)).toEqual([])
-    expect(kindsOf(s)).toEqual([[]])
-
-    // Held by the pod, it is a known threat run-in, and nothing is said on the way.
+    // Held by the pod it is a known threat run-in, and nothing is said on the way.
     s.player.targetingPod.toggle()
     expect(s.player.targetingPod.lockEntity(gun.entityId, s.em.getGroundTargets())).toBe(true)
     await runIn(s, 90)
     expect(s.player.targetingPod.state.lockedEntityId).toBe(gun.entityId)
     expect(saidOf(s)).toEqual([])
+    await breakOff(s, 90)
+    s.player.targetingPod.toggle()
+
+    await s.drop('gbu12', gun, { headingDeg: 90 })
+    await s.quiet()
+    expect(saidOf(s)).toEqual([])
+    expect(kindsOf(s)).toEqual([[]])
   })
 
   it('keeps inside and outside apart for a window across north', async () => {

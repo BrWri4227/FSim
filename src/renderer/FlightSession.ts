@@ -261,6 +261,7 @@ export class FlightSession {
   /** The CAS JTAC's damage reports: one for the sortie, restarted for each tasking. */
   private casBda: CasBda | null = null
   private attackAssessor: AttackAssessor | null = null
+  private readonly aiSkill: AISkill | undefined
   private casRetask: CasRetask | null = null
   /** The target set is destroyed; the debrief waits for the last damage report. */
   private casWon = false
@@ -481,6 +482,7 @@ export class FlightSession {
     this.scenario = scenario
     this.glocEnabled = options.glocEnabled
     this.autoRudder = options.autoRudder
+    this.aiSkill = options.aiSkill
     this.multiplayerConfig = multiplayer
     this.multiplayer = existingMultiplayerClient
     // A shelter start is a ground start too: it enables the takeoff objective.
@@ -829,6 +831,7 @@ export class FlightSession {
         radio: this.radioVoice,
         onText: start => this.presentJtacCall(start),
         takeoff: { stores: this.player.snapshotLoadout(), gunRounds: this.player.gun.getRoundsRemaining() },
+        skill: this.aiSkill,
       })
       : null
     this.missionTracker = new MissionTracker(this.scenario, spawnCounts)

@@ -3,11 +3,11 @@
  * data: AttackAssessor builds it, and a mistake is in it only once every effect
  * of the release behind it is known.
  */
-import type { WeaponFamily } from './attackRules'
+import type { RestrictionKind, WeaponFamily } from './attackRules'
 import type { CasReport } from './CasBda'
 import type { TargetTally } from './CasCalls'
 
-export type DeviationKind = 'WRONG_ORDNANCE'
+export type DeviationKind = 'WRONG_ORDNANCE' | RestrictionKind
 
 export interface PassDeviation {
   kind: DeviationKind

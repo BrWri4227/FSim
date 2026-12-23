@@ -4,6 +4,7 @@
  */
 import type { RadioRequest } from '../../audio/RadioVoice'
 import { jtacCall, sentence, type CallPart } from './CasCalls'
+import type { DeviationKind } from './casDebrief'
 
 /** How old a call about a release may be and still go on the air. */
 export const ATTACK_CALL_MAX_AGE_SEC = 5
@@ -17,18 +18,31 @@ export const WHY_ORDNANCE_END: CallPart = {
   clipId: 'jtac.why_ordnance_end', phrase: 'Wrong ordnance.', spoken: 'Wrong ordnance.',
 }
 
+/** Shown as text until it has a clip; then it belongs in JTAC_CALL_PARTS and reachableCalls. */
+export const WHY_HEADING_END: CallPart = {
+  clipId: 'jtac.why_heading_end', phrase: 'Off heading.', spoken: 'Off heading.',
+}
+
 /** Every part these calls are made of; tools/tts/cas11.json holds the same, as for CAS_CALL_PARTS. */
 export const JTAC_CALL_PARTS: readonly CallPart[] = [WHY_ORDNANCE_MID, WHY_ORDNANCE_END]
 
-/** No key: a newer call must not replace a mistake nobody has heard. */
-export function wrongOrdnanceRequest(jtac: string): RadioRequest {
+const REASONS: Record<DeviationKind, CallPart> = {
+  WRONG_ORDNANCE: WHY_ORDNANCE_END,
+  ATTACK_HEADING: WHY_HEADING_END,
+}
+
+/**
+ * The call for one kind of mistake, and the early warning of it on the run-in.
+ * No key: a newer call must not replace one nobody has heard.
+ */
+export function deviationRequest(kind: DeviationKind, jtac: string): RadioRequest {
   return {
-    speaker: 'jtac', ...jtacCall(jtac, sentence(WHY_ORDNANCE_END)),
+    speaker: 'jtac', ...jtacCall(jtac, sentence(REASONS[kind])),
     priority: 'urgent', maxAgeSec: ATTACK_CALL_MAX_AGE_SEC,
   }
 }
 
 /** Every call this module can put on the air. A new call is added here, so its clips are checked. */
 export function reachableCalls(jtac: string): readonly RadioRequest[] {
-  return [wrongOrdnanceRequest(jtac)]
+  return [deviationRequest('WRONG_ORDNANCE', jtac)]
 }

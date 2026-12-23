@@ -15,7 +15,10 @@ export interface CasDebriefRow {
   mistakes: string[]
 }
 
-const MISTAKES: Record<DeviationKind, string> = { WRONG_ORDNANCE: 'Wrong ordnance' }
+const MISTAKES: Record<DeviationKind, string> = {
+  WRONG_ORDNANCE: 'Wrong ordnance',
+  ATTACK_HEADING: 'Off heading',
+}
 
 function weaponText({ weaponId, family, count }: PassWeapon): string {
   if (family === 'gun') return `Gun ${count} rounds`

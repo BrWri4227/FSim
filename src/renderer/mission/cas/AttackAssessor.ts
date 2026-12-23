@@ -1,6 +1,11 @@
 /**
  * Judges how the player attacks on a solo CAS sortie, one release at a time.
  *
+ * On the run-in `tick` also warns of a limit the pilot is outside, while he can
+ * still correct. A warning is not a mistake: only a release is. A run is one
+ * approach, ended by its pass closing or by breaking off with nothing released,
+ * and each limit is spoken of once in it.
+ *
  * The bus listeners only buffer. `tick` runs at the session's comms step, before
  * the damage report's, on what is left aboard and in the air after that tick. A
  * release is filed under its releaseId and judged only once that id is no longer
@@ -11,19 +16,24 @@
  * It keeps its own copy of the tasking, so it does not depend on the brief being
  * on screen.
  */
-import type { RadioStart } from '../../audio/RadioVoice'
+import type { RadioRequest, RadioStart } from '../../audio/RadioVoice'
 import type { CombatEventBus } from '../../combat/CombatEventBus'
 import type { CombatEvent } from '../../combat/CombatEvents'
 import type { PlayerAircraft } from '../../entities/PlayerAircraft'
 import type { Vec3 } from '../../types/common'
+import type { AISkill } from '../../types/mission'
 import type { LoadedStore } from '../../types/weapons'
-import { AIM_CONE_DEG, weaponFamily, weaponFootprintM, type WeaponFamily } from './attackRules'
+import {
+  AIM_CONE_DEG, RUN_IN, brokenRestrictions, isFinitePose, isRunningIn, releasedTowards, restrictionMargin,
+  weaponFamily, weaponFootprintM, type RunInPose, type WeaponFamily,
+} from './attackRules'
+import { distanceM } from './Brief'
 import type { BriefRadio } from './BriefSequencer'
 import type { CasReport } from './CasBda'
 import type { TargetTally } from './CasCalls'
 import type { CasRosterUnit, CasTask } from './CasCatalog'
 import type { CasDebrief, DeviationKind, PassDeviation, PassRecord, PassWeapon } from './casDebrief'
-import { wrongOrdnanceRequest } from './JtacCalls'
+import { deviationRequest } from './JtacCalls'
 
 type CarriedStore = Pick<LoadedStore, 'hardpointId' | 'weaponId' | 'remainingRounds'>
 
@@ -46,6 +56,8 @@ export interface AttackSnapshot {
   podTargetId: string | null
   /** The pass CasBda has open. */
   passId: number | null
+  /** How the jet is flying, for the run-in. */
+  pose: RunInPose
 }
 
 export function attackSnapshot(
@@ -64,6 +76,10 @@ export function attackSnapshot(
     ]),
     podTargetId: pod && !pod.masked ? pod.lockedEntityId : null,
     passId,
+    pose: {
+      positionNED: jet.state.positionNED, velocityNED: jet.state.velocityNED,
+      bankDeg: jet.state.rollDeg, airborne: !jet.state.onGround,
+    },
   }
 }
 
@@ -76,6 +92,8 @@ export interface AttackAssessorDeps {
   onText: (start: RadioStart) => void
   /** What the jet took off with; a rearm puts the same load back. */
   takeoff: { stores: readonly CarriedStore[]; gunRounds: number }
+  /** The difficulty chosen for the sortie, which sets the margin past a limit. */
+  skill?: AISkill
 }
 
 type Release = Extract<CombatEvent, { kind: 'RELEASE' }>
@@ -97,6 +115,9 @@ interface Entry {
   noneLoaded: boolean
   /** Stores, or gun rounds fired so far in the burst. */
   count: number
+  /** The jet as it left. */
+  shooter: Release['shooterState']
+  run: Run
   effects: Effect[]
   settled: boolean
   onThreat: boolean
@@ -110,6 +131,14 @@ interface Contact {
   /** The unit a round or a warhead hit there. */
   targetId: string | null
 }
+
+/** One approach to the target, and what has been said on it. */
+interface Run {
+  released: boolean
+  told: Set<DeviationKind>
+}
+
+const newRun = (): Run => ({ released: false, told: new Set() })
 
 /** Effects this close on one tick are the same contact. */
 const SAME_CONTACT_M = 1
@@ -154,6 +183,13 @@ export class AttackAssessor {
   private readonly open = new Map<number, OpenPass>()
   private readonly filed: PassRecord[] = []
   private readonly calls = new Set<AbortController>()
+  private run = newRun()
+  private runningIn = false
+  /** When the jet came onto the line it has held since. */
+  private onLineSec: number | null = null
+  private rangeM = Infinity
+  /** Silenced: there are no more run-ins to warn of until the next tasking. */
+  private stoodDown = false
   private readonly off: (() => void)[]
 
   constructor(private readonly deps: AttackAssessorDeps) {
@@ -180,6 +216,11 @@ export class AttackAssessor {
     for (const pass of [...this.open.values()]) this.file(pass, null)
     this.silence()
     this.task = task
+    this.run = newRun()
+    this.runningIn = false
+    this.onLineSec = null
+    this.rangeM = Infinity
+    this.stoodDown = false
     for (const unit of task.roster) this.roster.set(unit.id, unit)
     for (const id of task.targetIds) this.targets.add(id)
   }
@@ -192,6 +233,7 @@ export class AttackAssessor {
     this.gunRounds = snapshot.gunRounds
     this.drain()
     if (snapshot.pilotLost) this.silence()
+    this.followRunIn(snapshot)
     for (const pass of this.open.values()) {
       for (const entry of pass.entries) {
         if (!entry.settled && !snapshot.unresolvedReleaseIds.has(entry.releaseId)) {
@@ -206,6 +248,7 @@ export class AttackAssessor {
     this.drain()
     const pass = this.open.get(passId)
     if (pass) this.file(pass, report)
+    this.run = newRun()
   }
 
   /** The sortie so far. Takes nothing away, so the pilot can fly on. */
@@ -222,6 +265,7 @@ export class AttackAssessor {
 
   /** Nothing more to be said on the radio. */
   silence(): void {
+    this.stoodDown = true
     for (const call of this.calls) call.abort()
     this.calls.clear()
   }
@@ -264,14 +308,43 @@ export class AttackAssessor {
       requestedAboard: this.carriesRequested(snapshot.stores, snapshot.gunRounds),
       noneLoaded: !this.carriesRequested(this.deps.takeoff.stores, this.deps.takeoff.gunRounds),
       count: family === 'gun' ? 0 : 1,
+      shooter: e.shooterState,
+      run: this.run,
       effects: [],
       settled: false,
       onThreat: false,
       exemptWp: false,
     }
     if (family === 'gun') this.burst = entry
+    this.run.released = true
     pass.entries.push(entry)
     this.entries.set(keyOf(e), entry)
+  }
+
+  /** Warn once in a run, on the way in, of each limit the pilot can still correct to. */
+  private followRunIn({ nowSec, pose, podTargetId }: AttackSnapshot): void {
+    const task = this.task
+    if (!task || this.stoodDown || !isFinitePose(pose)) return
+    const { target } = task.brief
+    const rangeM = distanceM({ north: pose.positionNED[0], east: pose.positionNED[1] }, target)
+    const opening = rangeM > this.rangeM
+    this.rangeM = rangeM
+    if (!isRunningIn(pose, target, this.runningIn)) {
+      this.runningIn = false
+      this.onLineSec = null
+      if (!this.run.released && opening && rangeM > RUN_IN.breakOffM) this.run = newRun()
+      return
+    }
+    this.onLineSec ??= nowSec
+    if (!this.runningIn && nowSec - this.onLineSec < RUN_IN.holdSec - 1e-6) return
+    this.runningIn = true
+    // Nothing is said once the targets are down, or to a pilot known to be going for a defence.
+    if (task.targetIds.every(id => this.dead.has(id)) || this.isThreat(podTargetId)) return
+    for (const kind of brokenRestrictions(pose, task.brief, restrictionMargin(this.deps.skill))) {
+      if (this.run.told.has(kind)) continue
+      this.run.told.add(kind)
+      void this.transmit(deviationRequest(kind, task.brief.jtac))
+    }
   }
 
   private drain(): void {
@@ -318,6 +391,10 @@ export class AttackAssessor {
     return best
   }
 
+  private isThreat(id: string | null): boolean {
+    return id !== null && this.roster.get(id)?.role === 'THREAT'
+  }
+
   private required(id: string): boolean {
     return this.task!.targetIds.includes(id)
   }
@@ -355,8 +432,7 @@ export class AttackAssessor {
   /** Spent on a listed air-defence threat, which is always allowed. */
   private spentOnThreat(entry: Entry): boolean {
     // Damage to a briefed target outweighs a guess that it was meant for the defences.
-    if (entry.aimId !== null && this.roster.get(entry.aimId)?.role === 'THREAT' &&
-      !(entry.aimGuessed && this.damagedRequired(entry))) return true
+    if (this.isThreat(entry.aimId) && !(entry.aimGuessed && this.damagedRequired(entry))) return true
     const contacts = this.contacts(entry)
     if (entry.family !== 'gun') return contacts.some(c => this.struckThreat(entry, c.at))
     // A burst goes where most of its rounds did: a round that hit a unit says which.
@@ -382,10 +458,26 @@ export class AttackAssessor {
     entry.settled = true
     entry.onThreat = this.spentOnThreat(entry)
     entry.exemptWp = !entry.onThreat && this.onlyMarked(entry)
-    if (entry.onThreat || entry.exemptWp || this.task!.requestedWeapons.includes(entry.family)) return
+    if (entry.onThreat) return
+    this.judgeRestrictions(entry, pilotLost)
+    if (entry.exemptWp || this.task!.requestedWeapons.includes(entry.family)) return
     // Once the requested weapons are gone anything goes, unless none were ever loaded.
     if (!(entry.requestedAboard || entry.noneLoaded) || !this.attackedRequired(entry)) return
     this.mistake(entry.pass, 'WRONG_ORDNANCE', entry.t, pilotLost)
+  }
+
+  /**
+   * The limits as the jet was flying when it left, for a release meant for the
+   * target. One already spoken of in the run is recorded and not said again.
+   */
+  private judgeRestrictions(entry: Entry, pilotLost: boolean): void {
+    const { brief } = this.task!
+    const aimedThere = entry.aimId !== null && this.required(entry.aimId)
+    if (!aimedThere && !releasedTowards(entry.shooter, brief.target)) return
+    for (const kind of brokenRestrictions(entry.shooter, brief, restrictionMargin(this.deps.skill))) {
+      this.mistake(entry.pass, kind, entry.t, pilotLost || entry.run.told.has(kind))
+      entry.run.told.add(kind)
+    }
   }
 
   /** A WP rocket that hurt no briefed target was a mark. */
@@ -393,8 +485,8 @@ export class AttackAssessor {
     return entry.family === 'rocket_wp' && !this.damagedRequired(entry)
   }
 
-  /** One of each kind for a pass, called once. */
-  private mistake(pass: OpenPass, kind: DeviationKind, t: number, pilotLost: boolean): void {
+  /** One of each kind for a pass, called once; `quiet` records it without a call. */
+  private mistake(pass: OpenPass, kind: DeviationKind, t: number, quiet: boolean): void {
     const known = pass.deviations.find(d => d.kind === kind)
     if (known) {
       known.t = Math.min(known.t, t)
@@ -402,17 +494,18 @@ export class AttackAssessor {
     }
     const deviation: PassDeviation = { kind, t, spoken: false }
     pass.deviations.push(deviation)
-    if (!pilotLost) void this.say(deviation)
+    if (quiet) return
+    void this.transmit(deviationRequest(kind, this.task!.brief.jtac), () => { deviation.spoken = true })
   }
 
-  private async say(deviation: PassDeviation): Promise<void> {
+  private async transmit(request: RadioRequest, heard?: () => void): Promise<void> {
     const controller = new AbortController()
     this.calls.add(controller)
     await this.deps.radio.play({
-      ...wrongOrdnanceRequest(this.task!.brief.jtac),
+      ...request,
       signal: controller.signal,
       onStart: start => {
-        deviation.spoken = true
+        heard?.()
         this.deps.onText(start)
       },
     })

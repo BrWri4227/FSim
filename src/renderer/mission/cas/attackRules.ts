@@ -7,6 +7,9 @@ import type { WeaponClass } from '../../combat/CombatEvents'
 import { AGM65 } from '../../data/weapons/agm65'
 import { BOMB_SPECS } from '../../data/weapons/bombs'
 import { ROCKET_SPECS } from '../../data/weapons/rockets'
+import type { Vec3 } from '../../types/common'
+import type { AISkill } from '../../types/mission'
+import { bearingDeg, distanceM, type CasBrief, type MapPoint } from './Brief'
 
 export const WEAPON_FAMILIES = [
   'gun', 'maverick', 'bomb', 'lgb', 'jdam', 'cluster', 'rocket', 'rocket_wp', 'aam',
@@ -45,4 +48,100 @@ export function weaponFootprintM(weaponId: string, family: WeaponFamily): number
     case 'rocket': case 'rocket_wp': return ROCKET_SPECS[weaponId]!.lethalRadiusM
     case 'aam': return AAM_FOOTPRINT_M
   }
+}
+
+/** When the jet counts as running in on the target area. */
+export const RUN_IN = {
+  minM: 300,
+  maxM: 5000,
+  /** Ground track off the bearing to the target: this close to start, this far to drop out. */
+  enterDeg: 20,
+  exitDeg: 35,
+  maxBankDeg: 30,
+  holdSec: 1.5,
+  /** A run-in with no release that opens past this is over, and the next is a new run. */
+  breakOffM: 3000,
+} as const
+
+/** A release this close to the target, flown at it, was an attack on it. */
+export const RELEASE_JUDGE_MAX_M = 12_000
+
+export interface RestrictionMargin {
+  headingDeg: number
+  altitudeFt: number
+}
+
+/** How far past a limit the pilot is let go, by the difficulty chosen. */
+export const RESTRICTION_MARGINS: Readonly<Record<AISkill, Readonly<RestrictionMargin>>> = {
+  ROOKIE: { headingDeg: 20, altitudeFt: 500 },
+  REGULAR: { headingDeg: 12, altitudeFt: 300 },
+  VETERAN: { headingDeg: 5, altitudeFt: 150 },
+  ACE: { headingDeg: 0, altitudeFt: 0 },
+}
+
+export function restrictionMargin(skill: AISkill | undefined): Readonly<RestrictionMargin> {
+  return RESTRICTION_MARGINS[skill ?? 'REGULAR']
+}
+
+export type RestrictionKind = 'ATTACK_HEADING'
+
+/** Where the jet is and where it is going; a RELEASE event's shooterState is one. */
+export interface Flight {
+  positionNED: Readonly<Vec3>
+  velocityNED: Readonly<Vec3>
+}
+
+export interface RunInPose extends Flight {
+  bankDeg: number
+  airborne: boolean
+}
+
+export function isFinitePose(pose: RunInPose): boolean {
+  return [...pose.positionNED, ...pose.velocityNED, pose.bankDeg].every(Number.isFinite)
+}
+
+/** Ground track, not where the nose points; null when not moving over the ground. */
+function trackDeg([north, east]: Readonly<Vec3>): number | null {
+  return north === 0 && east === 0 ? null : bearingDeg({ north: 0, east: 0 }, { north, east })
+}
+
+/** How far off the ground track a point is, and how far away. */
+function lineTo(flight: Flight, point: MapPoint): { offDeg: number; rangeM: number } {
+  const from = { north: flight.positionNED[0], east: flight.positionNED[1] }
+  const track = trackDeg(flight.velocityNED)
+  const offDeg = track === null ? Infinity : Math.abs(((bearingDeg(from, point) - track + 540) % 360) - 180)
+  return { offDeg, rangeM: distanceM(from, point) }
+}
+
+/** Whether this pose is flying at the target; holding it for long enough is the caller's to see. */
+export function isRunningIn(pose: RunInPose, target: MapPoint, wasRunningIn: boolean): boolean {
+  const { offDeg, rangeM } = lineTo(pose, target)
+  return pose.airborne && Math.abs(pose.bankDeg) < RUN_IN.maxBankDeg &&
+    rangeM >= RUN_IN.minM && rangeM <= RUN_IN.maxM && offDeg <= (wasRunningIn ? RUN_IN.exitDeg : RUN_IN.enterDeg)
+}
+
+export function releasedTowards(shooter: Flight, target: MapPoint): boolean {
+  const { offDeg, rangeM } = lineTo(shooter, target)
+  return offDeg <= RUN_IN.enterDeg && rangeM <= RELEASE_JUDGE_MAX_M
+}
+
+/**
+ * Whether a track is outside a clockwise window widened at both ends by the
+ * margin. The track is taken in whole degrees, and both ends are inside.
+ */
+export function headingOutside(track: number, window: { from: number; to: number }, marginDeg: number): boolean {
+  const span = ((window.to - window.from + 360) % 360) + 2 * marginDeg
+  if (span >= 360) return false
+  return ((Math.round(track) - window.from + marginDeg + 720) % 360) > span
+}
+
+/** The tasking's limits this flight is outside; one the tasking does not set is never broken. */
+export function brokenRestrictions(
+  flight: Flight, brief: Pick<CasBrief, 'finalAttackHeadingDeg'>, margin: Readonly<RestrictionMargin>,
+): RestrictionKind[] {
+  const broken: RestrictionKind[] = []
+  const window = brief.finalAttackHeadingDeg
+  const track = trackDeg(flight.velocityNED)
+  if (window && track !== null && headingOutside(track, window, margin.headingDeg)) broken.push('ATTACK_HEADING')
+  return broken
 }
