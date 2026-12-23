@@ -27,7 +27,7 @@ import { stubBrowser, type SortieOptions } from '../../../test/casSession'
 import { A10C } from '../../data/aircraft/a10c'
 import { buildStationLoadout, type StationSelection } from '../../data/weapons/stationLoadout'
 import type { ScenarioDescriptor } from '../../types/mission'
-import { OPEN_FIELD } from '../scenarios'
+import { DEPOT_RIDGE, OPEN_FIELD, getScenarioById } from '../scenarios'
 import type { AttackAssessor } from './AttackAssessor'
 import { distanceM, type MapPoint } from './Brief'
 
@@ -39,6 +39,9 @@ const WRONG_ORDNANCE = 'Axe 21: Wrong ordnance.'
 const MIXED: StationSelection = { W2: 'targeting_pod', W3: 'agm65d*3', E3: 'mk82*3' }
 /** A dive steep enough to put the nose on the target and long enough to arm the bomb. */
 const DIVE = { heightM: 700, diveDeg: 30 }
+const TIMBER_EDGE = getScenarioById('cas_timber_edge')!
+/** Aim this far past a unit for a rocket's drop to land on it. */
+const WP_OVER_M = 15
 
 async function sortie(load: StationSelection = MIXED, scenario: ScenarioDescriptor = OPEN_FIELD, options: SortieOptions = {}) {
   const stores = buildStationLoadout(A10C, load).stores
@@ -134,5 +137,209 @@ describe('a wrong weapon on a briefed target', () => {
     expect(s.passes()).toMatchObject([{
       weapons: [{ weaponId: 'mk82', count: 1, onThreat: 1 }], deviations: [],
     }])
+  })
+})
+
+describe('delayed, reversed and multiple effects', () => {
+  const depot = (load: StationSelection) => sortie(load, DEPOT_RIDGE)
+  const named = (s: Awaited<ReturnType<typeof sortie>>, targetId: string, role: string) =>
+    s.units.find(u => u.spec.id === targetId && u.role === role)!
+  /** The gun burst and the selected Maverick both leave on one tick. */
+  const gunAndMaverick = async (s: Awaited<ReturnType<typeof sortie>>) => {
+    await s.select('agm65d')
+    s.controls.fireGun = true
+    await s.launch('agm65d', s.tank)
+    s.controls.fireGun = false
+    const [first, second] = s.of('RELEASE')
+    expect(second!.t).toBe(first!.t)
+    await s.flySec(15)
+  }
+
+  it('judges carried stores after the release tick has spent them', async () => {
+    // Timber Edge asks for a laser bomb or a Maverick: the gun is neither.
+    const last = await sortie({ W2: 'targeting_pod', W3: 'agm65d' }, TIMBER_EDGE)
+    await gunAndMaverick(last)
+    expect(last.left('agm65d')).toBe(0)
+    expect(last.wrong()).toEqual([])
+
+    const spare = await sortie({ W2: 'targeting_pod', W3: 'agm65d*3' }, TIMBER_EDGE)
+    await gunAndMaverick(spare)
+    expect(spare.left('agm65d')).toBe(2)
+    expect(spare.wrong()).toHaveLength(1)
+  })
+
+  it('resolves a unit destroyed earlier in the same tick from the roster', async () => {
+    const s = await depot({ W2: 'targeting_pod', W3: 'agm65d*3', E3: 'mk82*3' })
+    const friend = named(s, 'ural', 'FRIENDLY')
+
+    await s.drop('mk82', friend)
+    await s.quiet()
+
+    expect(friend.state.destroyed).toBe(true)
+    expect(s.em.getGroundTargets()).not.toContain(friend)
+    expect(s.passes()[0]!.friendlyIds).toContain(friend.entityId)
+    expect(s.passes()[0]!.wrongIds).toEqual([])
+
+    const truck = named(s, 'ural', 'TARGET')
+    await s.maverick('agm65d', truck)
+    await s.quiet()
+    expect(truck.state.destroyed).toBe(true)
+    expect(s.assessor().buildDebrief().destroyed).toEqual([{ targetId: 'ural', count: 1 }])
+    expect(s.assessor().buildDebrief().remaining)
+      .toEqual([{ targetId: 'shelter', count: 1 }, { targetId: 'ural', count: 2 }])
+  })
+
+  it('a jet without a requested weapon is called once on each pass', async () => {
+    const s = await depot({ W2: 'targeting_pod', W3: 'agm65d*3', E3: 'agm65d*3' })
+    const trucks = s.units.filter(u => u.spec.id === 'ural' && u.role === 'TARGET')
+
+    await s.launch('agm65d', trucks[0]!)
+    await s.maverick('agm65d', trucks[1]!)
+    await s.quiet()
+    expect(s.wrong()).toHaveLength(1)
+
+    await s.maverick('agm65d', trucks[2]!)
+    await s.quiet()
+    expect(s.wrong()).toHaveLength(2)
+    expect(s.passes().map(p => p.deviations.length)).toEqual([1, 1])
+  })
+
+  it('a late threat strike never calls or escalates even after the combine window', async () => {
+    const s = await sortie()
+    const aaa = named(s, 'zu232', 'THREAT')
+
+    await s.drop('mk82', aaa, { heightM: 2500, diveDeg: 30, headingDeg: 180 })
+    await s.flySec(30)
+
+    expect(s.of('IMPACT')[0]!.t - s.of('RELEASE')[0]!.t).toBeGreaterThan(10)
+    expect(s.wrong()).toEqual([])
+    expect(s.passes()[0]!.deviations).toEqual([])
+
+    // The first real mistake afterwards is still an ordinary first call.
+    await s.drop('mk82', s.tank, DIVE)
+    expect(s.wrong().map(call => call.text)).toEqual([WRONG_ORDNANCE])
+  })
+
+  it('reversed same-model releases and repeated splash keep only the required-target mistake', async () => {
+    const s = await sortie()
+    const aaa = named(s, 'zu232', 'THREAT')
+
+    // The first falls on the gun and lands last; the second lands on the armour first.
+    await s.drop('mk82', aaa, { heightM: 2500, diveDeg: 30, headingDeg: 180, wait: false })
+    await s.drop('mk82', s.tank2, { ...DIVE, wait: false })
+    await s.flySec(30)
+
+    const [onGun, onArmour] = s.of('RELEASE')
+    expect(s.of('IMPACT').map(e => e.releaseId)).toEqual([onArmour!.releaseId, onGun!.releaseId])
+    expect(s.of('HIT').length).toBeGreaterThan(1)
+    expect(s.wrong()).toHaveLength(1)
+    expect(s.passes()[0]!.weapons).toEqual([{ weaponId: 'mk82', family: 'bomb', count: 2, onThreat: 1, exemptWp: 0 }])
+    expect(s.passes()[0]!.deviations).toEqual([{ kind: 'WRONG_ORDNANCE', t: onArmour!.t, spoken: true }])
+  })
+
+  it('threat aim, mixed bursts, expired shots, WP and rearm settle once by release ID', async () => {
+    const s = await depot({ W2: 'targeting_pod', W3: 'mk82', E3: 'agm65d*3', W4: 'hydra70_wp' })
+    const load = s.player.snapshotLoadout()
+    const trucks = s.units.filter(u => u.spec.id === 'ural' && u.role === 'TARGET')
+    const sam = named(s, 'sa8', 'THREAT')
+    const last = () => s.passes()[s.passes().length - 1]!
+
+    // Aimed at a defence: allowed.
+    await s.maverick('agm65d', sam)
+    await s.quiet()
+    expect(last().weapons).toEqual([{ weaponId: 'agm65d', family: 'maverick', count: 1, onThreat: 1, exemptWp: 0 }])
+
+    // A burst at the defences and one at the depot, in one pass: rounds are counted.
+    await s.burst(s.place(named(s, 'zsu234', 'THREAT')), 40)
+    await s.flySec(3)
+    expect(s.wrong()).toEqual([])
+    const before = s.player.gun.getRoundsRemaining()
+    await s.burst(s.place(trucks[0]!), 40)
+    await s.quiet()
+    const gun = last().weapons.find(w => w.family === 'gun')!
+    expect(gun.count).toBeGreaterThan(20)
+    expect(gun.onThreat).toBeGreaterThan(0)
+    expect(gun.count - gun.onThreat).toBe(before - s.player.gun.getRoundsRemaining())
+    expect(s.wrong()).toHaveLength(1)
+
+    // A bomb that vanishes without an effect is judged by what it was aimed at.
+    await s.drop('mk82', trucks[1]!, { ...DIVE, wait: false })
+    s.player.bombs.clear()
+    await s.quiet()
+    expect(s.left('mk82')).toBe(0)
+
+    // The requested bombs are gone: a substitute is allowed until the jet rearms.
+    await s.maverick('agm65d', trucks[1]!)
+    await s.quiet()
+    expect(last().deviations).toEqual([])
+    expect(s.player.restoreLoadout(load)).toBe(true)
+    await s.maverick('agm65d', trucks[2]!)
+    await s.quiet()
+    expect(last().deviations.map(d => d.kind)).toEqual(['WRONG_ORDNANCE'])
+  })
+
+  it('leaves a marking rocket out unless it hurts a briefed target', async () => {
+    const s = await sortie({ W2: 'targeting_pod', W3: 'agm65d*3', W4: 'hydra70_wp' })
+    const truck = named(s, 'ural', 'TARGET')
+    const fire = async (at: MapPoint) => {
+      s.aim.at = at
+      await s.select('hydra70_wp')
+      s.controls.fireMissile = true
+      await s.fly(1)
+      s.controls.fireMissile = false
+      await s.quiet()
+    }
+    const short = { north: s.place(truck).north - 80, east: s.place(truck).east }
+
+    await fire(short)
+    expect(s.of('HIT')).toEqual([])
+    expect(s.wrong()).toEqual([])
+    expect(s.passes()[0]!.weapons).toEqual([{ weaponId: 'hydra70_wp', family: 'rocket_wp', count: 1, onThreat: 0, exemptWp: 1 }])
+
+    await fire({ north: s.place(truck).north + WP_OVER_M, east: s.place(truck).east })
+    expect(s.of('HIT').some(hit => hit.targetId === truck.entityId && hit.damage > 0)).toBe(true)
+    expect(s.wrong()).toHaveLength(1)
+    expect(s.passes()[1]!.weapons[0]!.exemptWp).toBe(0)
+  })
+
+  it('judges a burst that runs the gun dry while the trigger is still held', async () => {
+    const s = await depot({ W2: 'targeting_pod', E3: 'mk82' })
+    s.aim.at = s.place(named(s, 'ural', 'TARGET'))
+    s.controls.fireGun = true
+
+    await s.flySec(30)
+
+    expect(s.player.gun.getRoundsRemaining()).toBe(0)
+    expect(s.wrong()).toHaveLength(1)
+    expect(s.passes()[0]!.deviations).toHaveLength(1)
+  })
+
+  it('files a release still in the air when the pilot is lost, with no mistake and no call', async () => {
+    const s = await sortie()
+
+    await s.drop('mk82', s.tank, { ...DIVE, wait: false })
+    s.player.state.ejected = true
+    s.flight.casBda.lose()
+    await s.flySec(20)
+
+    expect(s.wrong()).toEqual([])
+    expect(s.passes()).toHaveLength(1)
+    expect(s.passes()[0]).toMatchObject({ weapons: [{ weaponId: 'mk82', count: 1 }], deviations: [] })
+    expect(s.passes()[0]!.report).toBe(s.flight.casBda.history[0])
+  })
+
+  it('keeps the first tasking pass and judges the next by its own requested list', async () => {
+    const s = await sortie({ W2: 'targeting_pod', W3: 'agm65d*3', E3: 'gbu12' }, TIMBER_EDGE)
+    await s.strafe(s.tank, 1)
+    await s.quiet()
+    expect(s.wrong()).toHaveLength(1)
+
+    s.flight.beginPhase(1)
+    const next = s.em.getGroundTargets().find(u => u.spec.id === 'ural' && u.role === 'TARGET')!
+    await s.strafe(next, 1)
+    await s.quiet()
+
+    expect(s.wrong()).toHaveLength(1)
+    expect(s.passes().map(p => [p.taskId, p.deviations.length])).toEqual([['treeline', 1], ['column', 0]])
   })
 })

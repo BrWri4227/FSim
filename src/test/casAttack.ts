@@ -68,7 +68,7 @@ export function attacker(s: CasSortie) {
    */
   const drop = async (
     weaponId: string, target: GroundTarget | MapPoint,
-    { heightM = DROP_HEIGHT_M, diveDeg = 0, headingDeg = 0 } = {},
+    { heightM = DROP_HEIGHT_M, diveDeg = 0, headingDeg = 0, wait = true } = {},
   ) => {
     await select(weaponId)
     const store = s.player.state.loadedStores.find(st => st.weaponId === weaponId && st.remainingRounds > 0)!
@@ -113,7 +113,7 @@ export function attacker(s: CasSortie) {
       await settle()
     })
     spent(weaponId, before)
-    await until(() => s.player.bombs.outstandingCount === 0, 30)
+    if (wait) await until(() => s.player.bombs.outstandingCount === 0, 30)
   }
 
   /** Gun passes at the unit until it burns, or the passes run out. */
