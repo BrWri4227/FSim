@@ -1,4 +1,4 @@
-import type { AirHit, CombatBatch, MultiplayerConfig, NetPlayerProfile, NetPlayerState, ServerMessage, ClientMessage, NetScore, MatchConfig, MatchState, JoinRejectionReason, NetAIEntity, GroundDelta, GroundManifestUnit, GroundSnapshotUnit } from './MultiplayerTypes'
+import type { AirHit, CombatBatch, MultiplayerConfig, NetPlayerProfile, NetPlayerState, ServerMessage, ClientMessage, NetScore, MatchConfig, MatchState, JoinRejectionReason, NetAIEntity, GroundDelta, GroundManifestUnit, GroundSnapshotUnit, NetGroundFire } from './MultiplayerTypes'
 
 import { DEFAULT_MATCH_CONFIG, PROTOCOL_VERSION, lobbyMatchState, isTeam } from './MultiplayerTypes'
 
@@ -151,6 +151,8 @@ export class MultiplayerClient {
    * itself — it owns the real aircraft and never renders its own replicas.
    */
   private remoteAI: NetAIEntity[] = []
+  /** The simulator's newest ground fire, until the session takes it. */
+  private inboundGroundFire: NetGroundFire | null = null
   private inboundAIDeaths: AIDeathEvent[] = []
   private pingTimer: ReturnType<typeof setInterval> | null = null
   private disconnectListeners: Array<(info: DisconnectInfo) => void> = []
@@ -381,6 +383,12 @@ export class MultiplayerClient {
         return
       }
 
+      if (msg.type === 'ground-fire') {
+        // The whole set each time, so only the newest matters.
+        this.inboundGroundFire = { missiles: msg.missiles, tracks: msg.tracks }
+        return
+      }
+
       if (msg.type === 'ai-death') {
         if (msg.killerId && msg.killerScore) this.scores.set(msg.killerId, msg.killerScore)
         if (this.inboundAIDeaths.length < MAX_INBOUND_DEATHS) {
@@ -454,6 +462,7 @@ export class MultiplayerClient {
       this.simHandover = false
       this.rttMs = null
       this.remoteAI = []
+      this.inboundGroundFire = null
       this.notifyRosterChanged()
 
       // A close we asked for is not news. One we did not is the thing that used
@@ -684,6 +693,19 @@ export class MultiplayerClient {
 
   // ── Ground units (server-owned) ────────────────────────────────────────────
 
+  /** Simulator only. */
+  sendGroundFire(frame: NetGroundFire): void {
+    if (!this.isConnected()) return
+    this.send({ type: 'ground-fire', epoch: this.simEpoch, ...frame })
+  }
+
+  /** The newest ground fire not yet taken, or null when none has arrived. */
+  consumeGroundFire(): NetGroundFire | null {
+    const out = this.inboundGroundFire
+    this.inboundGroundFire = null
+    return out
+  }
+
   /** Simulator only, once per match. The server drops it from anyone else. */
   sendGroundManifest(units: readonly GroundManifestUnit[]): void {
     if (!this.isConnected()) return
@@ -788,6 +810,7 @@ export class MultiplayerClient {
     this.rttMs = null
     this.lastStateArrivalMs = 0
     this.remoteAI = []
+    this.inboundGroundFire = null
     this.inboundAIDeaths.length = 0
     this.notifyRosterChanged()
   }

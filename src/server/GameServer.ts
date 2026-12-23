@@ -7,6 +7,7 @@ import type {
   AirHit,
   JoinRejectionReason,
   NetAIEntity,
+  NetGroundFire,
   NetPlayerProfile,
   NetScore,
   MatchConfig,
@@ -742,6 +743,14 @@ export function createGameServer(opts: GameServerOptions): Promise<GameServer> {
           aiEntities.set(e.id, { team: e.team, positionNED: e.state.positionNED })
         }
         broadcast({ type: 'ai-state', entities }, peerId)
+        return
+      }
+
+      if (msg['type'] === 'ground-fire') {
+        // Drawn and announced in every other game, so only the battlefield's owner says what flies.
+        if (!fromSimulator(peerId, msg['epoch'])) return
+        const { missiles, tracks } = msg as unknown as NetGroundFire
+        broadcast({ type: 'ground-fire', missiles, tracks }, peerId)
         return
       }
 

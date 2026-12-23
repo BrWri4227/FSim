@@ -437,6 +437,8 @@ export class FlightSession {
   /** Ids of replicated AI currently in the world, so departures can be reaped. */
   private trackedAIIds = new Set<string>()
   private _aiIdSwap = new Set<string>()
+  /** The others still hold ground fire of ours, so they must hear that it has ended. */
+  private groundFireSent = false
   /** Throttle for outbound AI snapshots, matching the player state rate. */
   private aiSendAccumSec = 0
   /** Per-AI flare/chaff signature and time since its last full send. */
@@ -1135,6 +1137,7 @@ export class FlightSession {
     this.simEpochHeld = null
     this.entityManager.removeSimulatedAI()
     this.entityManager.airDefence.clearInFlight()
+    this.groundFireSent = false
   }
 
   /** True only when a LAN session was requested *and* the socket is up. */
@@ -2200,6 +2203,7 @@ export class FlightSession {
 
     if (!this.localNetworkId) return
     const groundLosses = this.syncBattlefield(this.multiplayer)
+    this.receiveGroundFire(this.multiplayer)
     // One machine runs the air defences. A fresh field comes with them off.
     this.entityManager.setGroundDefenceEnabled(this.isSimulator())
     this.hud.setLocalNetworkId(this.localNetworkId)
@@ -2337,6 +2341,7 @@ export class FlightSession {
       })
     }
     this.multiplayer.sendAIState(entities)
+    this.publishGroundFire(toNetId)
     if (this.aiCmSync.size > entities.length) {
       const live = new Set(entities.map(e => e.id))
       for (const id of this.aiCmSync.keys()) if (!live.has(id)) this.aiCmSync.delete(id)
@@ -2354,6 +2359,25 @@ export class FlightSession {
         this.aiLastDamageBy.delete(ai.entityId)
       }
     }
+  }
+
+  /** Ground fire at the same rate as the AI, and one empty frame when it is over. */
+  private publishGroundFire(toNetId: (id: string) => string | null): void {
+    const { missiles, tracks } = this.entityManager.takeGroundFire()
+    const active = missiles.length > 0 || tracks.length > 0
+    if (!active && !this.groundFireSent) return
+    this.groundFireSent = active
+    this.multiplayer!.sendGroundFire({
+      missiles: missiles.map(m => ({ ...m, targetEntityId: toNetId(m.targetEntityId) ?? m.targetEntityId })),
+      tracks: tracks.map(t => ({ ...t, targetId: toNetId(t.targetId) ?? t.targetId })),
+    })
+  }
+
+  /** Show what the simulator's ground units are firing. */
+  private receiveGroundFire(client: MultiplayerClient): void {
+    const frame = client.consumeGroundFire()
+    if (!frame || this.isSimulator()) return
+    this.entityManager.remoteGroundFire.apply(frame, id => id === this.localNetworkId ? this.player.entityId : id)
   }
 
   /**

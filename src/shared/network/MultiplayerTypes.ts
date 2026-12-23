@@ -255,6 +255,24 @@ export interface NetMissileState {
   weaponId?: string
 }
 
+/** A surface-to-air missile in flight, fired by the ground unit `shooterId`. */
+export interface NetGroundMissile extends NetMissileState {
+  shooterId: string
+}
+
+/** A radar site that is on a pilot; `engaging` when it has just launched. */
+export interface NetGroundTrack {
+  unitId: string
+  targetId: string
+  engaging: boolean
+}
+
+/** The ground fire the simulator has in the air and on its scopes: the whole set each time. */
+export interface NetGroundFire {
+  missiles: NetGroundMissile[]
+  tracks: NetGroundTrack[]
+}
+
 export interface NetFlareState {
   positionNED: [number, number, number]
   velocityNED: [number, number, number]
@@ -449,6 +467,11 @@ export type ClientMessage =
    * the server takes their health and armour from its own table.
    */
   | { type: 'ground-manifest'; epoch: number; units: GroundManifestUnit[] }
+  /**
+   * Simulator only. Not part of `ai-state`: ground units are not aircraft. Sent
+   * while anything is active, and once empty when nothing is.
+   */
+  | ({ type: 'ground-fire'; epoch: number } & NetGroundFire)
 
 export type ServerMessage =
   /** Reply to `query`. The socket closes straight after. */
@@ -538,6 +561,8 @@ export type ServerMessage =
     } & GroundDelta)
   /** Relayed from the simulator; empty on a handover. */
   | { type: 'ai-state'; entities: NetAIEntity[] }
+  /** Relayed from the simulator, to draw and warn of; hits travel as `combat-hits`. */
+  | ({ type: 'ground-fire' } & NetGroundFire)
   /** An AI was destroyed. `killerScore` is the killer's new authoritative total. */
   | {
       type: 'ai-death'

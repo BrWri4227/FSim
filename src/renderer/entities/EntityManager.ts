@@ -23,6 +23,9 @@ import { isAirframeLost } from '../types/damage'
 import { nedToThree, nedQuatToThree, MESH_BIAS_QUAT } from '../utils/MathUtils'
 import { GroundTarget } from './GroundTarget'
 import { AirDefence, type AirTarget } from '../battlefield/AirDefence'
+import { RemoteGroundFire } from '../network/RemoteGroundFire'
+import type { NetGroundFire } from '../network/MultiplayerTypes'
+import { MAX_NET_MISSILES } from '../../shared/network/validation'
 import { GroundWrecks, WRECK_BURN_SEC, type GroundWreck } from '../scene/GroundWrecks'
 import type { GroundTargetSpec, GroundTeam } from '../types/groundTarget'
 import type { DamageZone, GroundDelta, HitEvent, NetPlayerState, Team } from '../network/MultiplayerTypes'
@@ -100,6 +103,8 @@ export class EntityManager {
   /** Ground air defence, stepped after the ground units; in a session only on the simulator. */
   readonly airDefence: AirDefence
   private groundDefenceEnabled = true
+  /** The simulator's ground fire, when that is another machine. */
+  readonly remoteGroundFire: RemoteGroundFire
   /** Burning wrecks the destroyed ground units leave behind. */
   private readonly wrecks: GroundWrecks
   /** Bandits the local player is credited with destroying. */
@@ -187,6 +192,7 @@ export class EntityManager {
       eventSink: () => e => this.bus.emit(e),
     })
     this.wrecks = new GroundWrecks(scene)
+    this.remoteGroundFire = new RemoteGroundFire(scene)
   }
 
   /** The bus this manager publishes on: the session's once injected, else its own. */
@@ -925,8 +931,38 @@ export class EntityManager {
     // SAM engagement, SAM rounds and the RWR emitter push (battlefield/AirDefence).
     // Same reverse site order as the loop above: each site's engagement reads
     // only its own freshly stepped state and its own rounds in the air.
+    this.remoteGroundFire.update(dt)
     if (this.groundDefenceEnabled) this.airDefence.tick(dt, this.airTargets(player), this.groundTargets)
+    else this.pushRemoteEmitters(player)
     this.wrecks.update(dt)
+  }
+
+  /** Radar sites that another machine says are on the local pilot, onto his RWR. */
+  private pushRemoteEmitters(player: PlayerAircraft): void {
+    const emitters = this.remoteGroundFire.getTracks().flatMap(track => {
+      if (track.targetId !== player.entityId) return []
+      const site = this.groundTargets.find(g => g.entityId === track.unitId)
+      if (!site || site.state.destroyed || !site.isSamLauncher || site.spec.samGuidance === 'IR') return []
+      const positionNED = [...site.state.positionNED] as [number, number, number]
+      return [{ entityId: site.entityId, positionNED, engaging: track.engaging }]
+    })
+    if (emitters.length > 0) player.rwr.addSAMEmitterThreats(emitters, player.state)
+  }
+
+  /** What this machine's defences have in the air and on their radars, for the others. */
+  takeGroundFire(): NetGroundFire {
+    return {
+      missiles: this.samMissiles.getMissiles().filter(m => m.active).slice(0, MAX_NET_MISSILES).map(m => ({
+        id: m.id,
+        shooterId: m.shooterEntityId,
+        positionNED: [...m.positionNED] as [number, number, number],
+        velocityNED: [...m.velocityNED] as [number, number, number],
+        targetEntityId: m.targetEntityId,
+        active: true,
+        weaponId: m.spec.id,
+      })),
+      tracks: this.airDefence.takeTracks(),
+    }
   }
 
   /** Every pilot the air defences may shoot at: the local one and the remote ones. */
@@ -1111,6 +1147,10 @@ export class EntityManager {
 
     for (const m of this.samMissiles.getMissiles()) {
       if (m.active && idSet.has(m.targetEntityId) && this.isInboundToPlayer(m.positionNED, m.velocityNED)) out.push(m)
+    }
+
+    for (const m of this.remoteGroundFire.getMissiles()) {
+      if (idSet.has(m.targetEntityId) && this.isInboundToPlayer(m.positionNED, m.velocityNED)) out.push(m)
     }
 
     for (const ai of this.enemies) {

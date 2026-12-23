@@ -35,6 +35,7 @@ import type { Aircraft } from '../entities/Aircraft'
 import type { AircraftState } from '../types/aircraft'
 import type { AAASpec, GroundTeam } from '../types/groundTarget'
 import type { Vec3 } from '../types/common'
+import type { NetGroundTrack } from '../network/MultiplayerTypes'
 import type { CombatEventSink } from '../combat/CombatEvents'
 import { defaultRng, type Rng } from '../combat/rng'
 import { sweepRound } from '../combat/HitResolver'
@@ -233,6 +234,10 @@ export class AirDefence {
   private siteCounter = 0
   /** Seconds left in which no site may fire. */
   private holdSec = 0
+  /** Radar sites on a pilot at the last tick, for the machines that do not run them. */
+  private tracks: Array<Omit<NetGroundTrack, 'engaging'>> = []
+  /** Sites that have launched since the tracks were last taken. */
+  private readonly launched = new Set<string>()
 
   constructor(private readonly samMissiles: MissileSystem, opts: AirDefenceOptions = {}) {
     this.rng = opts.rng ?? defaultRng
@@ -255,6 +260,8 @@ export class AirDefence {
   clearInFlight(): void {
     this.rounds.length = 0
     this.samMissiles.clear()
+    this.tracks = []
+    this.launched.clear()
   }
 
   /** The field is rebuilt under the same unit ids: nothing of the old sites carries over. */
@@ -267,6 +274,16 @@ export class AirDefence {
   /** The current track time a site holds on its target (0 when it has none). */
   getTrackSec(entityId: string): number {
     return this.sites.get(entityId)?.trackSec ?? 0
+  }
+
+  /**
+   * Every radar site on a pilot, to be sent to the other machines. A launch
+   * lasts one tick, so it is held until asked for.
+   */
+  takeTracks(): NetGroundTrack[] {
+    const out = this.tracks.map(t => ({ ...t, engaging: this.launched.has(t.unitId) }))
+    this.launched.clear()
+    return out
   }
 
   /** The pilot a site is on (null before it has seen one). */
@@ -301,6 +318,7 @@ export class AirDefence {
     const samEmitters: SamEmitter[] = []
     /** Pilots some radar site sees: their SAMs get midcourse updates. */
     const radarSeen = new Map<string, AircraftState>()
+    this.tracks = []
     this.holdSec = Math.max(0, this.holdSec - dt)
     // The margin lets the tick that reaches the end fire, whatever the sum of the steps rounds to.
     const held = this.holdSec > 1e-9
@@ -355,6 +373,8 @@ export class AirDefence {
         if (launch) this.launchSam(gt, chosen.pilot.entityId, chosen.state)
         if (radar && chosen) {
           radarSeen.set(chosen.pilot.entityId, chosen.state)
+          this.tracks.push({ unitId: gt.entityId, targetId: chosen.pilot.entityId })
+          if (launch) this.launched.add(gt.entityId)
           if (chosen.pilot.isLocal) {
             samEmitters.push({
               entityId: gt.entityId,
