@@ -6,6 +6,7 @@ import { describe, expect, it, vi } from 'vitest'
 import * as THREE from 'three'
 import { AirDefence, TARGET_SWITCH_RATIO, type AirTarget } from './AirDefence'
 import { PlayerAircraft } from '../entities/PlayerAircraft'
+import { EntityManager } from '../entities/EntityManager'
 import { NetworkAircraft } from '../entities/NetworkAircraft'
 import { GroundTarget } from '../entities/GroundTarget'
 import { MissileSystem } from '../weapons/MissileSystem'
@@ -371,5 +372,52 @@ describe('AirDefence choosing among enemy pilots', () => {
     expect(Math.max(...one.perTick)).toBe(30)
     expect(eight.perTick.filter((n, i) => n > one.perTick[i]!)).toEqual([])
     expect(eight.w.airDefence.getTargetId('unit_0')).toBe('seen')
+  })
+})
+
+describe('AirDefence on a fresh field', () => {
+  it('units of a new match start with full magazines and no old track or fire', () => {
+    const scene = new THREE.Scene()
+    const player = new PlayerAircraft(F16C, [], scene, true, false)
+    player.state.positionNED = [1500, 0, -(BASE + 500)]
+    player.state.velocityNED = [0, 0, 0]
+    player.state.onGround = false
+    player.state.invincible = true
+    const manager = new EntityManager(scene, player)
+    const gun = { ...ZSU234, aaa: { ...ZSU234.aaa!, magazine: 10 } }
+    // Every match lists its units under the same ids.
+    const spawn = () => manager.spawnGroundTarget(gun, [0, 0, -BASE], 0, 'gun').update(SPAWN_FIRE_DELAY_SEC)
+    const fire = () => {
+      let most = 0
+      for (let i = 0; i < 1800; i++) {
+        manager.update(DT, player)
+        most = Math.max(most, manager.airDefence.getRounds().length)
+      }
+      return most
+    }
+    try {
+      spawn()
+      expect(fire()).toBe(10)
+      // The magazine is empty.
+      expect(fire()).toBe(0)
+      expect(manager.airDefence.getTargetId('gun')).toBe('player')
+
+      manager.clearGroundUnits()
+      expect(manager.airDefence.getTargetId('gun')).toBeNull()
+      expect(manager.airDefence.getTrackSec('gun')).toBe(0)
+      spawn()
+      expect(fire()).toBe(10)
+
+      // Rounds in the air go with the old field.
+      manager.clearGroundUnits()
+      spawn()
+      for (let i = 0; i < 1800 && manager.airDefence.getRounds().length === 0; i++) manager.update(DT, player)
+      expect(manager.airDefence.getRounds().length).toBeGreaterThan(0)
+      manager.clearGroundUnits()
+      expect(manager.airDefence.getRounds()).toEqual([])
+    } finally {
+      manager.dispose()
+      player.dispose()
+    }
   })
 })

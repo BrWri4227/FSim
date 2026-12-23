@@ -407,6 +407,7 @@ export class EntityManager {
       gt.dispose()
     }
     this.groundTargets.length = 0
+    this.airDefence.reset()
     this.wrecks.dispose()
   }
 

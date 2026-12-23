@@ -257,6 +257,13 @@ export class AirDefence {
     this.samMissiles.clear()
   }
 
+  /** The field is rebuilt under the same unit ids: nothing of the old sites carries over. */
+  reset(): void {
+    this.clearInFlight()
+    this.sites.clear()
+    this.holdSec = 0
+  }
+
   /** The current track time a site holds on its target (0 when it has none). */
   getTrackSec(entityId: string): number {
     return this.sites.get(entityId)?.trackSec ?? 0
