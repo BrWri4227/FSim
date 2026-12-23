@@ -98,7 +98,7 @@ export class EntityManager {
   /** Missile system used by SAM ground-launchers to engage the player. */
   private samMissiles: MissileSystem
   /** Ground air defence: SAM engagement against the player, stepped after the ground units. */
-  private readonly airDefence: AirDefence
+  readonly airDefence: AirDefence
   private groundDefenceEnabled = true
   /** Burning wrecks the destroyed ground units leave behind. */
   private readonly wrecks: GroundWrecks

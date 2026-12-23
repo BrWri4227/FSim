@@ -57,6 +57,7 @@ import {
   applyPlayerSpawn, respawnSharedGroundTargets, spawnEnemies, spawnPhase, spawnScenario, type SpawnOptions,
 } from './mission/ScenarioSpawner'
 import { groundPlacements } from './mission/groundPlacement'
+import { HANDOVER_HOLD_FIRE_SEC } from './mission/spawnRules'
 import {
   initialSpawn,
   respawnPose,
@@ -1089,6 +1090,11 @@ export class FlightSession {
     this.manifestSentFor = null
     // The first wave of a new owner comes after the usual breather.
     this.coopWaveTimerSec = FlightSession.COOP_WAVE_DELAY_SEC
+    // Nobody is hit by what was fired before the change, and gets a moment before more is.
+    if (handover && this.multiplayer?.getMatchState().phase === 'LIVE') {
+      this.entityManager.airDefence.clearInFlight()
+      this.entityManager.airDefence.holdFire(HANDOVER_HOLD_FIRE_SEC)
+    }
 
     const origin = this.openingOrigin
     this.openingOrigin = null
@@ -1104,6 +1110,7 @@ export class FlightSession {
   private giveUpBattlefield(): void {
     this.simEpochHeld = null
     this.entityManager.removeSimulatedAI()
+    this.entityManager.airDefence.clearInFlight()
   }
 
   /** True only when a LAN session was requested *and* the socket is up. */
@@ -2155,7 +2162,7 @@ export class FlightSession {
       }
       this.publishAI(dt)
     } else {
-      if (this.simEpochHeld != null) this.giveUpBattlefield()
+      if (typeof this.simEpochHeld === 'number') this.giveUpBattlefield()
       this.receiveAI()
     }
     const batch = this.combatBatcher.flush(dt)

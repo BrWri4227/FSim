@@ -199,6 +199,8 @@ export class AirDefence {
   private readonly scene: THREE.Scene | null
   private tracers: RoundRenderer | null = null
   private siteCounter = 0
+  /** Seconds left in which no site may fire. */
+  private holdSec = 0
 
   constructor(private readonly samMissiles: MissileSystem, opts: AirDefenceOptions = {}) {
     this.rng = opts.rng ?? defaultRng
@@ -210,6 +212,17 @@ export class AirDefence {
   /** AAA rounds in flight (for tests and debug overlays). */
   getRounds(): readonly AaaRound[] {
     return this.rounds
+  }
+
+  /** No site fires for this long, though each goes on looking and tracking. A new call starts it again. */
+  holdFire(seconds: number): void {
+    this.holdSec = seconds
+  }
+
+  /** Every AAA round and SAM in the air goes, without harm; magazines stay as they are. */
+  clearInFlight(): void {
+    this.rounds.length = 0
+    this.samMissiles.clear()
   }
 
   /** The current track time a site holds on the player (0 when it has none). */
@@ -243,6 +256,9 @@ export class AirDefence {
   tick(dt: number, player: PlayerAircraft, groundTargets: readonly GroundTarget[]): void {
     const samEmitters: SamEmitter[] = []
     let radarSiteSees = false
+    this.holdSec = Math.max(0, this.holdSec - dt)
+    // The margin lets the tick that reaches the end fire, whatever the sum of the steps rounds to.
+    const held = this.holdSec > 1e-9
     const target = player.state
     const targetAGL = -target.positionNED[2] - this.heightAt(target.positionNED)
     const airborne = targetAGL > MIN_TARGET_AGL_M && !target.onGround
@@ -283,7 +299,7 @@ export class AirDefence {
         // Same discipline the BVR brain follows: one round in the air at a
         // time. A site that re-fires on its reload timer regardless stacks
         // missiles on a target that is still defending the last one.
-        const launch = sees && inEnvelope && site.trackSec >= (gt.spec.samReactionSec ?? 0) &&
+        const launch = !held && sees && inEnvelope && site.trackSec >= (gt.spec.samReactionSec ?? 0) &&
           gt.samReadyToFire() && !ownRoundAirborne
         if (launch) this.launchSam(gt, player)
         if (radar && sees) {
@@ -298,7 +314,7 @@ export class AirDefence {
 
       if (aaa && site.aaa) {
         const radarTrack = aaa.radarDirected && targetAGL >= (aaa.radarMinAltM ?? 0)
-        const canFire = sees && dist <= aaa.maxEngageRangeM && heightAboveSite <= aaa.maxAltitudeM &&
+        const canFire = !held && sees && dist <= aaa.maxEngageRangeM && heightAboveSite <= aaa.maxAltitudeM &&
           site.trackSec >= aaa.reactionSec && gt.gunReadyToFire()
         this.stepGun(dt, gt, site.aaa, aaa, canFire, sensor, player, radarTrack)
       }
