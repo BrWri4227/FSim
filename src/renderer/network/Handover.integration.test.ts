@@ -1,6 +1,7 @@
 /** The battlefield changes hands: real clients, a real server and the real session sync. */
 import { afterEach, expect, it, vi } from 'vitest'
 import { coopGame } from '../../test/coopGame'
+import { defenceGames, type Game as Defender } from '../../test/defenceGame'
 import { droppableLink } from '../../test/droppableLink'
 import { groundGame } from '../../test/groundGame'
 import { multiplayerClients, pushState, waitFor } from '../../test/multiplayerClients'
@@ -11,6 +12,7 @@ import { CAP_WITH_WINGMAN, HEAD_ON_BVR } from '../mission/scenarios'
 import type { Vec3 } from '../types/common'
 import { MatchEndScreen } from '../ui/MatchEndScreen'
 import type { NetworkAircraft } from '../entities/NetworkAircraft'
+import { CombatBatcher } from './CombatBatcher'
 import type { MultiplayerClient } from './MultiplayerClient'
 import type { GroundHit } from './MultiplayerTypes'
 
@@ -21,6 +23,7 @@ vi.mock('../ui/MatchEndScreen', () => ({
 }))
 
 const { startServer, joinClient } = multiplayerClients()
+const defences = defenceGames()
 const UNITS = groundPlacements(GROUND_WAR)
 const NOTICE = 'Host left. Battlefield handed over.'
 const BLUE_LINE: Vec3 = [-15000, 0, -5000]
@@ -359,4 +362,136 @@ it('removing AI at a handover credits nobody', async () => {
   expect([alpha!, bravo!].map(g => [g.manager.killCount, g.manager.enemiesDestroyed])).toEqual([[0, 0], [0, 0]])
   expect([alpha!, bravo!].flatMap(g => g.hud.notifyKill.mock.calls)).toEqual([])
   expect(pilots.map(p => p.getScore(a!.getLocalPlayerId()!).kills)).toEqual([0, 0])
+})
+
+type Unit = ReturnType<typeof defences.unit>
+
+/** What a unit has left in this game. A gun nobody has run here still holds its magazine. */
+const samLeft = (game: Defender, type: string) => defences.unit(game, 'RED', type).samRoundsRemaining
+function gunLeft(game: Defender, type: string): number {
+  const gun = defences.unit(game, 'RED', type)
+  return game.manager.airDefence['sites'].get(gun.entityId)?.aaa?.roundsLeft ?? gun.spec.aaa!.magazine
+}
+
+/** Where the target is held, north of the unit and above its ground, for each type to engage him. */
+const UNDER = { sa8: [-6000, 2500], sa13: [-3000, 1500], zu232: [-700, 400] } as const
+
+/** Run `step` with every other unit taken out of this game's field. */
+function alone(game: Defender, site: Unit, step: () => void): void {
+  const all = [...game.manager.getGroundTargets()]
+  defences.onlyUnits(game, site)
+  step()
+  defences.onlyUnits(game, ...all)
+}
+
+/**
+ * The owner's battlefield runs this one unit against a jet until `done`. His
+ * hits are not sent, and nothing is synced: the next frame reports the rounds.
+ */
+async function fire(owner: Defender, target: Defender, type: keyof typeof UNDER, done: (site: Unit) => boolean) {
+  const site = defences.unit(owner, 'RED', type)
+  const [northM, aglM] = UNDER[type]
+  defences.place(target, site, northM, aglM)
+  if (owner !== target) await defences.arrive(owner, target)
+  alone(owner, site, () => { defences.engage(owner, () => done(site), 400) })
+  owner.session['combatBatcher'] = new CombatBatcher()
+  expect(done(site), `${type} did not fire enough`).toBe(true)
+}
+
+const halfSpent = (site: Unit, game: Defender) =>
+  (game.manager.airDefence['sites'].get(site.entityId)?.aaa?.roundsLeft ?? Infinity) <= site.spec.aaa!.magazine / 2
+
+/** Another BLUE pilot, in the air as far as the running machine knows. */
+async function joinInFlight(port: number, host: Defender, others: Defender[]): Promise<Defender> {
+  const late = await defences.game(await defences.joinClient(port, 'Late', 'f16c', 'BLUE'))
+  const id = late.client.getLocalPlayerId()
+  await defences.tickUntil([host, ...others, late],
+    () => host.client.getRemoteSnapshots().some(p => p.playerId === id && p.state), 'the late pilot is not flying')
+  return late
+}
+
+/** The named pilot gets the role, and his game takes it up on its next step. */
+async function takesOver(next: Defender): Promise<void> {
+  await waitFor(() => next.client.isSimulator(), 'the battlefield was not handed over')
+  next.tick()
+}
+
+it('a new owner continues with the ammunition that was left', async () => {
+  const { server, host, guest } = await defences.groundWar()
+  await fire(host, guest, 'sa8', site => site.samRoundsRemaining === 3)
+  await fire(host, guest, 'zu232', site => halfSpent(site, host))
+  const left = gunLeft(host, 'zu232')
+  const late = await joinInFlight(server.port, host, [guest])
+
+  // Nothing has been synced since the last rounds: they go out as the host leaves the cockpit.
+  host.leaveCockpit()
+  await takesOver(guest)
+  expect([samLeft(guest, 'sa8'), gunLeft(guest, 'zu232')]).toEqual([3, left])
+
+  // The one who joined a moment ago has the same numbers as the one who watched.
+  guest.leaveCockpit()
+  await takesOver(late)
+  expect([samLeft(late, 'sa8'), gunLeft(late, 'zu232')]).toEqual([3, left])
+
+  // With nobody flying the field waits, and a flight launched from the lobby takes it up.
+  late.leaveCockpit()
+  await waitFor(() => !late.client.isSimulator(), 'the battlefield was not released')
+  const again = await defences.game(host.client)
+  await defences.tickUntil([again], () => host.client.isSimulator(), 'the next flight did not get the battlefield')
+  again.tick()
+  expect([samLeft(again, 'sa8'), gunLeft(again, 'zu232')]).toEqual([3, left])
+})
+
+it('an empty site stays empty after a handover', async () => {
+  const { server, host, guest } = await defences.groundWar()
+  await fire(host, guest, 'sa13', site => site.samRoundsRemaining === 0)
+  await fire(host, guest, 'zu232', () => gunLeft(host, 'zu232') === 0)
+  // One missile left.
+  await fire(host, guest, 'sa8', site => site.samRoundsRemaining === 1)
+  const late = await joinInFlight(server.port, host, [guest])
+
+  host.leaveCockpit()
+  await takesOver(guest)
+  expect([samLeft(guest, 'sa13'), gunLeft(guest, 'zu232'), samLeft(guest, 'sa8')]).toEqual([0, 0, 1])
+
+  // The empty units have a jet in reach and do nothing; the last missile goes once.
+  const fired = () => guest.manager['samMissiles'].getMissiles()
+  for (const type of ['sa13', 'zu232'] as const) {
+    const site = defences.unit(guest, 'RED', type)
+    const [northM, aglM] = UNDER[type]
+    defences.place(guest, site, northM, aglM)
+    alone(guest, site, () => { defences.engage(guest, () => false, 30) })
+    expect([fired(), guest.manager.airDefence.getRounds()]).toEqual([[], []])
+  }
+  await fire(guest, guest, 'sa8', site => site.samRoundsRemaining === 0)
+
+  guest.leaveCockpit()
+  await takesOver(late)
+  expect([samLeft(late, 'sa13'), gunLeft(late, 'zu232'), samLeft(late, 'sa8')]).toEqual([0, 0, 0])
+})
+
+it('a match starts with full magazines', async () => {
+  const { host, guest } = await defences.groundWar()
+  const full = (game: Defender) => [samLeft(game, 'sa8'), samLeft(game, 'sa13'), gunLeft(game, 'zu232')]
+  const magazines = [6, 4, defences.unit(host, 'RED', 'zu232').spec.aaa!.magazine]
+  expect(full(host)).toEqual(magazines)
+  await fire(host, guest, 'sa8', site => site.samRoundsRemaining === 5)
+  // The server hears of it before the rematch.
+  for (let step = 0; step < 6; step++) host.tick()
+
+  // The guest hears of the rematch but takes no step until the role is his.
+  const old = defences.unit(host, 'RED', 'sa13')
+  const first = host.client.getMatchState().startedAtMs
+  host.client.requestRematch()
+  host.client.startMatch()
+  await defences.tickUntil([host], () => host.client.getMatchState().startedAtMs > first &&
+    defences.unit(host, 'RED', 'sa13') !== old, 'the next match did not start')
+  expect(full(host)).toEqual(magazines)
+  await fire(host, guest, 'sa13', site => site.samRoundsRemaining === 2)
+
+  host.leaveCockpit()
+  await waitFor(() => guest.client.isSimulator(), 'the battlefield was not handed over')
+  guest.tick()
+  // His field is rebuilt for the new match on the very step he takes over.
+  expect(full(guest)).toEqual([6, 2, magazines[2]])
 })
