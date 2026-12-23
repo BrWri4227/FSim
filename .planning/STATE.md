@@ -3,16 +3,16 @@ gsd_state_version: "1.0"
 current_phase: 12
 current_phase_name: JTAC Callouts & CAS Debrief
 status: executing
-stopped_at: Completed 12-02-PLAN.md
-last_updated: "2026-12-23T20:29:34.618Z"
+stopped_at: Completed 12-03-PLAN.md
+last_updated: "2026-12-23T20:38:41.676Z"
 last_activity: 2026-12-23
 last_activity_desc: Phase 12 execution started
-state_head: df7813884301ce9e3648ea9c9ccf87ebfd4580d0
+state_head: a11f07ba7712ef928982c898b43174233be54a97
 progress:
   total_phases: 14
   completed_phases: 9
   total_plans: 91
-  completed_plans: 61
+  completed_plans: 62
   percent: 64
 ---
 
@@ -28,15 +28,15 @@ See: .planning/PROJECT.md (updated 2026-12-21)
 ## Current Position
 
 Phase: 12 (JTAC Callouts & CAS Debrief) — EXECUTING
-Plan: 3 of 17
+Plan: 4 of 17
 Status: Ready to execute
-Last activity: 2026-12-23 — Completed 12-02 (bomb and rocket release identity)
+Last activity: 2026-12-23 — Completed 12-03 (gun burst and missile release identity)
 
-Progress: [███████░░░] 67% of numbered plans (61/91). 9 of 14 phases implemented and merged (64%).
+Progress: [███████░░░] 68% of numbered plans (62/91). 9 of 14 phases implemented and merged (64%).
 
 **Track positions**
 - Track 1 / Session A (Dogfighting) — Verify packaged radio calls in a sortie.
-- Track 2 / Session B (A-10 + CAS + JTAC) — Phase 10 (6/6) awaits simulator UAT. Phase 11 (9/9) awaits simulator UAT, and Phase 12 (2/17) is executing on `claude/phase-12-jtac-debrief`; next is 12-03, the Track 1 handoff for gun and missile release IDs. Phase 12 planning review passed for all seven requirements and 21 decisions.
+- Track 2 / Session B (A-10 + CAS + JTAC) — Phase 10 (6/6) awaits simulator UAT. Phase 11 (9/9) awaits simulator UAT, and Phase 12 (3/17) is executing on `claude/phase-12-jtac-debrief`; next is 12-04. Phase 12 planning review passed for all seven requirements and 21 decisions.
 - Shared — Phase 13 is in progress (4/19). The A-10C is available in the lobby. Live-client tests cover lethal hits, protocol v3, respawn, remote stores, grouped hits, and shared Ground War placement. Plan 13-05 tests sustained hit traffic and replicates direct missile damage. Phase 13.1 (visible weapons, co-op CAS) follows Phases 10 to 12 and 13. Release Phases 13 and 13.1 together. Both tracks edit `FlightSession.ts`, so use separate checkouts for concurrent work.
 
 **Simulator acceptance**
@@ -89,6 +89,7 @@ Progress: [███████░░░] 67% of numbered plans (61/91). 9 of 1
 | Phase 13 P04 | 6min | 2 tasks | 10 files |
 | Phase 12 P01 | 9 min | 3 tasks | 7 files |
 | Phase 12 P02 | 4 min | 2 tasks | 6 files |
+| Phase 12 P03 | 5 min | 2 tasks | 6 files |
 
 ## Accumulated Context
 
@@ -140,6 +141,7 @@ Recent decisions affecting current work:
 - [Phase 12]: 12-01: requested weapons are CasTask.requestedWeapons (families in mission/cas/attackRules.ts); the card remark is built from it and remarks stay card-only
 - [Phase 12]: 12-01: CasBda exposes no pass id or start time (12-04 adds pass identity); no CAS task authors a restrictedSector yet (12-07 adds it)
 - [Phase 12]: Bomb and rocket releaseId is shooterId:CLASS:n, never reset; it stays in unresolvedReleaseIds until the last HIT and IMPACT are emitted
+- [Phase 12]: 12-03: gun releaseId is shooterId:GUN:n per burst and a missile's is its id; missile RELEASE adds aimTargetId; gun IMPACT coalesces per burst
 
 ### Pending Todos
 
@@ -164,6 +166,6 @@ Items acknowledged and deferred at milestone close, most recent first:
 
 ## Session Continuity
 
-Last session: 2026-12-23T20:29:32.901Z
-Stopped at: Completed 12-02-PLAN.md
+Last session: 2026-12-23T20:38:40.296Z
+Stopped at: Completed 12-03-PLAN.md
 Resume file: None
