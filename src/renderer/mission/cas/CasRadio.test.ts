@@ -44,6 +44,7 @@ import {
   sentence, type CasCall, type PassEffect, type TargetTally,
 } from './CasCalls'
 import { OPEN_FIELD_CAS, type CasTask } from './CasCatalog'
+import { JTAC_CALL_PARTS } from './JtacCalls'
 
 const ROOT = resolve(__dirname, '../../../..')
 const SOUNDS = resolve(ROOT, 'src/renderer/public/sounds')
@@ -189,7 +190,7 @@ function radio(missing: (path: string) => boolean = () => false, stepSec = 0.5) 
 }
 
 describe('the CAS clips', () => {
-  const wanted = [...CAS_CALL_PARTS, ...ALL_LINES].map(
+  const wanted = [...CAS_CALL_PARTS, ...JTAC_CALL_PARTS, ...ALL_LINES].map(
     ({ clipId, phrase, spoken }) => ({ id: clipId, speaker: 'jtac', phrase, spoken }))
 
   it('are authored in cas11.json as the game displays them, with no id shared or left over', () => {

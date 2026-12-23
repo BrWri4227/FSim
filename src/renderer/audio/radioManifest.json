@@ -1090,6 +1090,26 @@
       "file": "jtac.brief_timber_column_line9.wav",
       "durationSec": 3.13,
       "sha256": "6a057a1267a55fd211034a7db4cd6cbb4b0ab4da7f3aea4d2e4a26e7646892e8"
+    },
+    {
+      "id": "jtac.why_ordnance_mid",
+      "speaker": "jtac",
+      "voice": "am_michael",
+      "phrase": "wrong ordnance",
+      "spoken": "wrong ordnance,",
+      "file": "jtac.why_ordnance_mid.wav",
+      "durationSec": 1.101,
+      "sha256": "e0245d6e13c39e1592bbea4850628cba515b83da5be73d894769ea39f106fb5d"
+    },
+    {
+      "id": "jtac.why_ordnance_end",
+      "speaker": "jtac",
+      "voice": "am_michael",
+      "phrase": "Wrong ordnance.",
+      "spoken": "Wrong ordnance.",
+      "file": "jtac.why_ordnance_end.wav",
+      "durationSec": 1.148,
+      "sha256": "7e46df7d57b5b2b32de8f0cf5b5fdc39c1c6f089bbf97101d642d4ce2c54bae8"
     }
   ]
 }

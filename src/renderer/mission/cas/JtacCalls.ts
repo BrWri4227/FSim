@@ -8,9 +8,17 @@ import { jtacCall, sentence, type CallPart } from './CasCalls'
 /** How old a call about a release may be and still go on the air. */
 export const ATTACK_CALL_MAX_AGE_SEC = 5
 
+/** A reason said before another one, so the voice carries on. */
+export const WHY_ORDNANCE_MID: CallPart = {
+  clipId: 'jtac.why_ordnance_mid', phrase: 'wrong ordnance', spoken: 'wrong ordnance,',
+}
+/** The same reason as the last or only one. */
 export const WHY_ORDNANCE_END: CallPart = {
   clipId: 'jtac.why_ordnance_end', phrase: 'Wrong ordnance.', spoken: 'Wrong ordnance.',
 }
+
+/** Every part these calls are made of; tools/tts/cas11.json holds the same, as for CAS_CALL_PARTS. */
+export const JTAC_CALL_PARTS: readonly CallPart[] = [WHY_ORDNANCE_MID, WHY_ORDNANCE_END]
 
 /** No key: a newer call must not replace a mistake nobody has heard. */
 export function wrongOrdnanceRequest(jtac: string): RadioRequest {

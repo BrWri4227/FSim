@@ -76,6 +76,8 @@
     {"id": "jtac.brief_timber_column_line6", "speaker": "jtac", "phrase": "Line 6. Grid FS 595 615", "spoken": "Line six. Grid, Foxtrot Sierra, fife niner fife, six one fife."},
     {"id": "jtac.brief_timber_column_line7", "speaker": "jtac", "phrase": "Line 7. Mark is white WP", "spoken": "Line seven. Mark is white W P."},
     {"id": "jtac.brief_timber_column_line8", "speaker": "jtac", "phrase": "Line 8. No friendlies nearby", "spoken": "Line eight. No friendlies nearby."},
-    {"id": "jtac.brief_timber_column_line9", "speaker": "jtac", "phrase": "Line 9. Egress south to IP Amber", "spoken": "Line niner. Egress south, to I P Amber."}
+    {"id": "jtac.brief_timber_column_line9", "speaker": "jtac", "phrase": "Line 9. Egress south to IP Amber", "spoken": "Line niner. Egress south, to I P Amber."},
+    {"id": "jtac.why_ordnance_mid", "speaker": "jtac", "phrase": "wrong ordnance", "spoken": "wrong ordnance,"},
+    {"id": "jtac.why_ordnance_end", "speaker": "jtac", "phrase": "Wrong ordnance.", "spoken": "Wrong ordnance."}
   ]
 }

@@ -52,13 +52,15 @@ noise) is at the top of `generate.py`.
 | JTAC check fire | `Axe 21: Check fire, check fire, friendlies` | `jtac.check_fire` | urgent |
 | JTAC mark on its way | `Axe 21: Mark on the way` | `jtac.mark_on_the_way` | routine |
 | JTAC mark down | `Axe 21: Mark on top. From mark, <direction> <distance>` | `jtac.mark_on_top`, `jtac.from_mark`, `jtac.dir_north` to `dir_north_west` (8), `jtac.m_50` to `m_500` in steps of 50 | routine |
+| JTAC wrong ordnance | `Axe 21: Wrong ordnance.` | `jtac.why_ordnance_end`; `jtac.why_ordnance_mid` for a reason with another after it (no caller yet) | urgent |
 | JTAC damage report | `Axe 21: [No effect \| Damage only \| No targets destroyed.] <n> <type> destroyed, <n> <type> remaining. [From the smoke, <direction> <distance>]` | `jtac.no_effect`, `damage_only`, `no_targets_destroyed`, `count_1` to `count_6`, `unit_tank`, `unit_tanks`, `unit_truck`, `unit_trucks`, `unit_shelter`, `unit_shelters`, `destroyed`, `remaining`, `no_targets_remaining`, `from_smoke` | routine |
 
 A 9-line's comms text, spoken form and clip ids come from
 `src/renderer/mission/cas/Brief.ts`; the short CAS calls are put together from
-the parts in `src/renderer/mission/cas/CasCalls.ts`. After changing either, copy
+the parts in `src/renderer/mission/cas/CasCalls.ts`, and the calls about how an
+attack is flown from those in `JtacCalls.ts`. After changing any of them, copy
 the `phrase` and `spoken` values into the catalog and regenerate;
-`Brief.test.ts` and `CasRadio.test.ts` fail until they agree. The kneeboard restrictions and remarks are not spoken.
+`Brief.test.ts`, `CasRadio.test.ts` and `JtacCalls.test.ts` fail until they agree. The kneeboard restrictions and remarks are not spoken.
 
 Text-only or partial variants:
 
