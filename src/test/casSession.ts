@@ -15,7 +15,7 @@ import { PlayerAircraft } from '../renderer/entities/PlayerAircraft'
 import { neutralControls } from '../renderer/input/neutralControls'
 import { applyPlayerSpawn } from '../renderer/mission/ScenarioSpawner'
 import { getTerrainHeightAtNED } from '../renderer/scene/TerrainHeight'
-import type { ScenarioDescriptor } from '../renderer/types/mission'
+import type { AISkill, ScenarioDescriptor } from '../renderer/types/mission'
 import type { LoadedStore } from '../renderer/types/weapons'
 
 export const DT = 1 / 60
@@ -82,6 +82,8 @@ export interface SortieOptions {
   weapons?: boolean
   /** Run the real end of mission, through to the result. */
   judged?: boolean
+  /** The difficulty chosen for the sortie; omitted, none was. */
+  skill?: AISkill
   /** A radio to use in place of the fake one. */
   voice?: Pick<RadioVoice, 'play' | 'whenIdle'>
 }
@@ -108,7 +110,7 @@ export async function launchSortie(scenario: ScenarioDescriptor, options: Sortie
   const onComplete = vi.fn()
   const nav = { route: [] as { name: string }[] }
   const flight = lenient(Object.assign(Object.create(FlightSession.prototype), {
-    scenario, player, entityManager: em, combatEvents: bus, radioVoice: options.voice ?? radio,
+    scenario, player, entityManager: em, combatEvents: bus, radioVoice: options.voice ?? radio, aiSkill: options.skill,
     audioManager: lenient(audioManager), hud: lenient(hud), desk: lenient(desk), nav,
     sceneManager: lenient({ scene }),
     inputManager: lenient({

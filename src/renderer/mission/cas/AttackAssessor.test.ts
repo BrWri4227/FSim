@@ -23,14 +23,17 @@ vi.mock('../../ui/BriefKneeboard', () => ({
 }))
 
 import { createAttackRun } from '../../../test/casAttackRun'
-import { stubBrowser, type SortieOptions } from '../../../test/casSession'
+import { DT, settle, stubBrowser, type SortieOptions } from '../../../test/casSession'
 import { A10C } from '../../data/aircraft/a10c'
 import { buildStationLoadout, type StationSelection } from '../../data/weapons/stationLoadout'
+import { getTerrainHeightAtNED } from '../../scene/TerrainHeight'
 import type { ControlInputs } from '../../types/aircraft'
-import type { ScenarioDescriptor } from '../../types/mission'
+import type { AISkill, ScenarioDescriptor } from '../../types/mission'
+import { ftToM } from '../../utils/Units'
 import { DEPOT_RIDGE, OPEN_FIELD, getScenarioById } from '../scenarios'
 import type { AttackAssessor } from './AttackAssessor'
 import { distanceM, type MapPoint } from './Brief'
+import type { CasTask } from './CasCatalog'
 
 beforeEach(() => stubBrowser())
 afterEach(() => vi.unstubAllGlobals())
@@ -373,5 +376,177 @@ describe('delayed, reversed and multiple effects', () => {
 
     expect(s.wrong()).toHaveLength(1)
     expect(s.passes().map(p => [p.taskId, p.deviations.length])).toEqual([['treeline', 1], ['column', 0]])
+  })
+})
+
+const SPEED_MS = 150
+const OFF_HEADING = 'Axe 21: Off heading.'
+/** A laser bomb, which Timber Edge asks for, so no ordnance call is in the way. */
+const TIMBER_LOAD: StationSelection = { W2: 'targeting_pod', W3: 'agm65d*3', E3: 'gbu12' }
+
+type Sortie = Awaited<ReturnType<typeof sortie>>
+
+/** Where the jet is, from the target area, and how it is flying. */
+interface Flown {
+  north: number
+  east: number
+  headingDeg: number
+  bankDeg?: number
+  /** Feet above sea level; omitted, 600 m above the target. */
+  altitudeFt?: number
+}
+
+/** Put the jet where `at` says on every tick for a while, and let the session run. */
+async function fly(s: Sortie, sec: number, at: (elapsedSec: number) => Flown) {
+  const target = (s.flight.casBda as unknown as { task: CasTask }).task.brief.target
+  const groundM = getTerrainHeightAtNED([target.north, target.east, 0])
+  for (let i = 0; i < Math.round(sec / DT); i++) {
+    const { north, east, headingDeg, bankDeg = 0, altitudeFt } = at(i * DT)
+    const heading = headingDeg * Math.PI / 180
+    const bank = bankDeg * Math.PI / 180
+    const [cy, sy, cr, sr] = [Math.cos(heading / 2), Math.sin(heading / 2), Math.cos(bank / 2), Math.sin(bank / 2)]
+    const q: [number, number, number, number] = [cy * cr, cy * sr, sy * sr, sy * cr]
+    const position: [number, number, number] = [
+      target.north + north, target.east + east, -(altitudeFt === undefined ? groundM + 600 : ftToM(altitudeFt)),
+    ]
+    const velocity: [number, number, number] = [SPEED_MS * Math.cos(heading), SPEED_MS * Math.sin(heading), 0]
+    Object.assign(s.player.state, {
+      positionNED: position, velocityNED: velocity, attitudeQuat: q, onGround: false,
+      sv: [...position, ...velocity, ...q, 0, 0, 0],
+    })
+    s.flight.tick(DT)
+  }
+  await settle()
+}
+
+/** A point `rangeM` short of the target for a jet on this track. */
+const shortOf = (trackDeg: number, rangeM: number) => ({
+  north: -rangeM * Math.cos(trackDeg * Math.PI / 180), east: -rangeM * Math.sin(trackDeg * Math.PI / 180),
+})
+
+/** Fly straight at the target on a track, level, to end `rangeM` short of it. */
+const runIn = (s: Sortie, trackDeg: number, { rangeM = 2500, sec = 3, altitudeFt }: {
+  rangeM?: number, sec?: number, altitudeFt?: number
+} = {}) => fly(s, sec, elapsed => ({
+  ...shortOf(trackDeg, rangeM + SPEED_MS * (sec - elapsed)), headingDeg: trackDeg, altitudeFt,
+}))
+
+/** Leave the way it came, past 3 km, which ends a run without a release. */
+const breakOff = (s: Sortie, trackDeg: number) => fly(s, 1, elapsed => ({
+  ...shortOf(trackDeg, 3100 + SPEED_MS * elapsed), headingDeg: trackDeg + 180,
+}))
+
+/** What the JTAC has said about how the attack is flown, oldest first. */
+const restrictionCalls = (s: Sortie) => s.radio.calls
+  .filter(call => /off heading|below minimum|above maximum/i.test(call.text))
+const saidOf = (s: Sortie) => restrictionCalls(s).map(call => call.text)
+const kindsOf = (s: Sortie) => s.passes().map(pass => pass.deviations.map(d => d.kind))
+
+describe('the final attack heading on Timber Edge', () => {
+  const timber = (options: SortieOptions = {}) => sortie(TIMBER_LOAD, TIMBER_EDGE, options)
+
+  it('warns once when running in off heading and does not score it', async () => {
+    const s = await timber()
+
+    await runIn(s, 90, { rangeM: 2700, sec: 1 })
+    expect(saidOf(s)).toEqual([])
+
+    await runIn(s, 90, { rangeM: 2200 })
+    expect(saidOf(s).join('|')).toBe(OFF_HEADING)
+    expect(restrictionCalls(s)[0]).toMatchObject({ speaker: 'jtac', priority: 'urgent', maxAgeSec: 5 })
+    expect(s.flight.radioText).toBe(OFF_HEADING)
+
+    await runIn(s, 0)
+    await s.drop('gbu12', s.tank)
+    await s.quiet()
+
+    expect(saidOf(s)).toEqual([OFF_HEADING])
+    expect(kindsOf(s)).toEqual([[]])
+  })
+
+  it('scores off heading only when the pilot releases', async () => {
+    const warned = await timber()
+    await runIn(warned, 90)
+    await warned.drop('gbu12', warned.tank, { headingDeg: 90 })
+    await warned.quiet()
+
+    expect(saidOf(warned)).toEqual([OFF_HEADING])
+    expect(warned.passes()[0]!.deviations)
+      .toEqual([{ kind: 'ATTACK_HEADING', t: warned.of('RELEASE')[0]!.t, spoken: false }])
+
+    // With no run-in long enough to be warned about, the call comes when the release is judged.
+    const unwarned = await timber()
+    await unwarned.drop('gbu12', unwarned.tank, { headingDeg: 90, wait: false })
+    expect(saidOf(unwarned)).toEqual([])
+    await unwarned.quiet()
+
+    expect(saidOf(unwarned)).toEqual([OFF_HEADING])
+    expect(unwarned.passes()[0]!.deviations)
+      .toEqual([{ kind: 'ATTACK_HEADING', t: unwarned.of('RELEASE')[0]!.t, spoken: true }])
+  })
+
+  it('draws no heading mistake or warning against a listed threat', async () => {
+    const s = await timber()
+    const gun = s.units.find(u => u.spec.id === 'zsu234')!
+
+    await s.drop('gbu12', gun, { headingDeg: 90 })
+    await s.quiet()
+    expect(saidOf(s)).toEqual([])
+    expect(kindsOf(s)).toEqual([[]])
+
+    // Held by the pod, it is a known threat run-in, and nothing is said on the way.
+    s.player.targetingPod.toggle()
+    expect(s.player.targetingPod.lockEntity(gun.entityId, s.em.getGroundTargets())).toBe(true)
+    await runIn(s, 90)
+    expect(s.player.targetingPod.state.lockedEntityId).toBe(gun.entityId)
+    expect(saidOf(s)).toEqual([])
+  })
+
+  it('keeps inside and outside apart for a window across north', async () => {
+    // Timber Edge asks for 330 to 030, widened at both ends by the difficulty's margin.
+    const tiers: [AISkill | undefined, number][] = [
+      ['ROOKIE', 20], ['REGULAR', 12], [undefined, 12], ['VETERAN', 5], ['ACE', 0],
+    ]
+    for (const [skill, margin] of tiers) {
+      const s = await timber({ skill })
+      const warned = async (trackDeg: number) => {
+        const before = restrictionCalls(s).length
+        await runIn(s, trackDeg)
+        await breakOff(s, trackDeg)
+        return [skill, trackDeg, restrictionCalls(s).length - before]
+      }
+      for (const track of [0, 330, 30, 330 - margin, 30 + margin]) {
+        expect(await warned(track)).toEqual([skill, track, 0])
+      }
+      // Each run broken off is a new one, so the next is warned again.
+      for (const track of [330 - margin - 1, 30 + margin + 1]) {
+        expect(await warned(track)).toEqual([skill, track, 1])
+      }
+    }
+  })
+
+  it('ten seconds of wobble across the limit gives one warning', async () => {
+    const s = await timber()
+
+    // Regular allows up to 042.
+    for (let i = 0; i < 20; i++) await runIn(s, i % 2 ? 45 : 40, { rangeM: 4500 - 75 * (i + 1), sec: 0.5 })
+
+    expect(saidOf(s)).toEqual([OFF_HEADING])
+  })
+
+  it('a base turn past the target gives no warning', async () => {
+    const s = await timber()
+
+    // A leg passing 1500 m south of the target, never pointing at it.
+    await fly(s, 30, elapsed => ({ north: -1500, east: -2500 + SPEED_MS * elapsed, headingDeg: 90 }))
+    // A turn whose nose sweeps across the target from the west, banked throughout.
+    const sweep = (bankDeg: number) => fly(s, 20, elapsed =>
+      ({ north: 0, east: -2500, headingDeg: 9 * elapsed, bankDeg }))
+    await sweep(45)
+    expect(saidOf(s)).toEqual([])
+
+    // The same sweep flown flat is a run-in, so it is the bank that kept it quiet.
+    await sweep(0)
+    expect(saidOf(s)).toEqual([OFF_HEADING])
   })
 })
