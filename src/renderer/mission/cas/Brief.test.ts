@@ -12,13 +12,18 @@ import { CAS_BRIEF_DEV } from '../scenarios'
 import {
   DEV_TASKING, bearingDeg, briefLines, briefRestrictions, mapGrid, restrictedBearings, type CasBrief,
 } from './Brief'
+import { OPEN_FIELD_CAS } from './CasCatalog'
 
 const ROOT = resolve(__dirname, '../../../..')
-const catalog: { clips: Array<{ id: string; speaker: string; phrase: string; spoken: string }> } =
-  JSON.parse(readFileSync(resolve(ROOT, 'tools/tts/catalog.json'), 'utf8'))
+type CatalogClip = { id: string; speaker: string; phrase: string; spoken: string }
+/** The clips the generator is given: the shared catalog and the CAS missions'. */
+const catalog = {
+  clips: ['catalog.json', 'cas11.json'].flatMap((file): CatalogClip[] =>
+    JSON.parse(readFileSync(resolve(ROOT, 'tools/tts', file), 'utf8')).clips),
+}
 
 /** Every authored tasking. A new one belongs here so its clips are checked. */
-const TASKINGS: CasBrief[] = [DEV_TASKING]
+const TASKINGS: CasBrief[] = [DEV_TASKING, OPEN_FIELD_CAS.tasks[0]!.brief]
 
 describe('the nine lines', () => {
   it('reads the development tasking in 9-line order', () => {
@@ -60,7 +65,7 @@ describe('the nine lines', () => {
     expect(new Set(lines.map(line => line.clipId)).size).toBe(9)
     for (const line of lines) {
       const wanted = { id: line.clipId, speaker: 'jtac', phrase: line.phrase, spoken: line.spoken }
-      expect(catalog.clips.find(clip => clip.id === line.clipId), 'catalog.json').toEqual(wanted)
+      expect(catalog.clips.find(clip => clip.id === line.clipId), 'catalog.json or cas11.json').toEqual(wanted)
       const clip = manifest.clips.find(c => c.id === line.clipId)
       expect(clip, `radioManifest.json lacks ${line.clipId}`).toMatchObject(wanted)
       expect(existsSync(resolve(ROOT, 'src/renderer/public/sounds', manifest.directory + clip!.file))).toBe(true)
