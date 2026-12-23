@@ -206,6 +206,23 @@ describe('bombs (CCIP, arming, cluster)', () => {
   })
 })
 
+describe('release identity', () => {
+  it('a CBU-87 stays unresolved until its bomblets have landed', () => {
+    const bombs = new BombSystem(new THREE.Scene())
+    bombs.setRng(createSeededRng(9))
+    const events: CombatEvent[] = []
+    bombs.setCombatEventSink(e => { events.push(e as CombatEvent) }, 'hog')
+    bombs.drop(CBU87, [0, 0, -(ground(0, 0) + 1200)], [170, 0, 0], LEVEL)
+    for (let t = 0; t < 30 && bombs.getBombs().length > 0; t += DT) bombs.update(DT, [])
+    // The dispenser is gone and its bomblets are still falling.
+    expect(bombs.outstandingCount).toBe(1)
+    expect(bombs.unresolvedReleaseIds).toEqual(['hog:BOMB:1'])
+    for (let t = 0; t < 30 && bombs.outstandingCount > 0; t += DT) bombs.update(DT, [])
+    expect(bombs.unresolvedReleaseIds).toEqual([])
+    expect(events.map(e => e.kind)).toEqual(['RELEASE', 'IMPACT'])
+  })
+})
+
 describe('CCRP', () => {
   it('a consented release comes off on its own and lands on the designated point', () => {
     const a = hog([store('W3', 'mk82')], 1500, 170)

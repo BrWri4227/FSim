@@ -10,8 +10,30 @@
  *
  * Every test builds its own scene, systems and targets; nothing is shared.
  */
-import { describe, expect, it } from 'vitest'
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import * as THREE from 'three'
+
+vi.mock('../scene/ExplosionEffect', async importOriginal => ({
+  ...await importOriginal<typeof import('../scene/ExplosionEffect')>(),
+  stepExplosionPool: vi.fn(),
+}))
+vi.mock('../scene/AircraftExplosion', async importOriginal => ({
+  ...await importOriginal<typeof import('../scene/AircraftExplosion')>(),
+  stepAircraftExplosions: vi.fn(),
+}))
+vi.mock('../ui/BriefKneeboard', () => ({
+  BriefKneeboard: class {
+    update = vi.fn()
+    toggle = vi.fn()
+    setSuppressed = vi.fn()
+    dispose = vi.fn()
+  },
+}))
+
+import { createAttackRun } from '../../test/casAttackRun'
+import { stubBrowser } from '../../test/casSession'
+import { buildStationLoadout } from '../data/weapons/stationLoadout'
+import { A10C } from '../data/aircraft/a10c'
 import { MissileSystem } from './MissileSystem'
 import { BombSystem } from './BombSystem'
 import { MK82 } from '../data/weapons/bombs'
@@ -231,6 +253,7 @@ describe('bomb fuzing and splash', () => {
       shooterId: 'player',
       weaponId: 'mk82',
       weaponClass: 'BOMB',
+      releaseId: 'player:BOMB:1',
       shooterState: { positionNED: [10, 20, -1500], velocityNED: [220, 0, 0] },
     }])
   })
@@ -303,6 +326,72 @@ describe('bomb fuzing and splash', () => {
     expect(bare.a.state.hp).toBe(wired.a.state.hp)
     expect(bare.b.state.hp).toBe(wired.b.state.hp)
     expect(bare.b.state.hp).toBeLessThan(T90.hpMax)
+  })
+})
+
+describe('release identity on a CAS sortie', () => {
+  beforeEach(() => stubBrowser())
+  afterEach(() => vi.unstubAllGlobals())
+
+  it('a cluster drop is one release and one weapon used', async () => {
+    const s = await createAttackRun(undefined, { stores: buildStationLoadout(A10C, { W3: 'cbu87' }).stores })
+    const truck = s.units.find(u => u.spec.id === 'ural')!
+    const before = s.left('cbu87')
+
+    await s.drop('cbu87', truck)
+
+    expect(s.left('cbu87')).toBe(before - 1)
+    expect(s.of('RELEASE').map(e => e.weaponId)).toEqual(['cbu87'])
+    const id = s.of('RELEASE')[0]!.releaseId
+    expect(id).toBe('player:BOMB:1')
+    expect(s.of('HIT').length).toBeGreaterThan(0)
+    expect(s.of('HIT').map(e => e.releaseId)).toEqual(s.of('HIT').map(() => id))
+    expect(s.of('IMPACT').map(e => e.releaseId)).toEqual([id])
+    expect(s.player.bombs.unresolvedReleaseIds).toEqual([])
+  })
+
+  it('a bomb that fuzes on a vehicle still counts as an effect', async () => {
+    const s = await createAttackRun()
+    const truck = s.units.find(u => u.spec.id === 'ural')!
+
+    s.bomb('mk82', s.place(truck), 400)
+    await s.flySec(12)
+
+    const id = s.of('RELEASE')[0]!.releaseId
+    expect(id).toBe('player:BOMB:1')
+    const onTruck = s.of('HIT').filter(e => e.targetId === truck.entityId)
+    expect(onTruck).toEqual([expect.objectContaining({ releaseId: id, targetKind: 'GROUND', weaponId: 'mk82' })])
+    expect(onTruck[0]!.damage).toBeGreaterThan(0)
+    // The fuze is a contact fuze: the one detonation also reports its IMPACT.
+    expect(s.of('IMPACT').map(e => e.releaseId)).toEqual([id])
+  })
+
+  it('same-tick bombs finish in reverse order with their original release IDs', async () => {
+    const s = await createAttackRun()
+    const tank = s.tanksOf()[0]!
+
+    s.bomb('mk82', s.clear, 800)
+    s.bomb('mk82', s.place(tank), 300)
+
+    const [high, low] = s.of('RELEASE').map(e => e.releaseId)
+    expect([high, low]).toEqual(['player:BOMB:1', 'player:BOMB:2'])
+    expect(s.player.bombs.unresolvedReleaseIds).toEqual([high, low])
+
+    await s.flySec(9)
+    expect(s.of('IMPACT').map(e => e.releaseId)).toEqual([low])
+    expect(s.of('HIT').map(e => e.releaseId)).toContain(low)
+    expect(s.player.bombs.unresolvedReleaseIds).toEqual([high])
+
+    await s.flySec(8)
+    expect(s.of('IMPACT').map(e => e.releaseId)).toEqual([low, high])
+    expect(s.of('HIT').filter(e => e.releaseId !== low && e.releaseId !== high)).toEqual([])
+    expect(s.player.bombs.unresolvedReleaseIds).toEqual([])
+
+    // Neither a rearm nor a fresh jet hands an identity out twice.
+    s.player.bombs.clear()
+    s.player.reloadWeapons()
+    s.bomb('mk82', s.clear, 800)
+    expect(s.of('RELEASE').at(-1)!.releaseId).toBe('player:BOMB:3')
   })
 })
 
