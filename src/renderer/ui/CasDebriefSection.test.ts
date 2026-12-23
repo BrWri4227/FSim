@@ -1,0 +1,141 @@
+/**
+ * The CAS passes on the debrief: the same attack seen on the radio, in the
+ * session's result and in the rows of the real debrief screen. The sortie runs
+ * the real tick, weapons, reports and end of mission.
+ */
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
+
+vi.mock('../scene/ExplosionEffect', async importOriginal => ({
+  ...await importOriginal<typeof import('../scene/ExplosionEffect')>(),
+  stepExplosionPool: vi.fn(),
+}))
+vi.mock('../scene/AircraftExplosion', async importOriginal => ({
+  ...await importOriginal<typeof import('../scene/AircraftExplosion')>(),
+  stepAircraftExplosions: vi.fn(),
+}))
+vi.mock('./BriefKneeboard', () => ({
+  BriefKneeboard: class {
+    update = vi.fn()
+    toggle = vi.fn()
+    setSuppressed = vi.fn()
+    dispose = vi.fn()
+  },
+}))
+
+import { createAttackRun } from '../../test/casAttackRun'
+import { launchSortie, stubBrowser } from '../../test/casSession'
+import { A10C } from '../data/aircraft/a10c'
+import { buildStationLoadout } from '../data/weapons/stationLoadout'
+import { OPEN_FIELD, getScenarioById } from '../mission/scenarios'
+import type { FlightResult } from '../types/mission'
+import { casDebriefRows } from './CasDebriefSection'
+import { DebriefScreen } from './DebriefScreen'
+
+beforeEach(() => stubBrowser())
+afterEach(() => {
+  vi.useRealTimers()
+  vi.unstubAllGlobals()
+})
+
+interface FakeElement {
+  textContent: string
+  style: Record<string, string>
+  children: FakeElement[]
+  appendChild: (child: FakeElement) => void
+}
+
+/** The sliver of DOM the debrief screen builds itself from. */
+function render(result: FlightResult): string[] {
+  const element = (): FakeElement => {
+    const el: FakeElement = { textContent: '', style: {}, children: [], appendChild: child => el.children.push(child) }
+    return el
+  }
+  const body = element()
+  vi.stubGlobal('document', { createElement: element, body })
+  new DebriefScreen(null as unknown as HTMLElement, result, () => {})
+  const texts = (el: FakeElement): string[] => [el.textContent, ...el.children.flatMap(texts)]
+  return texts(body).filter(Boolean)
+}
+
+const load = () => buildStationLoadout(A10C, { W2: 'targeting_pod', W3: 'agm65d*3', E3: 'mk82*3' }).stores
+
+async function sortie() {
+  const s = await createAttackRun(OPEN_FIELD, { stores: load(), judged: true })
+  vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] })
+  const [tank] = s.tanksOf()
+  /** Leave the mission and take the result the session hands over. */
+  const leave = async (): Promise<FlightResult> => {
+    s.flight.missionAbortRequested = true
+    await s.fly(1)
+    await vi.advanceTimersByTimeAsync(1000)
+    return s.onComplete.mock.calls.at(-1)![0] as FlightResult
+  }
+  const wrong = () => s.radio.calls.filter(call => /wrong ordnance/i.test(call.text))
+  return { ...s, tank: tank!, leave, wrong }
+}
+
+describe('the CAS passes on the debrief', () => {
+  it('a wrong Open Field drop produces one request and one debrief row', async () => {
+    const s = await sortie()
+
+    await s.drop('mk82', s.tank, { heightM: 700, diveDeg: 30 })
+    await s.quiet()
+    const result = await s.leave()
+
+    expect(s.wrong()).toHaveLength(1)
+    expect(result.cas?.passes.length).toBe(1)
+    const rows = casDebriefRows(result.cas!)
+    expect(rows).toEqual([{
+      passId: 1, timeSec: s.of('RELEASE')[0]!.t,
+      heading: 'Pass 1   0:00   Mk-82 (500 lb) x1', mistakes: ['Wrong ordnance'],
+    }])
+    const screen = render(result)
+    const at = (text: string) => screen.indexOf(text)
+    expect(screen.filter(text => text === rows[0]!.heading)).toHaveLength(1)
+    expect(screen.filter(text => text === 'Wrong ordnance')).toHaveLength(1)
+    expect(at('CAS PASSES')).toBeGreaterThan(-1)
+    expect(at('CAS PASSES')).toBeLessThan(at('COMBAT'))
+  })
+
+  it('shows a requested Maverick pass with no mistakes', async () => {
+    const s = await sortie()
+
+    await s.maverick('agm65d', s.tank)
+    await s.quiet()
+    const result = await s.leave()
+
+    expect(s.wrong()).toEqual([])
+    expect(casDebriefRows(result.cas!)).toMatchObject([{ mistakes: [] }])
+    expect(render(result)).toContain('No mistakes')
+  })
+
+  it('keeps a pass still open when the sortie is cut short', async () => {
+    const s = await sortie()
+
+    await s.drop('mk82', s.tank, { heightM: 700, diveDeg: 30, wait: false })
+    const result = await s.leave()
+
+    expect(result.outcome).toBe('aborted')
+    expect(casDebriefRows(result.cas!)).toMatchObject([{ mistakes: [] }])
+    expect(s.wrong()).toEqual([])
+  })
+
+  it('says so when nothing was released', async () => {
+    const s = await sortie()
+
+    const result = await s.leave()
+
+    expect(result.cas!.passes).toEqual([])
+    expect(render(result)).toContain('No attack passes')
+  })
+
+  it('leaves other missions as they were', async () => {
+    const s = await launchSortie(getScenarioById('free_flight')!)
+
+    s.flight.finishMission('aborted')
+    const result = s.onComplete.mock.calls.at(-1)![0] as FlightResult
+
+    expect(result.cas).toBeUndefined()
+    expect(render(result)).not.toContain('CAS PASSES')
+  })
+})
