@@ -19,3 +19,8 @@ export function wrongOrdnanceRequest(jtac: string): RadioRequest {
     priority: 'urgent', maxAgeSec: ATTACK_CALL_MAX_AGE_SEC,
   }
 }
+
+/** Every call this module can put on the air. A new call is added here, so its clips are checked. */
+export function reachableCalls(jtac: string): readonly RadioRequest[] {
+  return [wrongOrdnanceRequest(jtac)]
+}
