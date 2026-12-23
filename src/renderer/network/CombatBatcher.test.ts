@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { isValidCombatBatch } from '../../shared/network/validation'
+import { isValidCombatBatch, MAX_BATCH_GROUND } from '../../shared/network/validation'
 import { BATCH_INTERVAL_SEC, CombatBatcher } from './CombatBatcher'
 import type { HitEvent } from './MultiplayerTypes'
 
@@ -36,6 +36,20 @@ describe('CombatBatcher', () => {
     expect(batcher.flush(dt)).toBeNull()
   })
 
+  it('keeps every zone of a detonation in one entry, moving it whole when it does not fit', () => {
+    const blast: HitEvent = { ...hit, weapon: 'MISSILE', zone: 'WING_LEFT', severity: 1 }
+    const extra = [['FUSELAGE', 1], ['FUSELAGE', 0.15], ['ENGINE', 0.15], ['WING_RIGHT', 0.15]] as const
+    const batcher = new CombatBatcher()
+    batcher.add(blast, extra)
+    batcher.add({ ...blast, severity: 0.9 }, extra.map(([zone, severity]) => [zone, severity * 0.9] as const))
+    for (let count = 0; count < 2; count++) {
+      const batch = batcher.flushNow()
+      expect(isValidCombatBatch(batch)).toBe(true)
+      expect(batch?.air?.[0]?.parts.map(([zone]) => zone)).toEqual(['WING_LEFT', ...extra.map(([zone]) => zone)])
+    }
+    expect(batcher.flushNow()).toBeNull()
+  })
+
   it('defers hits beyond the repeat limit to the next batch', () => {
     const batcher = new CombatBatcher()
     for (let count = 0; count < 31; count++) batcher.add(hit)
@@ -62,5 +76,49 @@ describe('CombatBatcher', () => {
     expect(withManyTargets.flushNow()?.air?.[0]).toEqual({
       sourceId: 'peer_1', targetId: 'target_32', weapon: 'GUN', parts: [['ENGINE', 0.05, 1]],
     })
+  })
+  it('more shooters than one batch holds do not make the queue grow', () => {
+    const batcher = new CombatBatcher()
+    let sent = 0
+    const count = (batch: ReturnType<CombatBatcher['flush']>) => {
+      for (const entry of batch?.air ?? []) sent += entry.parts.reduce((sum, [, , repeats]) => sum + repeats, 0)
+    }
+    // Forty guns on one jet for a second, each hitting every tick.
+    for (let tick = 0; tick < 60; tick++) {
+      for (let gun = 0; gun < 40; gun++) batcher.add({ ...hit, sourceId: `gt:${gun}` })
+      count(batcher.flush(1 / 60))
+    }
+    const waiting = [batcher.flushNow(), batcher.flushNow()]
+    waiting.forEach(count)
+
+    expect(batcher.flushNow()).toBeNull()
+    expect(sent).toBe(40 * 60)
+  })
+
+  it('ground hits are summed by unit and kind, up to the limits of one entry and one batch', () => {
+    const batcher = new CombatBatcher()
+    const round = { targetId: 'gt:a', kind: 'GUN_API' as const, raw: 2, rounds: 1 }
+    for (let i = 0; i < 31; i++) batcher.addGround(round)
+    batcher.addGround({ ...round, kind: 'BOMB' })
+    const first = batcher.flushNow()
+    expect(first).toEqual({ ground: [{ ...round, raw: 60, rounds: 30 }] })
+    expect(isValidCombatBatch(first)).toBe(true)
+    expect(batcher.flushNow()?.ground).toEqual([round, { ...round, kind: 'BOMB' }])
+
+    for (let i = 0; i <= MAX_BATCH_GROUND; i++) batcher.addGround({ ...round, targetId: `gt:${i}` })
+    expect(batcher.flush(BATCH_INTERVAL_SEC)?.ground).toHaveLength(MAX_BATCH_GROUND)
+    expect(batcher.flush(BATCH_INTERVAL_SEC)?.ground).toEqual([{ ...round, targetId: `gt:${MAX_BATCH_GROUND}` }])
+    expect(batcher.flushNow()).toBeNull()
+  })
+
+  it('rounds past the limit of one entry leave with the next batch', () => {
+    const batcher = new CombatBatcher()
+    const round = { targetId: 'gt:a', kind: 'GUN_API' as const, raw: 3.9, rounds: 1 }
+    for (let i = 0; i < 45; i++) batcher.addGround(round)
+    const [first, second] = [batcher.flush(BATCH_INTERVAL_SEC), batcher.flush(BATCH_INTERVAL_SEC)]
+    expect(first?.ground).toEqual([{ ...round, raw: expect.closeTo(117, 9), rounds: 30 }])
+    expect(second?.ground).toEqual([{ ...round, raw: expect.closeTo(58.5, 9), rounds: 15 }])
+    expect(isValidCombatBatch(first)).toBe(true)
+    expect(batcher.flushNow()).toBeNull()
   })
 })

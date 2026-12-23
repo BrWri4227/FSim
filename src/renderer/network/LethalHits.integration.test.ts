@@ -86,12 +86,13 @@ async function opposingPilots() {
   return { shooter, victim }
 }
 
-function reportDetonation(shooter: MultiplayerClient, hit: HitEvent): void {
+function reportDetonation(shooter: MultiplayerClient, event: Detonation): void {
+  const hit = asHit(event)
   const combatBatcher = new CombatBatcher()
   const session: FlightSession = Object.assign(Object.create(FlightSession.prototype), {
     multiplayer: shooter, localNetworkId: shooter.getLocalPlayerId(), combatBatcher, trackedAIIds: new Set(),
   })
-  session['creditAndReplicateLocalHit'](hit.targetId, hit.zone, hit.severity, hit.weapon)
+  session['creditAndReplicateLocalHit'](hit.targetId, hit.zone, hit.severity, hit.weapon, event.extraHits)
   session['flushPendingCombat']()
 }
 
@@ -100,8 +101,9 @@ describe('multiplayer missile hits', () => {
     const { shooter, victim } = await opposingPilots()
     const target = new NetworkAircraft(F16C, new Scene(), victim.getLocalPlayerId()!)
     try {
-      const hit = asHit(detonate('aim120b', shooter.getLocalPlayerId()!, target, { offsetRadii }))
-      reportDetonation(shooter, hit)
+      const event = detonate('aim120b', shooter.getLocalPlayerId()!, target, { offsetRadii })
+      const hit = asHit(event)
+      reportDetonation(shooter, event)
       const { sourceId, targetId, weapon, zone, severity } = hit
       const delivered = await receiveDetonation(victim)
       expect(delivered).toMatchObject({ sourceId, targetId, weapon })
@@ -136,6 +138,37 @@ describe('multiplayer missile hits', () => {
     }
   })
 
+  it('one detonation is one event with its fragments attached', async () => {
+    const { shooter, victim } = await opposingPilots()
+    const target = new NetworkAircraft(F16C, new Scene(), victim.getLocalPlayerId()!)
+    try {
+      const event = detonate('aim120b', shooter.getLocalPlayerId()!, target, { velocityNED: [0, 1000, 0], random: 0.1 })
+      expect(event.zone).toBe('WING_LEFT')
+      expect(event.extraHits).toEqual([
+        ['FUSELAGE', event.damage], ['FUSELAGE', 0.15], ['ENGINE', 0.15], ['WING_RIGHT', 0.15],
+      ])
+      reportDetonation(shooter, event)
+      expect((await receiveDetonation(victim)).parts).toEqual([
+        ['WING_LEFT', event.damage, 1], ...event.extraHits!.map(([zone, severity]) => [zone, severity, 1]),
+      ])
+    } finally {
+      target.dispose()
+    }
+  })
+
+  it('a distant fuse sends only the primary zone', async () => {
+    const { shooter, victim } = await opposingPilots()
+    const target = new NetworkAircraft(F16C, new Scene(), victim.getLocalPlayerId()!)
+    try {
+      const event = detonate('aim120b', shooter.getLocalPlayerId()!, target, { offsetRadii: 1.8, proxyRadius: 20 })
+      expect(event.extraHits).toBeUndefined()
+      reportDetonation(shooter, event)
+      expect((await receiveDetonation(victim)).parts).toEqual([[event.zone, event.damage, 1]])
+    } finally {
+      target.dispose()
+    }
+  })
+
   it('a remote player takes the same damage as an AI from the same missile', async () => {
     const { shooter, victim } = await opposingPilots()
     const aspects: Array<[string, ShotOptions]> = [
@@ -158,7 +191,7 @@ describe('multiplayer missile hits', () => {
       })
       try {
         detonate('aim120b', shooter.getLocalPlayerId()!, ai, options)
-        reportDetonation(shooter, asHit(detonate('aim120b', shooter.getLocalPlayerId()!, replica, options)))
+        reportDetonation(shooter, detonate('aim120b', shooter.getLocalPlayerId()!, replica, options))
         receivingSession['applyInboundAirHit'](await receiveDetonation(victim))
         expect(player.damage, name).toEqual(ai.damage)
         expect(notify, name).toHaveBeenCalledTimes(1)

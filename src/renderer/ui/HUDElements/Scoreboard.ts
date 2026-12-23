@@ -5,6 +5,7 @@ export interface ScoreboardRow {
   name: string
   aircraft: string
   kills: number
+  groundKills: number
   deaths: number
   isLocal: boolean
   team: Team
@@ -14,6 +15,21 @@ export interface ScoreboardRow {
 const TEAM_COLOR: Record<Team, string> = {
   BLUE: '#7ab8ff',
   RED: '#ff8080',
+}
+
+/**
+ * By side unless it is free-for-all, then by air kills, by ground kills where
+ * they score, and by fewer deaths. Pilots level on all of it keep their order.
+ */
+export function sortStandings(
+  rows: readonly ScoreboardRow[],
+  { freeForAll = false, groundScoring = false } = {},
+): ScoreboardRow[] {
+  return [...rows].sort((a, b) =>
+    (freeForAll ? 0 : a.team.localeCompare(b.team)) ||
+    b.kills - a.kills ||
+    (groundScoring ? b.groundKills - a.groundKills : 0) ||
+    a.deaths - b.deaths)
 }
 
 /**
@@ -28,6 +44,8 @@ export function drawScoreboard(
   uiScale: number,
   /** Free-for-all: one list by kills, no side markers. */
   freeForAll = false,
+  /** Ground War: ground kills get a column and count in the order. */
+  groundScoring = false,
 ): void {
   const fontPx = Math.round(12 * uiScale)
   const headerPx = Math.round(11 * uiScale)
@@ -55,27 +73,32 @@ export function drawScoreboard(
   ctx.font = `${fontPx}px monospace`
   ctx.fillStyle = '#66aa88'
   const colK = x + panelW - pad - Math.round(90 * uiScale)
+  const colG = x + panelW - pad - Math.round(45 * uiScale)
   const colD = x + panelW - pad
+  // Room for the pilot, short of a three-figure count under K.
+  const pilotW = colK - (x + pad) - Math.round(30 * uiScale)
   ctx.textAlign = 'left'
   ctx.fillText('PILOT', x + pad, y + headerH + fontPx)
   ctx.textAlign = 'right'
   ctx.fillText('K', colK, y + headerH + fontPx)
+  if (groundScoring) ctx.fillText('G', colG, y + headerH + fontPx)
   ctx.fillText('D', colD, y + headerH + fontPx)
 
   // Grouped by side first, then by score, so the board reads as two teams.
-  const sorted = [...rows].sort(
-    (a, b) =>
-      (freeForAll ? 0 : a.team.localeCompare(b.team)) || b.kills - a.kills || a.deaths - b.deaths,
-  )
+  const sorted = sortStandings(rows, { freeForAll, groundScoring })
   sorted.forEach((row, i) => {
     const rowY = y + headerH + lineH + i * lineH + fontPx
     ctx.fillStyle = row.isLocal ? '#00ff44' : freeForAll ? '#cceecc' : TEAM_COLOR[row.team]
     ctx.textAlign = 'left'
     const marker = freeForAll ? `${i + 1}.` : row.team === 'BLUE' ? '◆' : '◇'
-    const label = `${marker} ${row.name}  ${row.aircraft}`
-    ctx.fillText(label, x + pad, rowY)
+    let label = `${marker} ${row.name}  ${row.aircraft}`
+    // A long callsign costs the aircraft its name, down to the designation.
+    if (ctx.measureText(label).width > pilotW) label = `${marker} ${row.name}  ${row.aircraft.split(' ')[0]}`
+    // The width limit squeezes callsigns in wider glyphs rather than let them run on.
+    ctx.fillText(label, x + pad, rowY, pilotW)
     ctx.textAlign = 'right'
     ctx.fillText(String(row.kills), colK, rowY)
+    if (groundScoring) ctx.fillText(String(row.groundKills), colG, rowY)
     ctx.fillText(String(row.deaths), colD, rowY)
   })
 

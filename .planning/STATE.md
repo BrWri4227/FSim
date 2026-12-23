@@ -1,32 +1,19 @@
 ---
 gsd_state_version: "1.0"
-current_phase: 11
-current_phase_name: CAS Missions
+current_phase: 13
+current_phase_name: Multiplayer Integration
 status: executing
-<<<<<<< HEAD
-stopped_at: Phase 13 plan 04 complete, next plan 13-05
-last_updated: "2026-12-23T15:43:26.584Z"
+stopped_at: Phase 13 plan 19 complete; all 19 plans done and reviewed, phase awaits the 11 checks in 13-UAT.md
+last_updated: "2026-12-23T21:55:29.505Z"
 last_activity: 2026-12-23
-last_activity_desc: Verified shared Ground War placement, terrain, and spawn clearance in Phase 13 plan 04
-state_head: dcf191bbfc921f7bca219dc214dd5ce4403ed0f2
-=======
-stopped_at: Phase 11 plans implemented, reviewed and automatically verified, simulator UAT pending
-last_updated: "2026-12-23T00:10:49.217Z"
-last_activity: 2026-12-23
-last_activity_desc: Phase 11 plans implemented, UAT pending
-state_head: 354f2138d0925171a86df858ec7d4054d6b7fbd4
->>>>>>> 06fe40787481a2e4eb7d8e1a27d3d6ada8683a45
+last_activity_desc: Phase 13 plan 19 complete, review done, manual checks pending
+state_head: 90f83a9ad594310f696f41c6dfe49911213205d2
 progress:
   total_phases: 14
   completed_phases: 9
   total_plans: 91
-<<<<<<< HEAD
-  completed_plans: 51
-  percent: 56
-=======
-  completed_plans: 55
-  percent: 60
->>>>>>> 06fe40787481a2e4eb7d8e1a27d3d6ada8683a45
+  completed_plans: 74
+  percent: 81
 ---
 
 # Project State
@@ -36,35 +23,21 @@ progress:
 See: .planning/PROJECT.md (updated 2026-12-21)
 
 **Core value:** A 1v1 guns dogfight against the AI is fair and readable: hits that should land do land and register, the AI commits to a turning fight, and the player can tell what is happening. It is winnable and losable on skill.
-**Current focus:** Phase 11 — CAS Missions
+**Current focus:** Phase 13 — Multiplayer Integration
 
 ## Current Position
 
-<<<<<<< HEAD
-Phase: 10 (Targeting Pod & Precision Weapons) — EXECUTING
-Plan: 6 of 6 executed
-Status: All Phase 10 plans are implemented and automated verification passed. Simulator UAT is pending.
-Last activity: 2026-12-23 — Completed Phase 13 plan 04 on the shared track.
+Phase: 13 (Multiplayer Integration) — AWAITING MANUAL CHECKS
+Plan: 19 of 19
+Status: All 19 plans executed; reviewed and secured; the 11 checks in 13-UAT.md are pending
+Last activity: 2026-12-23 — Phase 13 plan 19 complete, review done, manual checks pending
 
-Progress: [██████░░░░] 56% of numbered plans (51/91). 9 of 14 phases implemented and merged (64%).
-
-**Track positions**
-- Track 1 / Session A (Dogfighting) — Verify packaged radio calls in a sortie.
-- Track 2 / Session B (A-10 + CAS + JTAC) — Phase 10 (6/6) awaits simulator UAT. Phase 11 (1/9) follows Phase 10, then Phase 12 (0/17). Phase 12 planning review passed for all seven requirements and 21 decisions.
-- Shared — Phase 13 is in progress (4/19). The A-10C is available in the lobby. Live-client tests cover lethal hits, protocol v3, respawn, remote stores, grouped hits, and shared Ground War placement. Plan 13-05 tests sustained hit traffic and replicates direct missile damage. Phase 13.1 (visible weapons, co-op CAS) follows Phases 10 to 12 and 13. Release Phases 13 and 13.1 together. Both tracks edit `FlightSession.ts`, so use separate checkouts for concurrent work.
-=======
-Phase: 11 (CAS Missions) — UAT PENDING
-Plan: 9 of 9
-Status: Phase 11 implemented, simulator UAT pending
-Last activity: 2026-12-23 — Phase 11 plans implemented, UAT pending
-
-Progress: [█████░░░░░] 60% of numbered plans (55/91). 9 of 14 phases implemented and merged (64%).
+Progress: [████████░░] 81% of numbered plans (74/91). 9 of 14 phases implemented and merged (64%).
 
 **Track positions**
 - Track 1 / Session A (Dogfighting) — Verify packaged radio calls in a sortie.
-- Track 2 / Session B (A-10 + CAS + JTAC) — Phase 10 (6/6) awaits simulator UAT. Phase 11 (9/9) awaits simulator UAT, then Phase 12 (0/17). Phase 12 planning review passed for all seven requirements and 21 decisions.
-- Shared — Phase 13 is planned (0/19) and needs nothing from Phases 10 to 12. Phase 13.1 (visible weapons, co-op CAS) is planned after Phases 10 to 12 and 13 are built. Release both together. Do not build Phases 10 and 13 at once in one checkout; both edit `FlightSession.ts`.
->>>>>>> 06fe40787481a2e4eb7d8e1a27d3d6ada8683a45
+- Track 2 / Session B (A-10 + CAS + JTAC) — Phase 10 (6/6) and Phase 11 (9/9) await simulator UAT, then Phase 12 (0/17). Phase 12 planning review passed for all seven requirements and 21 decisions.
+- Shared — Phase 13 has all plans executed (19/19) and is not yet marked complete: code review and security audit are done, and the 11 manual checks in 13-UAT.md are open. The A-10C is available in the lobby. Live-client tests cover lethal hits, protocol v3, respawn, remote stores, grouped hits, shared Ground War placement, sustained hit traffic and full missile damage. Ground War can be picked in the lobby as a team-only match, and the server has the unit health and armour table. The server holds ground health: every air-to-ground weapon leaves the same wrecks in every game, and the server limits each claim by damage, range and side. Destroyed units and shot-down aircraft score Ground War points, each pilot has a ground-kill count, and the match ends by points, time or a cleared field; and every destroyed unit shows in each kill feed, with a ground-kill column on the held board and end-of-match table. Whoever joins, reconnects or flies again mid-match sees the current wrecks and damage without announcements, and a new match starts with every unit standing and every score at zero. One flying pilot at a time runs the battlefield (AI, ground units, air defences), named by the server apart from the room host; when he drops out or returns to the lobby another takes it over with the wrecks and scores kept, and co-op missions open with the same AI as before. The host keeps the lobby controls while he is out of the air, the old owner's AI goes without credit before a fresh wave, and a handover clears ground fire and holds it for 5 seconds (a new match starts with fresh sites). The new owner's units keep the SAM and gun rounds they had left, which the server counts and which only go down during a match. Both sides' air defences run on that pilot's machine and engage the nearest enemy pilot they can see; AAA and SAM hits reach the pilot they struck, and the server takes them only from that machine, against the other side and within the unit's reach. A jet lost to the ground or a crash scores nothing for the other team, while one an enemy crippled still counts for him. The other pilots see its surface-to-air missiles, with the radar and missile warnings for whoever they are on, and can defeat them with their own flares and chaff; they also see and hear the guns' tracers, which each machine draws for itself and which hurt nobody. One test file plays a Dogfight, a Ground War, a late join and a handover against one server, and the server guide describes the result. Open: rockets and missiles in flight are still lost when their pilot is shot down (bombs are kept). Nothing of this phase has been seen in the running game. Phase 13.1 (visible weapons, co-op CAS) follows Phases 10 to 12 and 13. Release Phases 13 and 13.1 together. Both tracks edit `FlightSession.ts`, so use separate checkouts for concurrent work.
 
 **Simulator acceptance**
 - Phases 2, 3 and 8 passed UAT.
@@ -73,7 +46,7 @@ Progress: [█████░░░░░] 60% of numbered plans (55/91). 9 of 1
 ## Performance Metrics
 
 **Velocity:**
-- Total numbered plans completed: 48 of 91 (excludes single-pass Phases 7 and 9)
+- Total numbered plans completed: 74 of 91 (excludes single-pass Phases 7 and 9)
 - Average duration: -
 - Total execution time: 0.0 hours
 
@@ -114,6 +87,20 @@ Progress: [█████░░░░░] 60% of numbered plans (55/91). 9 of 1
 | Phase 13 P02 | 8min | 3 tasks | 9 files |
 | Phase 13 P03 | 12min | 3 tasks | 12 files |
 | Phase 13 P04 | 6min | 2 tasks | 10 files |
+| Phase 13 P06 | 5min | 2 tasks | 7 files |
+| Phase 13 P07 | 12min | 3 tasks | 15 files |
+| Phase 13 P08 | 7min | 3 tasks | 14 files |
+| Phase 13 P09 | 6min | 2 tasks | 10 files |
+| Phase 13 P10 | 6min | 2 tasks | 10 files |
+| Phase 13 P11 | 11min | 2 tasks | 16 files |
+| Phase 13 P12 | 12min | 3 tasks | 19 files |
+| Phase 13 P13 | 5min | 3 tasks | 9 files |
+| Phase 13 P14 | 11min | 2 tasks | 5 files |
+| Phase 13 P15 | 11min | 3 tasks | 12 files |
+| Phase 13 P16 | 18min | 3 tasks | 15 files |
+| Phase 13 P17 | 26min | 2 tasks | 15 files |
+| Phase 13 P18 | 8min | 2 tasks | 15 files |
+| Phase 13 P19 | 27min | 3 tasks | 3 files |
 
 ## Accumulated Context
 
@@ -162,6 +149,29 @@ Recent decisions affecting current work:
 - [Phase 08]: Kneeboard is F7, keyboard only; saved keyboards already using F7 keep their key
 - [Phase 08]: A tasking's target steerpoint is held after an overfly; other waypoints sequence as before
 - [Phase 08]: The flight panel map frames the active tasking; the theatre view shows only the run in and target
+- [Phase 13]: The server forces team mode for Ground War but keeps the limits the host sends
+- [Phase 13]: 13-07: ground-delta carries absolute health per unit; the server confirms every change to a shared unit
+- [Phase 13]: Ground claims are cut to rounds times the weapon's maximum; range and own side are checked on the server
+- [Phase 13]: A session respawn keeps bombs already falling, so a shot-down pilot's bomb still counts
+- [Phase 13]: 13-09: team points and the cleared-field win apply to Ground War only; ships and shelters are worth armour's points
+- [Phase 13]: 13-10: ground kills order the standings only where the scenario has ground scoring; rows are listed in join order
+- [Phase 13]: The client keeps the current match's ground state so a pilot who flies again sees the field without a new request
+- [Phase 13]: Every ground delta and hit carries a strictly increasing match stamp; unstamped hits are refused
+- [Phase 13]: 13-12: one flying pilot runs the battlefield, apart from the room host; every message of his carries an epoch and is refused from anyone else
+- [Phase 13]: 13-12: session flights spawn the opening AI only when named with handover false, so a takeover does not repeat it
+- [Phase 13]: 13-13: return-to-lobby is sent as the flight is torn down, so a debrief does not stall the battlefield
+- [Phase 13]: 13-13: the 5-second air-defence pause follows a handover in a live match only
+- [Phase 13]: 13-14: a site keeps its pilot until another is at 0.8 of his distance or he stays unseen for a track's decay time
+- [Phase 13]: 13-14: a pilot who has ejected or lost the airframe is no target, in single player too
+- [Phase 13]: 13-15: ground fire never replaces the last pilot who damaged a jet, and a jet it destroys reports no killer
+- [Phase 13]: 13-15: the server accepts AAA and SAM hits only from the current simulator, against the other side and within the unit's reach, destroyed units included
+- [Phase 13]: 13-16: replicated ground fire is drawn and announced only; copies are dropped without explosions when the simulator role moves
+- [Phase 13]: 13-16: the ground-fire message raises a host's busiest second to 72 messages, under the server limit of 150
+- [Phase 13]: 13-17: gun fire is replicated as one burst per gun (direction and count); each machine draws its own rounds, which hurt nobody and outlive the one-second silence
+- [Phase 13]: 13-17: with 30 units firing the busiest host second is 71 messages; a combat hit merges into any waiting batch so the queue stays at two
+- [Phase 13]: 13-18: ammunition goes to the server's ledger inside ground-fire and comes back to a new owner in sim-changed; counts only go down during a match
+- [Phase 13]: 13-18: what a new owner restores is applied after syncBattlefield, which may rebuild the field on the same step
+- [Phase 13]: 13-19: whole sessions pass in one test file with no source change; Pi load sentence unchanged because nothing was measured on a Pi
 
 ### Pending Todos
 
@@ -186,6 +196,6 @@ Items acknowledged and deferred at milestone close, most recent first:
 
 ## Session Continuity
 
-Last session: 2026-12-23T15:43:26.584Z
-Stopped at: Phase 13 plan 04 complete
-Resume file: .planning/phases/13-multiplayer-integration/13-05-PLAN.md
+Last session: 2026-12-23T21:55:27.718Z
+Stopped at: Phase 13 plan 19 complete; all 19 plans done and reviewed, phase awaits the 11 checks in 13-UAT.md
+Resume file: None

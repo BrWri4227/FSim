@@ -342,7 +342,8 @@ export class GunSystem {
           if (!contact) continue
           const gt = groundTargets[g]!
           const kind = round.kind === 'API' ? gunGroundDamageKind(round.spec.roundDiameterM) : 'GUN_HEI'
-          const dealt = gt.applyDamage(gunRoundGroundDamage(round.spec.roundDiameterM), kind)
+          const raw = gunRoundGroundDamage(round.spec.roundDiameterM)
+          const dealt = gt.applyDamage(raw, kind)
           this.impacts.spawn(nedToThree(contact.impactNED), 'cannon', 'skin')
           this.eventSink?.({
             kind: 'HIT',
@@ -352,6 +353,8 @@ export class GunSystem {
             weaponId: round.spec.id,
             weaponClass: 'GUN',
             damage: dealt,
+            rawDamage: raw,
+            damageKind: kind,
             impactNED: contact.impactNED,
           })
           aircraftHit = true

@@ -323,9 +323,16 @@ export class PlayerAircraft extends Aircraft {
     }
   }
 
+  private updateBombs(dt: number, groundTargets: import('./GroundTarget').GroundTarget[]): void {
+    this.bombs.update(dt, groundTargets, (p, v) =>
+      seekSpot(this.marks, this.targetingPod.state.laserCode, p, v, getTerrainHeightAtNED))
+  }
+
   update(dt: number, controls: ControlInputs, enemies: Aircraft[], ownNetId?: string, groundTargets: import('./GroundTarget').GroundTarget[] = []): void {
     if (this.state.ejected) {
       if (this.pilotless) this.flyPilotless(dt)
+      // Bombs already away do not need the pilot.
+      this.updateBombs(dt, groundTargets)
       return
     }
 
@@ -373,8 +380,7 @@ export class PlayerAircraft extends Aircraft {
     // Midcourse support for every missile whose target the radar still holds:
     // the STT lock, or each firm TWS track.
     this.missiles.update(dt, this.state, enemies, undefined, id => this.radar.getDatalinkTrack(id), groundTargets)
-    this.bombs.update(dt, groundTargets, (p, v) =>
-      seekSpot(this.marks, this.targetingPod.state.laserCode, p, v, getTerrainHeightAtNED))
+    this.updateBombs(dt, groundTargets)
     this.rockets.update(dt, groundTargets)
     this.simTimeSec += dt
     this.stepCcrp()
@@ -1010,8 +1016,9 @@ export class PlayerAircraft extends Aircraft {
   /**
    * Put the pilot back in a fresh jet in the current session. Single-player
    * never calls this — death there still ends the sortie.
+   * A session keeps the bombs already falling, which still count.
    */
-  respawn(): void {
+  respawn({ keepBombs = false } = {}): void {
     this.resetPosition()
     this.damage = defaultDamageState(this.spec.engineCount ?? 1)
     this.reloadWeapons()
@@ -1022,7 +1029,7 @@ export class PlayerAircraft extends Aircraft {
     this.resetFlightControlShaping()
     this.radar.unlockSTT()
     this.missiles.clear()
-    this.bombs.clear()
+    if (!keepBombs) this.bombs.clear()
     this.rockets.clear()
     this.ccrpPending = null
     this.selectedWeaponId = null

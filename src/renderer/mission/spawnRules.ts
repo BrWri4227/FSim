@@ -17,3 +17,6 @@
  * contested rather than safe.
  */
 export const SPAWN_FIRE_DELAY_SEC = 6
+
+/** How long air defences hold fire once the battlefield has changed hands. */
+export const HANDOVER_HOLD_FIRE_SEC = 5

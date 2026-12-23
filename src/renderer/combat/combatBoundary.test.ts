@@ -4,7 +4,7 @@
  *
  * Rule, for every non-test `.ts` module in src/renderer/combat (any depth):
  *  - a value import (anything but `import type` / an all-`type` brace list)
- *    must come from './' or '../types/';
+ *    must come from './', '../types/' or '../../shared/combat/';
  *  - and it must never be the three package, or a path through /ui/, /audio/,
  *    /scene/, /entities/ or utils/MathUtils.
  * Type-only imports may point anywhere: TypeScript erases them.
@@ -19,7 +19,7 @@ import { fileURLToPath } from 'node:url'
 
 const COMBAT_DIR = fileURLToPath(new URL('.', import.meta.url))
 
-const ALLOWED_PREFIXES = ['./', '../types/']
+const ALLOWED_PREFIXES = ['./', '../types/', '../../shared/combat/']
 const FORBIDDEN_FRAGMENTS = ['/ui/', '/audio/', '/scene/', '/entities/', 'utils/MathUtils']
 
 interface ImportRef {
@@ -76,7 +76,7 @@ function violation(specifier: string): string | null {
   if (specifier === 'three' || specifier.startsWith('three/')) return 'imports the three package'
   const fragment = FORBIDDEN_FRAGMENTS.find((f) => specifier.includes(f))
   if (fragment) return `imports through ${fragment}`
-  if (!ALLOWED_PREFIXES.some((p) => specifier.startsWith(p))) return "is not under './' or '../types/'"
+  if (!ALLOWED_PREFIXES.some((p) => specifier.startsWith(p))) return "is not under './', '../types/' or '../../shared/combat/'"
   return null
 }
 
@@ -119,7 +119,7 @@ describe('boundary scanner self-check', () => {
     ])
   })
 
-  it('flags each forbidden specifier and allows the two prefixes', () => {
+  it('flags each forbidden specifier and allows the local prefixes', () => {
     expect(violation('three')).not.toBeNull()
     expect(violation('three/examples/jsm/foo')).not.toBeNull()
     expect(violation('../ui/Hud')).not.toBeNull()
@@ -131,6 +131,16 @@ describe('boundary scanner self-check', () => {
     expect(violation('node:fs')).not.toBeNull()
     expect(violation('./HitVolume')).toBeNull()
     expect(violation('../types/damage')).toBeNull()
+  })
+
+  it('combat code may import the shared combat rules and nothing else outside', () => {
+    expect(violation('../../shared/combat/groundRules')).toBeNull()
+    for (const outside of [
+      '../../shared/network/validation', '../../shared/registry/ids', '../../shared/combat',
+      '../mission/scenarios', '../data/groundTargets/catalog', '../network/MultiplayerClient',
+    ]) {
+      expect(violation(outside), outside).not.toBeNull()
+    }
   })
 })
 
@@ -144,7 +154,7 @@ describe('combat/ is render-free', () => {
 
   for (const file of modules) {
     const name = relative(COMBAT_DIR, file).replace(/\\/g, '/')
-    it(`${name} value-imports only from './' or '../types/'`, () => {
+    it(`${name} value-imports only from the allowed folders`, () => {
       const bad = valueImports(readFileSync(file, 'utf8'))
         .map((r) => ({ ...r, why: violation(r.specifier) }))
         .filter((r) => r.why !== null)

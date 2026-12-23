@@ -13,6 +13,7 @@
  */
 import type { Vec3 } from '../types/common'
 import type { DamageZone } from '../types/damage'
+import type { GroundDamageKind } from './DamageTable'
 
 export type WeaponClass = 'GUN' | 'MISSILE' | 'BOMB' | 'ROCKET' | 'AAA' | 'SAM'
 
@@ -41,6 +42,9 @@ export interface ReleaseSnapshot {
   velocityNED: Vec3
 }
 
+/** Damage one detonation does beyond its primary zone. */
+export type ExtraHit = readonly [zone: DamageZone, severity: number]
+
 export type CombatEvent =
   | {
     kind: 'RELEASE'
@@ -61,6 +65,14 @@ export type CombatEvent =
     zone?: DamageZone
     /** Severity handed to the target's damage model. */
     damage: number
+    /** Ground hits: the weapon's damage before armour, and its kind, for the server. */
+    rawDamage?: number
+    damageKind?: GroundDamageKind
+    /**
+     * The rest of the same detonation, in the order it is applied after the
+     * primary zone and until the airframe is lost. For replication only.
+     */
+    extraHits?: readonly ExtraHit[]
     impactNED: Vec3
   }
   | {

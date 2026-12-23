@@ -1,14 +1,38 @@
 import { expect, it, vi } from 'vitest'
+import { quantizeGroundFire } from '../../shared/network/serialization'
+import {
+  isValidGroundFire, MAX_MESSAGE_BYTES, MAX_NET_BURST_ROUNDS, MAX_NET_GROUND_AMMO, MAX_NET_GROUND_BURSTS,
+  MAX_NET_GROUND_MISSILES,
+  MAX_NET_GROUND_TRACKS,
+} from '../../shared/network/validation'
+import { DT, defenceGames } from '../../test/defenceGame'
 import { multiplayerClients, playerState, pushState, waitFor } from '../../test/multiplayerClients'
+import { F16C } from '../data/aircraft/f16c'
+import { ZSU234 } from '../data/groundTargets/catalog'
 import { GSH301 } from '../data/weapons/gsh301'
 import { M61A1 } from '../data/weapons/m61a1'
+import { LOCAL_PLAYER_SOURCE_ID } from '../entities/EntityManager'
+import { GROUND_WAR } from '../mission/groundWar'
+import { respawnSharedGroundTargets } from '../mission/ScenarioSpawner'
+import type { ScenarioDescriptor } from '../types/mission'
 import { CombatBatcher } from './CombatBatcher'
 import type { MultiplayerClient } from './MultiplayerClient'
 import type { ClientMessage, HitEvent, NetAIEntity, ServerMessage } from './MultiplayerTypes'
 
+vi.mock('../ui/RespawnOverlay', () => ({
+  RespawnOverlay: vi.fn(class {
+    dispose = vi.fn()
+  }),
+}))
+
 const { startServer, joinClient } = multiplayerClients()
+const field = defenceGames()
 const TICKS_PER_SECOND = 60
 const SECONDS = 3
+/** Well past a lost pong, and past the pauses of a computer that is busy with other work. */
+const PING_LIMIT_MS = 10_000
+// Three pings a client, each allowed that long.
+vi.setConfig({ testTimeout: 70_000 })
 const dt = 1 / TICKS_PER_SECOND
 const shooterPosition: [number, number, number] = [0, 0, -5000]
 const victimPosition: [number, number, number] = [400, 0, -5000]
@@ -20,7 +44,7 @@ async function ping(client: MultiplayerClient): Promise<void> {
     const timeout = setTimeout(() => {
       socket.removeEventListener('message', onMessage)
       reject(new Error('The session did not acknowledge its ping'))
-    }, 1500)
+    }, PING_LIMIT_MS)
     function onMessage(event: MessageEvent): void {
       const message = JSON.parse(String(event.data)) as ServerMessage
       if (message.type !== 'pong' || message.t !== t) return
@@ -59,6 +83,7 @@ async function exerciseHitRate(options: { withAI?: boolean; singleHitBatches?: b
     })) : []
     pushState(shooter, shooterPosition)
     pushState(victim, victimPosition)
+    await waitFor(() => shooter.isSimulator(), 'the shooter never got the battlefield')
     if (options.withAI) shooter.sendAIState(ai)
     await waitFor(() => shooter.getRemoteSnapshots()[0]?.state?.positionNED[0] === 400 &&
       victim.getRemoteSnapshots()[0]?.state?.positionNED[0] === 0 && victim.getRemoteAI().length === ai.length,
@@ -84,7 +109,11 @@ async function exerciseHitRate(options: { withAI?: boolean; singleHitBatches?: b
           tick = second * TICKS_PER_SECOND + frame
           shooter.queueState(playerState(shooterPosition, { structuralFailure: second === 1 }))
           shooter.flushStateSend(dt)
-          if (options.withAI && frame % 3 === 2) shooter.sendAIState(ai)
+          if (options.withAI && frame % 3 === 2) {
+            shooter.sendAIState(ai)
+            // Its air defences are busy too: ground fire goes out with the AI.
+            shooter.sendGroundFire({ missiles: [], tracks: [], bursts: [] })
+          }
           for (const source of sources) {
             const roundsPerTick = source.rpm / 60 / TICKS_PER_SECOND
             const hits = Math.floor((frame + 1) * roundsPerTick) - Math.floor(frame * roundsPerTick)
@@ -145,3 +174,194 @@ it('the same load loses hits when each one is sent as its own batch', async () =
   expect(result.counts.get(result.sourceId)).toBeGreaterThan(0)
   expect(result.counts.get(result.sourceId)).toBeLessThan(300)
 })
+
+/** Ground War with every unit a RED gun, eight of them with a SAM too, packed into one field. */
+const THIRTY_GUNS: ScenarioDescriptor = {
+  ...GROUND_WAR,
+  groundTargets: GROUND_WAR.groundTargets.map((spawn, i) => ({
+    ...spawn, targetId: i < 8 ? 'sa8' : 'zsu234', team: 'RED' as const,
+    offsetM: { forward: 12000 + Math.floor(i / 6) * 60, right: (i % 6) * 60 },
+  })),
+}
+
+/** Long enough for the SAMs in the air to arrive and the next ones to leave. */
+const FIELD_SECONDS = 6
+
+/**
+ * A RED host runs that field, two AI wingmen and his own gun; a BLUE guest is
+ * under the whole of it. The guns are aimed without error: the most hits that
+ * this many of them can land.
+ */
+async function thirtyGuns() {
+  const server = await field.startServer()
+  const red = await field.joinClient(server.port, 'Host', 'f16c', 'RED')
+  const blue = await field.joinClient(server.port, 'Guest', 'f16c', 'BLUE')
+  red.setMatchConfig({ ...red.getMatchConfig(), mode: 'TDM', scenarioId: GROUND_WAR.id, scoreLimit: 500 })
+  await waitFor(() => blue.getMatchConfig().scoreLimit === 500, 'the rules did not reach the guest')
+  red.startMatch()
+  await waitFor(() => [red, blue].every(c => c.getMatchState().phase === 'LIVE'), 'Ground War did not start')
+  const host = await field.game(red)
+  Object.assign(host.session, { scenario: THIRTY_GUNS })
+  respawnSharedGroundTargets(THIRTY_GUNS, host.manager)
+  const units = host.manager.getGroundTargets()
+  for (const unit of units) {
+    // Every gun fires without a pause, and a launch does not hold up the gun beside it.
+    Object.assign(unit, { spec: { ...unit.spec, samReloadSec: 0, aaa: { ...ZSU234.aaa!, burstPauseSec: [0, 0] } } })
+  }
+  await field.tickUntil([host], () => red.isSimulator(), 'the host never got the battlefield')
+  const guest = await field.game(blue)
+  field.place(guest, units[0]!, -1700, 500)
+  field.place(host, units[0]!, -2200, 600)
+  const wingmen = [-100, 100].map(east => {
+    const [n, e, d] = host.player.state.positionNED
+    return host.manager.spawnWingman(F16C, [], [n, e + east, d], [0, 0, 0])
+  })
+  await field.arrive(host, guest)
+  Object.assign(host.manager.airDefence, { rng: () => 0.25 })
+  red['stopPinging']()
+  blue['stopPinging']()
+  return { host, guest, units, wingmen }
+}
+
+/** Messages this game sends, with the tick they left on. */
+function record(client: MultiplayerClient, clock: { tick: number }) {
+  const sent: Array<{ tick: number; bytes: number; message: ClientMessage }> = []
+  const socket = client['ws']!
+  const send = socket.send.bind(socket)
+  vi.spyOn(socket, 'send').mockImplementation(frame => {
+    const text = String(frame)
+    sent.push({ tick: clock.tick, bytes: Buffer.byteLength(text), message: JSON.parse(text) as ClientMessage })
+    send(frame)
+  })
+  return sent
+}
+
+const groundFire = (sent: ReturnType<typeof record>) =>
+  sent.flatMap(({ message }) => (message.type === 'ground-fire' ? [message] : []))
+
+it('thirty firing units stay under the message and size limits', async () => {
+  const { host, guest, units, wingmen } = await thirtyGuns()
+  const guestId = guest.client.getLocalPlayerId()!
+  const samMissiles = () => host.manager['samMissiles'].getMissiles()
+  field.engage(host, () => samMissiles().length === 8, 20)
+  expect(samMissiles()).toHaveLength(8)
+  // What the warm-up left unsent belongs to no second.
+  const batcher = new CombatBatcher()
+  Object.assign(host.session, { combatBatcher: batcher })
+  host.manager.takeGroundFire()
+
+  const queued = new Map<string, number>()
+  const add = batcher.add.bind(batcher)
+  vi.spyOn(batcher, 'add').mockImplementation((hit, extra = []) => {
+    queued.set(hit.sourceId, (queued.get(hit.sourceId) ?? 0) + 1 + extra.length)
+    add(hit, extra)
+  })
+  const arrived = new Map<string, number>()
+  const weapons = new Set<string>()
+  guest.client['ws']!.addEventListener('message', event => {
+    const message = JSON.parse(String(event.data)) as ServerMessage
+    if (message.type !== 'combat-hits') return
+    for (const hit of message.hits) {
+      weapons.add(hit.weapon)
+      arrived.set(hit.sourceId, (arrived.get(hit.sourceId) ?? 0) + hit.parts.reduce((sum, [, , n]) => sum + n, 0))
+    }
+  })
+  const clock = { tick: 0 }
+  const sent = record(host.client, clock)
+  const guns = [{ rpm: M61A1.rateOfFireRPM, shoot: () => host.manager.combatEvents.emit({
+    kind: 'HIT', shooterId: LOCAL_PLAYER_SOURCE_ID, targetId: guestId, targetKind: 'AIR',
+    weaponId: M61A1.id, weaponClass: 'GUN', zone: 'FUSELAGE', damage: 0.03, impactNED: [0, 0, 0],
+  }) }, ...wingmen.map(ai => ({ rpm: GSH301.rateOfFireRPM, shoot: () =>
+    host.manager.onAIHitRemotePlayer!(ai.entityId, guestId, 'FUSELAGE', 0.03, 'GUN') }))]
+  const epoch = Date.now()
+  const now = vi.spyOn(Date, 'now').mockReturnValue(epoch)
+  let backlog = 0
+  async function second(index: number, firing: boolean): Promise<void> {
+    // From a second ahead, so that the setup's messages are not counted against the first.
+    now.mockReturnValue(epoch + 1000 * (index + 1))
+    for (let frame = 0; frame < TICKS_PER_SECOND; frame++) {
+      clock.tick = index * TICKS_PER_SECOND + frame
+      if (firing) {
+        for (const gun of guns) {
+          const perTick = gun.rpm / 60 / TICKS_PER_SECOND
+          for (let i = Math.floor(frame * perTick); i < Math.floor((frame + 1) * perTick); i++) gun.shoot()
+        }
+        host.manager.update(DT, host.player)
+      }
+      host.tick()
+      backlog = Math.max(backlog, batcher['pending'].length)
+      // Let the traffic flow as it is sent: a second of it in one lump can stall the socket.
+      await new Promise(resolve => setImmediate(resolve))
+    }
+    await ping(host.client)
+    await ping(guest.client)
+  }
+  for (let i = 0; i < FIELD_SECONDS; i++) await second(i, true)
+  const fired = sent.length
+  // The guns stop, and whatever is still queued goes out.
+  await second(FIELD_SECONDS, false)
+
+  const frames = groundFire(sent.slice(0, fired))
+  expect(new Set(frames.flatMap(f => f.bursts.map(b => b.unitId)))).toEqual(new Set(units.map(u => u.entityId)))
+  expect(Math.max(...frames.map(f => f.bursts.length))).toBe(30)
+  expect(Math.max(...frames.map(f => f.missiles.length))).toBe(8)
+  const peakMessages = busiestSecond(sent.map(m => m.tick))
+  const largestBytes = Math.max(...sent.map(m => m.bytes))
+  expect(peakMessages).toBeLessThan(100)
+  expect(largestBytes).toBeLessThan(MAX_MESSAGE_BYTES)
+  // All thirty units, the player's gun and both AI landed, and nothing was refused or left waiting.
+  expect(queued.size).toBe(units.length + 1 + wingmen.length)
+  expect([...weapons].sort()).toEqual(['AAA', 'GUN', 'SAM'])
+  expect(arrived).toEqual(queued)
+  expect(backlog).toBeLessThanOrEqual(2)
+
+  // No frame the server would accept can pass the limit either.
+  const id = 'x'.repeat(96)
+  const far: [number, number, number] = [-123456.7, -123456.7, -123456.7]
+  const full = <T>(length: number, entry: T) => Array.from({ length }, () => entry)
+  const worst = quantizeGroundFire({
+    missiles: full(MAX_NET_GROUND_MISSILES, {
+      id, shooterId: id, targetEntityId: id, positionNED: far, velocityNED: far, active: true, weaponId: 'x'.repeat(32),
+    }),
+    tracks: full(MAX_NET_GROUND_TRACKS, { unitId: id, targetId: id, engaging: false }),
+    bursts: full(MAX_NET_GROUND_BURSTS, {
+      unitId: id, direction: [-0.5774, -0.5774, -0.5774], rounds: MAX_NET_BURST_ROUNDS,
+    }),
+    ammo: full(MAX_NET_GROUND_AMMO, { unitId: id, sam: Number.MAX_SAFE_INTEGER, gun: Number.MAX_SAFE_INTEGER }),
+  })
+  expect(isValidGroundFire(worst)).toBe(true)
+  expect(Buffer.byteLength(JSON.stringify({ type: 'ground-fire', epoch: Number.MAX_SAFE_INTEGER, ...worst })))
+    .toBeLessThan(MAX_MESSAGE_BYTES)
+}, 30_000)
+
+it('a quiet battlefield sends no ground fire', async () => {
+  const { host, guest } = await field.groundWar()
+  const gun = field.unit(host, 'RED', 'zu232')
+  const clock = { tick: 0 }
+  const sent = record(host.client, clock)
+  const run = (seconds: number) => {
+    for (let step = 0; step < seconds / DT; step++, clock.tick++) {
+      host.manager.update(DT, host.player)
+      host.tick()
+    }
+  }
+  // No unit on the field at all: its radar sites would see the pilots from their start line.
+  field.onlyUnits(host)
+  run(2)
+  expect(groundFire(sent)).toEqual([])
+
+  field.onlyUnits(host, gun)
+  field.place(guest, gun, -700, 400)
+  await field.arrive(host, guest)
+  const firing = () => (groundFire(sent).at(-1)?.bursts.length ?? 0) > 0
+  for (let step = 0; step < 20 / DT && !firing(); step++) run(DT)
+  expect(firing()).toBe(true)
+
+  // The gun goes in the middle of a burst.
+  field.onlyUnits(host)
+  const before = groundFire(sent).length
+  run(3)
+  const after = groundFire(sent).slice(before)
+
+  expect(after.map(f => [f.missiles, f.tracks, f.bursts].map(list => list.length))).toEqual([[0, 0, 0]])
+}, 30_000)

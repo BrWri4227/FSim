@@ -1,6 +1,6 @@
 import { pilotText } from './pilotText'
 import type { MatchState, Team } from '../network/MultiplayerTypes'
-import type { ScoreboardRow } from './HUDElements/Scoreboard'
+import { sortStandings, type ScoreboardRow } from './HUDElements/Scoreboard'
 import type { SortieStatsResult } from '../mission/SortieStats'
 
 export interface MatchEndActions {
@@ -18,6 +18,8 @@ export interface MatchEndOptions {
   isHost: boolean
   /** Free-for-all: a pilot wins, not a team. */
   freeForAll?: boolean
+  /** Ground War: the board and the MVP line count ground kills. */
+  groundScoring?: boolean
   sessionNotice?: string
 }
 
@@ -40,6 +42,7 @@ export class MatchEndScreen {
   constructor(opts: MatchEndOptions, actions: MatchEndActions) {
     const { match, standings, ownStats, isHost } = opts
     const ffa = opts.freeForAll === true
+    const ground = opts.groundScoring === true
 
     this.el = document.createElement('div')
     Object.assign(this.el.style, {
@@ -87,15 +90,16 @@ export class MatchEndScreen {
     // Team scores mean nothing in a free-for-all; the board below says it all.
     if (!ffa && !match.relay) this.el.appendChild(score)
 
-    const mvp = pickMVP(standings)
+    const mvp = pickMVP(standings, ground)
     if (mvp) {
       const mvpEl = document.createElement('div')
       mvpEl.style.cssText = 'font-size:12px;color:#aaffcc;letter-spacing:2px'
-      mvpEl.textContent = `MVP  ${mvp.name}  ${mvp.kills}/${mvp.deaths}  (${mvp.aircraft})`
+      const tally = ground ? `${mvp.kills} air  ${mvp.groundKills} ground` : `${mvp.kills}/${mvp.deaths}`
+      mvpEl.textContent = `MVP  ${mvp.name}  ${tally}  (${mvp.aircraft})`
       this.el.appendChild(mvpEl)
     }
 
-    this.el.appendChild(this.board(standings))
+    this.el.appendChild(this.board(standings, ground))
 
     if (ownStats) {
       const pk = ownStats.missilesFired > 0 ? `${Math.round(ownStats.missilePk * 100)}%` : '—'
@@ -127,7 +131,7 @@ export class MatchEndScreen {
     document.body.appendChild(this.el)
   }
 
-  private board(rows: readonly ScoreboardRow[]): HTMLDivElement {
+  private board(rows: readonly ScoreboardRow[], ground: boolean): HTMLDivElement {
     const wrap = document.createElement('div')
     wrap.style.cssText = 'border:1px solid #226644;padding:12px 16px;min-width:min(460px,92vw)'
 
@@ -135,13 +139,12 @@ export class MatchEndScreen {
     header.style.cssText =
       'display:flex;justify-content:space-between;color:#66aa88;font-size:10px;' +
       'letter-spacing:2px;margin-bottom:6px'
-    header.innerHTML = '<span>PILOT</span><span>K / D</span>'
+    if (ground) header.append(pilotText('PILOT'), figures(['K', 'G', 'D']))
+    else header.innerHTML = '<span>PILOT</span><span>K / D</span>'
     wrap.appendChild(header)
 
     // Sides first, then score inside each — the board should read as two teams.
-    const sorted = [...rows].sort(
-      (a, b) => a.team.localeCompare(b.team) || b.kills - a.kills || a.deaths - b.deaths,
-    )
+    const sorted = sortStandings(rows, { groundScoring: ground })
     for (const row of sorted) {
       const line = document.createElement('div')
       line.style.cssText =
@@ -149,7 +152,9 @@ export class MatchEndScreen {
         `color:${row.isLocal ? '#00ff44' : TEAM_COLOR[row.team]}`
       line.append(
         pilotText(`${row.team === 'BLUE' ? '\u25c6' : '\u25c7'} ${row.name} \u2014 ${row.aircraft}`),
-        pilotText(`${row.kills} / ${row.deaths}`),
+        ground
+          ? figures([row.kills, row.groundKills, row.deaths].map(String))
+          : pilotText(`${row.kills} / ${row.deaths}`),
       )
       wrap.appendChild(line)
     }
@@ -191,14 +196,20 @@ export class MatchEndScreen {
   }
 }
 
-/** Most kills, ties broken by fewer deaths. Null when nobody scored at all. */
-export function pickMVP(rows: readonly ScoreboardRow[]): ScoreboardRow | null {
-  let best: ScoreboardRow | null = null
-  for (const row of rows) {
-    if (row.kills === 0) continue
-    if (!best || row.kills > best.kills || (row.kills === best.kills && row.deaths < best.deaths)) {
-      best = row
-    }
+/** Number columns of equal width, so they line up under their headings. */
+function figures(values: readonly string[]): HTMLSpanElement {
+  const wrap = document.createElement('span')
+  wrap.style.cssText = 'display:flex;flex-shrink:0'
+  for (const value of values) {
+    const cell = pilotText(value)
+    cell.style.cssText = 'width:4ch;text-align:right'
+    wrap.appendChild(cell)
   }
-  return best
+  return wrap
+}
+
+/** The best of either side in the board's order. Null when nobody scored at all. */
+export function pickMVP(rows: readonly ScoreboardRow[], groundScoring = false): ScoreboardRow | null {
+  return sortStandings(rows, { freeForAll: true, groundScoring })
+    .find(row => row.kills > 0 || (groundScoring && row.groundKills > 0)) ?? null
 }

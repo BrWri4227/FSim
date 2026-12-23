@@ -12,47 +12,13 @@
  * - an air-to-air missile's small fragmentation warhead is nearly useless
  *   against armour.
  *
- * Render-free: imports only ../types.
+ * The multiplier table lives in shared/combat/groundRules, so the server uses
+ * the same numbers. Render-free.
  */
-import type { ArmourClass } from '../types/groundTarget'
+import type { GroundDamageKind } from '../../shared/combat/groundRules'
 
-/** The kind of damage a weapon does to a ground unit. */
-export type GroundDamageKind =
-  /** 20-23 mm high-explosive incendiary (fighter cannon, AAA). */
-  | 'GUN_HEI'
-  /** 30 mm armour-piercing incendiary mix (GAU-8, GSh-30). */
-  | 'GUN_API'
-  /** Air-to-air missile blast-fragmentation warhead. */
-  | 'AAM_FRAG'
-  /** Air-to-ground missile shaped charge or heavy blast (Maverick). */
-  | 'AGM'
-  /** General-purpose and laser-guided bomb blast. */
-  | 'BOMB'
-  /** Cluster bomblet (shaped charge, many small hits). */
-  | 'CLUSTER'
-  /** Unguided rocket HE warhead. */
-  | 'ROCKET'
-
-const T: Readonly<Record<GroundDamageKind, Readonly<Record<ArmourClass, number>>>> = Object.freeze({
-  GUN_HEI:   { SOFT: 1.0,  LIGHT: 0.35, HEAVY: 0.02, STRUCTURE: 0.05, SHIP: 0.05 },
-  GUN_API:   { SOFT: 1.0,  LIGHT: 1.0,  HEAVY: 0.3,  STRUCTURE: 0.1,  SHIP: 0.15 },
-  AAM_FRAG:  { SOFT: 1.0,  LIGHT: 0.5,  HEAVY: 0.15, STRUCTURE: 0.2,  SHIP: 0.3 },
-  AGM:       { SOFT: 1.5,  LIGHT: 1.6,  HEAVY: 2.0,  STRUCTURE: 1.2,  SHIP: 1.0 },
-  BOMB:      { SOFT: 1.5,  LIGHT: 1.2,  HEAVY: 1.0,  STRUCTURE: 1.0,  SHIP: 1.0 },
-  CLUSTER:   { SOFT: 1.5,  LIGHT: 1.3,  HEAVY: 1.0,  STRUCTURE: 0.3,  SHIP: 0.3 },
-  ROCKET:    { SOFT: 1.5,  LIGHT: 1.0,  HEAVY: 0.3,  STRUCTURE: 0.4,  SHIP: 0.4 },
-})
-
-/** Multiplier applied to a weapon's raw damage against a unit of this armour class. */
-export function groundDamageMultiplier(kind: GroundDamageKind, armour: ArmourClass): number {
-  return T[kind][armour]
-}
-
-/** Damage after armour. A missing kind (legacy callers, tests) passes the raw amount through. */
-export function armouredDamage(raw: number, kind: GroundDamageKind | undefined, armour: ArmourClass): number {
-  if (kind === undefined) return raw
-  return raw * groundDamageMultiplier(kind, armour)
-}
+export type { GroundDamageKind }
+export { armouredDamage, groundDamageMultiplier } from '../../shared/combat/groundRules'
 
 /** Missile category → ground damage kind. */
 export function missileGroundDamageKind(category: string): GroundDamageKind {

@@ -1,18 +1,27 @@
 import type {
-  AirHit, CombatBatch, HitEvent, MatchConfig, NetAIEntity, NetPlayerProfile, NetPlayerState, NetRadarState,
+  AirHit, GroundHit, GroundManifestUnit, CombatBatch, HitEvent, MatchConfig, NetAIEntity, NetGroundFire, NetPlayerProfile, NetPlayerState,
+  NetRadarState,
 } from './MultiplayerTypes'
 import { DEFAULT_TEAM, MAX_NET_AI_ENTITIES, MAX_NET_RADAR_TRACKS, MAX_NET_STORES, MAX_NET_DAMAGE_PARTS, isTeam } from './MultiplayerTypes'
 // Wire ids only: the registry is pure literals, so the standalone server stays
 // independent of renderer assets.
 import { isAircraftId } from '../registry/ids'
+import { GROUND_UNIT_RULES, isGroundDamageKind } from '../combat/groundRules'
 
 export const MAX_MESSAGE_BYTES = 64 * 1024
 export const MAX_BATCH_AIR = 32
 export const MAX_HIT_PARTS = 8
 export const MAX_PART_REPEATS = 30
+export const MAX_BATCH_GROUND = 32
+/** Rounds one ground entry may stand for. */
+export const MAX_GROUND_ROUNDS = 30
+export const MAX_GROUND_UNITS = 64
 export const MAX_HIT_SEVERITY: Readonly<Record<HitEvent['weapon'], number>> = Object.freeze({
   GUN: 1.0,
   MISSILE: 1.15,
+  /** The heaviest anti-aircraft round, and a dead-centre SAM; a test reads both from the catalogs. */
+  AAA: 0.045,
+  SAM: 1.15,
 })
 export const VALID_DAMAGE_ZONES = new Set<string>([
   'ENGINE', 'WING_LEFT', 'WING_RIGHT', 'FUSELAGE', 'TAIL', 'COCKPIT',
@@ -112,10 +121,42 @@ function isAirHit(entry: unknown): entry is AirHit {
   })
 }
 
-export function isValidCombatBatch(batch: unknown): batch is CombatBatch & { air: AirHit[] } {
+function isGroundHit(entry: unknown): entry is GroundHit {
+  if (typeof entry !== 'object' || entry === null) return false
+  const { targetId, kind, raw, rounds } = entry as Record<string, unknown>
+  return typeof targetId === 'string' && targetId.length > 0 && targetId.length <= 96 &&
+    isGroundDamageKind(kind) &&
+    typeof raw === 'number' && Number.isFinite(raw) && raw >= 0 &&
+    typeof rounds === 'number' && Number.isInteger(rounds) && rounds >= 1 && rounds <= MAX_GROUND_ROUNDS
+}
+
+function isBoundedList<T>(v: unknown, max: number, isEntry: (entry: unknown) => entry is T): v is T[] {
+  return Array.isArray(v) && v.length > 0 && v.length <= max && v.every(isEntry)
+}
+
+/** Either list may be left out, but not both, and a list that is sent holds something. */
+export function isValidCombatBatch(batch: unknown): batch is CombatBatch {
   if (typeof batch !== 'object' || batch === null) return false
-  const { air } = batch as Record<string, unknown>
-  return Array.isArray(air) && air.length > 0 && air.length <= MAX_BATCH_AIR && air.every(isAirHit)
+  const { air, ground, epoch } = batch as Record<string, unknown>
+  if (air === undefined && ground === undefined) return false
+  if (epoch !== undefined && !(Number.isInteger(epoch) && (epoch as number) >= 0)) return false
+  return (air === undefined || isBoundedList(air, MAX_BATCH_AIR, isAirHit)) &&
+    (ground === undefined || isBoundedList(ground, MAX_BATCH_GROUND, isGroundHit))
+}
+
+/** The host's unit list: known types, unique ids of this scenario, all or nothing. */
+export function isValidGroundManifest(units: unknown, scenarioId: string): units is GroundManifestUnit[] {
+  const prefix = `gt:${scenarioId}:`
+  const seen = new Set<string>()
+  return isBoundedList(units, MAX_GROUND_UNITS, (entry): entry is GroundManifestUnit => {
+    if (typeof entry !== 'object' || entry === null) return false
+    const { id, unitType, team, positionNED, phaseId } = entry as Record<string, unknown>
+    if (typeof id !== 'string' || id.length > 96 || !id.startsWith(prefix) || seen.has(id)) return false
+    seen.add(id)
+    return typeof unitType === 'string' && Object.hasOwn(GROUND_UNIT_RULES, unitType) &&
+      isTeam(team) && isVec3(positionNED) &&
+      (phaseId === null || (typeof phaseId === 'string' && phaseId.length <= 64))
+  })
 }
 
 export const MAX_AI_LABEL_LENGTH = 24
@@ -197,6 +238,48 @@ function isNetMissile(v: unknown): boolean {
     typeof o['active'] === 'boolean' &&
     (o['weaponId'] === undefined || (typeof o['weaponId'] === 'string' && o['weaponId'].length <= 32))
   )
+}
+
+/** One round a site at most, and every unit on the field tracking or firing. */
+export const MAX_NET_GROUND_MISSILES = 32
+export const MAX_NET_GROUND_TRACKS = 64
+export const MAX_NET_GROUND_BURSTS = 64
+export const MAX_NET_GROUND_AMMO = 64
+export const MAX_NET_BURST_ROUNDS = 200
+
+const isEntityId = (v: unknown): boolean => typeof v === 'string' && v.length > 0 && v.length <= 96
+/** A count that is left out says nothing. */
+const isAmmoCount = (v: unknown): boolean => v === undefined || (Number.isInteger(v) && (v as number) >= 0)
+
+/** All or nothing, like an `ai-state` frame; an empty one is how the others hear that it is over. */
+export function isValidGroundFire(frame: unknown): frame is NetGroundFire {
+  if (typeof frame !== 'object' || frame === null) return false
+  const { missiles, tracks, bursts, ammo } = frame as Record<string, unknown>
+  if (ammo !== undefined &&
+    !(Array.isArray(ammo) && ammo.length <= MAX_NET_GROUND_AMMO && ammo.every(isNetGroundAmmo))) return false
+  return Array.isArray(missiles) && missiles.length <= MAX_NET_GROUND_MISSILES &&
+    missiles.every(m => isNetMissile(m) && isEntityId((m as Record<string, unknown>)['shooterId'])) &&
+    Array.isArray(tracks) && tracks.length <= MAX_NET_GROUND_TRACKS &&
+    tracks.every(t => {
+      if (typeof t !== 'object' || t === null) return false
+      const { unitId, targetId, engaging } = t as Record<string, unknown>
+      return isEntityId(unitId) && isEntityId(targetId) && typeof engaging === 'boolean'
+    }) &&
+    Array.isArray(bursts) && bursts.length <= MAX_NET_GROUND_BURSTS && bursts.every(isNetGunBurst)
+}
+
+function isNetGroundAmmo(v: unknown): boolean {
+  if (typeof v !== 'object' || v === null) return false
+  const { unitId, sam, gun } = v as Record<string, unknown>
+  return isEntityId(unitId) && isAmmoCount(sam) && isAmmoCount(gun)
+}
+
+function isNetGunBurst(v: unknown): boolean {
+  if (typeof v !== 'object' || v === null) return false
+  const { unitId, direction, rounds } = v as Record<string, unknown>
+  return isEntityId(unitId) &&
+    isVec3(direction) && Math.abs(Math.hypot(...direction) - 1) <= 0.01 &&
+    Number.isInteger(rounds) && (rounds as number) >= 1 && (rounds as number) <= MAX_NET_BURST_ROUNDS
 }
 
 function isNetCountermeasures(v: unknown): boolean {

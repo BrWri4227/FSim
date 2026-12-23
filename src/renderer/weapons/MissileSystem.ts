@@ -22,7 +22,7 @@ import { missileDragAccel, LAUNCH_IMPULSE_MS, MIN_CONTROL_SPEED_MS, INDUCED_DRAG
 import { getTerrainHeightAtNED } from '../scene/Terrain'
 import { reportNearMiss } from './NearMiss'
 import { defaultRng, type Rng } from '../combat/rng'
-import type { CombatEventSink, WeaponClass } from '../combat/CombatEvents'
+import type { CombatEventSink, ExtraHit, WeaponClass } from '../combat/CombatEvents'
 import { blastTargets, proximityFuse } from '../combat/HitResolver'
 import { hittableFromAircraft, hittableFromGround, type Hittable } from '../combat/Hittable'
 import { buildMissileModel, createMissileModelMaterials, missileModelIds } from './MissileModels'
@@ -30,6 +30,9 @@ import { buildMissileModel, createMissileModelMaterials, missileModelIds } from 
 // Reusable temporaries for mesh orientation — avoids per-frame Vector3 allocations
 const _missileDir    = new THREE.Vector3()
 const _missileLookAt = new THREE.Vector3()
+
+/** Zones that fragments of a close detonation reach, in the order they are applied. */
+const FRAGMENT_ZONES: readonly DamageZone[] = ['FUSELAGE', 'ENGINE', 'WING_LEFT', 'WING_RIGHT']
 
 const G0 = 9.80665
 
@@ -592,9 +595,19 @@ export class MissileSystem {
             const directHit = fuse.missDistanceM <= m.spec.lethalRadiusM * 0.5
             const coreFalloff = m.spec.lethalRadiusM / Math.max(m.spec.lethalRadiusM, fuse.missDistanceM * 2)
             const severity = (lethality * coreFalloff) ** 2 * 1.15
-            const destroyed = target.applyIncomingHit(zone, severity)
-            if (directHit && !destroyed && zone !== 'FUSELAGE') {
-              target.applyIncomingHit('FUSELAGE', severity, false)
+            // The rest of the blast: a direct hit carries into the fuselage, and
+            // up close fragments reach the other zones. Decided before any damage
+            // lands, because a remote jet takes none here and is sent the list.
+            const extraHits: ExtraHit[] = []
+            if (directHit && zone !== 'FUSELAGE') extraHits.push(['FUSELAGE', severity])
+            if (lethality > 0.7) {
+              for (const sz of FRAGMENT_ZONES) if (sz !== zone) extraHits.push([sz, lethality * 0.15])
+            }
+            target.applyIncomingHit(zone, severity)
+            // Silent: the primary zone already reported the detonation.
+            for (const [extraZone, extraSeverity] of extraHits) {
+              if (hittable.isDestroyed()) break
+              target.applyIncomingHit(extraZone, extraSeverity, false)
             }
             this.onTargetHit?.(target, zone, severity)
             this.eventSink?.({
@@ -606,17 +619,9 @@ export class MissileSystem {
               weaponClass: this.eventWeaponClass,
               zone,
               damage: severity,
+              ...(extraHits.length > 0 ? { extraHits } : {}),
               impactNED: [m.positionNED[0], m.positionNED[1], m.positionNED[2]],
             })
-            // Proximity blast: secondary fragments can hit adjacent zones.
-            // Silent — the primary zone above already reported the detonation,
-            // and they are part of that one HIT event, not events of their own.
-            if (lethality > 0.7 && !hittable.isDestroyed() && !target.state.invincible) {
-              const secondary: DamageZone[] = ['FUSELAGE', 'ENGINE', 'WING_LEFT', 'WING_RIGHT']
-              for (const sz of secondary) {
-                if (sz !== zone) target.applyIncomingHit(sz, lethality * 0.15, false)
-              }
-            }
           }
           this.emitImpact(m)
           this.explode(i, m, true)
@@ -654,7 +659,7 @@ export class MissileSystem {
           const lethality = computeLethality(missDistanceM, m.spec.lethalRadiusM)
           const damage = (m.spec.lethalRadiusM * 4) * Math.max(0.3, lethality)
           const dealt = hitGT.applyDamage(damage, missileGroundDamageKind(m.spec.category))
-          this.emitGroundHit(m, hitGT.entityId, dealt)
+          this.emitGroundHit(m, hitGT.entityId, dealt, damage)
           this.emitImpact(m)
           this.explode(i, m)
           continue
@@ -672,7 +677,7 @@ export class MissileSystem {
           const falloff = 1 - dHoriz / m.spec.lethalRadiusM
           const damage = m.spec.lethalRadiusM * 4 * falloff
           const dealt = gt.applyDamage(damage, missileGroundDamageKind(m.spec.category))
-          this.emitGroundHit(m, gt.entityId, dealt)
+          this.emitGroundHit(m, gt.entityId, dealt, damage)
         }
         this.emitImpact(m)
         this.explode(i, m)
@@ -724,7 +729,7 @@ export class MissileSystem {
   }
 
   /** A ground unit damaged by this missile: one HIT, no zone, at the missile. */
-  private emitGroundHit(m: MissileState, targetId: string, damage: number): void {
+  private emitGroundHit(m: MissileState, targetId: string, damage: number, rawDamage: number): void {
     this.eventSink?.({
       kind: 'HIT',
       shooterId: m.shooterEntityId,
@@ -733,6 +738,8 @@ export class MissileSystem {
       weaponId: m.spec.id,
       weaponClass: this.eventWeaponClass,
       damage,
+      rawDamage,
+      damageKind: missileGroundDamageKind(m.spec.category),
       impactNED: [m.positionNED[0], m.positionNED[1], m.positionNED[2]],
     })
   }

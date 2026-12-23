@@ -21,30 +21,54 @@ independent sessions on one Pi. Give each one a `--name` and the lobby's `TEST`
 and `REFRESH` buttons will tell them apart at a glance.
 
 The cost is one forwarded TCP port per session (and one TLS route each, if you
-want `wss://`). The benefit is that the server stays a pure relay with no
-routing, and a crash in one session cannot touch another.
+want `wss://`). The benefit is that the server needs no routing, and a crash in
+one session cannot touch another.
 
 ## What the server does
 
-It is a message relay and validator. No simulation runs on it:
+It relays and validates messages and keeps the match. It simulates nothing: no
+flight, no weapons, no AI.
 
-- assigns `peer_N` ids, tracks profiles and last-known state
-- relays `join` / `state` / `hit` / `profile-update` between peers
-- relays `ai-state` and `ai-death`, but only from the elected host, and keeps
-  each AI's last team and position so hits involving one are range- and
-  team-checked like any other
-- owns the match: scores, phase, host election, the score and time limits
+It holds:
+
+- the match: phase, rules, scores, team points, the score and time limits
+- each ground unit's health and remaining ammunition, so that wrecks and empty
+  magazines stay when the player running the battlefield changes
+- who is the room host and who runs the battlefield (see
+  [AI in a session](#ai-in-a-session))
+
+It passes on:
+
+- `join`, `state` and `profile-update`, between all players
+- `combat-batch`, a player's hits. Hits on aircraft go on as `combat-hits` to
+  the one game that owns the target. Hits on ground units go into the server's
+  own tally of their health, and everyone gets the result as `ground-delta`
+- `ai-state`, `ai-death`, `ground-manifest` and `ground-fire`, only from the
+  player who runs the battlefield
+
+It also:
+
+- assigns `peer_N` ids and tracks profiles and last-known state
 - validates every inbound message (`src/shared/network/validation.ts`) and drops
   malformed, out-of-range or implausible ones
 - answers `query` with a `server-info` summary, without taking a player slot
-- refuses a join with a reason (`full`, `bad-password`, `version`) instead of
-  dropping the socket silently
-- `permessage-deflate` compression on the snapshot stream
-- ping/pong heartbeat — unresponsive sockets are terminated
-- per-peer inbound rate limit, a `maxPeers` cap, and a handshake timeout on
-  sockets that connect and never join
+- refuses a join with a reason (`full`, `bad-password`, `version`, `build`)
+  instead of dropping the socket silently
+- compresses with `permessage-deflate`
+- terminates sockets that stop answering its heartbeat
+- limits each player's inbound messages, caps the players (`maxPeers`) and
+  closes sockets that connect and never join
 
 State is in-memory only; restarting the server drops the session.
+
+## Versions
+
+Run the server and every game from the same version and build.
+
+- **A server from an earlier version must be updated.** It refuses new games,
+  and a new server refuses old games. Both say `version`.
+- All players need the same build. The first to join sets it and a different
+  one is refused with `build`.
 
 ## Running it
 
@@ -173,30 +197,48 @@ the lobby's join field (see `resolveSessionUrl` in
   Players then join with `wss://alpha.fsim.example.com`.
 - **Access control is the password and nothing else.** Message validation, rate
   limiting and `--max-peers` blunt abuse but are not access control. A publicly
-  routable port with no password is a public server. Damage is
-  client-authoritative — the server range-checks and team-checks hits but does
-  not simulate — so a modified client can cheat, which is fine among friends and
-  is not fine on an open port.
+  routable port with no password is a public server. Damage to a player is
+  decided by that player's own game, and damage to a ground unit by the server's
+  tally of the hits players report. The server range-checks and team-checks hits
+  but does not simulate, so a modified client can cheat, which is fine among
+  friends and is not fine on an open port.
 
 ## AI in a session
 
-AI is simulated by one client — the elected host — and replicated to everyone
-else, rather than by the server. The relay runs no physics, and a box hosting
-several concurrent sessions could not simulate several worlds anyway.
+AI aircraft and the ground units' air defences run in one player's game, not on
+the server, and are copied to everyone else. A box hosting several sessions
+could not simulate several worlds. A copied aircraft is treated like any other
+player's: the same interpolation, team filtering, radar and HUD.
 
-On the receiving side a replicated AI is an ordinary remote aircraft: the same
-interpolation, team filtering, radar and HUD treatment as a human, which is why
-none of that needed an AI case.
+Two roles, often held by the same player:
 
-Consequences worth knowing:
+- **Room host**: sets the rules, starts the match and calls the rematch. The
+  first to join holds it; if he leaves, the longest-connected player takes it.
+- **Battlefield owner**: runs the AI and the air defences. It is the room host if
+  he is flying, else the flying player who has been connected longest. He keeps
+  the role for as long as he flies.
 
-- Damage to AI is decided by the host, the way damage to a player is decided by
-  that player. The server range- and team-checks, but does not simulate.
-- AI kills give personal credit and a kill-feed line, but do not move the team
-  score. That number is the race to `scoreLimit` between players, and AI kills
-  driving it would let a match be won without meeting anyone.
-- If the host leaves, its AI is cleared for everyone and a new host is elected.
-  A half-simulated aircraft is not handed over.
+**Handover.** When the battlefield owner's connection drops or he goes back to
+the lobby, the next flying player takes over.
+
+- Wrecks, unit health and remaining ammunition stay.
+- In a live match, players see `Host left. Battlefield handed over.`, ground fire
+  still in the air is removed and no unit fires for 5 seconds.
+- The old owner's AI aircraft are removed. A co-op mission sends its next wave
+  after the usual pause; an AI wingman does not come back.
+- A player who returns does not take the battlefield back.
+- A link that dies without closing keeps the role until the heartbeat removes
+  it, up to about 30 seconds. Air defences and AI stand still until then.
+
+**Joining late.** A new player receives the rules, the match state, the other
+players with their scores, both roles, and the health of every ground unit that
+has been damaged or destroyed. AI aircraft and ground fire arrive with the
+battlefield owner's next updates.
+
+**Damage.** Damage to a player is decided by that player's own game, and damage
+to a ground unit by the server's tally. Damage to an AI aircraft is decided by
+the battlefield owner. AI aircraft kills give personal credit and a kill-feed
+line but no team score, so that a match cannot be won without meeting anyone.
 
 ## Netcode notes (for tuning latency)
 

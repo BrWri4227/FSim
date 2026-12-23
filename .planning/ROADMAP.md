@@ -424,7 +424,7 @@ Plans:
   3. Ground units exist in a Ground War match, owned by teams, and the server validates their hits and state. A late joiner sees the current state, including wrecks. AAA and SAMs engage players on the opposing team under a single authority.
   4. Ground kills are credited to the right player in scores and the kill feed. Players respawn into the shared match after death.
   5. When the host leaves or returns to the lobby, another flying player's game takes over the same battlefield after a short notice.
-**Plans**: 4/19 plans executed across 17 waves. Two plans run side by side in waves 1 and 4, the rest are serial because they share `FlightSession.ts`, `GameServer.ts` and the message types. Do not publish a build before Phase 13.1 is finished.
+**Plans**: 19/19 plans executed across 17 waves. Two plans run side by side in waves 1 and 4, the rest are serial because they share `FlightSession.ts`, `GameServer.ts` and the message types. Do not publish a build before Phase 13.1 is finished.
 **Wave 1**
 - [x] 13-01-PLAN.md — Wave 1 — Count lethal missile hits, refuse old versions and prove the respawn
 - [x] 13-02-PLAN.md — Wave 1 — Pick the A-10C in the lobby, launch it loaded and see it on other machines
@@ -436,47 +436,47 @@ Plans:
 - [x] 13-04-PLAN.md — Wave 3 — Put the same mirrored ground forces in front of every player
 
 **Wave 4** *(blocked on Wave 3 completion)*
-- [ ] 13-05-PLAN.md — Wave 4 — Stay under the message limit and give missiles their full effect on players
-- [ ] 13-06-PLAN.md — Wave 4 — Pick Ground War in the lobby as a team-only match with shared unit rules
+- [x] 13-05-PLAN.md — Wave 4 — Stay under the message limit and give missiles their full effect on players
+- [x] 13-06-PLAN.md — Wave 4 — Pick Ground War in the lobby as a team-only match with shared unit rules
 
 **Wave 5** *(blocked on Wave 4 completion)*
-- [ ] 13-07-PLAN.md — Wave 5 — Bomb a truck and have every player see the wreck
+- [x] 13-07-PLAN.md — Wave 5 — Bomb a truck and have every player see the wreck
 
 **Wave 6** *(blocked on Wave 5 completion)*
-- [ ] 13-08-PLAN.md — Wave 6 — Hurt ground units with every weapon, within what each weapon can do
+- [x] 13-08-PLAN.md — Wave 6 — Hurt ground units with every weapon, within what each weapon can do
 
 **Wave 7** *(blocked on Wave 6 completion)*
-- [ ] 13-09-PLAN.md — Wave 7 — Score ground kills and win by points, time or a cleared field
+- [x] 13-09-PLAN.md — Wave 7 — Score ground kills and win by points, time or a cleared field
 
 **Wave 8** *(blocked on Wave 7 completion)*
-- [ ] 13-10-PLAN.md — Wave 8 — Show ground kills in the feed and on the boards
+- [x] 13-10-PLAN.md — Wave 8 — Show ground kills in the feed and on the boards
 
 **Wave 9** *(blocked on Wave 8 completion)*
-- [ ] 13-11-PLAN.md — Wave 9 — Join late to the true battlefield and start the next match clean
+- [x] 13-11-PLAN.md — Wave 9 — Join late to the true battlefield and start the next match clean
 
 **Wave 10** *(blocked on Wave 9 completion)*
-- [ ] 13-12-PLAN.md — Wave 10 — Hand the battlefield to another pilot when its owner drops out
+- [x] 13-12-PLAN.md — Wave 10 — Hand the battlefield to another pilot when its owner drops out
 
 **Wave 11** *(blocked on Wave 10 completion)*
-- [ ] 13-13-PLAN.md — Wave 11 — Let the host sit in the lobby and pause the firing after a handover
+- [x] 13-13-PLAN.md — Wave 11 — Let the host sit in the lobby and pause the firing after a handover
 
 **Wave 12** *(blocked on Wave 11 completion)*
-- [ ] 13-14-PLAN.md — Wave 12 — Let both sides' air defences choose fairly among enemy pilots
+- [x] 13-14-PLAN.md — Wave 12 — Let both sides' air defences choose fairly among enemy pilots
 
 **Wave 13** *(blocked on Wave 12 completion)*
-- [ ] 13-15-PLAN.md — Wave 13 — Deliver flak and SAM hits to the right pilot and score the loss correctly
+- [x] 13-15-PLAN.md — Wave 13 — Deliver flak and SAM hits to the right pilot and score the loss correctly
 
 **Wave 14** *(blocked on Wave 13 completion)*
-- [ ] 13-16-PLAN.md — Wave 14 — Show and announce surface-to-air missiles on every machine
+- [x] 13-16-PLAN.md — Wave 14 — Show and announce surface-to-air missiles on every machine
 
 **Wave 15** *(blocked on Wave 14 completion)*
-- [ ] 13-17-PLAN.md — Wave 15 — Draw the flak on every machine and measure the traffic
+- [x] 13-17-PLAN.md — Wave 15 — Draw the flak on every machine and measure the traffic
 
 **Wave 16** *(blocked on Wave 15 completion)*
-- [ ] 13-18-PLAN.md — Wave 16 — Keep each unit's ammunition through a handover
+- [x] 13-18-PLAN.md — Wave 16 — Keep each unit's ammunition through a handover
 
 **Wave 17** *(blocked on Wave 16 completion)*
-- [ ] 13-19-PLAN.md — Wave 17 — Verify a full session, update the server guide and run the final checks
+- [x] 13-19-PLAN.md — Wave 17 — Verify a full session, update the server guide and run the final checks
 
 ### Phase 13.1: Multiplayer Weapons and Co-op CAS (INSERTED)
 **Goal**: Players see each other's weapons, and a team can fly the CAS missions together with one shared JTAC and one team debrief.
@@ -530,5 +530,5 @@ Phase 1 first (serial). Then Track 1 (2 → 3 → 4 → 5) and Track 2 (6 → 7 
 | 10. Targeting Pod & Precision Weapons | 6/6 | UAT pending | - |
 | 11. CAS Missions | 9/9 | UAT pending | - |
 | 12. JTAC Callouts & CAS Debrief | 0/17 | Planned | - |
-| 13. Multiplayer Integration | 4/19 | In Progress | - |
+| 13. Multiplayer Integration | 19/19 | In Progress | - |
 | 13.1. Multiplayer Weapons and Co-op CAS | 0/TBD | Context gathered | - |
