@@ -3,14 +3,18 @@ import { Scene } from 'three'
 import { afterEach, expect, it, vi } from 'vitest'
 import { coopGame } from '../../test/coopGame'
 import { multiplayerClients, waitFor } from '../../test/multiplayerClients'
+import { MAX_HIT_SEVERITY } from '../../shared/network/validation'
 import type { CombatEvent } from '../combat/CombatEvents'
 import { F16C } from '../data/aircraft/f16c'
+import { GROUND_TARGET_SPECS } from '../data/groundTargets/catalog'
 import { LOCAL_PLAYER_SOURCE_ID } from '../entities/EntityManager'
+import { NetworkAircraft } from '../entities/NetworkAircraft'
 import { PlayerAircraft } from '../entities/PlayerAircraft'
 import { groundPlacements } from '../mission/groundPlacement'
 import { GROUND_WAR } from '../mission/groundWar'
 import { getTerrainHeightAtNED } from '../scene/TerrainHeight'
 import { isAirframeLost } from '../types/damage'
+import { MissileSystem } from '../weapons/MissileSystem'
 import type { MultiplayerClient } from './MultiplayerClient'
 import type { AirHit, Team } from './MultiplayerTypes'
 
@@ -168,6 +172,38 @@ it('a flak burst hurts a remote pilot like a local one', async () => {
   // One entry for the burst, not a message a round.
   expect(received.mock.calls.map(([hit]) => [hit.sourceId, hit.weapon])).toEqual([[gun.entityId, 'AAA']])
   expect(guest.player.damage).toMatchObject(damageFrom(hits))
+})
+
+/** Every severity one SAM deals when it bursts on the jet itself, from the game's own warhead code. */
+function deadCentre(missileId: string): number[] {
+  const scene = new Scene()
+  const target = new NetworkAircraft(F16C, scene, 'target')
+  const launcher = new NetworkAircraft(F16C, scene, 'launcher')
+  const missiles = new MissileSystem(scene)
+  const severities: number[] = []
+  missiles.setCombatEventSink(e => {
+    if (e.kind === 'HIT') severities.push(e.damage, ...(e.extraHits ?? []).map(([, severity]) => severity))
+  })
+  missiles.launch(missileId, launcher.state, 'target', 'site', target.state.positionNED, [0, 0, 0])
+  const missile = missiles.getMissiles()[0]!
+  missile.positionNED = [...target.state.positionNED]
+  missile.velocityNED = [-1000, 0, 0]
+  missile.ageSec = 2
+  missile.burnActive = false
+  missiles.update(1 / 60, launcher.state, [target], undefined, () => target.state)
+  missiles.dispose()
+  target.dispose()
+  launcher.dispose()
+  return severities
+}
+
+it('no ground weapon in the catalog exceeds its accepted severity', () => {
+  const specs = Object.values(GROUND_TARGET_SPECS)
+  const rounds = specs.flatMap(spec => spec.aaa ? [spec.aaa.roundSeverity] : [])
+  expect(Math.max(...rounds)).toBe(MAX_HIT_SEVERITY.AAA)
+  const blasts = [...new Set(specs.flatMap(spec => spec.samMissileId ?? []))].flatMap(deadCentre)
+  expect(Math.max(...blasts)).toBeCloseTo(MAX_HIT_SEVERITY.SAM)
+  for (const severity of blasts) expect(severity).toBeLessThanOrEqual(MAX_HIT_SEVERITY.SAM)
 })
 
 it('a hit on the running player is applied once', async () => {

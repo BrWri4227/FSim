@@ -163,7 +163,7 @@ describe('network validation', () => {
     })
 
     it('accepts severity exactly at the limit for each weapon and refuses the next step above', () => {
-      for (const weapon of ['GUN', 'MISSILE'] as const) {
+      for (const weapon of ['GUN', 'MISSILE', 'AAA', 'SAM'] as const) {
         const limit = MAX_HIT_SEVERITY[weapon]
         const check = (severity: number) => isValidCombatBatch({ air: [{ ...airHit, weapon, parts: [['ENGINE', severity, 1]] }] })
         expect(check(0)).toBe(true)
