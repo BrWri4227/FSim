@@ -4,7 +4,7 @@ import { GROUND_TARGET_SPECS } from '../../renderer/data/groundTargets/catalog'
 import { armourOf, type ArmourClass as CatalogArmourClass } from '../../renderer/types/groundTarget'
 import { DEFAULT_MATCH_CONFIG, type MatchConfig } from '../network/MultiplayerTypes'
 import {
-  armouredDamage, groundDamageMultiplier, GROUND_UNIT_RULES, matchConfigForScenario, scenarioRules,
+  armouredDamage, groundDamageMultiplier, GROUND_UNIT_RULES, GROUND_WAR_POINTS, matchConfigForScenario, scenarioRules,
   type ArmourClass,
 } from './groundRules'
 
@@ -46,9 +46,15 @@ describe('ground unit rules', () => {
     expectTypeOf<ArmourClass>().toEqualTypeOf<CatalogArmourClass>()
     expect(Object.keys(GROUND_UNIT_RULES).sort()).toEqual(Object.keys(GROUND_TARGET_SPECS).sort())
     for (const [id, spec] of Object.entries(GROUND_TARGET_SPECS)) {
+      const worth = spec.samMissileId || spec.category === 'AAA' ? 'airDefence'
+        : spec.category === 'SOFT_VEHICLE' ? 'truck' : 'armour'
       expect(GROUND_UNIT_RULES[id as keyof typeof GROUND_UNIT_RULES], id)
-        .toEqual({ hpMax: spec.hpMax, armour: armourOf(spec), samRounds: spec.samRounds })
+        .toEqual({ hpMax: spec.hpMax, armour: armourOf(spec), worth, samRounds: spec.samRounds })
     }
+  })
+
+  it('a truck is worth 1 point, armour 2, air defence and aircraft 3', () => {
+    expect(GROUND_WAR_POINTS).toEqual({ truck: 1, armour: 2, airDefence: 3, aircraft: 3 })
   })
 
   it('every armour multiplier is the same as before', () => {

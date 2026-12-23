@@ -1113,6 +1113,41 @@ describe('GameServer — reconnect grace period', () => {
     a.close(); back.close(); copy.close()
   })
 
+  it('a returning pilot keeps his ground kills', async () => {
+    const srv = await startServer({ reconnectGraceMs: 5_000 })
+    const host = await connect(srv.port)
+    host.send(JSON.stringify(joinMsg({ ...PROFILE, team: 'BLUE' })))
+    await nextMessageOfType(host, 'welcome')
+    const pilot = await connect(srv.port)
+    pilot.send(JSON.stringify(joinMsg({ ...PROFILE, team: 'RED' })))
+    const { playerId, resumeToken } = await nextMessageOfType(pilot, 'welcome')
+    host.send(JSON.stringify({
+      type: 'set-match-config', config: { mode: 'TDM', scoreLimit: 40, timeLimitSec: 0, scenarioId: 'ground_war' },
+    }))
+    host.send(JSON.stringify({ type: 'start-match' }))
+    await nextMessageOfType(pilot, 'match-state')
+    const unit = { id: 'gt:ground_war:main:0', unitType: 'ural', team: 'BLUE', positionNED: [0, 0, 0], phaseId: null }
+    host.send(JSON.stringify({ type: 'ground-manifest', units: [unit] }))
+    // The host hears the state only after the server has handled the unit list.
+    host.send(JSON.stringify({ type: 'ping', t: 1 }))
+    await nextMessageOfType(host, 'pong')
+    pilot.send(JSON.stringify({ type: 'state', state: playerState([0, 0, -5000]) }))
+    pilot.send(JSON.stringify({
+      type: 'combat-batch', batch: { ground: [{ targetId: unit.id, kind: 'BOMB', raw: 100, rounds: 1 }] },
+    }))
+    expect((await nextMessageOfType(host, 'ground-delta'))['killerScore'])
+      .toEqual({ kills: 0, deaths: 0, groundKills: 1 })
+
+    pilot.terminate()
+    await notice(host, 'Seat held')
+    const back = await connect(srv.port)
+    back.send(JSON.stringify(joinMsg({ ...PROFILE, team: 'RED' }, { resumeToken })))
+    const welcome = await nextMessageOfType(back, 'welcome')
+    expect(welcome['playerId']).toBe(playerId)
+    expect(welcome['score']).toEqual({ kills: 0, deaths: 0, groundKills: 1 })
+    host.close(); back.close()
+  })
+
   it('tells everyone when the window closes and forgets the seat', async () => {
     const srv = await startServer({ reconnectGraceMs: 150 })
     const { a, b, bId, bToken } = await liveMatch(srv)
