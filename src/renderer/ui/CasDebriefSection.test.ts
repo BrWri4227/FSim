@@ -97,6 +97,29 @@ describe('the CAS passes on the debrief', () => {
     expect(at('CAS PASSES')).toBeLessThan(at('COMBAT'))
   })
 
+  it('lists released after abort first, ahead of the mistake that drew the abort', async () => {
+    const s = await sortie()
+    const [first, second] = s.tanksOf()
+    const aborted = () => s.radio.calls.some(call => /abort/i.test(call.text))
+    await s.drop('mk82', first!, { heightM: 700, diveDeg: 30 })
+    await s.quiet()
+
+    // The same mistake again is called as an abort, and the pilot drops through it.
+    await s.drop('mk82', second!, { heightM: 700, diveDeg: 30 })
+    for (let i = 0; i < 40 && !aborted(); i++) await s.flySec(0.25)
+    expect(aborted()).toBe(true)
+    await s.flySec(2)
+    await s.drop('mk82', second!, { heightM: 700, diveDeg: 30 })
+    await s.quiet()
+    const result = await s.leave()
+
+    expect(casDebriefRows(result.cas!).map(row => row.mistakes))
+      .toEqual([['Wrong ordnance'], ['Released after abort', 'Wrong ordnance']])
+    const screen = render(result)
+    expect(screen.indexOf('Released after abort')).toBeGreaterThan(-1)
+    expect(screen.indexOf('Released after abort')).toBeLessThan(screen.lastIndexOf('Wrong ordnance'))
+  })
+
   it('shows a requested Maverick pass with no mistakes', async () => {
     const s = await sortie()
 

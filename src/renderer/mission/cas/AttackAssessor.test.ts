@@ -24,6 +24,8 @@ vi.mock('../../ui/BriefKneeboard', () => ({
 
 import { createAttackRun } from '../../../test/casAttackRun'
 import { DT, settle, stubBrowser, type SortieOptions } from '../../../test/casSession'
+import { bundledRadio, pending } from '../../../test/radioAudio'
+import type { RadioOutcome, RadioRequest, RadioStart } from '../../audio/RadioVoice'
 import { A10C } from '../../data/aircraft/a10c'
 import { buildStationLoadout, type StationSelection } from '../../data/weapons/stationLoadout'
 import { getTerrainHeightAtNED } from '../../scene/TerrainHeight'
@@ -936,8 +938,8 @@ describe('one call a run, and an abort when it is repeated', () => {
   const ABORT_OFF = 'Axe 21: Abort, abort, abort. Off heading.'
 
   /** Asks for bombs, so a Maverick is the wrong weapon while one is aboard. */
-  async function combined() {
-    const s = await sortie(MIXED, COMBINED_DEPOT)
+  async function combined(options: SortieOptions = {}, load: StationSelection = MIXED) {
+    const s = await sortie(load, COMBINED_DEPOT, options)
     // Cycling to the bomb flies the jet, so it is done before any run-in.
     await s.select('mk82')
     const trucks = s.units.filter(u => u.spec.id === 'ural' && u.role === 'TARGET')
@@ -1119,5 +1121,192 @@ describe('one call a run, and an abort when it is repeated', () => {
 
     expect(s.wrong().map(call => call.text))
       .toEqual([WRONG_ORDNANCE, 'Axe 21: Abort, abort, abort. Wrong ordnance.'])
+  })
+
+  describe('releasing through an abort', () => {
+    type Combined = Awaited<ReturnType<typeof combined>>
+
+    /** Near the target and banked: not a run-in, and not breaking off either. */
+    const loiter = (s: Combined, ticks: number) => fly(s, ticks * DT, () =>
+      ({ ...shortOf(90, 2000), headingDeg: 90, bankDeg: 45, altitudeFt: 7000 }))
+
+    /** An off-heading pass, then a run-in the same way: an abort before anything leaves. */
+    async function warnedOff(s: Combined) {
+      await s.offHeading()
+      await s.away(LANDED)
+      await runIn(s, 90, { altitudeFt: 7000 })
+    }
+
+    /** A busy channel: an abort waits until the test puts it on the air. */
+    function holdAborts(s: Combined) {
+      const held: RadioRequest[] = []
+      const play = s.radio.play
+      s.radio.play = request => {
+        if (request.priority !== 'abort') return play(request)
+        held.push(request)
+        return new Promise<RadioOutcome>(() => {})
+      }
+      return {
+        held,
+        /** Put it on the air and give the sim time of that. */
+        hear(): number {
+          for (const { speaker, text, onStart } of held) onStart?.({ speaker, text, audible: true, durationSec: 3 })
+          return s.flight.simTimeSec as number
+        },
+      }
+    }
+
+    /** The sortie on the game's radio, with what reached the pilot. */
+    async function onRadio(missing?: (path: string) => boolean) {
+      const starts: RadioStart[] = []
+      const r = bundledRadio(start => starts.push(start), { missing })
+      const play = vi.spyOn(r.voice, 'play')
+      const s = await combined({ voice: r.voice })
+      const settleRadio = async () => { for (let i = 0; i < 10; i++) await pending() }
+      /** Run the radio until what is waiting has had its turn. */
+      const drain = async () => {
+        for (let i = 0; i < 60; i++) {
+          await r.advance(1)
+          await settleRadio()
+        }
+      }
+      const abort = () => play.mock.calls.findIndex(([request]) => request.text === ABORT_OFF)
+      const outcomeOfAbort = () => play.mock.results[abort()]?.value as Promise<RadioOutcome>
+      const checkFire = () => void r.voice.play({
+        speaker: 'jtac', text: 'Axe 21: Check fire', clips: ['jtac.check_fire'], priority: 'checkfire',
+      })
+      return { s, starts, drain, settleRadio, outcomeOfAbort, checkFire }
+    }
+
+    /** When the jet's own weapons left; the defences shoot too. */
+    const releaseSecs = (s: Combined) => s.of('RELEASE').filter(e => e.shooterId === 'player').map(e => e.t)
+
+    it('a release two seconds after the abort is heard is listed once', async () => {
+      const s = await combined()
+      const abort = holdAborts(s)
+      await warnedOff(s)
+      expect(abort.held.map(call => call.text)).toEqual([ABORT_OFF])
+      // Waiting for the channel runs no grace.
+      await loiter(s, 5 * 60)
+      const heardSec = abort.hear()
+
+      // The drop takes a tick of its own.
+      await loiter(s, 119)
+      await s.dropAt(1, 7000, 90)
+      await loiter(s, 30)
+      await s.dropAt(2, 7000, 90)
+      await s.away(LANDED)
+
+      const [, first] = releaseSecs(s)
+      expect(first! - heardSec).toBeCloseTo(2, 6)
+      expect(marked(s).join(' | ')).toBe('ATTACK_HEADING true | ATTACK_HEADING false,RELEASED_AFTER_ABORT false')
+      expect(s.passes()[1]!.deviations.find(d => d.kind === 'RELEASED_AFTER_ABORT')!.t).toBe(first)
+    })
+
+    it('a salvo already leaving is not released after abort', async () => {
+      const s = await combined()
+      const abort = holdAborts(s)
+      await warnedOff(s)
+      const heardSec = abort.hear()
+
+      await loiter(s, 29)
+      await s.dropAt(1, 7000, 90)
+      await loiter(s, 83)
+      await s.dropAt(2, 7000, 90)
+      await s.away(LANDED)
+
+      const [, , last] = releaseSecs(s)
+      expect(last! - heardSec).toBeCloseTo(1.9, 6)
+      // Judged when they land, long after the grace: what counts is when they left.
+      expect(s.of('IMPACT').filter(e => e.shooterId === 'player').at(-1)!.t - heardSec).toBeGreaterThan(5)
+      expect(marked(s)[1]).toEqual(['ATTACK_HEADING false'])
+    })
+
+    it('an abort nobody heard counts for nothing', async () => {
+      const { s, starts, drain, outcomeOfAbort, checkFire } = await onRadio()
+      await s.offHeading()
+      await s.away(LANDED)
+      await drain()
+      // Three check-fires outlast the five seconds the abort may wait.
+      checkFire()
+      checkFire()
+      checkFire()
+      await runIn(s, 90, { altitudeFt: 7000 })
+      const outcome = outcomeOfAbort()
+      await drain()
+      await expect(outcome).resolves.toBe('expired')
+      expect(starts.map(start => start.text)).not.toContain(ABORT_OFF)
+
+      await loiter(s, 3 * 60)
+      await s.dropAt(1, 7000, 90)
+      await s.away(LANDED)
+
+      expect(marked(s)[1]).toEqual(['ATTACK_HEADING false'])
+    })
+
+    it('a text-only abort counts as heard', async () => {
+      const { s, starts, drain, settleRadio } = await onRadio(path => path.includes('jtac.abort'))
+      await s.offHeading()
+      await s.away(LANDED)
+      await drain()
+      await runIn(s, 90, { altitudeFt: 7000 })
+      await settleRadio()
+      expect(starts.find(start => start.text === ABORT_OFF)).toMatchObject({ audible: false })
+
+      await loiter(s, 3 * 60)
+      await s.dropAt(1, 7000, 90)
+      await s.away(LANDED)
+
+      expect(marked(s)[1]).toEqual(['ATTACK_HEADING false', 'RELEASED_AFTER_ABORT false'])
+    })
+
+    it('an abort on the air does not hold back bomb, rocket or gun', async () => {
+      /** One sortie's releases; `assessed` false takes the JTAC's judge away. */
+      async function attack(assessed: boolean) {
+        const s = await combined({}, { W2: 'targeting_pod', E3: 'mk82*3', W4: 'hydra70_he' })
+        if (!assessed) {
+          s.assessor().dispose()
+          s.flight.attackAssessor = null
+        }
+        const controls = s.controls as Partial<ControlInputs>
+        await warnedOff(s)
+        await loiter(s, 3 * 60)
+        await s.dropAt(1, 7000, 90)
+        await s.select('hydra70_he')
+        controls.fireMissile = true
+        await loiter(s, 1)
+        controls.fireMissile = false
+        controls.fireGun = true
+        await loiter(s, 30)
+        controls.fireGun = false
+        return {
+          aborts: s.radio.calls.filter(call => call.text === ABORT_OFF).length,
+          releases: s.of('RELEASE').filter(e => e.shooterId === 'player')
+            .map(e => `${e.weaponClass} ${e.weaponId} ${e.t.toFixed(4)}`),
+        }
+      }
+
+      const warned = await attack(true)
+      const control = await attack(false)
+
+      expect([warned.aborts, control.aborts]).toEqual([1, 0])
+      expect(warned.releases.map(line => line.split(' ')[1])).toEqual(expect.arrayContaining(['mk82', 'hydra70_he', 'gau8']))
+      expect(warned.releases).toEqual(control.releases)
+    })
+
+    it('a delayed threat strike after abort is exempt', async () => {
+      const s = await combined()
+      await warnedOff(s)
+      const heardBySec = s.flight.simTimeSec as number
+      await loiter(s, 3 * 60)
+
+      const defence = s.units.find(u => u.spec.id === 'zsu234')!
+      await s.drop('mk82', defence, { heightM: 2500, diveDeg: 30, headingDeg: 180, wait: false })
+      await s.away(LANDED)
+
+      expect(releaseSecs(s)[1]! - heardBySec).toBeGreaterThan(2)
+      expect(s.of('IMPACT').filter(e => e.shooterId === 'player').at(-1)!.t - releaseSecs(s)[1]!).toBeGreaterThan(5)
+      expect(s.passes()[1]).toMatchObject({ weapons: [{ weaponId: 'mk82', onThreat: 1 }], deviations: [] })
+    })
   })
 })
