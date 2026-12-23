@@ -1,9 +1,12 @@
 #!/usr/bin/env node
-// Flies the development tasking in the packaged game and records the 9-line:
-// the nine lines in order, an urgent call over one of them, "say again" and the
-// end of the session. Menus and keys are driven as a player would drive them; the
-// urgent call is handed to the session's radio so it lands on a chosen line. The
-// game is muted: the sound itself needs a person to listen to it.
+// Flies Open Field in the packaged game and records the 9-line: the nine lines
+// in order, an urgent call over one of them, "say again" and the end of the
+// session. Menus and keys are driven as a player would drive them, from the card
+// through the briefing and loadout screens; the urgent call is handed to the
+// session's radio so it lands on a chosen line. Nobody flies the jet, so it is
+// made invincible against the gun at the target. The JTAC's mark calls share the
+// radio and are left out of the brief checks. The game is muted: the sound itself
+// needs a person to listen to it.
 //
 //   node tools/radio-smoke/brief.cjs
 //   --out <file>          also write the evidence JSON
@@ -19,7 +22,7 @@ const option = name => {
   return at >= 0 ? args[at + 1] : undefined
 }
 const manifest = JSON.parse(fs.readFileSync(path.join(root, 'src/renderer/audio/radioManifest.json'), 'utf8'))
-const briefClips = manifest.clips.filter(c => c.id.startsWith('jtac.brief_dev_'))
+const briefClips = manifest.clips.filter(c => c.id.startsWith('jtac.brief_open_field_'))
 const LINES = briefClips.map(c => `Axe 21: ${c.phrase}`)
 const URGENT = 'AWACS: Incoming missile'
 /** Other radio calls are captioned; the brief is not. */
@@ -64,6 +67,7 @@ function watch(clips) {
     now,
     attach(session) {
       window.__session = session
+      session.player.state.invincible = true
       const radio = session.radioVoice
       const play = radio.play.bind(radio)
       radio.play = request => {
@@ -118,13 +122,9 @@ async function main() {
 
     // The player's route: mission select, loadout, launch.
     await click('SINGLE PLAYER')
-    await click('CAS Brief (Development)')
+    await click('Open Field')
+    await click('CONTINUE TO BRIEFING')
     await click('CONTINUE TO LOADOUT')
-    const jet = await until('the A-10C card', () => read(`(() => {
-      const found = [...document.querySelectorAll('div, span')].filter(e => /^A-10C[^\\n]{0,20}$/.test(e.textContent.trim()))[0]
-      found?.click()
-      return found?.textContent.trim()
-    })()`))
     await click('LAUNCH MISSION')
     await until('the flight session', async () => {
       const { result: proto } = await page.send('Runtime.evaluate', { expression: 'Object.prototype' })
@@ -141,7 +141,6 @@ async function main() {
       await page.send('Runtime.releaseObject', { objectId: objects.objectId })
       return result.value
     })
-    report.menuAircraft = jet
     report.aircraft = await read('window.__session.player.spec.id')
 
     // Pass 1: the brief as it arrives, flying and shooting over it.
@@ -216,11 +215,14 @@ async function main() {
     const clip = n => briefClips[n - 1].id
     const nine = [1, 2, 3, 4, 5, 6, 7, 8, 9]
     const texts = events => events.filter(e => e.kind === 'drawn').map(e => e.text)
+    const briefTexts = events => texts(events).filter(text => LINES.includes(text))
     const clipsOf = (events, kind) => events.filter(e => e.kind === kind).map(e => e.clip)
-    const outcomes = events => events.filter(e => e.kind === 'outcome').map(e => [e.text, e.outcome])
+    const outcomes = events => events.filter(e => e.kind === 'outcome' && (LINES.includes(e.text) || e.text === URGENT))
+      .map(e => [e.text, e.outcome])
     const done = n => [LINES[n - 1], 'completed']
     report.checks = {
-      'pass 1 draws the nine lines in order': same(texts(first), LINES),
+      'the A-10 is preselected': report.aircraft === 'a10c',
+      'pass 1 draws the nine lines in order': same(briefTexts(first), LINES),
       'pass 1 plays each line to the end, in order': same(clipsOf(first, 'ended'), nine.map(clip)) &&
         clipsOf(first, 'cut').length === 0,
       'the gun fired and the jet pitched while a line was on the air': before.line !== null &&
