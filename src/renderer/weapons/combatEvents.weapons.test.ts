@@ -341,7 +341,7 @@ describe('release identity on a CAS sortie', () => {
     await s.drop('cbu87', truck)
 
     expect(s.left('cbu87')).toBe(before - 1)
-    expect(s.of('RELEASE').map(e => e.weaponId)).toEqual(['cbu87'])
+    expect(s.of('RELEASE').map(e => e.weaponId).join()).toBe('cbu87')
     const id = s.of('RELEASE')[0]!.releaseId
     expect(id).toBe('player:BOMB:1')
     expect(s.of('HIT').length).toBeGreaterThan(0)
