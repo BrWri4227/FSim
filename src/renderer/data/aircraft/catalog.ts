@@ -17,13 +17,8 @@ export const AIRCRAFT_ROSTER: AircraftSpec[] = [
   F22, F35A, F16C, F15C, FA18C, FA18E, MIG29, SU57, SU27, SU35, A10C,
 ]
 
-/**
- * Aircraft the multiplayer lobby offers. The A-10C is single-player only until
- * the multiplayer integration phase (MP-01): the lobby, the server's per-match
- * state and the wire protocol have not been taught about it, so the lobby
- * picker must not list it even though the shared id registry knows the id.
- */
-export const MULTIPLAYER_ROSTER: AircraftSpec[] = AIRCRAFT_ROSTER.filter(spec => spec.id !== 'a10c')
+/** The lobby offers the same aircraft in the same order as the solo picker. */
+export const MULTIPLAYER_ROSTER = AIRCRAFT_ROSTER
 
 export function getAircraftById(id: string): AircraftSpec | null {
   return AIRCRAFT_ROSTER.find(spec => spec.id === id) ?? null
