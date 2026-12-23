@@ -166,7 +166,9 @@ human_verification:
 
 All nine plans are implemented. `workflow.verifier` is off in the project config, so no separate verifier agent ran: this report was written by the orchestrator from the checks below, after an independent code review and security audit.
 
-At `6cabe1e`: typecheck, lint and build exit 0; 170 test files, 2,258 passed, 1 existing skip. The local Windows package was rebuilt from that commit; the verifier found all 108 radio clips in source, build and package, and the three packaged smoke runs passed, muted.
+At `6cabe1e`: typecheck, lint and build exit 0; 170 test files, 2,258 passed, 1 existing skip. The local Windows package was rebuilt from that commit; the verifier found all 108 radio clips in source, build and package, and the packaged brief and combat smokes passed, muted.
+
+`tools/radio-smoke/run.cjs` is intermittent. One run on this package failed: all 10 scenarios passed, but 26 of 108 clips failed the catalog check. Those 26 then replayed with normal sound levels, and an unmodified full rerun passed 108 of 108. The check fails a clip when its 5 ms page timer records no sound, so a throttled timer is the likely cause; that is not proven.
 
 | Requirement | Verified path | Evidence |
 |---|---|---|
