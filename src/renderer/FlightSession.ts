@@ -2694,6 +2694,9 @@ export class FlightSession {
 
     let restored: LobbyRestoreBundle | undefined
     if (preserve && this.multiplayer) {
+      // Out of the air from now, not only once the lobby screen opens: the
+      // others must not wait on a debrief for the battlefield to move on.
+      this.multiplayer.returnToLobby()
       restored = { client: this.multiplayer, config: this.multiplayerConfig }
       this.multiplayer = null
     } else {
