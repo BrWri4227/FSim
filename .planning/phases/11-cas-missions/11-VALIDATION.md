@@ -66,9 +66,9 @@ Fly each mission from both starts. Check map alignment, ground visibility, audib
 | 11-03-1 | 2 | npm run test -- CasBriefing | pass |
 | 11-03-2 | 2 | npm run test -- CasBriefing LoadoutScreen presets | pass |
 | 11-03-3 | 2 | npm run test -- CasStarts ScenarioSpawner.groundIds BriefSequencer | pass |
-| 11-04-1 | 3 | npm run test -- CasMarks | pending |
-| 11-04-2 | 3 | npm run test -- CasMarks FlightSession.tickOrder | pending |
-| 11-04-3 | 3 | npm run test -- CasRadio RadioVoice | pending |
+| 11-04-1 | 3 | npm run test -- CasMarks | pass |
+| 11-04-2 | 3 | npm run test -- CasMarks FlightSession.tickOrder | pass |
+| 11-04-3 | 3 | npm run test -- CasRadio RadioVoice | pass |
 | 11-05-1 | 4 | npm run test -- CasBda FlightSession.tickOrder | pending |
 | 11-05-2 | 4 | npm run test -- CasBda CasOutcome FlightSession.tickOrder MissionTracker | pending |
 | 11-05-3 | 4 | npm run test -- CasRadio CasBda CasOutcome | pending |
