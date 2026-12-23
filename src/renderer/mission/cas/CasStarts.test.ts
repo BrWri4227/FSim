@@ -36,7 +36,9 @@ import { JTAC_LASER_SOURCE } from '../../battlefield/CasMarks'
 import manifest from '../../audio/radioManifest.json'
 import { getAircraftById } from '../../data/aircraft/catalog'
 import { HOME } from '../../scene/Fields'
+import { getTerrainHeightAtNED } from '../../scene/TerrainHeight'
 import type { Vec3 } from '../../types/common'
+import { ftToM } from '../../utils/Units'
 import { RETASK_PAUSE_SEC } from './CasRetask'
 import { A10C } from '../../data/aircraft/a10c'
 import { buildStationLoadout } from '../../data/weapons/stationLoadout'
@@ -345,6 +347,9 @@ const unitsOf = (s: Flown, task: number, role: string) => {
   return s.em.getGroundTargets().filter(u => ids.has(u.entityId))
 }
 
+/** Feet above sea level, inside Depot Ridge's limits. */
+const DEPOT_RELEASE_FT = 6500
+
 /** How each card is won with its own load, and what is left on the pylons afterwards. */
 const WINS: Record<string, { fly: (s: Flown) => Promise<void>; spare: Record<string, number> }> = {
   cas_open_field: {
@@ -383,10 +388,15 @@ const WINS: Record<string, { fly: (s: Flown) => Promise<void>; spare: Record<str
     fly: async s => {
       const targets = unitsOf(s, 0, 'TARGET')
       const shelter = targets.find(u => u.spec.id === 'shelter')!
-      await s.drop('mk82', shelter)
-      await s.drop('mk82', shelter)
+      // From inside the card's altitude limits, which a win is not to break.
+      const release = (unit: typeof shelter) => {
+        const { north, east } = s.place(unit)
+        return s.drop('mk82', unit, { heightM: ftToM(DEPOT_RELEASE_FT) - getTerrainHeightAtNED([north, east, 0]) })
+      }
+      await release(shelter)
+      await release(shelter)
       for (const truck of targets.filter(u => u.spec.id === 'ural')) {
-        if (!truck.state.destroyed) await s.drop('mk82', truck)
+        if (!truck.state.destroyed) await release(truck)
       }
     },
     spare: { gbu12: 2, gbu38: 1 },
