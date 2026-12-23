@@ -326,6 +326,11 @@ describe('every existing single-player mission in the A-10C', () => {
         playerPositionNED: waypoint,
         nextTaskReady: true, // A CAS set's damage report has been heard.
       }
+      // A dead CAS set alone brings nothing: not the next tasking, and not a win.
+      if (read.cas && tracker.currentPhaseIndex < phases.length - 1) {
+        const waiting = tracker.evaluate({ ...state, nextTaskReady: false })
+        expect([waiting.outcome, waiting.phaseToStart]).toEqual([null, null])
+      }
       const result = tracker.evaluate(state)
       outcome = result.outcome
       if (result.phaseToStart !== null) {

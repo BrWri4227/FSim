@@ -29,10 +29,17 @@ import { buildPreset } from '../../data/hardpoints/presets'
 import { buildStationLoadout } from '../../data/weapons/stationLoadout'
 import type { FlightResult } from '../../types/mission'
 import type { Vec3 } from '../../types/common'
+import { JTAC_LASER_SOURCE, MARK_TRANSIT_SEC, MAX_MARK_OFFSET_M } from '../../battlefield/CasMarks'
+import { getGroundClearance } from '../../scene/PlaceholderMeshes'
+import { HOME } from '../../scene/Fields'
+import { getTerrainHeightAtNED } from '../../scene/TerrainHeight'
+import { getTrailFields } from '../../scene/TrailSmoke'
+import type { CasStart } from '../../ui/CasBriefingScreen'
 import { getScenarioById } from '../scenarios'
 import { briefLines, distanceM } from './Brief'
 import { END_PAUSE_SEC } from './CasBda'
 import { TIMBER_EDGE_CAS } from './CasCatalog'
+import { REARM_SEC } from './CasRearm'
 import { CasRetask, RETASK_PAUSE_SEC } from './CasRetask'
 import { MissionTracker, type MissionTickState } from '../MissionTracker'
 
@@ -63,10 +70,10 @@ function heldRadio(durationSec = 30) {
 }
 
 /** The real Timber Edge sortie with the Mixed CAS load. */
-async function timber() {
+async function timber(start: CasStart = 'air') {
   const { radio, voice } = heldRadio()
   const stores = buildStationLoadout(A10C, buildPreset(A10C, 'MIXED_CAS')).stores
-  const s = await casSortie(getScenarioById('cas_timber_edge')!, { judged: true, stores, voice })
+  const s = await casSortie(getScenarioById('cas_timber_edge')!, { judged: true, stores, voice, start })
   const first = s.units.filter(u => u.role === 'TARGET')
   const ground = () => s.em.getGroundTargets()
   /** The second tasking's units that are in the world. */
@@ -347,5 +354,132 @@ describe('after the handoff', () => {
     expect(s.flight.casBda.history[1].call.text)
       .toBe('Axe 21: One tank, two trucks destroyed, no targets remaining')
     expect(s.hud.notifyPhase).toHaveBeenCalledTimes(2)
+  })
+})
+
+type Timber = Awaited<ReturnType<typeof timber>>
+
+/** Hold the jet heading north at a point while every call on the air is heard out. */
+async function listen(s: Timber, at: { north: number; east: number }, sec: number) {
+  for (let t = 0; t < sec; t += 0.5) {
+    s.turn(0, at.north, at.east)
+    await s.runSec(0.5)
+    s.radio.finish()
+    await settle()
+  }
+}
+
+/** White puffs on the ground round a point, as map positions. */
+function watchWhite(s: Timber) {
+  const spawn = vi.spyOn(getTrailFields(s.scene).smoke, 'spawn')
+  return (near: { north: number; east: number }) => spawn.mock.calls.map(call => call[0])
+    .filter(p => p.r > 0.8 && p.g > 0.8 && p.b > 0.8)
+    .map(p => ({ north: -p.z, east: p.x }))
+    .filter(p => distanceM(p, near) <= MAX_MARK_OFFSET_M + 100)
+}
+
+const onTheWay = (s: Timber) => s.heard().filter(text => text === 'Axe 21: Mark on the way').length
+/** Six kilometres short of the second target and outside its IP's reach, on the run-in line. */
+const runIn = () => ({ north: SECOND().brief.ip.north, east: SECOND().brief.target.east })
+
+describe.each(['air', 'runway'] as const)('the WP replacement from the %s start', start => {
+  it('flies both taskings on one load: laser, report, white WP, report, one debrief', async () => {
+    const s = await timber(start)
+    const stores = s.player.state.loadedStores
+    const white = watchWhite(s)
+    const spot = () => s.player.marks['spots'].get(JTAC_LASER_SOURCE)
+    // Over IP Flint, nose north: the brief, then the laser.
+    await listen(s, FIRST().brief.ip, 12)
+    expect(spot()?.code).toBe(FIRST().brief.laserCode)
+    expect(white(SECOND().brief.target)).toEqual([])
+
+    await s.report()
+    expect(spot()).toBeUndefined() // the lased tank is a wreck
+    await s.hearAll()
+    await s.runSec(RETASK_PAUSE_SEC + 0.1)
+    expect(s.spawned()).toHaveLength(SECOND().roster.length)
+
+    const calls = onTheWay(s)
+    await listen(s, SECOND().brief.ip, 12)
+    expect(onTheWay(s)).toBe(calls + 1)
+    expect(white(SECOND().brief.target).length).toBeGreaterThan(20)
+    expect(spot()).toBeUndefined()
+
+    await s.burst(s.clear)
+    s.kill(...s.spawned().filter(u => u.role === 'TARGET'))
+    await s.quiet()
+    await s.hearAll()
+    await s.flySec(END_PAUSE_SEC + 1)
+    await vi.advanceTimersByTimeAsync(5000)
+    expect(s.results()).toEqual(['success'])
+    expect(s.flight.casBda.history.map((r: { taskId: string }) => r.taskId)).toEqual(['treeline', 'column'])
+    expect(s.player.state.loadedStores).toBe(stores)
+  })
+})
+
+describe('a run already under way when the tasking changes', () => {
+  it('gets its WP once Line 7 is out, without going by the new IP', async () => {
+    const s = await timber()
+    const white = watchWhite(s)
+    await s.report()
+    const calls = onTheWay(s)
+    s.turn(0, 8000, runIn().east)
+    await s.hearAll()
+    await listen(s, { north: 8000, east: runIn().east }, RETASK_PAUSE_SEC + MARK_TRANSIT_SEC + 8)
+    expect(onTheWay(s)).toBe(calls + 1)
+    expect(white(SECOND().brief.target).length).toBeGreaterThan(20)
+  })
+
+  it('gets none on the way out, until it has been to the new IP', async () => {
+    const s = await retasked() // the jet was running on the first tasking, far from the column
+    s.turn(180, 8000, runIn().east)
+    for (let t = 0; t < 12; t += 0.5) {
+      s.turn(180, 8000, runIn().east)
+      await s.runSec(0.5)
+      s.radio.finish()
+      await settle()
+    }
+    expect(onTheWay(s)).toBe(0)
+    await listen(s, SECOND().brief.ip, MARK_TRANSIT_SEC + 2)
+    expect(onTheWay(s)).toBe(1)
+  })
+})
+
+describe('a rearm already counting at the handoff', () => {
+  /** Stopped on the home runway after a flight and a safe landing. */
+  const park = (s: Timber) => {
+    const height = getTerrainHeightAtNED([HOME.north, HOME.east, 0]) + getGroundClearance(A10C.id, true)
+    const position: Vec3 = [HOME.north, HOME.east, -height]
+    Object.assign(s.player.state, {
+      positionNED: position, velocityNED: [0, 0, 0], attitudeQuat: [1, 0, 0, 0], angularRateBody: [0, 0, 0],
+      sv: [...position, 0, 0, 0, 1, 0, 0, 0, 0, 0, 0], onGround: true, gearDown: true, gearPosition: 1,
+      iasKts: 0, lastTouchdownSinkMS: 1,
+    })
+    // The record the airfield code keeps of that landing.
+    s.flight.landingRecord = { last: {
+      offsetM: 0, runwayLengthM: HOME.half * 2, thresholdM: HOME.half,
+      bounces: 0, goArounds: 0, sinkMS: 1, gearIntact: true,
+    } }
+    ;(s.controls as { brakeHeld?: boolean }).brakeHeld = true
+  }
+
+  it('runs out and restores the launch load', async () => {
+    const s = await timber()
+    const rearm = s.flight.casRearm
+    await s.report()
+    expect(s.player.gun.getRoundsRemaining()).toBeLessThan(A10C.gunSpec!.totalRounds)
+    park(s)
+    await s.hearAll()
+    await s.runSec(1)
+    expect(rearm.line).toMatch(/^REARMING/)
+
+    await s.runSec(RETASK_PAUSE_SEC + 0.1)
+    expect(s.spawned()).toHaveLength(SECOND().roster.length)
+    expect(s.flight.casRearm).toBe(rearm)
+    expect(rearm.line).toMatch(/^REARMING/)
+    await s.runSec(REARM_SEC)
+    expect(s.hud.showCaption).toHaveBeenCalledWith('REARMED', 1)
+    expect(s.player.gun.getRoundsRemaining()).toBe(A10C.gunSpec!.totalRounds)
+    expect(s.flight.casBda.generation).toBe(2)
   })
 })

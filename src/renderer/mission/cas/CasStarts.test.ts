@@ -25,7 +25,7 @@ vi.mock('../../ui/BriefKneeboard', () => ({
 import type { ScenarioDescriptor } from '../../types/mission'
 import { casStartScenario, type CasStart } from '../../ui/CasBriefingScreen'
 import { DT, fakeRadio, launchSortie, settle, stubBrowser, type Sortie } from '../../../test/casSession'
-import { DEPOT_RIDGE, OPEN_FIELD } from '../scenarios'
+import { DEPOT_RIDGE, OPEN_FIELD, TIMBER_EDGE } from '../scenarios'
 import { recommendedLoadout } from '../../ui/CasBriefingScreen'
 import { depotSortie } from '../../../test/casDepot'
 import { A10C } from '../../data/aircraft/a10c'
@@ -210,6 +210,24 @@ it('places the same units under the same sky for both starts', async () => {
   expect(runway.flight.scenario.weather).toBe(air.flight.scenario.weather)
   expect(runway.flight.scenario.timeOfDay).toBe(air.flight.scenario.timeOfDay)
   expect(air.player.state.positionNED).not.toEqual(runway.player.state.positionNED)
+})
+
+describe('Timber Edge from either start', () => {
+  const where = (s: Sortie) => s.em.getGroundTargets().map(u => [u.entityId, u.role, [...u.state.positionNED]])
+
+  it('places the first tasking only, with IP Flint up and the laser code loaded', async () => {
+    const [first, second] = TIMBER_EDGE.cas!.tasks
+    const air = await launchSortie(casStartScenario(TIMBER_EDGE, 'air'))
+    const runway = await launchSortie(casStartScenario(TIMBER_EDGE, 'runway'))
+    expect(where(air).map(([id]) => id)).toEqual(first!.roster.map(u => u.id))
+    expect(where(runway)).toEqual(where(air))
+    expect(second!.roster.length).toBeGreaterThan(0)
+    for (const s of [air, runway]) {
+      expect(s.nav.route.map(p => p.name)).toEqual(['IP Flint', 'TGT'])
+      expect(s.flight.briefing.brief).toBe(first!.brief)
+      expect(s.heard()).toEqual([])
+    }
+  })
 })
 
 describe('Depot Ridge from either start', () => {

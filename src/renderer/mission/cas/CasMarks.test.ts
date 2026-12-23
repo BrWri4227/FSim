@@ -1,7 +1,8 @@
 /**
- * The JTAC's red smoke on Open Field, from the inbound run to the two radio
- * calls. The first group flies it on the real session tick; the second drives
- * CasMarks alone, where the mark's landing point can be chosen.
+ * The JTAC's mark, from the inbound run to the two radio calls: red smoke on
+ * Open Field, a coded laser and white phosphorus on Timber Edge. Some groups fly
+ * it on the real session tick; others drive CasMarks alone, where the mark's
+ * landing point can be chosen.
  */
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import * as THREE from 'three'
@@ -40,6 +41,7 @@ import { DEPOT_RIDGE, OPEN_FIELD, getScenarioById } from '../scenarios'
 import { A10C } from '../../data/aircraft/a10c'
 import { buildStationLoadout } from '../../data/weapons/stationLoadout'
 import { releaseAirToGround } from '../../weapons/AirToGroundRelease'
+import { WP_MARK_SEC } from '../../weapons/RocketSystem'
 import { Navigator } from '../Excursion'
 import { bearingDeg, distanceM, type MapPoint } from './Brief'
 import { AIR_BRIEF_DELAY_SEC } from './BriefSequencer'
@@ -66,11 +68,15 @@ function expectedOnTop(from: MapPoint, to: MapPoint): string {
   return `Axe 21: Mark on top. From mark, ${direction} ${words[Math.round(distanceM(from, to) / 50) * 50]}`
 }
 
-/** Red puffs laid in a scene, with their positions back in map terms. */
-function watchSmoke(scene: THREE.Scene) {
+type Puff = { r: number; g: number; b: number }
+const RED = (p: Puff) => p.r > 0.5 && p.g < 0.3 && p.b < 0.3
+const WHITE = (p: Puff) => p.r > 0.8 && p.g > 0.8 && p.b > 0.8
+
+/** Puffs of one colour laid in a scene, with their positions back in map terms. */
+function watchSmoke(scene: THREE.Scene, colour = RED) {
   const spawn = vi.spyOn(getTrailFields(scene).smoke, 'spawn')
   return () => spawn.mock.calls.map(call => call[0])
-    .filter(p => p.r > 0.5 && p.g < 0.3 && p.b < 0.3)
+    .filter(colour)
     .map(p => ({ ...p, north: -p.z, east: p.x }))
 }
 
@@ -197,17 +203,20 @@ describe('the first inbound run of an Open Field sortie', () => {
 
 const southOfTarget = (aim: MapPoint): MapPoint => ({ north: aim.north - 100, east: aim.east })
 
-function harness(options: { scatter?: (aim: MapPoint, seed: string) => MapPoint; task?: typeof TASK } = {}) {
+function harness(options: {
+  scatter?: (aim: MapPoint, seed: string) => MapPoint; task?: typeof TASK; inFlight?: boolean
+} = {}) {
   const scene = new THREE.Scene()
   const radio = fakeRadio()
   const red = watchSmoke(scene)
+  const white = watchSmoke(scene, WHITE)
   const shown: string[] = []
   const marks = new CasMarks(options.task ?? TASK, {
-    scene, radio, onText: start => shown.push(start.text), scatter: options.scatter,
+    scene, radio, onText: start => shown.push(start.text), scatter: options.scatter, inFlight: options.inFlight,
   })
   const state = {
     line7: true,
-    live: TASK.roster.map(unit => ({
+    live: (options.task ?? TASK).roster.map(unit => ({
       entityId: unit.id, state: { positionNED: [...unit.positionNED] as Vec3, destroyed: false },
     })),
   }
@@ -223,7 +232,7 @@ function harness(options: { scatter?: (aim: MapPoint, seed: string) => MapPoint;
     await settle()
   }
   const heard = () => radio.calls.map(call => call.text)
-  return { scene, marks, radio, red, shown, state, jet, step, heard }
+  return { scene, marks, radio, red, white, shown, state, jet, step, heard }
 }
 
 describe('a mark with a known landing point', () => {
@@ -891,5 +900,98 @@ describe('a laser mark on its own', () => {
     await h.step(h.jet(), LASER_OUT_SEC)
     h.cas.dispose()
     expect(new Set(h.set.mock.calls.map(call => call[0]))).toEqual(new Set([JTAC_LASER_SOURCE]))
+  })
+})
+
+// ── Timber Edge's second tasking: white phosphorus ───────────────────────────
+
+const WP_TASK = TIMBER_EDGE_CAS.tasks[1]!
+const WP_IP = WP_TASK.brief.ip
+const WP_TARGET = WP_TASK.brief.target
+const WP_HEAD_IN = bearingDeg(WP_IP, WP_TARGET)
+/** Short of the IP's range, south of the target. */
+const OFF_IP = { north: WP_IP.north, east: WP_IP.east - 6000 }
+
+const wp = (options: Parameters<typeof harness>[0] = {}) => {
+  const h = harness({ task: WP_TASK, ...options })
+  const jet = (headingDeg = WP_HEAD_IN, at: MapPoint = WP_IP): CasJet => h.jet(headingDeg, at)
+  return { ...h, jet }
+}
+
+describe('the white WP mark', () => {
+  it('bursts on the ground, then stands as a white column drifting with the wind', async () => {
+    setWeather({ surfaceWindFromDeg: 270, surfaceWindMS: 6, upperWindFromDeg: 270, upperWindMS: 6 })
+    const h = wp()
+    await h.step(h.jet(), MARK_TRANSIT_SEC - 0.1)
+    expect(h.white()).toEqual([])
+    await h.step(h.jet(), 0.1 + DT)
+    const burst = h.white()
+    expect(burst.length).toBeGreaterThan(20)
+    const ground = getTerrainHeightAtNED([burst[0]!.north, burst[0]!.east, 0])
+    for (const puff of burst) {
+      expect([puff.north, puff.east]).toEqual([burst[0]!.north, burst[0]!.east])
+      expect(puff.y).toBeCloseTo(ground + 1, 3)
+      expect(puff.vy).toBeGreaterThan(5) // thrown up and out, unlike the smoke that follows
+    }
+    expect(distanceM(burst[0]!, WP_TARGET)).toBeLessThanOrEqual(MAX_MARK_OFFSET_M + 100)
+
+    await h.step(h.jet(), 2)
+    const column = h.white().slice(burst.length)
+    expect(column.length).toBeGreaterThan(5)
+    for (const puff of column) {
+      expect([puff.north, puff.east]).toEqual([burst[0]!.north, burst[0]!.east])
+      expect(puff.vx).toBeCloseTo(6, 3)
+      expect(puff.vz).toBeCloseTo(0, 3)
+    }
+    expect(h.red()).toEqual([])
+  })
+
+  it('smokes for WP_MARK_SEC, and a new run lays it again', async () => {
+    const h = wp()
+    await h.step(h.jet(), MARK_TRANSIT_SEC + WP_MARK_SEC - 2)
+    const before = h.white().length
+    await h.step(h.jet(), 1)
+    expect(h.white().length).toBeGreaterThan(before)
+    await h.step(h.jet(), 2)
+    const after = h.white().length
+    await h.step(h.jet(), 5)
+    expect(h.white()).toHaveLength(after)
+
+    await h.step(h.jet(WP_HEAD_IN + 180), 1)
+    await h.step(h.jet(), MARK_TRANSIT_SEC + 1)
+    expect(onTheWay(h)).toBe(2)
+    expect(h.white().length).toBeGreaterThan(after + 20)
+  })
+
+  it('gives the correction from where it actually landed', async () => {
+    const h = wp({ scatter: southOfTarget })
+    await h.step(h.jet(), MARK_TRANSIT_SEC + 1)
+    expect(h.heard()).toEqual([ON_THE_WAY, 'Axe 21: Mark on top. From mark, north one hundred'])
+  })
+})
+
+describe('a tasking given in flight', () => {
+  it('marks a run already closing on the target, without a visit to the IP', async () => {
+    const h = wp({ inFlight: true })
+    await h.step(h.jet(bearingDeg(OFF_IP, WP_TARGET), OFF_IP))
+    expect(h.heard()).toEqual([ON_THE_WAY])
+  })
+
+  it.each<[string, (h: ReturnType<typeof wp>) => CasJet]>([
+    ['heading away', h => h.jet(bearingDeg(OFF_IP, WP_TARGET) + 180, OFF_IP)],
+    ['on the ground', h => ({ ...h.jet(bearingDeg(OFF_IP, WP_TARGET), OFF_IP), airborne: false })],
+  ])('waits for the IP when it arrives with the jet %s', async (_case, at) => {
+    const h = wp({ inFlight: true })
+    await h.step(at(h))
+    await h.step(h.jet(bearingDeg(OFF_IP, WP_TARGET), OFF_IP), 5)
+    expect(h.heard()).toEqual([])
+    await h.step(h.jet())
+    expect(h.heard()).toEqual([ON_THE_WAY])
+  })
+
+  it('is the only kind that skips the IP', async () => {
+    const h = wp()
+    await h.step(h.jet(bearingDeg(OFF_IP, WP_TARGET), OFF_IP), 5)
+    expect(h.heard()).toEqual([])
   })
 })

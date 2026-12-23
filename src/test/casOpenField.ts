@@ -1,5 +1,5 @@
 /**
- * A CAS sortie from the air start with the jet's own weapons working, and the
+ * A CAS sortie (from the air start unless told otherwise) with the jet's own weapons working, and the
  * handles the report tests need. Files using it mock the explosion pools and
  * the kneeboard themselves (vi.mock is per file).
  */
@@ -11,13 +11,15 @@ import { OPEN_FIELD } from '../renderer/mission/scenarios'
 import { getTerrainHeightAtNED } from '../renderer/scene/TerrainHeight'
 import type { Vec3 } from '../renderer/types/common'
 import type { ScenarioDescriptor } from '../renderer/types/mission'
-import { casStartScenario } from '../renderer/ui/CasBriefingScreen'
+import { casStartScenario, type CasStart } from '../renderer/ui/CasBriefingScreen'
 import { DT, launchSortie, settle, type SortieOptions } from './casSession'
 
 const ground = (p: MapPoint): number => getTerrainHeightAtNED([p.north, p.east, 0])
 
-export async function casSortie(scenario: ScenarioDescriptor, options: SortieOptions = {}) {
-  const s = await launchSortie(casStartScenario(scenario, 'air'), { weapons: true, ...options })
+export async function casSortie(
+  scenario: ScenarioDescriptor, options: SortieOptions & { start?: CasStart } = {},
+) {
+  const s = await launchSortie(casStartScenario(scenario, options.start ?? 'air'), { weapons: true, ...options })
   s.controls.fireGun = false
   s.player.state.invincible = true // The air defences are not what is on trial.
   s.player.gun.setRng(createSeededRng(1))
