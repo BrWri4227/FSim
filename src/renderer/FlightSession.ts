@@ -1819,7 +1819,7 @@ export class FlightSession {
     this.respawnOverlay = null
 
     this.clearPilotOut()
-    this.player.respawn()
+    this.player.respawn({ keepBombs: true })
     this.hud.acknowledgeDamage(true)
     this.pendingDamageSound = false
     this.feedback = new FlightFeedback()

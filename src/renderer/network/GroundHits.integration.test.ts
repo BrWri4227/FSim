@@ -131,6 +131,7 @@ it('two hits on the same truck make one kill', async () => {
   const { server, blue, red } = await startGroundWar()
   const wingman = await joinClient(server.port, 'Blue 2', 'f16c', 'BLUE')
   const [truck, first, second, listed] = [0, 1, 2, 3].map(nth => unitId('RED', 'ural', nth)) as [string, string, string, string]
+  pushState(wingman, [-15000, 200, -5000])
   const inboxes = [blue, wingman, red].map(inbox)
   blue.sendGroundManifest(UNITS)
   blue.sendCombatBatch({ ground: [bombHit(listed)] })
@@ -150,11 +151,12 @@ it('two hits on the same truck make one kill', async () => {
 
   const ledger = new GroundLedger()
   ledger.load(UNITS)
-  expect(ledger.applyHit(bombHit(truck), 'first')).toMatchObject({ destroyed: true, killerId: 'first' })
-  expect(ledger.applyHit(bombHit(truck), 'second')).toBeNull()
+  const near = (id: string) => ({ id, team: 'BLUE' as const, positionNED: UNITS.find(u => u.id === truck)!.positionNED })
+  expect(ledger.applyHit(bombHit(truck), near('first'), false)).toMatchObject({ destroyed: true, killerId: 'first' })
+  expect(ledger.applyHit(bombHit(truck), near('second'), false)).toBeNull()
   // A truck has 25 hit points; 250 rounds of 0.1 leave only rounding behind.
   const round: GroundHit = { targetId: listed, kind: 'GUN_HEI', raw: 0.1, rounds: 1 }
-  const changes = Array.from({ length: 250 }, () => ledger.applyHit(round, 'gunner'))
+  const changes = Array.from({ length: 250 }, () => ledger.applyHit(round, near('gunner'), false))
   expect(changes.at(-1)).toMatchObject({ hp: 0, destroyed: true })
 })
 
