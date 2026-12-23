@@ -82,6 +82,7 @@ class NodeStub {
   disabled = false
   hidden = false
   focused = false
+  focusOptions?: FocusOptions
   onclick?: () => void
   onchange?: () => void
   oninput?: () => void
@@ -108,7 +109,10 @@ class NodeStub {
   remove(): void { this.parent?.removeChild(this) }
   setAttribute(name: string, value: string): void { this.attributes.set(name, value) }
   getContext(): ContextStub { return this.context }
-  focus(): void { this.focused = true }
+  focus(options?: FocusOptions): void {
+    this.focused = true
+    this.focusOptions = options
+  }
   querySelector(selector: string): NodeStub | undefined {
     const preset = selector.match(/^\[data-loadout-preset="([A-Z_]+)"\]$/)?.[1]
     return this.descendants.find(node => preset ? node.dataset.loadoutPreset === preset : node.tag === selector)
@@ -209,6 +213,8 @@ describe('Open Field from its card', () => {
     expect(find('AIR START NEAR IP').attributes.get('aria-pressed')).toBe('true')
     expect(find('RUNWAY START').attributes.get('aria-pressed')).toBe('false')
     expect(find('CONTINUE TO LOADOUT').focused).toBe(true)
+    // The button is below the fold on a short window; the page must still open at the top.
+    expect(find('CONTINUE TO LOADOUT').focusOptions).toEqual({ preventScroll: true })
 
     const grid = briefLines(OPEN_FIELD.brief!)[5]!.value
     expect(mapTexts()).toEqual(expect.arrayContaining(['IP Granite', `TGT ${grid}`]))

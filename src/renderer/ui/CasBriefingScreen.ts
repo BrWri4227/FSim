@@ -215,7 +215,7 @@ export class CasBriefingScreen {
 
     document.addEventListener('keydown', this.onKeyDown)
     document.body.appendChild(this.el)
-    go.focus()
+    go.focus({ preventScroll: true })
   }
 
   dispose(): void {
