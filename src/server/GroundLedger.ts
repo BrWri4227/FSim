@@ -3,8 +3,11 @@
  * GameServer. Health and armour come from the server's own table, never from a
  * message. Imports nothing outside src/shared.
  */
-import { armouredDamage, GROUND_UNIT_RULES, type GroundUnitRule } from '../shared/combat/groundRules'
+import {
+  armouredDamage, GROUND_UNIT_RULES, MAX_GROUND_RANGE_M, MAX_RAW_DAMAGE, type GroundUnitRule,
+} from '../shared/combat/groundRules'
 import type { GroundDelta, GroundHit, GroundManifestUnit, Team } from '../shared/network/MultiplayerTypes'
+import { HIT_RANGE_SLACK_M } from '../shared/network/validation'
 import type { GroundTargetId } from '../shared/registry/ids'
 
 /** Health left by rounding alone counts as none. */
@@ -17,6 +20,14 @@ export interface LedgerUnit {
   hp: number
   destroyed: boolean
   killerId: string | null
+}
+
+/** Who claims a hit, as the server knows him. */
+export interface GroundShooter {
+  id: string
+  team: Team
+  /** Last reported position, dead or alive; null when he has none. */
+  positionNED: readonly [number, number, number] | null
 }
 
 export class GroundLedger {
@@ -36,17 +47,21 @@ export class GroundLedger {
     }
   }
 
-  /** What changed, or null when the hit did nothing. */
-  applyHit({ targetId, kind, raw }: GroundHit, sender: string): GroundDelta | null {
+  /** What changed, or null when the hit did nothing. A claim above what the weapon can do is cut. */
+  applyHit({ targetId, kind, raw, rounds }: GroundHit, shooter: GroundShooter, friendlyHits: boolean): GroundDelta | null {
     const unit = this.units.get(targetId)
     if (!unit || unit.destroyed) return null
-    const dealt = armouredDamage(raw, kind, unit.rule.armour)
+    const from = shooter.positionNED
+    if (!from || (!friendlyHits && unit.team === shooter.team)) return null
+    const distanceM = Math.hypot(from[0] - unit.positionNED[0], from[1] - unit.positionNED[1])
+    if (distanceM > MAX_GROUND_RANGE_M[kind] + HIT_RANGE_SLACK_M) return null
+    const dealt = armouredDamage(Math.min(raw, rounds * MAX_RAW_DAMAGE[kind]), kind, unit.rule.armour)
     if (!(dealt > 0)) return null
     unit.hp -= dealt
     if (unit.hp <= DESTROYED_HP) {
       unit.hp = 0
       unit.destroyed = true
-      unit.killerId = sender
+      unit.killerId = shooter.id
     }
     return { id: targetId, hp: unit.hp, destroyed: unit.destroyed, killerId: unit.killerId, kind }
   }

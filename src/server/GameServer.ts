@@ -703,8 +703,10 @@ export function createGameServer(opts: GameServerOptions): Promise<GameServer> {
         }
         for (const [recipient, hits] of byRecipient) send(recipient.socket, { type: 'combat-hits', hits })
         if (match.phase !== 'LIVE') return
+        const shooter = { id: peerId, team: teamOf(peer), positionNED: peer.state?.positionNED ?? null }
+        const { friendlyGroundHits } = scenarioRules(matchConfig.scenarioId ?? DEFAULT_MATCH_SCENARIO_ID)
         for (const hit of batch.ground ?? []) {
-          const change = ground.applyHit(hit, peerId)
+          const change = ground.applyHit(hit, shooter, friendlyGroundHits)
           // The sender included: nobody's game changes a unit on its own.
           if (change) broadcast({ type: 'ground-delta', ...change })
         }

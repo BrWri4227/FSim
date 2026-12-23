@@ -50,6 +50,20 @@ export function armouredDamage(raw: number, kind: GroundDamageKind | undefined, 
   return raw * groundDamageMultiplier(kind, armour)
 }
 
+/**
+ * The most one gun round, rocket, bomb or missile can do to one unit, before
+ * armour; for cluster bombs, a whole dispenser. A test recomputes each from the
+ * weapon catalogs.
+ */
+export const MAX_RAW_DAMAGE: Readonly<Record<GroundDamageKind, number>> = Object.freeze({
+  GUN_HEI: 3.9, GUN_API: 3.9, AAM_FRAG: 40, AGM: 72, BOMB: 187, CLUSTER: 8080, ROCKET: 55,
+})
+
+/** How far over the ground an attacker may be from the unit, before the server's slack. */
+export const MAX_GROUND_RANGE_M: Readonly<Record<GroundDamageKind, number>> = Object.freeze({
+  GUN_HEI: 4000, GUN_API: 4000, AAM_FRAG: 70_000, AGM: 40_000, BOMB: 40_000, CLUSTER: 40_000, ROCKET: 10_000,
+})
+
 export interface GroundUnitRule {
   hpMax: number
   armour: ArmourClass
