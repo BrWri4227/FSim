@@ -47,7 +47,8 @@ noise) is at the top of `generate.py`.
 | JTAC 9-line, development tasking | `Axe 21: Line <n>. ...` | `jtac.brief_dev_line1` to `line9` | routine |
 | JTAC 9-line, Open Field | `Axe 21: Line <n>. ...` | `jtac.brief_open_field_line1` to `line9` | routine |
 | JTAC mark on its way | `Axe 21: Mark on the way` | `jtac.mark_on_the_way` | routine |
-| JTAC mark down | `Axe 21: Mark on top. From mark, <direction> <distance>` | `jtac.mark_on_top`, `jtac.from_mark`, `jtac.dir_north` to `dir_north_west` (8), `jtac.m_50`, `m_100`, `m_150` | routine |
+| JTAC mark down | `Axe 21: Mark on top. From mark, <direction> <distance>` | `jtac.mark_on_top`, `jtac.from_mark`, `jtac.dir_north` to `dir_north_west` (8), `jtac.m_50` to `m_500` in steps of 50 | routine |
+| JTAC damage report | `Axe 21: [No effect \| Damage only \| No targets destroyed.] <n> <type> destroyed, <n> <type> remaining. [From the smoke, <direction> <distance>]` | `jtac.no_effect`, `damage_only`, `no_targets_destroyed`, `count_1` to `count_6`, `unit_tank`, `unit_tanks`, `unit_truck`, `unit_trucks`, `destroyed`, `remaining`, `no_targets_remaining`, `from_smoke` | routine |
 
 A 9-line's comms text, spoken form and clip ids come from
 `src/renderer/mission/cas/Brief.ts`; the short CAS calls are put together from

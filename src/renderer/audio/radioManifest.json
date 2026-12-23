@@ -462,6 +462,246 @@
       "sha256": "3751cb1b24c296732a494d461eeaddfe30a7c7d098c6eb889e0bcebe0371b4a4"
     },
     {
+      "id": "jtac.from_smoke",
+      "speaker": "jtac",
+      "voice": "am_michael",
+      "phrase": "From the smoke",
+      "spoken": "From the smoke,",
+      "file": "jtac.from_smoke.wav",
+      "durationSec": 0.969,
+      "sha256": "62a991b2a39f71fe9bcbfe96cb3136529c00abee5971d511be5ce86a437d1a79"
+    },
+    {
+      "id": "jtac.m_200",
+      "speaker": "jtac",
+      "voice": "am_michael",
+      "phrase": "two hundred",
+      "spoken": "two hundred.",
+      "file": "jtac.m_200.wav",
+      "durationSec": 0.896,
+      "sha256": "6423b8202a8a190dd9ef39790ce5a9d19dbe7af1ed140fffd21aee57536980e1"
+    },
+    {
+      "id": "jtac.m_250",
+      "speaker": "jtac",
+      "voice": "am_michael",
+      "phrase": "two hundred fifty",
+      "spoken": "two hundred fifty.",
+      "file": "jtac.m_250.wav",
+      "durationSec": 1.198,
+      "sha256": "db1e43af0859d63029a0c1085af75ff1b7cdf1634ba289661005dee391f63dc2"
+    },
+    {
+      "id": "jtac.m_300",
+      "speaker": "jtac",
+      "voice": "am_michael",
+      "phrase": "three hundred",
+      "spoken": "three hundred.",
+      "file": "jtac.m_300.wav",
+      "durationSec": 0.985,
+      "sha256": "26d4b14feee267ed2faf10ed8ad9e75130906f6ae2e69664aa5d0af47da41cd5"
+    },
+    {
+      "id": "jtac.m_350",
+      "speaker": "jtac",
+      "voice": "am_michael",
+      "phrase": "three hundred fifty",
+      "spoken": "three hundred fifty.",
+      "file": "jtac.m_350.wav",
+      "durationSec": 1.268,
+      "sha256": "0afad9acd5fd673a26c312091dfc8b255aa2bea4043a365274fa5777164bde88"
+    },
+    {
+      "id": "jtac.m_400",
+      "speaker": "jtac",
+      "voice": "am_michael",
+      "phrase": "four hundred",
+      "spoken": "four hundred.",
+      "file": "jtac.m_400.wav",
+      "durationSec": 1.005,
+      "sha256": "6145c13dfe5c1e4c57b05cd9dc9219b1b655be00523855bbef95cee0d8c93e01"
+    },
+    {
+      "id": "jtac.m_450",
+      "speaker": "jtac",
+      "voice": "am_michael",
+      "phrase": "four hundred fifty",
+      "spoken": "four hundred fifty.",
+      "file": "jtac.m_450.wav",
+      "durationSec": 1.334,
+      "sha256": "3a762e6db8c0906c68ae34d271b5de6e4de6e120579bd75375fc82160e8b0dec"
+    },
+    {
+      "id": "jtac.m_500",
+      "speaker": "jtac",
+      "voice": "am_michael",
+      "phrase": "five hundred",
+      "spoken": "five hundred.",
+      "file": "jtac.m_500.wav",
+      "durationSec": 1.002,
+      "sha256": "15627054ff7b7c70c44e55421b8f8aac4f44b0b84ec32924cd01189efeb36cda"
+    },
+    {
+      "id": "jtac.no_effect",
+      "speaker": "jtac",
+      "voice": "am_michael",
+      "phrase": "No effect",
+      "spoken": "No effect.",
+      "file": "jtac.no_effect.wav",
+      "durationSec": 0.935,
+      "sha256": "31299caac5972c53105b943352010e571e15530b909a21ebff66bcd081c8e7c6"
+    },
+    {
+      "id": "jtac.damage_only",
+      "speaker": "jtac",
+      "voice": "am_michael",
+      "phrase": "Damage only",
+      "spoken": "Damage only.",
+      "file": "jtac.damage_only.wav",
+      "durationSec": 1.058,
+      "sha256": "563b3d69b9c2b77bf641ec29b6183d6fd0383f216e97e6217ae21ce02ae1eba7"
+    },
+    {
+      "id": "jtac.no_targets_destroyed",
+      "speaker": "jtac",
+      "voice": "am_michael",
+      "phrase": "No targets destroyed",
+      "spoken": "No targets destroyed.",
+      "file": "jtac.no_targets_destroyed.wav",
+      "durationSec": 1.553,
+      "sha256": "75883a4fa317fa72ce60efc5356d671864c3068495a63676e1907556c09211b8"
+    },
+    {
+      "id": "jtac.no_targets_remaining",
+      "speaker": "jtac",
+      "voice": "am_michael",
+      "phrase": "no targets remaining",
+      "spoken": "No targets remaining.",
+      "file": "jtac.no_targets_remaining.wav",
+      "durationSec": 1.409,
+      "sha256": "0b34935e8cfa5ff9e4ebd280ca0cbbfe76bf8d75ea1b132b7182dbd3842220be"
+    },
+    {
+      "id": "jtac.destroyed",
+      "speaker": "jtac",
+      "voice": "am_michael",
+      "phrase": "destroyed",
+      "spoken": "destroyed,",
+      "file": "jtac.destroyed.wav",
+      "durationSec": 0.869,
+      "sha256": "ba0cfb7e58664d1cd53160ea6eabca170b917bd08b50858e64a51e8803aafd03"
+    },
+    {
+      "id": "jtac.remaining",
+      "speaker": "jtac",
+      "voice": "am_michael",
+      "phrase": "remaining",
+      "spoken": "remaining.",
+      "file": "jtac.remaining.wav",
+      "durationSec": 0.812,
+      "sha256": "4b3427d2fb1d3e7aeada501b11a910a6e1e716be9a171dc39f704317430432be"
+    },
+    {
+      "id": "jtac.count_1",
+      "speaker": "jtac",
+      "voice": "am_michael",
+      "phrase": "one",
+      "spoken": "one",
+      "file": "jtac.count_1.wav",
+      "durationSec": 0.538,
+      "sha256": "7101e3d34de05e50a5985baecb4807386e7ce031263b9ba79e84a1d0e797e50d"
+    },
+    {
+      "id": "jtac.count_2",
+      "speaker": "jtac",
+      "voice": "am_michael",
+      "phrase": "two",
+      "spoken": "two",
+      "file": "jtac.count_2.wav",
+      "durationSec": 0.548,
+      "sha256": "432596515739f9abdac358d709efd5a2780d4434694f975421078d965f072fb3"
+    },
+    {
+      "id": "jtac.count_3",
+      "speaker": "jtac",
+      "voice": "am_michael",
+      "phrase": "three",
+      "spoken": "three",
+      "file": "jtac.count_3.wav",
+      "durationSec": 0.648,
+      "sha256": "0c0b594c3305bc07746a46d3ee4d7efeea3de03ceea65eb371c8630a9ad4adfc"
+    },
+    {
+      "id": "jtac.count_4",
+      "speaker": "jtac",
+      "voice": "am_michael",
+      "phrase": "four",
+      "spoken": "four",
+      "file": "jtac.count_4.wav",
+      "durationSec": 0.573,
+      "sha256": "1109335fb2579efd8b473d8eb2f739eaecc207d59677893d473366e12d38e156"
+    },
+    {
+      "id": "jtac.count_5",
+      "speaker": "jtac",
+      "voice": "am_michael",
+      "phrase": "five",
+      "spoken": "five",
+      "file": "jtac.count_5.wav",
+      "durationSec": 0.599,
+      "sha256": "6b013ccfdc86b02865b3e15510f24d581ad4f1edd6ca046435b6405e646e9b29"
+    },
+    {
+      "id": "jtac.count_6",
+      "speaker": "jtac",
+      "voice": "am_michael",
+      "phrase": "six",
+      "spoken": "six",
+      "file": "jtac.count_6.wav",
+      "durationSec": 0.56,
+      "sha256": "44d40712bc456307a2d1a099a4d50dbfa4e6fec42585ddaf411e29abf45e194d"
+    },
+    {
+      "id": "jtac.unit_tank",
+      "speaker": "jtac",
+      "voice": "am_michael",
+      "phrase": "tank",
+      "spoken": "tank",
+      "file": "jtac.unit_tank.wav",
+      "durationSec": 0.523,
+      "sha256": "8aa5f368a46655aa4c3a64567a3c4d25b547284a7d02533c8dd30dd3ba8445b8"
+    },
+    {
+      "id": "jtac.unit_tanks",
+      "speaker": "jtac",
+      "voice": "am_michael",
+      "phrase": "tanks",
+      "spoken": "tanks,",
+      "file": "jtac.unit_tanks.wav",
+      "durationSec": 0.673,
+      "sha256": "508ad836b2f62bab0c4e84ac6381a52d7a2dd0c47f315a97f578d062c53d26f4"
+    },
+    {
+      "id": "jtac.unit_truck",
+      "speaker": "jtac",
+      "voice": "am_michael",
+      "phrase": "truck",
+      "spoken": "truck",
+      "file": "jtac.unit_truck.wav",
+      "durationSec": 0.507,
+      "sha256": "854f2c8ad0af90074c25d66fcd67584ba0e7ef361f77fd123c06a0272dd086e0"
+    },
+    {
+      "id": "jtac.unit_trucks",
+      "speaker": "jtac",
+      "voice": "am_michael",
+      "phrase": "trucks",
+      "spoken": "trucks,",
+      "file": "jtac.unit_trucks.wav",
+      "durationSec": 0.659,
+      "sha256": "eab677da7cc30b7547a0f2ab7a5b4f082cd426db42bea68eee4fdcfb5b4521eb"
+    },
+    {
       "id": "jtac.brief_open_field_line1",
       "speaker": "jtac",
       "voice": "am_michael",

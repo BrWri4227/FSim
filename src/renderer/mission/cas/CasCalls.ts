@@ -39,14 +39,13 @@ const direction = (name: string): CallPart => part(`dir_${name.replace(' ', '_')
 export const DISTANCE_STEP_M = 50
 /** The distances that have a clip. Add to this as a longer call needs one. */
 const DISTANCES: Record<number, CallPart> = Object.fromEntries(
-  ([[50, 'fifty'], [100, 'one hundred'], [150, 'one hundred fifty']] as const)
+  ([
+    [50, 'fifty'], [100, 'one hundred'], [150, 'one hundred fifty'], [200, 'two hundred'],
+    [250, 'two hundred fifty'], [300, 'three hundred'], [350, 'three hundred fifty'], [400, 'four hundred'],
+    [450, 'four hundred fifty'], [500, 'five hundred'],
+  ] as const)
     .map(([metres, words]) => [metres, part(`m_${metres}`, words, `${words}.`)]),
 )
-
-/** Every part a call can be made of. */
-export const CAS_CALL_PARTS: readonly CallPart[] = [
-  MARK_ON_THE_WAY, MARK_ON_TOP, FROM_MARK, ...COMPASS.map(direction), ...Object.values(DISTANCES),
-]
 
 export const sentence = (only: CallPart): CallSentence => ({ phrase: only.phrase, parts: [only] })
 
@@ -77,6 +76,13 @@ const UNIT_TYPES: Record<string, [CallPart, CallPart]> = {
   t90: unitType('tank', 'tanks'),
   ural: unitType('truck', 'trucks'),
 }
+
+/** Every part a call can be made of. */
+export const CAS_CALL_PARTS: readonly CallPart[] = [
+  MARK_ON_THE_WAY, MARK_ON_TOP, FROM_MARK, FROM_SMOKE, ...COMPASS.map(direction), ...Object.values(DISTANCES),
+  NO_EFFECT, DAMAGE_ONLY, NO_TARGETS_DESTROYED, NO_TARGETS_REMAINING, DESTROYED, REMAINING,
+  ...COUNTS, ...Object.values(UNIT_TYPES).flat(),
+]
 
 /** "two tanks"; a count or a type with no words is shown by number and catalog name. */
 function tallySentence({ targetId, count }: TargetTally): CallSentence {
