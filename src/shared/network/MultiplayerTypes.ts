@@ -480,6 +480,10 @@ export type ServerMessage =
       score: NetScore
       /** Whoever the server currently treats as host — the only peer whose rules it takes. */
       hostId: string
+      /** The pilot who runs AI, ground units and air defences; null while nobody flies. */
+      simulatorId: string | null
+      /** Counts the handovers, so that word from before the latest one can be told apart. */
+      simEpoch: number
       config: MatchConfig
       match: MatchState
       /** The field as it stands, once the match has a unit list. */
@@ -487,6 +491,8 @@ export type ServerMessage =
     }
   /** Host changed, e.g. because the previous one left. */
   | { type: 'host-changed'; hostId: string }
+  /** The battlefield changed hands. `handover` when one pilot took it straight from another. */
+  | { type: 'sim-changed'; playerId: string | null; epoch: number; handover: boolean }
   | { type: 'match-config'; config: MatchConfig }
   /**
    * Authoritative match state. The server owns this so two clients can never

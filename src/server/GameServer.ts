@@ -103,6 +103,8 @@ interface PeerRecord {
   profile: NetPlayerProfile | null
   state: NetPlayerState | null
   stateReceivedAt: number
+  /** Order of admission: the lowest has been connected longest. */
+  joinSeq: number
   isAlive: boolean
   /** Sliding one-second message counter for rate limiting. */
   msgWindowStart: number
@@ -166,6 +168,7 @@ export function createGameServer(opts: GameServerOptions): Promise<GameServer> {
     if (!playerCount() && !reservations.size) sessionBuild = fixedBuild
   }
   let peerCounter = 0
+  let joinCounter = 0
 
   // ── Match state ────────────────────────────────────────────────────────────
   // The server owns this rather than each client deciding for itself, so a
@@ -180,6 +183,9 @@ export function createGameServer(opts: GameServerOptions): Promise<GameServer> {
   const ground = new GroundLedger()
   /** Whose settings the server accepts. The first joined peer, re-elected on leave. */
   let hostId: string | null = null
+  /** Who runs the battlefield. Apart from the room's owner, who keeps the lobby controls. */
+  let simulatorId: string | null = null
+  let simEpoch = 0
   let timeLimitTimer: ReturnType<typeof setTimeout> | null = null
 
   /**
@@ -218,6 +224,30 @@ export function createGameServer(opts: GameServerOptions): Promise<GameServer> {
     const next = [...peers.values()].find(p => p.profile !== null)
     hostId = next?.id ?? null
     if (hostId && notify) broadcast({ type: 'host-changed', hostId })
+  }
+
+  /**
+   * The battlefield stays with its owner while he flies. Otherwise the host
+   * takes it if he is flying, else the flying pilot who has been connected
+   * longest. A pilot flies while the server holds a state for him.
+   */
+  function electSimulator(): void {
+    const flies = (id: string | null): boolean => id !== null && Boolean(peers.get(id)?.state)
+    if (flies(simulatorId)) return
+    const next = flies(hostId)
+      ? hostId
+      : [...peers.values()].filter(p => p.state).sort((a, b) => a.joinSeq - b.joinSeq)[0]?.id ?? null
+    if (next === simulatorId) return
+    const handover = simulatorId !== null && next !== null
+    simulatorId = next
+    simEpoch++
+    // The last owner's aircraft lived in his game.
+    clearAI()
+    broadcast({ type: 'ai-state', entities: [] })
+    broadcast({ type: 'sim-changed', playerId: next, epoch: simEpoch, handover })
+    if (handover && match.phase === 'LIVE') {
+      broadcast({ type: 'notice', message: 'Host left. Battlefield handed over.' })
+    }
   }
 
   function broadcastMatchState(): void {
@@ -438,6 +468,7 @@ export function createGameServer(opts: GameServerOptions): Promise<GameServer> {
       profile: null,
       state: null,
       stateReceivedAt: 0,
+      joinSeq: 0,
       isAlive: true,
       msgWindowStart: Date.now(),
       msgCount: 0,
@@ -584,6 +615,7 @@ export function createGameServer(opts: GameServerOptions): Promise<GameServer> {
           peers.set(peerId, peer)
         }
         peer.profile = profile
+        peer.joinSeq = ++joinCounter
         if (sessionBuild === null && claimedBuild !== UNKNOWN_BUILD) sessionBuild = claimedBuild
         const who = peer.profile.callsign ?? peerId
         emit(`Player ${who} joined (${peer.profile.aircraftId.toUpperCase()})`)
@@ -606,6 +638,8 @@ export function createGameServer(opts: GameServerOptions): Promise<GameServer> {
             })),
           score: scoreOf(peer),
           hostId: hostId ?? peerId,
+          simulatorId,
+          simEpoch,
           config: matchConfig,
           match,
           ...(ground.loaded ? { ground: { startedAtMs: match.startedAtMs, units: ground.snapshot() } } : {}),
@@ -654,14 +688,17 @@ export function createGameServer(opts: GameServerOptions): Promise<GameServer> {
         if (!peer.profile) return
         peer.state = null
         broadcast({ type: 'state', playerId: peerId, profile: peer.profile, state: null }, peerId)
+        electSimulator()
         return
       }
 
       if (msg['type'] === 'state') {
         if (!peer.profile || !isValidPlayerState(msg['state'])) return
+        const tookOff = peer.state === null
         peer.state = msg['state']
         peer.stateReceivedAt = Date.now()
         broadcast({ type: 'state', playerId: peerId, profile: peer.profile, state: msg['state'] }, peerId)
+        if (tookOff) electSimulator()
         return
       }
 
@@ -862,6 +899,8 @@ export function createGameServer(opts: GameServerOptions): Promise<GameServer> {
         hostId = null
         electHost(true)
       }
+      // After the host, who is preferred, and after the word that the pilot left.
+      electSimulator()
     })
 
     socket.on('error', () => { /* 'close' handles cleanup */ })

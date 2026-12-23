@@ -129,6 +129,9 @@ export class MultiplayerClient {
   private scores = new Map<string, NetScore>()
   /** Whose rules the server takes. Only this peer may configure or start a match. */
   private hostId: string | null = null
+  /** Who runs AI, ground units and air defences, and how often that has changed. */
+  private simulatorId: string | null = null
+  private simEpoch = 0
   private matchConfig: MatchConfig = { ...DEFAULT_MATCH_CONFIG }
   private matchState: MatchState = lobbyMatchState()
   /** Set once when the match ends; drained by the session. */
@@ -288,6 +291,8 @@ export class MultiplayerClient {
         }
         this.scores.clear()
         this.hostId = msg.hostId
+        this.simulatorId = msg.simulatorId
+        this.simEpoch = msg.simEpoch
         this.matchConfig = msg.config
         this.matchState = msg.match
         this.scores.set(msg.playerId, msg.score)
@@ -389,6 +394,12 @@ export class MultiplayerClient {
         return
       }
 
+      if (msg.type === 'sim-changed') {
+        this.simulatorId = msg.playerId
+        this.simEpoch = msg.epoch
+        return
+      }
+
       if (msg.type === 'match-config') {
         this.matchConfig = msg.config
         this.notifyRosterChanged()
@@ -435,6 +446,8 @@ export class MultiplayerClient {
       this.groundField.clear()
       this.scores.clear()
       this.localPlayerId = null
+      this.simulatorId = null
+      this.simEpoch = 0
       this.rttMs = null
       this.remoteAI = []
       this.notifyRosterChanged()
@@ -691,6 +704,13 @@ export class MultiplayerClient {
     return this.localPlayerId !== null && this.localPlayerId === this.hostId
   }
 
+  /** True when this client runs the battlefield. The server names one flying player. */
+  isSimulator(): boolean {
+    return this.localPlayerId !== null && this.localPlayerId === this.simulatorId
+  }
+
+  getSimEpoch(): number { return this.simEpoch }
+
   /** Drain the one-shot "the match just ended" signal. */
   consumeMatchEnd(): MatchState | null {
     const out = this.pendingMatchEnd
@@ -738,6 +758,8 @@ export class MultiplayerClient {
     this.groundField.clear()
     this.scores.clear()
     this.hostId = null
+    this.simulatorId = null
+    this.simEpoch = 0
     this.matchConfig = { ...DEFAULT_MATCH_CONFIG }
     this.matchState = lobbyMatchState()
     this.pendingMatchEnd = null

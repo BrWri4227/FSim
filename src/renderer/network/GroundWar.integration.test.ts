@@ -156,8 +156,6 @@ async function hit(shooter: MultiplayerClient, listener: MultiplayerClient, ...h
 
 type Game = ReturnType<typeof groundGame>
 
-const hpOf = (game: Game) => Object.fromEntries(game.manager.getGroundTargets().map(u => [u.entityId, u.state.hp]))
-
 /** The field a game shows must be the whole one, with these units lost and these hurt. */
 function expectField(game: Game, lost: string[], hurt: GroundDelta[]) {
   expect(game.wrecks().sort()).toEqual([...lost].sort())

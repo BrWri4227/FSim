@@ -439,6 +439,8 @@ export class FlightSession {
   private aiCmSync = new Map<string, { sig: string; sinceSec: number }>()
   /** AI already reported destroyed, so a wreck is not reported every tick. */
   private reportedAIDeaths = new Set<string>()
+  /** The handover count at which this flight last took over the battlefield. */
+  private simEpochHeld: number | null = null
   /**
    * Who last damaged each local AI, so a kill can be credited when the AI
    * finally comes apart. Hits and deaths are separate events: an aircraft that
@@ -599,7 +601,7 @@ export class FlightSession {
     // A lost wingman used to just disappear: no call, no feed line.
     this.entityManager.onWingmanLost = ({ entityId, callsign, ejected }) => {
       this.transmit(radioCalls.wingman(callsign, ejected ? 'Hit, ejecting!' : 'Going down!'))
-      if (this.isMultiplayerLive() && this.isSessionHost() && this.multiplayer && !this.reportedAIDeaths.has(entityId)) {
+      if (this.isSimulator() && this.multiplayer && !this.reportedAIDeaths.has(entityId)) {
         // A bandit's kill is applied and the wingman retired inside the same AI
         // update, so publishAI never saw it down and the session never heard of
         // it. Report it here; the server's echo is everyone's feed line.
@@ -625,10 +627,10 @@ export class FlightSession {
       this.replay.mark(this.simTimeSec, 'hit-taken', `Hit: ${ZONE_LABELS[zone].toLowerCase()}`, zone, severity)
     }
 
-    // The host is the only client that knows an AI connected: remote players
+    // The simulator is the only client that knows an AI connected: remote players
     // are invincible locally, so the victim has to be told.
     this.entityManager.onAIHitRemotePlayer = (aiEntityId, targetId, zone, severity, weapon, extraHits) => {
-      if (!this.isSessionHost()) return
+      if (!this.isSimulator()) return
       this.combatBatcher.add({ sourceId: aiEntityId, targetId, zone, severity, weapon }, extraHits)
     }
 
@@ -812,12 +814,12 @@ export class FlightSession {
     }
     // initMultiplayer has resolved by here, so `multiplayer` is settled.
     // AI is placed relative to the player's position, so it goes in while the
-    // host still sits on the scenario start, before the session spawn moves it.
+    // pilot still sits on the scenario start, before the session spawn moves it.
     const multiplayer = this.isMultiplayerLive()
     const spawnCounts = spawnScenario(this.scenario, this.entityManager, this.player, {
-      // Only the host runs AI in a session. Everyone else receives it, so the
-      // world is one set of bandits rather than a private copy each.
-      suppressAI: multiplayer && !this.isSessionHost(),
+      // Only the simulator runs AI in a session. Everyone else receives it, so
+      // the world is one set of bandits rather than a private copy each.
+      suppressAI: multiplayer && !this.isSimulator(),
       multiplayer,
     })
     const mpSpawn = this.multiplayerSpawnInput()
@@ -1066,11 +1068,20 @@ export class FlightSession {
   }
 
   /**
-   * True when this client owns the AI. The server elects one host per session
-   * and refuses `ai-state` from anyone else, so this must agree with it.
+   * True when this client runs the battlefield: AI, ground units and air
+   * defences. The server names one flying player and refuses the rest.
    */
-  private isSessionHost(): boolean {
-    return this.isMultiplayerLive() && this.multiplayer!.isHost()
+  private isSimulator(): boolean {
+    return this.isMultiplayerLive() && this.multiplayer!.isSimulator()
+  }
+
+  /** The role can arrive mid-flight: drop the copies of the last owner's AI and speak for the field. */
+  private takeOverBattlefield(): void {
+    for (const id of this.trackedAIIds) this.entityManager.removeRemotePlayer(id)
+    this.trackedAIIds.clear()
+    this.reportedAIDeaths.clear()
+    this.aiLastDamageBy.clear()
+    this.manifestSentFor = null
   }
 
   /** True only when a LAN session was requested *and* the socket is up. */
@@ -1375,11 +1386,11 @@ export class FlightSession {
   /**
    * Co-op: once the last bandit is down, send another wave after a breather.
    * Without it a co-op session ran out of things to do minutes into a twelve
-   * minute match. Host only — it owns the AI, and the wave replicates.
+   * minute match. Simulator only — it owns the AI, and the wave replicates.
    */
   private updateCoopWaves(dt: number): void {
     if (this.scenario.multiplayer !== 'coop' || this.scenario.enemies.length === 0) return
-    if (!this.isSessionHost()) return
+    if (!this.isSimulator()) return
     if (this.entityManager.getEnemyCount() > 0) {
       this.coopWaveTimerSec = FlightSession.COOP_WAVE_DELAY_SEC
       return
@@ -1457,8 +1468,8 @@ export class FlightSession {
       this.hud.setMissionStatus(this.missionStatusForHud())
 
       // In a session the match ends the sortie, for everyone at once. A
-      // scenario's own verdict is reached on one machine only — the host is the
-      // only one that counts AI kills — and acting on it sent the host to the
+      // scenario's own verdict is reached on one machine only — the simulator is
+      // the only one that counts AI kills — and acting on it sent that pilot to the
       // debrief and took every bandit with it, while the others flew on alone.
       const sessionOwnsEnd = this.isMultiplayerLive()
       if (evaluation.outcome === 'success' && !sessionOwnsEnd) {
@@ -1501,7 +1512,7 @@ export class FlightSession {
     const multiplayer = this.isMultiplayerLive()
     const counts = spawnPhase(phase, this.entityManager, this.player, this.scenario.id, {
       multiplayerScenario: multiplayer ? this.scenario : undefined,
-      suppressAI: multiplayer && !this.isSessionHost(),
+      suppressAI: multiplayer && !this.isSimulator(),
     })
     tracker.startPhase(index, counts, {
       enemyKills: this.entityManager.enemiesDestroyed,
@@ -2114,8 +2125,14 @@ export class FlightSession {
 
   private syncSessionEvents(dt: number): void {
     if (!this.multiplayer) return
-    if (this.isSessionHost()) this.publishAI(dt)
-    else this.receiveAI()
+    if (this.isSimulator()) {
+      const epoch = this.multiplayer.getSimEpoch()
+      if (epoch !== this.simEpochHeld) {
+        this.simEpochHeld = epoch
+        this.takeOverBattlefield()
+      }
+      this.publishAI(dt)
+    } else this.receiveAI()
     const batch = this.combatBatcher.flush(dt)
     if (batch) this.multiplayer.sendCombatBatch(batch)
 
@@ -2313,7 +2330,7 @@ export class FlightSession {
     }
   }
 
-  /** Mirror the host's AI as ordinary remote aircraft. */
+  /** Mirror the simulator's AI as ordinary remote aircraft. */
   private receiveAI(): void {
     if (!this.multiplayer) return
     const prev = this.trackedAIIds
@@ -2524,10 +2541,10 @@ export class FlightSession {
     this.creditAndReplicateLocalHit(e.targetId, e.zone, e.damage, e.weaponClass, e.extraHits)
   }
 
-  /** Shared ground units: the host lists them once per match, everyone applies what the server confirms. */
+  /** Shared ground units: the simulator lists them once per match, everyone applies what the server confirms. */
   private syncBattlefield(client: MultiplayerClient): GroundLoss[] {
     const { phase, startedAtMs } = client.getMatchState()
-    if (phase === 'LIVE' && this.manifestSentFor !== startedAtMs && this.isSessionHost()) {
+    if (phase === 'LIVE' && this.manifestSentFor !== startedAtMs && this.isSimulator()) {
       this.manifestSentFor = startedAtMs
       const units = groundPlacements(this.scenario)
       if (units.length > 0) client.sendGroundManifest(units)
@@ -2562,8 +2579,8 @@ export class FlightSession {
       return
     }
 
-    // The host owns AI damage and is the only peer that can report an AI death.
-    if (!this.isSessionHost()) return
+    // The simulator owns AI damage and is the only peer that can report an AI death.
+    if (!this.isSimulator()) return
     this.aiLastDamageBy.set(targetId, sourceId)
     for (const [zone, severity, repeats] of parts) {
       for (let index = 0; index < repeats; index++) {

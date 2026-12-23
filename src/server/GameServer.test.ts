@@ -484,6 +484,16 @@ describe('GameServer match', () => {
     await nextMessageOfType(listener, 'state')
   }
 
+  /**
+   * The first pilot to fly runs the battlefield. Returns the handover count once
+   * every listener has heard who that is.
+   */
+  async function takeOff(socket: WebSocket, listeners: WebSocket[], position: [number, number, number] = [0, 0, -5000]) {
+    socket.send(JSON.stringify({ type: 'state', state: playerState(position) }))
+    const heard = await Promise.all(listeners.map(listener => nextMessageOfType(listener, 'sim-changed')))
+    return heard[0]!['epoch'] as number
+  }
+
   async function chooseGroundWar(host: WebSocket, listener: WebSocket, mode: 'TDM' | 'FFA') {
     host.send(JSON.stringify({
       type: 'set-match-config',
@@ -684,6 +694,7 @@ describe('GameServer match', () => {
     const observer = await connect(srv.port)
     observer.send(JSON.stringify(joinMsg(RED)))
     await nextMessageOfType(observer, 'welcome')
+    await takeOff(host, [host, other, observer])
 
     host.send(JSON.stringify({ type: 'ai-state', entities: [aiEntity('ai_1', 'BLUE', [0, 0, -5000])] }))
     await nextMessageOfType(other, 'ai-state')
@@ -732,6 +743,7 @@ describe('GameServer match', () => {
   it('relays a missile hit from a host AI to the right pilot', async () => {
     const srv = await startServer()
     const { host, other, otherId } = await twoSides(srv.port)
+    await takeOff(host, [host, other])
 
     host.send(JSON.stringify({ type: 'ai-state', entities: [aiEntity('ai_1', 'BLUE', [0, 0, -5000])] }))
     await nextMessageOfType(other, 'ai-state')

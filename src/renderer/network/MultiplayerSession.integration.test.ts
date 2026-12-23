@@ -343,10 +343,17 @@ describe('multiplayer session (client ↔ server, end to end)', () => {
       return { id, aircraftId: 'mig29', team, label: 'Bandit', state: playerState(pos) }
     }
 
+    /** AI is taken from the player who runs the battlefield, so he has to be flying. */
+    async function takeOff(client: MultiplayerClient) {
+      pushState(client, [0, 0, -5000])
+      await waitFor(() => client.isSimulator(), 'the pilot did not get the battlefield')
+    }
+
     it("an AI's burst reaches the player it hit", async () => {
       const server = await startServer()
       const host = await joinClient(server.port, 'Host', 'f16c', 'BLUE')
       const victim = await joinClient(server.port, 'Victim', 'mig29', 'RED')
+      await takeOff(host)
       host.sendAIState([aiEntity('ai_1', 'BLUE', [0, 0, -5000])])
       pushState(victim, [400, 0, -5000])
       await waitFor(() => victim.getRemoteAI()[0]?.id === 'ai_1' &&
