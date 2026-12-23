@@ -14,6 +14,7 @@ import { T90, URAL } from '../data/groundTargets/catalog'
 import { EntityManager, LOCAL_PLAYER_SOURCE_ID } from '../entities/EntityManager'
 import { PlayerAircraft } from '../entities/PlayerAircraft'
 import { FlightSession } from '../FlightSession'
+import { neutralControls } from '../input/neutralControls'
 import { groundPlacements } from '../mission/groundPlacement'
 import { GROUND_WAR } from '../mission/groundWar'
 import { spawnScenario } from '../mission/ScenarioSpawner'
@@ -179,7 +180,11 @@ function fly(client: MultiplayerClient | null, spec: AircraftSpec = F16C) {
     aiSendAccumSec: 0, aiCmSync: new Map(), reportedAIDeaths: new Set(), aiLastDamageBy: new Map(),
     hud: {
       setLocalNetworkId() {}, setScoreboard() {}, notifyKill() {}, setLinkQuality() {}, setMatchStatus() {},
+      acknowledgeDamage() {}, setEjectionView() {},
     },
+    // What the session needs to hand the pilot a new jet, at the scenario's start point.
+    sceneManager: { scene }, cameraManager: { setOverrideFocus() {} }, seenInboundMissileIds: new Set(),
+    multiplayerSpawnInput: () => null,
   })
   const hits: Array<Extract<CombatEvent, { kind: 'HIT' }>> = []
   bus.on('HIT', e => {
@@ -189,6 +194,7 @@ function fly(client: MultiplayerClient | null, spec: AircraftSpec = F16C) {
   const unit = (id: string) => manager.getGroundTargets().find(u => u.entityId === id)
   return {
     player, manager, batcher, hits, unit,
+    respawn: () => session['completeRespawn'](),
     tick() {
       manager.update(DT, player)
       session['syncSessionEvents'](DT)
@@ -459,5 +465,43 @@ it('only the local pilot\'s hits are reported', async () => {
     expect(sent.mock.calls.flatMap(([batch]) => batch.ground ?? []).map(hit => hit.targetId)).toEqual([own])
   } finally {
     game.dispose()
+  }
+})
+
+it('a bomb still counts after its pilot was shot down', async () => {
+  const { blue, red } = await startGroundWar()
+  const games = [fly(blue), fly(red)] as const
+  const [out, back] = [0, 1].map(nth => unitId('RED', 'ural', nth)) as [string, string]
+  const { player, manager } = games[0]
+  /** The jet's own update, as the session runs it every tick. */
+  const fall = (sec: number) => {
+    for (let t = 0; t < sec; t += DT) player.update(DT, neutralControls(), [], undefined, manager.getGroundTargets())
+  }
+  /** A Mk-82 from high enough that the fall outlasts the wait for a new jet, then the pilot is shot down. */
+  const dropAndLoseTheJet = (id: string) => {
+    const [n, e, d] = games[0].unit(id)!.state.positionNED
+    player.bombs.drop({ ...MK82, armingSec: 0 }, [n, e, d - 2000], [0, 0, 0], [1, 0, 0, 0])
+    player.eject(false)
+    pushState(blue, [...player.state.positionNED], { ejected: true })
+    fall(5)
+  }
+  const gone = (id: string) => games.every(game => wrecks(game).includes(id))
+  try {
+    for (const game of games) game.tick()
+    // Lands while he is still out.
+    dropAndLoseTheJet(out)
+    fall(30)
+    await flyUntil(games, () => gone(out), 'the bomb of a pilot under his parachute never counted')
+
+    // Lands after he has his new jet.
+    games[0].respawn()
+    dropAndLoseTheJet(back)
+    games[0].respawn()
+    pushState(blue, [...player.state.positionNED])
+    fall(30)
+    await flyUntil(games, () => gone(back), 'the new jet took the falling bomb away')
+    expect(manager.playerGroundKillCount).toBe(2)
+  } finally {
+    for (const game of games) game.dispose()
   }
 })

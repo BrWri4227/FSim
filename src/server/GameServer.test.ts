@@ -515,6 +515,23 @@ describe('GameServer match', () => {
     expect((await nextMessageOfType(fourth, 'welcome'))['assignedTeam']).toBe('BLUE')
   })
 
+  it('refuses hits on the shooter\'s own side in Ground War', async () => {
+    const server = await startServer()
+    const { host, other } = await twoSides(server.port)
+    await chooseGroundWar(host, other, 'TDM')
+    host.send(JSON.stringify({ type: 'start-match' }))
+    await nextMessageOfType(other, 'match-state')
+    await sendFlyingState(host, other, [0, 0, -5000])
+    const units = (['BLUE', 'RED'] as const).map((team, index) => ({
+      id: `gt:ground_war:main:${index}`, unitType: 'ural', team, positionNED: [1000, index * 200, 0], phaseId: null,
+    }))
+    const ground = units.map(unit => ({ targetId: unit.id, kind: 'BOMB', raw: 100, rounds: 1 }))
+    host.send(JSON.stringify({ type: 'ground-manifest', units }))
+    host.send(JSON.stringify({ type: 'combat-batch', batch: { ground } }))
+    // The first change to arrive is the second entry: the pilot's own truck was left alone.
+    expect(await nextMessageOfType(other, 'ground-delta')).toMatchObject({ id: units[1]!.id, destroyed: true })
+  })
+
   it('one refused entry does not lose the others', async () => {
     const server = await startServer()
     const { host, other, hostId, otherId } = await twoSides(server.port)
