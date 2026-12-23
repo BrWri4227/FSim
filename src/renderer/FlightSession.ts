@@ -90,6 +90,7 @@ import { podDragDegrees, wheelNotches } from './input/podPointer'
 import { CasMarks, type CasJet } from './battlefield/CasMarks'
 import { CasBda, type CasFieldState } from './mission/cas/CasBda'
 import { CasRearm } from './mission/cas/CasRearm'
+import { CasRetask } from './mission/cas/CasRetask'
 import { Marks } from './battlefield/Marks'
 import { getWeather, setWeather, type WeatherConfig } from './physics/WeatherState'
 import { gateRadius, gates, relayAltitude, type RelayStatus } from '../shared/network/Formation'
@@ -254,6 +255,7 @@ export class FlightSession {
   private casMarks: CasMarks | null = null
   /** The CAS JTAC's damage reports: one for the sortie, restarted for each tasking. */
   private casBda: CasBda | null = null
+  private casRetask: CasRetask | null = null
   /** The target set is destroyed; the debrief waits for the last damage report. */
   private casWon = false
   /** Rearming at home, solo CAS sorties only (D-15). */
@@ -883,19 +885,26 @@ export class FlightSession {
     }
   }
 
-  /** Read the tasking's 9-line, if it has one. Controls are not involved. */
-  private startBriefing(): void {
-    const brief = this.scenario.brief
+  /**
+   * Read a tasking's 9-line, if it has one. Controls are not involved.
+   * `inFlight`: it replaces the tasking now being flown, and is read at once.
+   */
+  private startBriefing(task = this.scenario.cas?.tasks[0], inFlight = false): void {
+    const brief = task?.brief ?? this.scenario.brief
     if (!brief || this.disposed) return
-    this.endTasking()
+    this.endTasking(inFlight)
     // The navigation cues are up from the start; only the spoken lines arrive in turn.
     const tasking = briefNavigation(brief)
     this.taskingNav = tasking
     if (this.player) {
       const { north, east } = tasking.target
       this.player.podCueNED = [north, east, -getTerrainHeightAtNED([north, east, 0])]
-      // Once per tasking: a say again must not undo the pilot's own setting.
-      this.player.targetingPod?.loadCode(brief.laserCode)
+      // Once per tasking: a say again must not undo the pilot's own setting. In flight the same
+      // code, or a weapon still out, leaves the pod and its laser alone.
+      const pod = this.player.targetingPod
+      if (!inFlight || (pod?.state.laserCode !== brief.laserCode && this.casField().outstanding === 0)) {
+        pod?.loadCode(brief.laserCode)
+      }
     }
     this.taskingPoints = briefSteerpoints(tasking)
     this.loadSteerpoints()
@@ -910,9 +919,8 @@ export class FlightSession {
     })
     this.briefing = sequencer
     // A CAS mission's 9-line is read at the IP; the cues above are up already.
-    if (this.scenario.cas) sequencer.hold(brief, this.briefApproach())
+    if (this.scenario.cas && !inFlight) sequencer.hold(brief, this.briefApproach())
     else sequencer.start(brief)
-    const task = this.scenario.cas?.tasks[0]
     if (task) {
       this.casMarks = new CasMarks(task, {
         scene: this.sceneManager.scene,
@@ -932,6 +940,7 @@ export class FlightSession {
         simRate: () => this.desk.rate,
       })
       this.casBda.startTask(task)
+      this.casRetask ??= new CasRetask()
     }
   }
 
@@ -953,8 +962,11 @@ export class FlightSession {
       ? { north: next.north, east: next.east, label: next.name } : null)
   }
 
-  /** The tasking is over: silence the brief and take its cues off every view. */
-  private endTasking(): void {
+  /**
+   * The tasking is over: silence the brief and take its cues off every view.
+   * `replacing`: the next one follows at once, so the pod and the frame are left.
+   */
+  private endTasking(replacing = false): void {
     this.briefing?.stop()
     this.casMarks?.dispose()
     this.casMarks = null
@@ -963,7 +975,7 @@ export class FlightSession {
     this.taskingNav = null
     if (this.player) {
       this.player.podCueNED = null
-      this.player.targetingPod?.loadCode(null)
+      if (!replacing) this.player.targetingPod?.loadCode(null)
     }
     unloadSteerpoints(this.nav, this.taskingPoints)
     this.taskingPoints = []
@@ -974,7 +986,7 @@ export class FlightSession {
     this.hud.setPracticeLines([])
     this.practiceClockSec = 0
     // The debrief freezes the last frame behind it; redraw it without the cues.
-    this.hud.render(this.sceneManager.camera, this.cameraManager.getMode())
+    if (!replacing) this.hud.render(this.sceneManager.camera, this.cameraManager.getMode())
   }
 
   /**
@@ -1420,6 +1432,7 @@ export class FlightSession {
         hasBeenAirborne: this.hasBeenAirborne,
         landedSafely: this.landedSafely,
         playerPositionNED: this.player.state.positionNED,
+        nextTaskReady: !!this.casBda && !!this.casRetask?.due(elapsed, this.casBda),
       })
 
       if (evaluation.phaseToStart !== null) this.beginPhase(evaluation.phaseToStart)
@@ -1475,6 +1488,9 @@ export class FlightSession {
       groundKills: this.entityManager.groundKillCount,
     })
     this.announcePhase()
+    // A CAS phase is a tasking: its brief, map, steerpoints and marks replace the last one's.
+    const task = this.scenario.cas?.tasks.find(t => t.id === phase.id)
+    if (task) this.startBriefing(task, true)
   }
 
   /** Banner + radio call for the phase now being flown. */

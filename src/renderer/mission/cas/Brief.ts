@@ -21,7 +21,7 @@ export interface NamedPoint extends MapPoint {
 }
 
 /** Line 7. `none` leaves the grid as all there is. */
-export type BriefMark = 'none' | 'red smoke' | 'laser'
+export type BriefMark = 'none' | 'red smoke' | 'white WP' | 'laser'
 
 export interface CasBrief {
   /** Names the tasking and its clips. */
@@ -101,6 +101,7 @@ function markLine({ mark, laserCode }: CasBrief): [value: string, phrase: string
   switch (mark) {
     case 'none': return ['None, grid only', 'No mark, grid only', 'No mark, grid only']
     case 'red smoke': return ['Red smoke', 'Mark is red smoke', 'Mark is red smoke']
+    case 'white WP': return ['White WP', 'Mark is white WP', 'Mark is white W P']
     case 'laser': return [`Laser, code ${laserCode}`, `Mark is laser, code ${laserCode}`,
       `Mark is laser, code ${sayDigits(String(laserCode))}`]
   }

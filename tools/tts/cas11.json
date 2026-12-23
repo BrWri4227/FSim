@@ -67,6 +67,15 @@
     {"id": "jtac.brief_timber_edge_line6", "speaker": "jtac", "phrase": "Line 6. Grid FS 566 615", "spoken": "Line six. Grid, Foxtrot Sierra, fife six six, six one fife."},
     {"id": "jtac.brief_timber_edge_line7", "speaker": "jtac", "phrase": "Line 7. Mark is laser, code 1564", "spoken": "Line seven. Mark is laser, code one fife six four."},
     {"id": "jtac.brief_timber_edge_line8", "speaker": "jtac", "phrase": "Line 8. Friendlies west 700 metres", "spoken": "Line eight. Friendlies west, seven hundred metres."},
-    {"id": "jtac.brief_timber_edge_line9", "speaker": "jtac", "phrase": "Line 9. Egress south to IP Flint", "spoken": "Line niner. Egress south, to I P Flint."}
+    {"id": "jtac.brief_timber_edge_line9", "speaker": "jtac", "phrase": "Line 9. Egress south to IP Flint", "spoken": "Line niner. Egress south, to I P Flint."},
+    {"id": "jtac.brief_timber_column_line1", "speaker": "jtac", "phrase": "Line 1. IP Amber", "spoken": "Line one. I P Amber."},
+    {"id": "jtac.brief_timber_column_line2", "speaker": "jtac", "phrase": "Line 2. Heading 360, offset left", "spoken": "Line two. Heading three six zero, offset left."},
+    {"id": "jtac.brief_timber_column_line3", "speaker": "jtac", "phrase": "Line 3. Distance 3.2 miles", "spoken": "Line three. Distance three point two miles."},
+    {"id": "jtac.brief_timber_column_line4", "speaker": "jtac", "phrase": "Line 4. Elevation 340 feet", "spoken": "Line four. Elevation three four zero feet."},
+    {"id": "jtac.brief_timber_column_line5", "speaker": "jtac", "phrase": "Line 5. Target is 3 vehicles", "spoken": "Line fife. Target is three vehicles."},
+    {"id": "jtac.brief_timber_column_line6", "speaker": "jtac", "phrase": "Line 6. Grid FS 595 615", "spoken": "Line six. Grid, Foxtrot Sierra, fife niner fife, six one fife."},
+    {"id": "jtac.brief_timber_column_line7", "speaker": "jtac", "phrase": "Line 7. Mark is white WP", "spoken": "Line seven. Mark is white W P."},
+    {"id": "jtac.brief_timber_column_line8", "speaker": "jtac", "phrase": "Line 8. No friendlies nearby", "spoken": "Line eight. No friendlies nearby."},
+    {"id": "jtac.brief_timber_column_line9", "speaker": "jtac", "phrase": "Line 9. Egress south to IP Amber", "spoken": "Line niner. Egress south, to I P Amber."}
   ]
 }

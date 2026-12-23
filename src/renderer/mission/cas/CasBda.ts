@@ -6,7 +6,8 @@
  * that the pilot's loss forces out, is the tasking's final one; a count summary
  * stands in only when no pass covers that. `update` runs at the session's comms
  * step, after the entities, so it sees the whole tick's events. Timers are sim
- * time, so pause holds them.
+ * time, so pause holds them. A weapon still out when a tasking opens belongs to
+ * the one before it, and opens no pass on this one.
  *
  * It also warns the pilot off the friendlies: a hit of theirs that damages one
  * and leaves it standing draws a check-fire call. A death is the mission
@@ -110,6 +111,8 @@ export class CasBda {
   private closing: CasReport | null = null
   private closingHeardAtSec: number | null = null
   private lost = false
+  /** Weapons from before this tasking are still out: until they are gone, only a new release opens a pass. */
+  private leftover = false
   /** Friendly vehicles of every tasking so far: an earlier one's stay protected. */
   private readonly friendlies = new Set<string>()
   /** Friendlies the player's weapons have damaged since the last step. */
@@ -124,7 +127,10 @@ export class CasBda {
   constructor(private readonly deps: CasBdaDeps) {
     const { bus } = deps
     this.off = [
-      bus.on('RELEASE', e => { this.attack(e) }),
+      bus.on('RELEASE', e => {
+        if (e.shooterId === deps.shooterId) this.leftover = false
+        this.attack(e)
+      }),
       bus.on('IMPACT', e => this.impact(e)),
       bus.on('HIT', e => this.hit(e)),
       bus.on('DESTROYED', e => this.destroyed(e)),
@@ -159,6 +165,7 @@ export class CasBda {
     this.closing = null
     this.closingHeardAtSec = null
     this.lost = false
+    this.leftover = this.field.outstanding > 0
   }
 
   /** One sim step, after this tick's events. */
@@ -166,6 +173,7 @@ export class CasBda {
     if (!this.task) return
     this.nowSec = nowSec
     this.field = field
+    if (field.outstanding === 0) this.leftover = false // This tick's impacts are already in.
     this.checkFire()
     const pass = this.pass
     if (pass) {
@@ -221,7 +229,7 @@ export class CasBda {
 
   /** The pass a weapon event of the player's belongs to; null for anyone else's, or too late. */
   private attack(e: WeaponEvent): Pass | null {
-    if (!this.task || this.closing || this.lost || e.shooterId !== this.deps.shooterId) return null
+    if (!this.task || this.closing || this.lost || this.leftover || e.shooterId !== this.deps.shooterId) return null
     return this.pass ??= { airborneAtSec: e.t, impactAtSec: null, damaged: new Set(), otherHit: false }
   }
 

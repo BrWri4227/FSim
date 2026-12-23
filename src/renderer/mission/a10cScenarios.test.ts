@@ -324,6 +324,7 @@ describe('every existing single-player mission in the A-10C', () => {
         playerEjected: false, playerKilled: false,
         startedOnRunway: Boolean(read.playerSpawn.onRunway || read.playerSpawn.inShelter), hasBeenAirborne: true, landedSafely: true,
         playerPositionNED: waypoint,
+        nextTaskReady: true, // A CAS set's damage report has been heard.
       }
       const result = tracker.evaluate(state)
       outcome = result.outcome

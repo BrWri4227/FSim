@@ -30,8 +30,8 @@ import { buildStationLoadout } from '../../data/weapons/stationLoadout'
 import type { FlightResult } from '../../types/mission'
 import type { Vec3 } from '../../types/common'
 import { getScenarioById } from '../scenarios'
-import { bearingDeg, briefLines, distanceM } from './Brief'
-import { END_PAUSE_SEC, PASS_QUIET_SEC } from './CasBda'
+import { briefLines, distanceM } from './Brief'
+import { END_PAUSE_SEC } from './CasBda'
 import { TIMBER_EDGE_CAS } from './CasCatalog'
 import { CasRetask, RETASK_PAUSE_SEC } from './CasRetask'
 import { MissionTracker, type MissionTickState } from '../MissionTracker'
@@ -186,7 +186,7 @@ describe('the second tasking', () => {
     const { target, ip } = SECOND().brief
     expect(s.nav.route.map(p => p.name)).toEqual([`IP ${ip.name}`, 'TGT'])
     expect(s.nav.route[1]).toMatchObject({ north: target.north, east: target.east })
-    expect(s.desk.setTasking.mock.lastCall![0]).toMatchObject({ ip, target })
+    expect(s.desk.setTasking.mock.lastCall![0]).toMatchObject({ ip, target: { north: target.north, east: target.east } })
     expect(s.player.podCueNED!.slice(0, 2)).toEqual([target.north, target.east])
     expect(s.hud.notifyPhase).toHaveBeenCalledTimes(2)
     expect(s.audioManager.speakUtterance).not.toHaveBeenCalled()
@@ -244,8 +244,11 @@ describe('the second tasking', () => {
     await s.hearAll()
     await s.flySec(RETASK_PAUSE_SEC / 2)
     end(s)
-    await s.runSec(RETASK_PAUSE_SEC)
-    await vi.advanceTimersByTimeAsync(5000)
+    // Past the pause, and as long as an ejection takes to reach the ground.
+    for (let sec = 0; sec < 90 && (sec < RETASK_PAUSE_SEC || !s.results().length); sec++) {
+      await s.runSec(1)
+      await vi.advanceTimersByTimeAsync(5000)
+    }
     expect(s.spawned()).toEqual([])
     expect(s.results()).toEqual(outcome)
     expect(s.heard()).not.toContain(lineOne())

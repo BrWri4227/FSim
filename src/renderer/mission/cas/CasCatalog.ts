@@ -229,6 +229,9 @@ export const OPEN_FIELD_CAS = buildCasMission(OPEN_FIELD_DEFINITION)
 const FLINT = { name: 'Flint', north: 5000, east: 6600 }
 /** The southern edge of a wood: trees close behind the tanks, open ground before them. */
 const TREE_LINE = { forward: 11590, right: 6620 }
+/** The second tasking is about 3 km east, in the open. */
+const AMBER = { name: 'Amber', north: 5500, east: 9550 }
+const COLUMN = { forward: 11500, right: 9550 }
 
 export const TIMBER_EDGE_DEFINITION: CasMissionDefinition = {
   id: 'cas_timber_edge',
@@ -275,6 +278,28 @@ export const TIMBER_EDGE_DEFINITION: CasMissionDefinition = {
       })),
       ...withRole('FRIENDLY', column({ forward: 11590, right: 5920 }, 0, ['ural', 'ural'], 'friendly')
         .map(unit => ({ ...unit, team: 'BLUE' as const }))),
+    ],
+  }, {
+    id: 'column',
+    name: 'New tasking',
+    message: 'New tasking. Cleared to engage the column.',
+    objective: 'Destroy the vehicle column',
+    brief: {
+      id: 'timber_column',
+      jtac: 'Axe 21',
+      ip: AMBER,
+      offset: 'left',
+      target: { kind: 'vehicles', radiusM: 120 },
+      mark: 'white WP',
+      laserCode: 1564,
+      egress: AMBER,
+      remarks: ['One ZU-23 gun north of the target', 'Vehicles are parked'],
+    },
+    units: [
+      ...withRole('TARGET', column({ ...COLUMN, right: COLUMN.right + 50 }, 90, ['t90', 'ural', 'ural'], 'column', 50)),
+      ...withRole('THREAT', layeredDefence(COLUMN, {
+        group: 'aaa', sam: null, aaa: 0, towedAaa: 1, manpads: 0,
+      })),
     ],
   }],
 }

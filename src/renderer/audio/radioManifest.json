@@ -1000,6 +1000,96 @@
       "file": "jtac.brief_timber_edge_line9.wav",
       "durationSec": 3.193,
       "sha256": "ce0bf92801afdef6850cffb65dda25a21d81c61dea52a964603945e0ac4a12d0"
+    },
+    {
+      "id": "jtac.brief_timber_column_line1",
+      "speaker": "jtac",
+      "voice": "am_michael",
+      "phrase": "Line 1. IP Amber",
+      "spoken": "Line one. I P Amber.",
+      "file": "jtac.brief_timber_column_line1.wav",
+      "durationSec": 1.787,
+      "sha256": "72f47bf046d60b3673eda1ebc0d1e2adf66fe35216cd6401ab9b5e3b49c7d729"
+    },
+    {
+      "id": "jtac.brief_timber_column_line2",
+      "speaker": "jtac",
+      "voice": "am_michael",
+      "phrase": "Line 2. Heading 360, offset left",
+      "spoken": "Line two. Heading three six zero, offset left.",
+      "file": "jtac.brief_timber_column_line2.wav",
+      "durationSec": 3.51,
+      "sha256": "a7dee2389092aecad14b8d1da2f83be90db0436dc05be4eb9c564b1ea71a57f1"
+    },
+    {
+      "id": "jtac.brief_timber_column_line3",
+      "speaker": "jtac",
+      "voice": "am_michael",
+      "phrase": "Line 3. Distance 3.2 miles",
+      "spoken": "Line three. Distance three point two miles.",
+      "file": "jtac.brief_timber_column_line3.wav",
+      "durationSec": 3.186,
+      "sha256": "01f69e1ae6bd8f5b92440deb6afbd0cb698147e665a17cb55592a6c4b6766fed"
+    },
+    {
+      "id": "jtac.brief_timber_column_line4",
+      "speaker": "jtac",
+      "voice": "am_michael",
+      "phrase": "Line 4. Elevation 340 feet",
+      "spoken": "Line four. Elevation three four zero feet.",
+      "file": "jtac.brief_timber_column_line4.wav",
+      "durationSec": 3.293,
+      "sha256": "acd8106a68f0e3956a1e0752e83fea777b033402e2028be5d13a5809677ac6fe"
+    },
+    {
+      "id": "jtac.brief_timber_column_line5",
+      "speaker": "jtac",
+      "voice": "am_michael",
+      "phrase": "Line 5. Target is 3 vehicles",
+      "spoken": "Line fife. Target is three vehicles.",
+      "file": "jtac.brief_timber_column_line5.wav",
+      "durationSec": 2.593,
+      "sha256": "fdcae07959220af148db360d17300f923ebc98f196ea5294489c02314881fe55"
+    },
+    {
+      "id": "jtac.brief_timber_column_line6",
+      "speaker": "jtac",
+      "voice": "am_michael",
+      "phrase": "Line 6. Grid FS 595 615",
+      "spoken": "Line six. Grid, Foxtrot Sierra, fife niner fife, six one fife.",
+      "file": "jtac.brief_timber_column_line6.wav",
+      "durationSec": 5.073,
+      "sha256": "19c78e23d23fa17b8d867b42cc73614cdf1fce11080c608e4b90ecb3661024e5"
+    },
+    {
+      "id": "jtac.brief_timber_column_line7",
+      "speaker": "jtac",
+      "voice": "am_michael",
+      "phrase": "Line 7. Mark is white WP",
+      "spoken": "Line seven. Mark is white W P.",
+      "file": "jtac.brief_timber_column_line7.wav",
+      "durationSec": 2.877,
+      "sha256": "d0fab503be019b4af15c8ccee759e343f55fceb895d566cc484d41ce5e922e08"
+    },
+    {
+      "id": "jtac.brief_timber_column_line8",
+      "speaker": "jtac",
+      "voice": "am_michael",
+      "phrase": "Line 8. No friendlies nearby",
+      "spoken": "Line eight. No friendlies nearby.",
+      "file": "jtac.brief_timber_column_line8.wav",
+      "durationSec": 2.417,
+      "sha256": "b2e822f654a68285144c6f2dc92e4a1653efe9f6df35bbb5cf30bf3b451330df"
+    },
+    {
+      "id": "jtac.brief_timber_column_line9",
+      "speaker": "jtac",
+      "voice": "am_michael",
+      "phrase": "Line 9. Egress south to IP Amber",
+      "spoken": "Line niner. Egress south, to I P Amber.",
+      "file": "jtac.brief_timber_column_line9.wav",
+      "durationSec": 3.13,
+      "sha256": "6a057a1267a55fd211034a7db4cd6cbb4b0ab4da7f3aea4d2e4a26e7646892e8"
     }
   ]
 }

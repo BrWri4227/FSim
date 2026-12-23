@@ -22,6 +22,8 @@ export interface MissionTickState {
   landedSafely?: boolean
   /** Player position, for `reach_waypoint`. */
   playerPositionNED?: readonly [number, number, number]
+  /** CAS: the current tasking has been reported and the pause after it is over. */
+  nextTaskReady?: boolean
 }
 
 export interface MissionEvaluation {
@@ -136,7 +138,7 @@ export class MissionTracker {
     const completedObjectiveIds = this.scenario.objectives
       .filter(o => this.latched.has(o.id))
       .map(o => o.id)
-    const phaseToStart = this.nextPhaseDue(state.elapsedSec)
+    const phaseToStart = this.nextPhaseDue(state)
 
     if (this.scenario.loseConditions.length > 0) {
       if (this.scenario.loseConditions.includes('player_ejected') && state.playerEjected) {
@@ -193,11 +195,13 @@ export class MissionTracker {
     }
   }
 
-  private nextPhaseDue(elapsedSec: number): number | null {
+  private nextPhaseDue({ elapsedSec, nextTaskReady }: MissionTickState): number | null {
     if (this.phaseDoneAtSec === null) return null
     const next = this.phaseIndex + 1
     const phase = this.phases[next]
     if (!phase) return null
+    // A CAS tasking follows the last one's damage report, not a timer.
+    if (this.scenario.cas) return nextTaskReady ? next : null
     const delay = phase.delaySec ?? DEFAULT_PHASE_DELAY_SEC
     return elapsedSec - this.phaseDoneAtSec >= delay ? next : null
   }
