@@ -30,8 +30,9 @@ import { AudioManager } from './audio/AudioManager'
 import { PostFXManager, type PostFXQuality } from './postfx/PostFXManager'
 import { AWACS } from './avionics/AWACS'
 import { MultiplayerClient } from './network/MultiplayerClient'
-import type { ExtraHit } from './combat/CombatEvents'
+import type { CombatEvent, ExtraHit } from './combat/CombatEvents'
 import { CombatBatcher } from './network/CombatBatcher'
+import { BattlefieldSync } from './network/BattlefieldSync'
 import type { AirHit, MultiplayerConfig } from './network/MultiplayerTypes'
 import { DEFAULT_TEAM, MAX_NET_RADAR_TRACKS, opposingTeam } from './network/MultiplayerTypes'
 import type { NetAIEntity, NetCountermeasureState } from './network/MultiplayerTypes'
@@ -52,6 +53,7 @@ import { MissionTracker } from './mission/MissionTracker'
 import { NO_RADAR_KEY_MESSAGE, hasOnboardRadar, phaseMessageFor } from './mission/scenarios'
 import type { MissionHudStatus } from './ui/HUD'
 import { applyPlayerSpawn, spawnEnemies, spawnPhase, spawnScenario } from './mission/ScenarioSpawner'
+import { groundPlacements } from './mission/groundPlacement'
 import {
   initialSpawn,
   respawnPose,
@@ -164,6 +166,10 @@ export class FlightSession {
   private multiplayerConfig: MultiplayerConfig
   private multiplayer: MultiplayerClient | null = null
   private readonly combatBatcher = new CombatBatcher()
+  /** Confirmed ground changes of the current match; a new match starts a new one. */
+  private battlefield: { startedAtMs: number; sync: BattlefieldSync } | null = null
+  /** `startedAtMs` of the match whose ground unit list this game has sent. */
+  private manifestSentFor: number | null = null
   private localNetworkId: string | null = null
   private trackedRemoteIds    = new Set<string>()
   private _remoteIdSwap       = new Set<string>()  // swap buffer — avoids per-tick Set allocation
@@ -667,12 +673,7 @@ export class FlightSession {
       isMultiplayerLive: () => this.isMultiplayerLive(),
       slots: this.hudTrackSlots,
     })
-    this.combatEvents.on('HIT', e => {
-      if (e.shooterId !== LOCAL_PLAYER_SOURCE_ID || e.targetKind !== 'AIR') return
-      // Every replicated air hit carries a damage zone.
-      if ((e.weaponClass !== 'GUN' && e.weaponClass !== 'MISSILE') || e.zone === undefined) return
-      this.creditAndReplicateLocalHit(e.targetId, e.zone, e.damage, e.weaponClass, e.extraHits)
-    })
+    this.combatEvents.on('HIT', e => this.replicateLocalHit(e))
 
     this.lowFlight = new LowFlight(this.sceneManager.scene, options.timeOfDay)
     this.airfieldLife = new AirfieldLife(this.sceneManager.scene)
@@ -2109,6 +2110,7 @@ export class FlightSession {
     if (batch) this.multiplayer.sendCombatBatch(batch)
 
     if (!this.localNetworkId) return
+    this.syncBattlefield(this.multiplayer)
     this.hud.setLocalNetworkId(this.localNetworkId)
     this.hud.setScoreboard(this.collectStandings())
 
@@ -2489,6 +2491,34 @@ export class FlightSession {
       severity,
       weapon,
     }, extraHits)
+  }
+
+  /** The local pilot's hits, as far as the session has to hear of them. */
+  private replicateLocalHit(e: Extract<CombatEvent, { kind: 'HIT' }>): void {
+    if (e.shooterId !== LOCAL_PLAYER_SOURCE_ID) return
+    if (e.targetKind === 'GROUND') {
+      if (e.rawDamage === undefined || e.damageKind === undefined) return
+      if (!this.entityManager.getGroundTargets().some(u => u.entityId === e.targetId && u.serverOwned)) return
+      this.combatBatcher.addGround({ targetId: e.targetId, kind: e.damageKind, raw: e.rawDamage, rounds: 1 })
+      return
+    }
+    // Every replicated air hit carries a damage zone.
+    if ((e.weaponClass !== 'GUN' && e.weaponClass !== 'MISSILE') || e.zone === undefined) return
+    this.creditAndReplicateLocalHit(e.targetId, e.zone, e.damage, e.weaponClass, e.extraHits)
+  }
+
+  /** Shared ground units: the host lists them once per match, everyone applies what the server confirms. */
+  private syncBattlefield(client: MultiplayerClient): void {
+    const { phase, startedAtMs } = client.getMatchState()
+    if (phase === 'LIVE' && this.manifestSentFor !== startedAtMs && this.isSessionHost()) {
+      this.manifestSentFor = startedAtMs
+      const units = groundPlacements(this.scenario)
+      if (units.length > 0) client.sendGroundManifest(units)
+    }
+    if (this.battlefield?.startedAtMs !== startedAtMs) {
+      this.battlefield = { startedAtMs, sync: new BattlefieldSync(this.entityManager, LOCAL_PLAYER_SOURCE_ID) }
+    }
+    this.battlefield.sync.sync(client.consumeGroundDeltas(), this.localNetworkId)
   }
 
   private applyInboundAirHit(hit: AirHit): void {

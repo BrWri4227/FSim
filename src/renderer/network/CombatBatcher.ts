@@ -1,6 +1,8 @@
-import { MAX_BATCH_AIR, MAX_HIT_PARTS, MAX_PART_REPEATS } from '../../shared/network/validation'
+import {
+  MAX_BATCH_AIR, MAX_BATCH_GROUND, MAX_GROUND_ROUNDS, MAX_HIT_PARTS, MAX_PART_REPEATS,
+} from '../../shared/network/validation'
 import type { ExtraHit } from '../combat/CombatEvents'
-import type { AirHit, CombatBatch, HitEvent, HitPart } from './MultiplayerTypes'
+import type { AirHit, CombatBatch, GroundHit, HitEvent, HitPart } from './MultiplayerTypes'
 
 export const BATCH_INTERVAL_SEC = 0.1
 
@@ -17,6 +19,7 @@ function mergeParts(current: readonly HitPart[], added: readonly HitPart[]): Hit
 
 export class CombatBatcher {
   private readonly pending: AirHit[][] = []
+  private readonly ground: GroundHit[][] = []
   private ageSec = 0
 
   /**
@@ -43,8 +46,25 @@ export class CombatBatcher {
     this.pending.push([{ sourceId, targetId, weapon, parts }])
   }
 
+  /**
+   * Queue one ground hit, summed with others of its kind on the same unit.
+   * Armour is a constant factor, so the sum does the same damage.
+   */
+  addGround({ targetId, kind, raw, rounds }: GroundHit): void {
+    const batch = this.ground.at(-1)
+    const entry = batch?.find(hit => hit.targetId === targetId && hit.kind === kind)
+    if (entry && entry.rounds + rounds <= MAX_GROUND_ROUNDS) {
+      entry.raw += raw
+      entry.rounds += rounds
+    } else if (batch && !entry && batch.length < MAX_BATCH_GROUND) {
+      batch.push({ targetId, kind, raw, rounds })
+    } else {
+      this.ground.push([{ targetId, kind, raw, rounds }])
+    }
+  }
+
   flush(dtSec: number): CombatBatch | null {
-    if (this.pending.length === 0) return null
+    if (this.pending.length === 0 && this.ground.length === 0) return null
     this.ageSec += dtSec
     // Six steps of 1/60 can sum a fraction below 0.1 in floating point.
     return this.ageSec + Number.EPSILON >= BATCH_INTERVAL_SEC ? this.flushNow() : null
@@ -52,8 +72,9 @@ export class CombatBatcher {
 
   flushNow(): CombatBatch | null {
     const air = this.pending.shift()
-    if (!air) return null
+    const ground = this.ground.shift()
+    if (!air && !ground) return null
     this.ageSec = 0
-    return { air }
+    return { ...(air && { air }), ...(ground && { ground }) }
   }
 }

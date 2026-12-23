@@ -7,6 +7,7 @@ import type { CombatEvent } from '../combat/CombatEvents'
 import { createSeededRng } from '../combat/rng'
 import { F16C } from '../data/aircraft/f16c'
 import { CBU87, MK82 } from '../data/weapons/bombs'
+import { URAL } from '../data/groundTargets/catalog'
 import { EntityManager, LOCAL_PLAYER_SOURCE_ID } from '../entities/EntityManager'
 import { PlayerAircraft } from '../entities/PlayerAircraft'
 import { FlightSession } from '../FlightSession'
@@ -275,13 +276,25 @@ it('a cluster bomb reports every unit it hit', async () => {
     })
     const { bombs } = games[0].player
     bombs.setRng(createSeededRng(7))
-    bombs.drop({ ...CBU87, armingSec: 0 }, [n, e, -getTerrainHeightAtNED([n, e, 0]) - 440], [0, 0, 30], [1, 0, 0, 0])
+    // The bomblet disc is laid out along the direction of travel, so give it a little.
+    bombs.drop({ ...CBU87, armingSec: 0 }, [n, e, -getTerrainHeightAtNED([n, e, 0]) - 440], [1, 0, 50], [1, 0, 0, 0])
     for (let t = 0; t < 40 && bombs.outstandingCount > 0; t += DT) bombs.update(DT, games[0].manager.getGroundTargets())
-    await flyUntil(games, () => games.every(game => trucks.every(id => wrecks(game).includes(id))), 'not all wrecked')
+    const hurt = (game: ReturnType<typeof fly>, id: string) => (game.unit(id)?.state.hp ?? 0) < URAL.hpMax
+    await flyUntil(games, () => games.every(game => trucks.every(id => hurt(game, id))), 'not every truck was hurt')
+    // A loss confirmed in that last tick turns into its wreck on the next.
+    for (const game of games) game.tick()
 
     const reported = sent.mock.calls.flatMap(([batch]) => batch.ground ?? [])
     expect(reported.map(hit => hit.targetId).sort()).toEqual([...trucks].sort())
     expect(reported.every(hit => hit.kind === 'CLUSTER' && hit.rounds === 1 && hit.raw > 0)).toBe(true)
+    // A truck is soft: each loses its own reported damage times 1.5, in both games.
+    for (const { targetId, raw } of reported) {
+      const left = URAL.hpMax - raw * 1.5
+      for (const game of games) {
+        if (left <= 0) expect(wrecks(game)).toContain(targetId)
+        else expect(game.unit(targetId)!.state.hp).toBeCloseTo(left, 6)
+      }
+    }
   } finally {
     for (const game of games) game.dispose()
   }
