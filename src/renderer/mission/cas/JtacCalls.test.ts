@@ -114,9 +114,12 @@ describe('the JTAC attack calls', () => {
   it('every reachable JTAC call has clips that say its text', async () => {
     const shown: RadioStart[] = []
     const r = radio(start => shown.push(start))
+    // The wrong-weapon call and the four restriction calls.
+    expect(reachableCalls('Axe 21').map(call => call.text).join(' ')).toBe(
+      'Axe 21: Wrong ordnance. Axe 21: Off heading. Axe 21: Below minimum. Axe 21: Above maximum. ' +
+      'Axe 21: Restricted area.')
     for (const { brief } of TASKS) {
       const calls = reachableCalls(brief.jtac)
-      expect(calls.length).toBeGreaterThan(0)
       for (const call of calls) {
         const clips = call.clips.map(id => manifest.clips.find(c => c.id === id))
         expect(call.clips.length, call.text).toBeGreaterThan(0)
