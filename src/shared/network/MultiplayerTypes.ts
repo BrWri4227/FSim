@@ -18,12 +18,11 @@ export const MAX_SESSION_PORT = 65535
 /**
  * Bumped whenever the wire format changes in a way an older build cannot read.
  *
- * A dedicated server on a Pi can run for months while clients update around it.
- * The server does not refuse a mismatch outright — it refuses one it cannot
- * understand, and says so, rather than accepting the join and letting the
- * player fly in a session where nothing lines up.
+ * Version 3 covers per-weapon hit limits, combat batches, server-owned ground
+ * units, a separate battlefield simulator role, and air-defence hits. Phase
+ * 13.1 adds its multiplayer weapon and co-op CAS messages under version 3.
  */
-export const PROTOCOL_VERSION = 2
+export const PROTOCOL_VERSION = 3
 
 /**
  * What a build calls itself when it cannot tell: vitest, the standalone

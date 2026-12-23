@@ -460,18 +460,19 @@ export function createGameServer(opts: GameServerOptions): Promise<GameServer> {
       }
 
       if (msg['type'] === 'join') {
-        if (!isValidProfile(msg['profile'])) return
         if (peer.profile) return  // already joined; ignore a repeat
 
-        // A build that does not send a version predates the field, and a higher
-        // one speaks a dialect this server does not know. Either way, say so
-        // rather than accepting a join and desyncing a few seconds later.
         const claimedVersion = msg['protocolVersion']
-        if (claimedVersion !== undefined && typeof claimedVersion !== 'number') return
-        if ((claimedVersion ?? 0) !== PROTOCOL_VERSION) {
-          rejectJoin('version', 4004, `protocol ${String(claimedVersion)} != ${PROTOCOL_VERSION}`)
+        if (claimedVersion !== PROTOCOL_VERSION) {
+          // Avoid coercing an untrusted object and keep the diagnostic on one log line.
+          const versionText = claimedVersion !== null && typeof claimedVersion === 'object'
+            ? Object.prototype.toString.call(claimedVersion)
+            : String(claimedVersion)
+          const label = JSON.stringify(versionText.slice(0, 32)).slice(1, -1).slice(0, 32)
+          rejectJoin('version', 4004, `protocol ${label} != ${PROTOCOL_VERSION}`)
           return
         }
+        if (!isValidProfile(msg['profile'])) return
 
         const rawBuild = msg['build']
         const claimedBuild = typeof rawBuild === 'string' && rawBuild.length > 0 && rawBuild.length <= 64
