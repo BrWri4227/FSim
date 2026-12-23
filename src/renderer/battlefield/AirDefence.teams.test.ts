@@ -96,8 +96,8 @@ describe('AirDefence with pilots on both sides', () => {
       .toEqual({ red_sam: 'player', blue_sam: 'red_pilot' })
 
     const guns = field()
-    guns.local([1200, 0, agl(500)])
-    guns.remote('red_pilot', [-1200, 0, agl(500)])
+    guns.local([1200, 0, agl(500)]).state.velocityNED = [0, 0, 0]
+    guns.remote('red_pilot', [-1200, 0, agl(500)]).state.velocityNED = [0, 0, 0]
     guns.unit(ZSU234, 'RED', [0, 100, 0], 'red_gun')
     guns.unit(ZSU234, 'BLUE', [0, -100, 0], 'blue_gun')
     guns.run(8)
@@ -127,9 +127,12 @@ describe('AirDefence with pilots on both sides', () => {
     const jet = w.remote('red_pilot', [3000, 0, agl(800)])
     w.unit(SA13, 'BLUE', [0, 0, 0], 'blue_sam')
     w.run(SA13.samReactionSec! + 0.5)
+    // He drops them late, with the missile 900 m out.
+    const missile = w.samMissiles.getMissiles()[0]!
+    for (let i = 0; i < 900 && Math.abs(3000 - missile.positionNED[0]) > 900; i++) w.run(DT)
     jet.applyNetworkState(playerState([3000, 0, agl(800)], {
       countermeasures: {
-        flares: [{ positionNED: [3000, 120, agl(700)], velocityNED: [0, 80, 20], heatSignatureKW: 4000, ageSec: 0 }],
+        flares: [{ positionNED: [3000, 250, agl(700)], velocityNED: [0, 80, 20], heatSignatureKW: 1e6, ageSec: 0 }],
         chaffClouds: [],
       },
     }))

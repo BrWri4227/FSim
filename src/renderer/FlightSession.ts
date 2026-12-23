@@ -2170,6 +2170,8 @@ export class FlightSession {
 
     if (!this.localNetworkId) return
     const groundLosses = this.syncBattlefield(this.multiplayer)
+    // One machine runs the air defences. A fresh field comes with them off.
+    this.entityManager.setGroundDefenceEnabled(this.isSimulator())
     this.hud.setLocalNetworkId(this.localNetworkId)
     this.hud.setScoreboard(this.collectStandings(), this.groundScoring())
 

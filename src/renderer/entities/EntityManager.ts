@@ -22,7 +22,7 @@ import { getAGLM } from '../scene/Terrain'
 import { isAirframeLost } from '../types/damage'
 import { nedToThree, nedQuatToThree, MESH_BIAS_QUAT } from '../utils/MathUtils'
 import { GroundTarget } from './GroundTarget'
-import { AirDefence } from '../battlefield/AirDefence'
+import { AirDefence, type AirTarget } from '../battlefield/AirDefence'
 import { GroundWrecks, WRECK_BURN_SEC, type GroundWreck } from '../scene/GroundWrecks'
 import type { GroundTargetSpec, GroundTeam } from '../types/groundTarget'
 import type { DamageZone, GroundDelta, NetPlayerState, Team } from '../network/MultiplayerTypes'
@@ -95,9 +95,9 @@ export class EntityManager {
   private player: PlayerAircraft
   /** Separate missile system used exclusively for debug-spawned inbound missiles */
   private debugMissiles: MissileSystem
-  /** Missile system used by SAM ground-launchers to engage the player. */
+  /** Missile system used by SAM ground-launchers to engage pilots. */
   private samMissiles: MissileSystem
-  /** Ground air defence: SAM engagement against the player, stepped after the ground units. */
+  /** Ground air defence, stepped after the ground units; in a session only on the simulator. */
   readonly airDefence: AirDefence
   private groundDefenceEnabled = true
   /** Burning wrecks the destroyed ground units leave behind. */
@@ -922,8 +922,17 @@ export class EntityManager {
     // SAM engagement, SAM rounds and the RWR emitter push (battlefield/AirDefence).
     // Same reverse site order as the loop above: each site's engagement reads
     // only its own freshly stepped state and its own rounds in the air.
-    if (this.groundDefenceEnabled) this.airDefence.tick(dt, player, this.groundTargets)
+    if (this.groundDefenceEnabled) this.airDefence.tick(dt, this.airTargets(player), this.groundTargets)
     this.wrecks.update(dt)
+  }
+
+  /** Every pilot the air defences may shoot at: the local one and the remote ones. */
+  private airTargets(player: PlayerAircraft): AirTarget[] {
+    const out: AirTarget[] = [{ entityId: player.entityId, side: this.localTeam, aircraft: player, isLocal: true }]
+    for (const remote of this.remotePlayers.values()) {
+      out.push({ entityId: remote.entityId, side: remote.team, aircraft: remote, isLocal: false })
+    }
+    return out
   }
 
   /** Wrecks of the ground units destroyed this sortie (for BDA). */
