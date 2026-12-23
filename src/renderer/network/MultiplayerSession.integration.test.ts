@@ -14,6 +14,7 @@
  */
 import { describe, expect, it } from 'vitest'
 import { multiplayerClients, playerState, pushState, waitFor } from '../../test/multiplayerClients'
+import { CombatBatcher } from './CombatBatcher'
 import { MultiplayerClient } from './MultiplayerClient'
 import type { NetAIEntity, Team } from './MultiplayerTypes'
 
@@ -78,24 +79,25 @@ describe('multiplayer session (client ↔ server, end to end)', () => {
     expect(seen.radar.mode).toBe('RWS')
   })
 
-  it('delivers a hit only to the player it targets', async () => {
+  it('delivers hits only to their victim', async () => {
     const srv = await startServer()
     const alice = await joinClient(srv.port, 'Alice', 'f16c', 'BLUE')
     const bob = await joinClient(srv.port, 'Bob', 'f16c', 'RED')
-    await waitFor(() => alice.getRemoteSnapshots().length === 1, 'Alice never saw Bob')
+    const observer = await joinClient(srv.port, 'Observer', 'f16c', 'RED')
+    await waitFor(() => alice.getRemoteSnapshots().length === 2, 'Alice never saw both peers')
 
     // Both must have known state for the server's plausibility check to pass.
     pushState(alice, [0, 0, -5000])
     pushState(bob, [400, 0, -5000])
-    await waitFor(() => bob.getRemoteSnapshots()[0]?.state !== null, 'state never propagated')
+    await waitFor(() => alice.getRemoteSnapshots()[0]?.state?.positionNED[0] === 400 &&
+      bob.getRemoteSnapshots()[0]?.state?.positionNED[0] === 0, 'state never propagated')
 
-    alice.sendHit({
+    alice.sendCombatBatch({ air: [{
       sourceId: alice.getLocalPlayerId()!,
       targetId: bob.getLocalPlayerId()!,
-      zone: 'FUSELAGE',
-      severity: 0.4,
       weapon: 'GUN',
-    })
+      parts: [['FUSELAGE', 0.4, 1]],
+    }] })
 
     let received: ReturnType<MultiplayerClient['consumeInboundHits']> = []
     await waitFor(() => {
@@ -103,9 +105,39 @@ describe('multiplayer session (client ↔ server, end to end)', () => {
       return received.length === 1
     }, 'Bob never received the hit')
 
-    expect(received[0]!.zone).toBe('FUSELAGE')
+    expect(received[0]!.parts).toEqual([['FUSELAGE', 0.4, 1]])
     expect(received[0]!.sourceId).toBe(alice.getLocalPlayerId())
     expect(alice.consumeInboundHits()).toHaveLength(0)
+    expect(observer.consumeInboundHits()).toHaveLength(0)
+  })
+
+  it('ten rounds in a tenth of a second travel as one message and land as ten hits', async () => {
+    const server = await startServer()
+    const shooter = await joinClient(server.port, 'Shooter', 'f16c', 'BLUE')
+    const victim = await joinClient(server.port, 'Victim', 'f16c', 'RED')
+    const sourceId = shooter.getLocalPlayerId()!
+    const targetId = victim.getLocalPlayerId()!
+    pushState(shooter, [0, 0, -5000])
+    pushState(victim, [400, 0, -5000])
+    await waitFor(() => shooter.getRemoteSnapshots()[0]?.state?.positionNED[0] === 400 &&
+      victim.getRemoteSnapshots()[0]?.state?.positionNED[0] === 0, 'player states never propagated')
+
+    const batcher = new CombatBatcher()
+    for (let round = 0; round < 10; round++) {
+      batcher.add({ sourceId, targetId, weapon: 'GUN', zone: round < 7 ? 'ENGINE' : 'FUSELAGE', severity: 0.05 })
+    }
+    const batch = batcher.flush(0.1)
+    expect(batch?.air).toEqual([{ sourceId, targetId, weapon: 'GUN', parts: [['ENGINE', 0.05, 7], ['FUSELAGE', 0.05, 3]] }])
+    shooter.sendCombatBatch(batch!)
+    expect(batcher.flush(0.1)).toBeNull()
+
+    const received: ReturnType<MultiplayerClient['consumeInboundHits']> = []
+    await expect.poll(() => {
+      received.push(...victim.consumeInboundHits())
+      return received
+    }).toEqual(batch?.air)
+    const total = received[0]!.parts.reduce((count, [, , repeats]) => count + repeats, 0)
+    expect(total).toBe(10)
   })
 
   it('drops a hit between two players on the same side', async () => {
@@ -121,13 +153,12 @@ describe('multiplayer session (client ↔ server, end to end)', () => {
     pushState(ally, [400, 0, -5000])
     await waitFor(() => ally.getRemoteSnapshots()[0]?.state !== null, 'state never propagated')
 
-    alice.sendHit({
+    alice.sendCombatBatch({ air: [{
       sourceId: alice.getLocalPlayerId()!,
       targetId: ally.getLocalPlayerId()!,
-      zone: 'FUSELAGE',
-      severity: 0.4,
       weapon: 'GUN',
-    })
+      parts: [['FUSELAGE', 0.4, 1]],
+    }] })
 
     // Nothing to await on for a message that must never arrive, so give the
     // relay the same window the positive case needs and confirm it stayed empty.

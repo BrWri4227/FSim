@@ -9,6 +9,7 @@ import { spendStoreRound } from './data/weapons/racks'
 import { PlayerAircraft } from './entities/PlayerAircraft'
 import { respawnPose } from './mission/multiplayerSpawn'
 import { DOGFIGHT } from './mission/scenarios'
+import { CombatBatcher } from './network/CombatBatcher'
 import { MultiplayerClient } from './network/MultiplayerClient'
 import type { NetPlayerState } from './network/MultiplayerTypes'
 import { RespawnOverlay } from './ui/RespawnOverlay'
@@ -122,6 +123,7 @@ describe('multiplayer respawn', () => {
       player,
       scenario: DOGFIGHT,
       localNetworkId: 'peer_2',
+      combatBatcher: new CombatBatcher(),
       multiplayerConfig: { mode: 'join' },
       multiplayer: {
         sendDeath,
@@ -211,9 +213,7 @@ describe('multiplayer respawn', () => {
     const { session, player, sendDeath } = respawnSession()
     const batch = { air: [{ sourceId: 'peer_2', targetId: 'peer_1', weapon: 'GUN', parts: [['ENGINE', 0.1, 1]] }] }
     const sendCombatBatch = vi.fn()
-    Object.assign(session, {
-      combatBatcher: { flushNow: vi.fn().mockReturnValueOnce(batch).mockReturnValue(null) },
-    })
+    session['combatBatcher'].add({ sourceId: 'peer_2', targetId: 'peer_1', weapon: 'GUN', zone: 'ENGINE', severity: 0.1 })
     Object.assign(session['multiplayer']!, { sendCombatBatch })
     try {
       session['beginRespawn']('killed')
@@ -222,6 +222,28 @@ describe('multiplayer respawn', () => {
     } finally {
       player.dispose()
       vi.useRealTimers()
+    }
+  })
+
+  it('applies each repeated hit with its original damage and notifies once per air entry', () => {
+    const { session, player } = respawnSession()
+    const applyIncomingHit = vi.spyOn(player, 'applyIncomingHit').mockReturnValue(false)
+    const recordHit = vi.fn()
+    Object.assign(session['entityManager'], { recordHit })
+    try {
+      session['applyInboundAirHit']({
+        sourceId: 'peer_1', targetId: 'peer_2', weapon: 'GUN', parts: [['ENGINE', 0.05, 7], ['FUSELAGE', 0.05, 3]],
+      })
+      expect(applyIncomingHit.mock.calls).toEqual([
+        ['ENGINE', 0.05, true],
+        ...Array.from({ length: 6 }, () => ['ENGINE', 0.05, false]),
+        ...Array.from({ length: 3 }, () => ['FUSELAGE', 0.05, false]),
+      ])
+      expect(recordHit).toHaveBeenCalledExactlyOnceWith(player.entityId, 'peer_1', 'GUN')
+      expect(session['lastDamageSourceId']).toBe('peer_1')
+    } finally {
+      applyIncomingHit.mockRestore()
+      player.dispose()
     }
   })
 })

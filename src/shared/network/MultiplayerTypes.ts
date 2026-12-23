@@ -330,6 +330,16 @@ export interface HitEvent {
   weapon: 'GUN' | 'MISSILE'
 }
 
+export type HitPart = [zone: DamageZone, severity: number, repeats: number]
+
+export interface AirHit extends Pick<HitEvent, 'sourceId' | 'targetId' | 'weapon'> {
+  parts: HitPart[]
+}
+
+export interface CombatBatch {
+  air?: AirHit[]
+}
+
 /** Scoreboard entry. Maintained by the server so every client agrees. */
 export interface NetScore {
   kills: number
@@ -368,6 +378,8 @@ export type ClientMessage =
   /** Clears in-flight state on the server so roster shows IN LOBBY again. */
   | { type: 'return-to-lobby' }
   | { type: 'hit'; hit: HitEvent }
+  /** Joined players report their own hits. The server authorizes each source. */
+  | { type: 'combat-batch'; batch: CombatBatch }
   /**
    * "I was shot down." The victim reports its own death because damage is
    * client-authoritative — only the victim knows its damage state crossed the
@@ -467,6 +479,8 @@ export type ServerMessage =
       type: 'hit'
       hit: HitEvent
     }
+  /** Server only. Delivers accepted hits to the peer that applies their damage. */
+  | { type: 'combat-hits'; hits: AirHit[] }
   /** Relayed from the host, unchanged. */
   | { type: 'ai-state'; entities: NetAIEntity[] }
   /** An AI was destroyed. `killerScore` is the killer's new authoritative total. */

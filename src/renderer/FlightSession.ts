@@ -30,7 +30,8 @@ import { AudioManager } from './audio/AudioManager'
 import { PostFXManager, type PostFXQuality } from './postfx/PostFXManager'
 import { AWACS } from './avionics/AWACS'
 import { MultiplayerClient } from './network/MultiplayerClient'
-import type { MultiplayerConfig } from './network/MultiplayerTypes'
+import { CombatBatcher } from './network/CombatBatcher'
+import type { AirHit, MultiplayerConfig } from './network/MultiplayerTypes'
 import { DEFAULT_TEAM, MAX_NET_RADAR_TRACKS, opposingTeam } from './network/MultiplayerTypes'
 import type { NetAIEntity, NetCountermeasureState } from './network/MultiplayerTypes'
 import type { FlareContact } from './types/ir'
@@ -157,6 +158,7 @@ export class FlightSession {
   private awacs: AWACS = new AWACS()
   private multiplayerConfig: MultiplayerConfig
   private multiplayer: MultiplayerClient | null = null
+  private readonly combatBatcher = new CombatBatcher()
   private localNetworkId: string | null = null
   private trackedRemoteIds    = new Set<string>()
   private _remoteIdSwap       = new Set<string>()  // swap buffer — avoids per-tick Set allocation
@@ -648,7 +650,7 @@ export class FlightSession {
     })
     this.combatEvents.on('HIT', e => {
       if (e.shooterId !== LOCAL_PLAYER_SOURCE_ID || e.targetKind !== 'AIR') return
-      // Every air hit carries a zone; sendHit needs one.
+      // Every replicated air hit carries a damage zone.
       if ((e.weaponClass !== 'GUN' && e.weaponClass !== 'MISSILE') || e.zone === undefined) return
       this.creditAndReplicateLocalHit(e.targetId, e.zone, e.damage, e.weaponClass)
     })
@@ -1652,6 +1654,7 @@ export class FlightSession {
     if (this.respawning) return
     this.respawning = true
     this.sessionDeaths++
+    this.flushPendingCombat()
     this.multiplayer?.sendDeath(this.resolveKillerId())
 
     this.respawnOverlay = new RespawnOverlay({
@@ -1958,31 +1961,14 @@ export class FlightSession {
     if (!this.multiplayer) return
     if (this.isSessionHost()) this.publishAI(dt)
     else this.receiveAI()
+    const batch = this.combatBatcher.flush(dt)
+    if (batch) this.multiplayer.sendCombatBatch(batch)
 
     if (!this.localNetworkId) return
     this.hud.setLocalNetworkId(this.localNetworkId)
     this.hud.setScoreboard(this.collectStandings())
 
-    for (const hit of this.multiplayer.consumeInboundHits()) {
-      // A hit on one of our AI: we own its damage model, and we are the only
-      // client that can decide it died.
-      if (this.isSessionHost() && hit.targetId !== this.localNetworkId) {
-        this.aiLastDamageBy.set(hit.targetId, hit.sourceId)
-        const destroyed = this.entityManager.applyHitToAI(hit.targetId, hit.zone, hit.severity, hit.sourceId)
-        if (destroyed && !this.reportedAIDeaths.has(hit.targetId)) {
-          this.reportedAIDeaths.add(hit.targetId)
-          this.multiplayer.sendAIDeath(hit.targetId, hit.sourceId)
-        }
-        continue
-      }
-      if (hit.targetId !== this.localNetworkId) continue
-      this.player.applyIncomingHit(hit.zone, hit.severity)
-      this.entityManager.recordHit(this.player.entityId, hit.sourceId, hit.weapon)
-      // Remember who last hurt us so a death can be attributed. Damage is
-      // client-authoritative, so the victim is the only one who can say.
-      this.lastDamageSourceId = hit.sourceId
-      this.lastDamageAtMs = performance.now()
-    }
+    for (const hit of this.multiplayer.consumeInboundHits()) this.applyInboundAirHit(hit)
 
     for (const death of this.multiplayer.consumeInboundDeaths()) {
       const ownKill = death.killerId === this.localNetworkId
@@ -2241,6 +2227,7 @@ export class FlightSession {
   }
 
   private leaveToLobby(outcome: MissionOutcome): void {
+    this.flushPendingCombat()
     this.matchEndScreen?.dispose()
     this.matchEndScreen = null
     this.finishMission(outcome, true)
@@ -2347,16 +2334,57 @@ export class FlightSession {
       if (this.localNetworkId) this.aiLastDamageBy.set(targetId, this.localNetworkId)
       return
     }
-    this.multiplayer.sendHit({
+    const hit = {
       sourceId: this.localNetworkId,
       targetId,
       zone,
       severity,
       weapon,
-    })
+    }
+    if (targetId.startsWith('peer_')) this.combatBatcher.add(hit)
+    else this.multiplayer.sendHit(hit)
+  }
+
+  private applyInboundAirHit(hit: AirHit): void {
+    const { sourceId, targetId, weapon, parts } = hit
+    if (targetId === this.localNetworkId) {
+      let notify = true
+      for (const [zone, severity, repeats] of parts) {
+        for (let index = 0; index < repeats; index++) {
+          this.player.applyIncomingHit(zone, severity, notify)
+          notify = false
+        }
+      }
+      this.entityManager.recordHit(this.player.entityId, sourceId, weapon)
+      this.lastDamageSourceId = sourceId
+      this.lastDamageAtMs = performance.now()
+      return
+    }
+
+    // The host owns AI damage and is the only peer that can report an AI death.
+    if (!this.isSessionHost()) return
+    this.aiLastDamageBy.set(targetId, sourceId)
+    for (const [zone, severity, repeats] of parts) {
+      for (let index = 0; index < repeats; index++) {
+        const destroyed = this.entityManager.applyHitToAI(targetId, zone, severity, sourceId)
+        if (destroyed && !this.reportedAIDeaths.has(targetId)) {
+          this.reportedAIDeaths.add(targetId)
+          this.multiplayer?.sendAIDeath(targetId, sourceId)
+        }
+      }
+    }
+  }
+
+  private flushPendingCombat(): void {
+    const client = this.multiplayer
+    if (!client) return
+    for (let batch = this.combatBatcher.flushNow(); batch; batch = this.combatBatcher.flushNow()) {
+      client.sendCombatBatch(batch)
+    }
   }
 
   dispose(options?: { preserveMultiplayer?: boolean }): LobbyRestoreBundle | undefined {
+    this.flushPendingCombat()
     this.disposed = true
     this.player.aimingPicture.clear()
     this.cameraManager.setPadlockTarget(null)

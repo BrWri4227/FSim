@@ -1,4 +1,4 @@
-import type { MultiplayerConfig, NetPlayerProfile, NetPlayerState, ServerMessage, ClientMessage, HitEvent, NetScore, MatchConfig, MatchState, JoinRejectionReason, NetAIEntity } from './MultiplayerTypes'
+import type { AirHit, CombatBatch, MultiplayerConfig, NetPlayerProfile, NetPlayerState, ServerMessage, ClientMessage, HitEvent, NetScore, MatchConfig, MatchState, JoinRejectionReason, NetAIEntity } from './MultiplayerTypes'
 
 import { DEFAULT_MATCH_CONFIG, PROTOCOL_VERSION, lobbyMatchState, isTeam } from './MultiplayerTypes'
 
@@ -7,6 +7,7 @@ export type DeathEvent = Extract<ServerMessage, { type: 'death' }>
 /** The server's `ai-death` broadcast, as handed to the session. */
 export type AIDeathEvent = Extract<ServerMessage, { type: 'ai-death' }>
 import { quantizePlayerState, missileSetKey } from '../../shared/network/serialization'
+import { isValidCombatBatch } from '../../shared/network/validation'
 import { resolveSessionUrl } from './sessionAddress'
 export { resolveSessionUrl } from './sessionAddress'
 import { APP_BUILD } from '../buildInfo'
@@ -117,7 +118,7 @@ export class MultiplayerClient {
   }
   private ws: WebSocket | null = null
   private remotePlayers = new Map<string, RemoteSnapshot>()
-  private inboundHits: HitEvent[] = []
+  private inboundHits: AirHit[] = []
   private inboundDeaths: DeathEvent[] = []
   /** Server-authoritative standings, keyed by player id (local player included). */
   private scores = new Map<string, NetScore>()
@@ -272,6 +273,7 @@ export class MultiplayerClient {
         if (isTeam(msg.assignedTeam)) this.profile = { ...this.profile, team: msg.assignedTeam }
         this.localPlayerId = msg.playerId
         this.remotePlayers.clear()
+        this.inboundHits.length = 0
         this.scores.clear()
         this.hostId = msg.hostId
         this.matchConfig = msg.config
@@ -334,7 +336,16 @@ export class MultiplayerClient {
 
       if (msg.type === 'hit') {
         if (this.inboundHits.length < MAX_INBOUND_HITS) {
-          this.inboundHits.push(msg.hit)
+          const { sourceId, targetId, weapon, zone, severity } = msg.hit
+          this.inboundHits.push({ sourceId, targetId, weapon, parts: [[zone, severity, 1]] })
+        }
+        return
+      }
+
+      if (msg.type === 'combat-hits') {
+        if (isValidCombatBatch({ air: msg.hits })) {
+          const remaining = MAX_INBOUND_HITS - this.inboundHits.length
+          this.inboundHits.push(...msg.hits.slice(0, remaining))
         }
         return
       }
@@ -394,6 +405,7 @@ export class MultiplayerClient {
       this.connected = false
       this.stopPinging()
       this.remotePlayers.clear()
+      this.inboundHits.length = 0
       this.scores.clear()
       this.localPlayerId = null
       this.rttMs = null
@@ -568,7 +580,12 @@ export class MultiplayerClient {
     this.send({ type: 'hit', hit })
   }
 
-  consumeInboundHits(): HitEvent[] {
+  sendCombatBatch(batch: CombatBatch): void {
+    if (!this.isConnected()) return
+    this.send({ type: 'combat-batch', batch })
+  }
+
+  consumeInboundHits(): AirHit[] {
     const out = [...this.inboundHits]
     this.inboundHits.length = 0
     return out

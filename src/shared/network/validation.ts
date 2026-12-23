@@ -1,5 +1,5 @@
 import type {
-  HitEvent, MatchConfig, NetAIEntity, NetPlayerProfile, NetPlayerState, NetRadarState,
+  AirHit, CombatBatch, HitEvent, MatchConfig, NetAIEntity, NetPlayerProfile, NetPlayerState, NetRadarState,
 } from './MultiplayerTypes'
 import { DEFAULT_TEAM, MAX_NET_AI_ENTITIES, MAX_NET_RADAR_TRACKS, MAX_NET_STORES, MAX_NET_DAMAGE_PARTS, isTeam } from './MultiplayerTypes'
 // Wire ids only: the registry is pure literals, so the standalone server stays
@@ -106,6 +106,30 @@ export function isWellFormedHit(h: unknown): h is HitEvent {
     typeof severity === 'number' && Number.isFinite(severity) &&
     severity >= 0 && severity <= MAX_HIT_SEVERITY[weapon as HitEvent['weapon']]
   )
+}
+
+function isAirHit(entry: unknown): entry is AirHit {
+  if (typeof entry !== 'object' || entry === null) return false
+  const { sourceId, targetId, weapon, parts } = entry as Record<string, unknown>
+  if (typeof sourceId !== 'string' || sourceId.length === 0 || sourceId.length > 96 ||
+      typeof targetId !== 'string' || targetId.length === 0 || targetId.length > 96 || sourceId === targetId ||
+      typeof weapon !== 'string' || !Object.hasOwn(MAX_HIT_SEVERITY, weapon) ||
+      !Array.isArray(parts) || parts.length === 0) return false
+
+  const limit = MAX_HIT_SEVERITY[weapon as HitEvent['weapon']]
+  return parts.every(part => {
+    if (!Array.isArray(part) || part.length !== 3) return false
+    const [zone, severity, repeats] = part as unknown[]
+    return typeof zone === 'string' && VALID_DAMAGE_ZONES.has(zone) &&
+      typeof severity === 'number' && Number.isFinite(severity) && severity >= 0 && severity <= limit &&
+      typeof repeats === 'number' && Number.isSafeInteger(repeats) && repeats >= 1
+  })
+}
+
+export function isValidCombatBatch(batch: unknown): batch is CombatBatch & { air: AirHit[] } {
+  if (typeof batch !== 'object' || batch === null) return false
+  const { air } = batch as Record<string, unknown>
+  return Array.isArray(air) && air.length > 0 && air.every(isAirHit)
 }
 
 export function isValidHitEvent(h: unknown, senderId: string): h is HitEvent {
@@ -262,7 +286,7 @@ export function nedDistanceM(
 
 /** Range/geometry sanity check — rejects hits that are impossible given peer positions. */
 export function isPlausibleHit(
-  hit: HitEvent,
+  hit: Pick<HitEvent, 'weapon'>,
   sourceState: NetPlayerState,
   targetState: NetPlayerState,
 ): boolean {

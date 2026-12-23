@@ -4,6 +4,7 @@ import { WebSocketServer, WebSocket } from 'ws'
 import type { WebSocket as WS, RawData } from 'ws'
 import type { IncomingMessage } from 'http'
 import type {
+  AirHit,
   HitEvent,
   JoinRejectionReason,
   NetAIEntity,
@@ -30,6 +31,7 @@ import {
   MAX_MESSAGE_BYTES,
   isPlausibleHit,
   isValidAIStateFrame,
+  isValidCombatBatch,
   isValidHitEvent,
   isValidPlayerState,
   isValidProfile,
@@ -642,6 +644,23 @@ export function createGameServer(opts: GameServerOptions): Promise<GameServer> {
           killerId: scoring ? scoring.id : null,
           killerScore: scoring ? { kills: scoring.kills, deaths: scoring.deaths } : null,
         })
+        return
+      }
+
+      if (msg['type'] === 'combat-batch') {
+        const batch = msg['batch']
+        if (!peer.profile || !peer.state || !isValidCombatBatch(batch)) return
+        const byVictim = new Map<PeerRecord, AirHit[]>()
+        for (const hit of batch.air) {
+          if (hit.sourceId !== peerId) continue
+          const victim = peers.get(hit.targetId)
+          if (!victim?.state || !victim.profile || sameSide(peer, victim) ||
+              !isPlausibleHit(hit, peer.state, victim.state)) continue
+          const hits = byVictim.get(victim)
+          if (hits) hits.push(hit)
+          else byVictim.set(victim, [hit])
+        }
+        for (const [victim, hits] of byVictim) send(victim.socket, { type: 'combat-hits', hits })
         return
       }
 

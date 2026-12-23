@@ -7,7 +7,8 @@ import { getStoreDragPenalty, MISSILE_SPECS } from '../data/weapons/catalog'
 import { PlayerAircraft } from '../entities/PlayerAircraft'
 import type { Vec3 } from '../types/common'
 import { MissileSystem } from '../weapons/MissileSystem'
-import type { HitEvent } from './MultiplayerTypes'
+import { CombatBatcher } from './CombatBatcher'
+import type { AirHit, HitEvent } from './MultiplayerTypes'
 
 const { startServer, joinClient } = multiplayerClients()
 const shooterPosition: Vec3 = [-2000, 0, -5000]
@@ -73,12 +74,15 @@ describe('multiplayer missile hits', () => {
       victim.getRemoteSnapshots()[0]?.state?.positionNED[0] === shooterPosition[0], 'player states did not propagate')
 
     const hit = missileHit('aim120b', shooter.getLocalPlayerId()!, victim.getLocalPlayerId()!, offsetRadii)
-    shooter.sendHit(hit)
-    let delivered: HitEvent[] = []
+    const batcher = new CombatBatcher()
+    batcher.add(hit)
+    shooter.sendCombatBatch(batcher.flushNow()!)
+    const { sourceId, targetId, weapon, zone, severity } = hit
+    let delivered: AirHit[] = []
     await expect.poll(() => {
       delivered = delivered.concat(victim.consumeInboundHits())
       return delivered
-    }, { timeout: 1500 }).toEqual([hit])
+    }, { timeout: 1500 }).toEqual([{ sourceId, targetId, weapon, parts: [[zone, severity, 1]] }])
     expect(shooter.consumeInboundHits()).toEqual([])
     return hit
   }
