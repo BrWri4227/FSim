@@ -51,9 +51,9 @@ Fly each mission from both starts. Check map alignment, ground visibility, audib
 
 ## Sign-off
 
-- [ ] All task tests collected and passing
-- [ ] Full suite and build green
-- [ ] Six starts and failure paths recorded
+- [x] All task tests collected and passing
+- [x] Full suite and build green
+- [x] Six starts and failure paths recorded (automated; flying them is in 11-UAT.md)
 
 ## Per-Task Verification Map
 

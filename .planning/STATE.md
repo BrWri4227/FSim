@@ -3,10 +3,10 @@ gsd_state_version: "1.0"
 current_phase: 11
 current_phase_name: CAS Missions
 status: executing
-stopped_at: Phase 10 plans implemented and automated verification passed, simulator UAT pending
+stopped_at: Phase 11 plans implemented, reviewed and automatically verified, simulator UAT pending
 last_updated: "2026-12-23T00:10:49.217Z"
-last_activity: 2026-12-22
-last_activity_desc: Phase 11 execution started
+last_activity: 2026-12-23
+last_activity_desc: Phase 11 plans implemented, UAT pending
 state_head: 354f2138d0925171a86df858ec7d4054d6b7fbd4
 progress:
   total_phases: 14
@@ -27,16 +27,16 @@ See: .planning/PROJECT.md (updated 2026-12-21)
 
 ## Current Position
 
-Phase: 11 (CAS Missions) — EXECUTING
+Phase: 11 (CAS Missions) — UAT PENDING
 Plan: 9 of 9
-Status: Executing Phase 11
-Last activity: 2026-12-22 — Phase 11 execution started
+Status: Phase 11 implemented, simulator UAT pending
+Last activity: 2026-12-23 — Phase 11 plans implemented, UAT pending
 
 Progress: [█████░░░░░] 60% of numbered plans (55/91). 9 of 14 phases implemented and merged (64%).
 
 **Track positions**
 - Track 1 / Session A (Dogfighting) — Verify packaged radio calls in a sortie.
-- Track 2 / Session B (A-10 + CAS + JTAC) — Phase 10 (6/6) awaits simulator UAT. Phase 11 (1/9) follows Phase 10, then Phase 12 (0/17). Phase 12 planning review passed for all seven requirements and 21 decisions.
+- Track 2 / Session B (A-10 + CAS + JTAC) — Phase 10 (6/6) awaits simulator UAT. Phase 11 (9/9) awaits simulator UAT, then Phase 12 (0/17). Phase 12 planning review passed for all seven requirements and 21 decisions.
 - Shared — Phase 13 is planned (0/19) and needs nothing from Phases 10 to 12. Phase 13.1 (visible weapons, co-op CAS) is planned after Phases 10 to 12 and 13 are built. Release both together. Do not build Phases 10 and 13 at once in one checkout; both edit `FlightSession.ts`.
 
 **Simulator acceptance**
