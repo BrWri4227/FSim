@@ -36,6 +36,20 @@ describe('CombatBatcher', () => {
     expect(batcher.flush(dt)).toBeNull()
   })
 
+  it('keeps every zone of a detonation in one entry, moving it whole when it does not fit', () => {
+    const blast: HitEvent = { ...hit, weapon: 'MISSILE', zone: 'WING_LEFT', severity: 1 }
+    const extra = [['FUSELAGE', 1], ['FUSELAGE', 0.15], ['ENGINE', 0.15], ['WING_RIGHT', 0.15]] as const
+    const batcher = new CombatBatcher()
+    batcher.add(blast, extra)
+    batcher.add({ ...blast, severity: 0.9 }, extra.map(([zone, severity]) => [zone, severity * 0.9] as const))
+    for (let count = 0; count < 2; count++) {
+      const batch = batcher.flushNow()
+      expect(isValidCombatBatch(batch)).toBe(true)
+      expect(batch?.air?.[0]?.parts.map(([zone]) => zone)).toEqual(['WING_LEFT', ...extra.map(([zone]) => zone)])
+    }
+    expect(batcher.flushNow()).toBeNull()
+  })
+
   it('defers hits beyond the repeat limit to the next batch', () => {
     const batcher = new CombatBatcher()
     for (let count = 0; count < 31; count++) batcher.add(hit)

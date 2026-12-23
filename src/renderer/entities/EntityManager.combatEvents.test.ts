@@ -247,12 +247,12 @@ describe('AI hits on remote players', () => {
     const reported = vi.fn()
     em.onAIHitRemotePlayer = reported
 
-    em.combatEvents.emit(hit(bandit.entityId, 'peer_2', { zone: 'WING_LEFT', damage: 0.3 }))
+    em.combatEvents.emit(hit(bandit.entityId, 'peer_2', { zone: 'WING_LEFT', damage: 0.3, extraHits: [['ENGINE', 0.15]] }))
     em.combatEvents.emit(hit(LOCAL_PLAYER_SOURCE_ID, 'peer_2'))
     em.combatEvents.emit(hit('sam_site_1', 'peer_2', { weaponClass: 'SAM' }))
     em.combatEvents.emit(hit(bandit.entityId, 'aircraft_local'))
 
-    expect(reported.mock.calls).toEqual([[bandit.entityId, 'peer_2', 'WING_LEFT', 0.3, 'MISSILE']])
+    expect(reported.mock.calls).toEqual([[bandit.entityId, 'peer_2', 'WING_LEFT', 0.3, 'MISSILE', [['ENGINE', 0.15]]]])
   })
 })
 

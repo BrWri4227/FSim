@@ -1,33 +1,46 @@
 import { MAX_BATCH_AIR, MAX_HIT_PARTS, MAX_PART_REPEATS } from '../../shared/network/validation'
+import type { ExtraHit } from '../combat/CombatEvents'
 import type { AirHit, CombatBatch, HitEvent, HitPart } from './MultiplayerTypes'
 
 export const BATCH_INTERVAL_SEC = 0.1
+
+/** Both lists as one, counting equal hits together; null when that breaks a message limit. */
+function mergeParts(current: readonly HitPart[], added: readonly HitPart[]): HitPart[] | null {
+  const merged = current.map((part): HitPart => [...part])
+  for (const [zone, severity, repeats] of added) {
+    const existing = merged.find(([z, s]) => z === zone && s === severity)
+    if (existing) existing[2] += repeats
+    else merged.push([zone, severity, repeats])
+  }
+  return merged.length <= MAX_HIT_PARTS && merged.every(([, , repeats]) => repeats <= MAX_PART_REPEATS) ? merged : null
+}
 
 export class CombatBatcher {
   private readonly pending: AirHit[][] = []
   private ageSec = 0
 
-  add({ sourceId, targetId, weapon, zone, severity }: HitEvent): void {
-    const part: HitPart = [zone, severity, 1]
+  /**
+   * Queue one hit. `extraHits` are the other zones of the same detonation: they
+   * travel in the same entry, never split over two batches, so the victim takes
+   * them as one event.
+   */
+  add({ sourceId, targetId, weapon, zone, severity }: HitEvent, extraHits: readonly ExtraHit[] = []): void {
+    const parts: HitPart[] = [[zone, severity, 1], ...extraHits.map(([z, s]): HitPart => [z, s, 1])]
     const air = this.pending.at(-1)
     if (air) {
       const entry = air.find(hit => hit.sourceId === sourceId && hit.targetId === targetId && hit.weapon === weapon)
       if (entry) {
-        const existing = entry.parts.find(([hitZone, hitSeverity]) => hitZone === zone && hitSeverity === severity)
-        if (existing && existing[2] < MAX_PART_REPEATS) {
-          existing[2]++
-          return
-        }
-        if (!existing && entry.parts.length < MAX_HIT_PARTS) {
-          entry.parts.push(part)
+        const merged = mergeParts(entry.parts, parts)
+        if (merged) {
+          entry.parts = merged
           return
         }
       } else if (air.length < MAX_BATCH_AIR) {
-        air.push({ sourceId, targetId, weapon, parts: [part] })
+        air.push({ sourceId, targetId, weapon, parts })
         return
       }
     }
-    this.pending.push([{ sourceId, targetId, weapon, parts: [part] }])
+    this.pending.push([{ sourceId, targetId, weapon, parts }])
   }
 
   flush(dtSec: number): CombatBatch | null {

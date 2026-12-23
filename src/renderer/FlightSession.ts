@@ -30,6 +30,7 @@ import { AudioManager } from './audio/AudioManager'
 import { PostFXManager, type PostFXQuality } from './postfx/PostFXManager'
 import { AWACS } from './avionics/AWACS'
 import { MultiplayerClient } from './network/MultiplayerClient'
+import type { ExtraHit } from './combat/CombatEvents'
 import { CombatBatcher } from './network/CombatBatcher'
 import type { AirHit, MultiplayerConfig } from './network/MultiplayerTypes'
 import { DEFAULT_TEAM, MAX_NET_RADAR_TRACKS, opposingTeam } from './network/MultiplayerTypes'
@@ -37,7 +38,7 @@ import type { NetAIEntity, NetCountermeasureState } from './network/MultiplayerT
 import type { FlareContact } from './types/ir'
 import type { ChaffCloud } from './avionics/CMDS'
 import { quantizePlayerState } from '../shared/network/serialization'
-import { encodeDamageParts, type DamageZone } from './types/damage'
+import { encodeDamageParts, isAirframeLost, type DamageZone } from './types/damage'
 import { CombatEventBus } from './combat/CombatEventBus'
 import { createCombatFeedback } from './ui/combatFeedback'
 import { createHudTrackSlots, type HudTrackSlots } from './ui/hudSlots'
@@ -617,9 +618,9 @@ export class FlightSession {
 
     // The host is the only client that knows an AI connected: remote players
     // are invincible locally, so the victim has to be told.
-    this.entityManager.onAIHitRemotePlayer = (aiEntityId, targetId, zone, severity, weapon) => {
+    this.entityManager.onAIHitRemotePlayer = (aiEntityId, targetId, zone, severity, weapon, extraHits) => {
       if (!this.isSessionHost()) return
-      this.combatBatcher.add({ sourceId: aiEntityId, targetId, zone, severity, weapon })
+      this.combatBatcher.add({ sourceId: aiEntityId, targetId, zone, severity, weapon }, extraHits)
     }
 
     this.postFX = new PostFXManager(
@@ -670,7 +671,7 @@ export class FlightSession {
       if (e.shooterId !== LOCAL_PLAYER_SOURCE_ID || e.targetKind !== 'AIR') return
       // Every replicated air hit carries a damage zone.
       if ((e.weaponClass !== 'GUN' && e.weaponClass !== 'MISSILE') || e.zone === undefined) return
-      this.creditAndReplicateLocalHit(e.targetId, e.zone, e.damage, e.weaponClass)
+      this.creditAndReplicateLocalHit(e.targetId, e.zone, e.damage, e.weaponClass, e.extraHits)
     })
 
     this.lowFlight = new LowFlight(this.sceneManager.scene, options.timeOfDay)
@@ -2465,7 +2466,9 @@ export class FlightSession {
    * Kill credit and multiplayer replication for a hit the local pilot dealt,
    * driven by the HIT subscriber above (gun and missile alike).
    */
-  private creditAndReplicateLocalHit(targetId: string, zone: DamageZone, severity: number, weapon: 'GUN' | 'MISSILE'): void {
+  private creditAndReplicateLocalHit(
+    targetId: string, zone: DamageZone, severity: number, weapon: 'GUN' | 'MISSILE', extraHits?: readonly ExtraHit[],
+  ): void {
     // Kill credit (who hit it last) is recorded by EntityManager's own HIT
     // subscriber; what is left here is replication.
     if (!this.multiplayer || !this.localNetworkId) return
@@ -2485,7 +2488,7 @@ export class FlightSession {
       zone,
       severity,
       weapon,
-    })
+    }, extraHits)
   }
 
   private applyInboundAirHit(hit: AirHit): void {
@@ -2494,6 +2497,8 @@ export class FlightSession {
       let notify = true
       for (const [zone, severity, repeats] of parts) {
         for (let index = 0; index < repeats; index++) {
+          // As on the shooter's side, a blast is spent once the airframe is lost.
+          if (!notify && isAirframeLost(this.player.damage)) break
           this.player.applyIncomingHit(zone, severity, notify)
           notify = false
         }
@@ -2514,6 +2519,7 @@ export class FlightSession {
           this.reportedAIDeaths.add(targetId)
           this.multiplayer?.sendAIDeath(targetId, sourceId)
         }
+        if (destroyed) return
       }
     }
   }

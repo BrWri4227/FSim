@@ -28,7 +28,7 @@ import type { GroundTargetSpec } from '../types/groundTarget'
 import type { DamageZone, NetPlayerState, Team } from '../network/MultiplayerTypes'
 import { DEFAULT_TEAM, opposingTeam } from '../network/MultiplayerTypes'
 import { CombatEventBus } from '../combat/CombatEventBus'
-import type { CombatEvent, CombatEventDraft, WeaponClass } from '../combat/CombatEvents'
+import type { CombatEvent, CombatEventDraft, ExtraHit, WeaponClass } from '../combat/CombatEvents'
 
 /** Horizontal distance beyond which AI physics/behaviour updates are skipped. */
 const AI_SIM_CULL_RANGE_M = 80_000
@@ -214,7 +214,7 @@ export class EntityManager {
     if (e.weaponClass !== 'GUN' && e.weaponClass !== 'MISSILE') return
     // Only remote players need telling; local damage already happened.
     if (e.zone === undefined || !this.remotePlayers.has(e.targetId)) return
-    this.onAIHitRemotePlayer?.(e.shooterId, e.targetId, e.zone, e.damage, e.weaponClass)
+    this.onAIHitRemotePlayer?.(e.shooterId, e.targetId, e.zone, e.damage, e.weaponClass, e.extraHits)
   }
 
   private readonly handleWingmanRadio = (event: CombatEvent): void => {
@@ -256,7 +256,8 @@ export class EntityManager {
    * in a position to know it happened.
    */
   onAIHitRemotePlayer:
-    | ((aiEntityId: string, targetId: string, zone: DamageZone, severity: number, weapon: 'GUN' | 'MISSILE') => void)
+    | ((aiEntityId: string, targetId: string, zone: DamageZone, severity: number, weapon: 'GUN' | 'MISSILE',
+      extraHits?: readonly ExtraHit[]) => void)
     | null = null
 
   /**
