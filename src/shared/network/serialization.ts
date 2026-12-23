@@ -39,6 +39,7 @@ const CM_POS_DP = 1   // 10 cm — decoys don't need better
 const CM_VEL_DP = 2
 const CM_SCALAR_DP = 2
 const GROUND_FIRE_DP = 1   // 10 cm and 10 cm/s: only drawn and warned of
+const BURST_DIR_DP = 4     // 0.1 mrad, well inside a gun's spread
 
 function quantizeMissile(m: NetMissileState): NetMissileState {
   return {
@@ -69,7 +70,7 @@ export function quantizeCountermeasures(cm: NetCountermeasureState): NetCounterm
 }
 
 /** Ground fire as it is sent; the machine flying the missiles keeps its own values. */
-export function quantizeGroundFire({ missiles, tracks }: NetGroundFire): NetGroundFire {
+export function quantizeGroundFire({ missiles, tracks, bursts }: NetGroundFire): NetGroundFire {
   return {
     missiles: missiles.map(m => ({
       ...m,
@@ -77,6 +78,7 @@ export function quantizeGroundFire({ missiles, tracks }: NetGroundFire): NetGrou
       velocityNED: roundVec3(m.velocityNED, GROUND_FIRE_DP),
     })),
     tracks,
+    bursts: bursts.map(b => ({ ...b, direction: roundVec3(b.direction, BURST_DIR_DP) })),
   }
 }
 

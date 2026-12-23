@@ -2366,13 +2366,14 @@ export class FlightSession {
 
   /** Ground fire at the same rate as the AI, and one empty frame when it is over. */
   private publishGroundFire(toNetId: (id: string) => string | null): void {
-    const { missiles, tracks } = this.entityManager.takeGroundFire()
-    const active = missiles.length > 0 || tracks.length > 0
+    const { missiles, tracks, bursts } = this.entityManager.takeGroundFire()
+    const active = missiles.length > 0 || tracks.length > 0 || bursts.length > 0
     if (!active && !this.groundFireSent) return
     this.groundFireSent = active
     this.multiplayer!.sendGroundFire({
       missiles: missiles.map(m => ({ ...m, targetEntityId: toNetId(m.targetEntityId) ?? m.targetEntityId })),
       tracks: tracks.map(t => ({ ...t, targetId: toNetId(t.targetId) ?? t.targetId })),
+      bursts,
     })
   }
 

@@ -267,10 +267,21 @@ export interface NetGroundTrack {
   engaging: boolean
 }
 
-/** The ground fire the simulator has in the air and on its scopes: the whole set each time. */
+/** The rounds a gun unit has fired since the last frame, all along one unit direction. */
+export interface NetGunBurst {
+  unitId: string
+  direction: [number, number, number]
+  rounds: number
+}
+
+/**
+ * The simulator's ground fire: the whole set of missiles and tracks each time,
+ * and each gun's new rounds, which are sent once.
+ */
 export interface NetGroundFire {
   missiles: NetGroundMissile[]
   tracks: NetGroundTrack[]
+  bursts: NetGunBurst[]
 }
 
 export interface NetFlareState {

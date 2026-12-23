@@ -28,6 +28,7 @@ const PING_INTERVAL_MS = 1000
 /** Smoothing on the RTT readout, so the HUD number does not flicker. */
 const RTT_SMOOTHING = 0.3
 const MAX_INBOUND_HITS = 256
+const MAX_INBOUND_BURSTS = 256
 /** Deaths are far rarer than hits, but the queue still needs a ceiling. */
 const MAX_INBOUND_DEATHS = 64
 /** Ground changes wait here while the player is in the lobby. */
@@ -384,8 +385,13 @@ export class MultiplayerClient {
       }
 
       if (msg.type === 'ground-fire') {
-        // The whole set each time, so only the newest matters.
-        this.inboundGroundFire = { missiles: msg.missiles, tracks: msg.tracks }
+        // Only the newest set matters, but each frame's gun rounds are told once.
+        const held = this.inboundGroundFire?.bursts ?? []
+        this.inboundGroundFire = {
+          missiles: msg.missiles,
+          tracks: msg.tracks,
+          bursts: [...held, ...msg.bursts].slice(-MAX_INBOUND_BURSTS),
+        }
         return
       }
 

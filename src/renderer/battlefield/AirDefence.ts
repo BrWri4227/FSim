@@ -23,6 +23,9 @@
  * In a session one machine runs all of it, with every pilot in the air in the
  * target list; a remote jet takes no damage here.
  *
+ * The other machines get each gun's new rounds as a direction and a count, and
+ * draw their own.
+ *
  * EntityManager still owns the SAM MissileSystem (bus wiring, decoys, threat
  * collection) and the ground-unit lifecycle; it calls tick() once per update
  * and updateMeshes() once per frame.
@@ -35,7 +38,8 @@ import type { Aircraft } from '../entities/Aircraft'
 import type { AircraftState } from '../types/aircraft'
 import type { AAASpec, GroundTeam } from '../types/groundTarget'
 import type { Vec3 } from '../types/common'
-import type { NetGroundTrack } from '../network/MultiplayerTypes'
+import type { NetGroundTrack, NetGunBurst } from '../network/MultiplayerTypes'
+import { MAX_NET_BURST_ROUNDS } from '../../shared/network/validation'
 import type { CombatEventSink } from '../combat/CombatEvents'
 import { defaultRng, type Rng } from '../combat/rng'
 import { sweepRound } from '../combat/HitResolver'
@@ -52,13 +56,14 @@ import { hasTerrainLOS, LosCache, type HeightAt } from './TerrainLOS'
 
 const G0 = 9.80665
 /** Sensor and muzzle height above the unit's ground position (m). */
-const SENSOR_HEIGHT_M = 3
+export const SENSOR_HEIGHT_M = 3
 /** An aircraft below this height above the terrain is on the ground: not engaged. */
 const MIN_TARGET_AGL_M = 3
 /** A lost track decays this many seconds per second, so a brief mask does not reset it. */
 const TRACK_DECAY_PER_SEC = 2
 /** Drawn length of an AAA tracer streak (m). */
-const TRACER_LENGTH_M = 14
+export const TRACER_LENGTH_M = 14
+export const TRACER_STYLE = { color: 0xffa040, radiusM: 0.18 } as const
 
 /** A site takes another pilot only when he is this much of the present one's distance, or less. */
 export const TARGET_SWITCH_RATIO = 0.8
@@ -200,7 +205,7 @@ function coarseMiss(
 }
 
 /** Two unit vectors across a direction of fire. */
-function crossAxes(dir: Vec3): [Vec3, Vec3] {
+export function crossAxes(dir: Vec3): [Vec3, Vec3] {
   // Horizontal axis to the right of the line of fire, then the one perpendicular to both.
   let u: Vec3 = [-dir[1], dir[0], 0]
   const ul = Math.hypot(u[0], u[1])
@@ -214,13 +219,43 @@ function crossAxes(dir: Vec3): [Vec3, Vec3] {
 }
 
 /** Standard normal sample (Box–Muller) from a uniform source. */
-function gauss(rng: Rng): number {
+export function gauss(rng: Rng): number {
   const a = Math.max(1e-9, rng())
   const b = rng()
   return Math.sqrt(-2 * Math.log(a)) * Math.cos(2 * Math.PI * b)
 }
 
 const lerpRange = (rng: Rng, r: readonly [number, number]): number => r[0] + rng() * (r[1] - r[0])
+
+/** Small dark flak puff where a round self-destructs. */
+export function flakBurst(scene: THREE.Scene, p: Vec3): void {
+  const f = getTrailFields(scene)
+  if (f.frozen || Math.random() > 0.35) return
+  const shade = 0.08 + Math.random() * 0.06
+  f.smoke.spawn({
+    x: p[1], y: -p[2], z: -p[0],
+    vx: 0, vy: 0.5, vz: 0,
+    life: 3 + Math.random() * 2, fadeIn: 0.05,
+    size0: 2, size1: 9,
+    r: shade, g: shade, b: shade, alpha: 0.75,
+    drag: 1, rise: 0.3,
+  })
+  f.fire.spawn({
+    x: p[1], y: -p[2], z: -p[0], vx: 0, vy: 0, vz: 0,
+    life: 0.08, fadeIn: 0.01, size0: 3, size1: 1,
+    r: 1, g: 0.7, b: 0.3, alpha: 0.9, drag: 0, rise: 0,
+  })
+}
+
+export function muzzleFlash(scene: THREE.Scene, p: Vec3): void {
+  const f = getTrailFields(scene)
+  if (f.frozen) return
+  f.fire.spawn({
+    x: p[1], y: -p[2], z: -p[0], vx: 0, vy: 0, vz: 0,
+    life: 0.06, fadeIn: 0.01, size0: 3.5, size1: 1.5,
+    r: 1, g: 0.75, b: 0.35, alpha: 0.9, drag: 0, rise: 0,
+  })
+}
 
 export class AirDefence {
   private readonly sites = new Map<string, SiteState>()
@@ -238,6 +273,8 @@ export class AirDefence {
   private tracks: Array<Omit<NetGroundTrack, 'engaging'>> = []
   /** Sites that have launched since the tracks were last taken. */
   private readonly launched = new Set<string>()
+  /** Gun rounds fired since they were last taken, by unit. */
+  private readonly bursts = new Map<string, NetGunBurst>()
 
   constructor(private readonly samMissiles: MissileSystem, opts: AirDefenceOptions = {}) {
     this.rng = opts.rng ?? defaultRng
@@ -262,6 +299,7 @@ export class AirDefence {
     this.samMissiles.clear()
     this.tracks = []
     this.launched.clear()
+    this.bursts.clear()
   }
 
   /** The field is rebuilt under the same unit ids: nothing of the old sites carries over. */
@@ -283,6 +321,13 @@ export class AirDefence {
   takeTracks(): NetGroundTrack[] {
     const out = this.tracks.map(t => ({ ...t, engaging: this.launched.has(t.unitId) }))
     this.launched.clear()
+    return out
+  }
+
+  /** Each gun's rounds since the last call, as one direction and a count. */
+  takeBursts(): NetGunBurst[] {
+    const out = [...this.bursts.values()]
+    this.bursts.clear()
     return out
   }
 
@@ -529,6 +574,12 @@ export class AirDefence {
     const [u, v] = crossAxes(sol.dir)
     const spreadMrad = aaa.dispersionMrad * (1 + Math.max(0, (sol.rangeM - aaa.effectiveRangeM) / aaa.effectiveRangeM))
     const interval = 60 / aaa.rateOfFireRPM
+    // Where this burst is pointed, before each round's own spread.
+    const laid = unit([
+      sol.dir[0] + u[0] * s.biasU + v[0] * s.biasV,
+      sol.dir[1] + u[1] * s.biasU + v[1] * s.biasV,
+      sol.dir[2] + u[2] * s.biasU + v[2] * s.biasV,
+    ])
     s.fireTimer -= dt
     while (s.fireTimer <= 1e-9 && s.burstLeft > 0 && s.roundsLeft > 0) {
       const lag = Math.min(dt, Math.max(0, -s.fireTimer))
@@ -552,6 +603,7 @@ export class AirDefence {
         spec: aaa,
         dragK,
       })
+      this.countRound(gt.entityId, laid)
       s.roundsFired++
       s.roundsLeft--
       s.burstLeft--
@@ -559,7 +611,13 @@ export class AirDefence {
     }
     if (s.fireTimer < 0) s.fireTimer = 0
     if (s.burstLeft <= 0) s.pauseSec = lerpRange(this.rng, aaa.burstPauseSec)
-    this.muzzleFlash(muzzle)
+    if (this.scene) muzzleFlash(this.scene, muzzle)
+  }
+
+  private countRound(unitId: string, direction: Vec3): void {
+    const rounds = (this.bursts.get(unitId)?.rounds ?? 0) + 1
+    // Capped: in single player nothing takes them.
+    this.bursts.set(unitId, { unitId, direction, rounds: Math.min(rounds, MAX_NET_BURST_ROUNDS) })
   }
 
   private stepRounds(dt: number, targets: readonly AirTarget[]): void {
@@ -612,7 +670,7 @@ export class AirDefence {
       }
 
       if (r.ageSec >= r.spec.selfDestructSec) {
-        this.airburst(r.positionNED)
+        if (this.scene) flakBurst(this.scene, r.positionNED)
         this.rounds.splice(i, 1)
         continue
       }
@@ -622,44 +680,12 @@ export class AirDefence {
     }
   }
 
-  /** Small dark flak puff where a round self-destructs. */
-  private airburst(p: Vec3): void {
-    if (!this.scene) return
-    const f = getTrailFields(this.scene)
-    if (f.frozen || Math.random() > 0.35) return
-    const shade = 0.08 + Math.random() * 0.06
-    f.smoke.spawn({
-      x: p[1], y: -p[2], z: -p[0],
-      vx: 0, vy: 0.5, vz: 0,
-      life: 3 + Math.random() * 2, fadeIn: 0.05,
-      size0: 2, size1: 9,
-      r: shade, g: shade, b: shade, alpha: 0.75,
-      drag: 1, rise: 0.3,
-    })
-    f.fire.spawn({
-      x: p[1], y: -p[2], z: -p[0], vx: 0, vy: 0, vz: 0,
-      life: 0.08, fadeIn: 0.01, size0: 3, size1: 1,
-      r: 1, g: 0.7, b: 0.3, alpha: 0.9, drag: 0, rise: 0,
-    })
-  }
-
-  private muzzleFlash(p: Vec3): void {
-    if (!this.scene) return
-    const f = getTrailFields(this.scene)
-    if (f.frozen) return
-    f.fire.spawn({
-      x: p[1], y: -p[2], z: -p[0], vx: 0, vy: 0, vz: 0,
-      life: 0.06, fadeIn: 0.01, size0: 3.5, size1: 1.5,
-      r: 1, g: 0.75, b: 0.35, alpha: 0.9, drag: 0, rise: 0,
-    })
-  }
-
   /** Redraw the tracers: one instanced draw for every AAA round in the air. */
   updateMeshes(): void {
     if (!this.scene) return
     if (!this.tracers) {
       if (this.rounds.length === 0) return
-      this.tracers = new RoundRenderer(this.scene, { capacity: 1024, color: 0xffa040, radiusM: 0.18 })
+      this.tracers = new RoundRenderer(this.scene, { capacity: 1024, ...TRACER_STYLE })
     }
     const tr = this.tracers
     tr.begin()
@@ -669,6 +695,7 @@ export class AirDefence {
 
   dispose(): void {
     this.rounds.length = 0
+    this.bursts.clear()
     this.sites.clear()
     this.tracers?.dispose()
     this.tracers = null

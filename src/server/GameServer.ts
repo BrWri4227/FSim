@@ -749,8 +749,8 @@ export function createGameServer(opts: GameServerOptions): Promise<GameServer> {
       if (msg['type'] === 'ground-fire') {
         // Drawn and announced in every other game, so only the battlefield's owner says what flies.
         if (!fromSimulator(peerId, msg['epoch']) || !isValidGroundFire(msg)) return
-        const { missiles, tracks } = msg
-        broadcast({ type: 'ground-fire', missiles, tracks }, peerId)
+        const { missiles, tracks, bursts } = msg
+        broadcast({ type: 'ground-fire', missiles, tracks, bursts }, peerId)
         return
       }
 

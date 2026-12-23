@@ -25,7 +25,9 @@ import { GroundTarget } from './GroundTarget'
 import { AirDefence, type AirTarget } from '../battlefield/AirDefence'
 import { RemoteGroundFire } from '../network/RemoteGroundFire'
 import type { NetGroundFire } from '../network/MultiplayerTypes'
-import { MAX_NET_MISSILES } from '../../shared/network/validation'
+import {
+  MAX_NET_GROUND_BURSTS, MAX_NET_GROUND_MISSILES, MAX_NET_GROUND_TRACKS,
+} from '../../shared/network/validation'
 import { GroundWrecks, WRECK_BURN_SEC, type GroundWreck } from '../scene/GroundWrecks'
 import type { GroundTargetSpec, GroundTeam } from '../types/groundTarget'
 import type { DamageZone, GroundDelta, HitEvent, NetPlayerState, Team } from '../network/MultiplayerTypes'
@@ -192,8 +194,11 @@ export class EntityManager {
       eventSink: () => e => this.bus.emit(e),
     })
     this.wrecks = new GroundWrecks(scene)
-    this.remoteGroundFire = new RemoteGroundFire(scene, () =>
-      [this.player, ...this.remotePlayers.values()].map(jet => jet.state.positionNED))
+    this.remoteGroundFire = new RemoteGroundFire(
+      scene,
+      () => [this.player, ...this.remotePlayers.values()].map(jet => jet.state.positionNED),
+      id => this.groundTargets.find(g => g.entityId === id),
+    )
   }
 
   /** The bus this manager publishes on: the session's once injected, else its own. */
@@ -951,10 +956,10 @@ export class EntityManager {
     if (emitters.length > 0) player.rwr.addSAMEmitterThreats(emitters, player.state)
   }
 
-  /** What this machine's defences have in the air and on their radars, for the others. */
+  /** What this machine's defences have fired and have on their radars, for the others. */
   takeGroundFire(): NetGroundFire {
     return {
-      missiles: this.samMissiles.getMissiles().filter(m => m.active).slice(0, MAX_NET_MISSILES).map(m => ({
+      missiles: this.samMissiles.getMissiles().filter(m => m.active).slice(0, MAX_NET_GROUND_MISSILES).map(m => ({
         id: m.id,
         shooterId: m.shooterEntityId,
         positionNED: [...m.positionNED] as [number, number, number],
@@ -963,7 +968,8 @@ export class EntityManager {
         active: true,
         weaponId: m.spec.id,
       })),
-      tracks: this.airDefence.takeTracks(),
+      tracks: this.airDefence.takeTracks().slice(0, MAX_NET_GROUND_TRACKS),
+      bursts: this.airDefence.takeBursts().slice(0, MAX_NET_GROUND_BURSTS),
     }
   }
 
@@ -999,6 +1005,7 @@ export class EntityManager {
     for (const rp of this.remotePlayers.values()) rp.updateMesh(meshDt)
     for (const gt of this.groundTargets) gt.updateMesh()
     this.airDefence.updateMeshes()
+    this.remoteGroundFire.updateMeshes()
   }
 
   /**
@@ -1227,7 +1234,7 @@ export class EntityManager {
     this.debugMissiles.dispose()
     this.wreckage.dispose()
     this.airDefence.dispose()
-    this.remoteGroundFire.clear()
+    this.remoteGroundFire.dispose()
     this.wrecks.dispose()
     this.samMissiles.dispose()
   }

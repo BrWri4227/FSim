@@ -319,6 +319,7 @@ async function underGunfire() {
   place(guest, gun, -700, 400)
   place(third, gun, 3000, 800)
   await arrive(host, guest)
+  for (const pilot of [host, guest, third]) listen(pilot)
   Object.assign(host.manager.airDefence, { rng: () => 0.25 })
   return { server, host, guest, third, gun }
 }
