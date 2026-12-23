@@ -129,14 +129,14 @@ Research: `.planning/research/` (STACK, FEATURES, ARCHITECTURE, PITFALLS; no SUM
 
 ### Multiplayer
 
-- [ ] **MP-01**: Players can select the A-10 in the multiplayer lobby
+- [x] **MP-01**: Players can select the A-10 in the multiplayer lobby
 - [ ] **MP-02**: New weapons (GAU-8, bombs, rockets, Mavericks) replicate fire, impacts and damage, with hits aggregated per burst/tick to stay under the server rate limit
-- [ ] **MP-03**: Ground units exist in multiplayer matches, team-owned, with server-validated hits and state (no client-authoritative ground damage) and a late-join snapshot
-- [ ] **MP-04**: AAA and SAMs engage players of the opposing team with a single authority
-- [ ] **MP-05**: Ground kills are credited to the right player and appear in scores and the client kill feed
-- [ ] **MP-06**: Players respawn into the shared match after death
-- [ ] **MP-07**: Lethal missile hits are accepted by the server (severity clamped/validated consistently)
-- [ ] **MP-08**: One protocol version bump covers all new wire content; mismatched clients are refused, not desynced
+- [x] **MP-03**: Ground units exist in multiplayer matches, team-owned, with server-validated hits and state (no client-authoritative ground damage) and a late-join snapshot
+- [x] **MP-04**: AAA and SAMs engage players of the opposing team with a single authority
+- [x] **MP-05**: Ground kills are credited to the right player and appear in scores and the client kill feed
+- [x] **MP-06**: Players respawn into the shared match after death
+- [x] **MP-07**: Lethal missile hits are accepted by the server (severity clamped/validated consistently)
+- [x] **MP-08**: One protocol version bump covers all new wire content; mismatched clients are refused, not desynced
 - [ ] **MP-09**: A team can fly co-op CAS with a shared JTAC 9-line, marks, callouts and BDA
 
 ## v2 Requirements
@@ -270,14 +270,14 @@ Which phases cover which requirements. Updated during roadmap creation.
 | JTAC-14 | Phase 12 | Pending |
 | JTAC-15 | Phase 8 | Complete |
 | JTAC-16 | Phase 8 | Complete |
-| MP-01 | Phase 13 | Pending |
+| MP-01 | Phase 13 | Complete |
 | MP-02 | Phase 13.1 | Pending |
-| MP-03 | Phase 13 | Pending |
-| MP-04 | Phase 13 | Pending |
-| MP-05 | Phase 13 | Pending |
-| MP-06 | Phase 13 | Pending |
-| MP-07 | Phase 13 | Pending |
-| MP-08 | Phase 13 | Pending |
+| MP-03 | Phase 13 | Complete |
+| MP-04 | Phase 13 | Complete |
+| MP-05 | Phase 13 | Complete |
+| MP-06 | Phase 13 | Complete |
+| MP-07 | Phase 13 | Complete |
+| MP-08 | Phase 13 | Complete |
 | MP-09 | Phase 13.1 | Pending |
 
 **Coverage:**
