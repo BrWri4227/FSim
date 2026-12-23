@@ -3,17 +3,17 @@ gsd_state_version: "1.0"
 current_phase: 13
 current_phase_name: Multiplayer Integration
 status: executing
-stopped_at: Phase 13 plan 05 complete, next plan 13-06
-last_updated: "2026-12-23T16:16:26.546Z"
+stopped_at: Phase 13 plan 06 complete, next plan 13-07
+last_updated: "2026-12-23T16:23:59.941Z"
 last_activity: 2026-12-23
 last_activity_desc: Phase 13 execution resumed (wave continue)
-state_head: a73927136ff80f68ae20f26dc2e5051f42a041e0
+state_head: 236cc07ecf043a9e6f2ed8c8fa179216bc138b2b
 progress:
   total_phases: 14
   completed_phases: 9
   total_plans: 91
-  completed_plans: 60
-  percent: 65
+  completed_plans: 61
+  percent: 67
 ---
 
 # Project State
@@ -28,16 +28,16 @@ See: .planning/PROJECT.md (updated 2026-12-21)
 ## Current Position
 
 Phase: 13 (Multiplayer Integration) — EXECUTING
-Plan: 6 of 19
-Status: Executing Phase 13
+Plan: 7 of 19
+Status: Ready to execute
 Last activity: 2026-12-23 — Phase 13 execution resumed (wave continue)
 
-Progress: [██████░░░░] 65% of numbered plans (60/91). 9 of 14 phases implemented and merged (64%).
+Progress: [███████░░░] 67% of numbered plans (61/91). 9 of 14 phases implemented and merged (64%).
 
 **Track positions**
 - Track 1 / Session A (Dogfighting) — Verify packaged radio calls in a sortie.
 - Track 2 / Session B (A-10 + CAS + JTAC) — Phase 10 (6/6) and Phase 11 (9/9) await simulator UAT, then Phase 12 (0/17). Phase 12 planning review passed for all seven requirements and 21 decisions.
-- Shared — Phase 13 is in progress (5/19). The A-10C is available in the lobby. Live-client tests cover lethal hits, protocol v3, respawn, remote stores, grouped hits, shared Ground War placement, sustained hit traffic and full missile damage. Phase 13.1 (visible weapons, co-op CAS) follows Phases 10 to 12 and 13. Release Phases 13 and 13.1 together. Both tracks edit `FlightSession.ts`, so use separate checkouts for concurrent work.
+- Shared — Phase 13 is in progress (6/19). The A-10C is available in the lobby. Live-client tests cover lethal hits, protocol v3, respawn, remote stores, grouped hits, shared Ground War placement, sustained hit traffic and full missile damage. Ground War can be picked in the lobby as a team-only match, and the server has the unit health and armour table. Phase 13.1 (visible weapons, co-op CAS) follows Phases 10 to 12 and 13. Release Phases 13 and 13.1 together. Both tracks edit `FlightSession.ts`, so use separate checkouts for concurrent work.
 
 **Simulator acceptance**
 - Phases 2, 3 and 8 passed UAT.
@@ -87,6 +87,7 @@ Progress: [██████░░░░] 65% of numbered plans (60/91). 9 of 1
 | Phase 13 P02 | 8min | 3 tasks | 9 files |
 | Phase 13 P03 | 12min | 3 tasks | 12 files |
 | Phase 13 P04 | 6min | 2 tasks | 10 files |
+| Phase 13 P06 | 5min | 2 tasks | 7 files |
 
 ## Accumulated Context
 
@@ -135,6 +136,7 @@ Recent decisions affecting current work:
 - [Phase 08]: Kneeboard is F7, keyboard only; saved keyboards already using F7 keep their key
 - [Phase 08]: A tasking's target steerpoint is held after an overfly; other waypoints sequence as before
 - [Phase 08]: The flight panel map frames the active tasking; the theatre view shows only the run in and target
+- [Phase 13]: The server forces team mode for Ground War but keeps the limits the host sends
 
 ### Pending Todos
 
@@ -159,6 +161,6 @@ Items acknowledged and deferred at milestone close, most recent first:
 
 ## Session Continuity
 
-Last session: 2026-12-23T15:43:26.584Z
-Stopped at: Phase 13 plan 05 complete
-Resume file: .planning/phases/13-multiplayer-integration/13-06-PLAN.md
+Last session: 2026-12-23T16:23:56.646Z
+Stopped at: Phase 13 plan 06 complete, next plan 13-07
+Resume file: .planning/phases/13-multiplayer-integration/13-07-PLAN.md
