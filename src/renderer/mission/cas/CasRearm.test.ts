@@ -446,7 +446,8 @@ describe('the load put back', () => {
     for (let visit = 0; visit < 2; visit++) {
       for (const store of b.player.state.loadedStores) {
         spendStoreRound(store)
-        if (store.mount) store.mount.roundMassKg = 0
+        // A copy that shared its rack with the manifest would corrupt it.
+        if (store.mount) Object.assign(store.mount, { roundMassKg: 0 })
       }
       b.fly()
       // Each visit is a new landing.
@@ -497,7 +498,7 @@ describe('the load put back', () => {
     ['an unknown store', load => { load[1]!.weaponId = 'nuke' }],
     ['an unknown station', load => { load[1]!.hardpointId = 'Z9' }],
     ['one station twice', load => { load[2] = { ...load[1]! } }],
-    ['a rack larger than the station takes', load => { load[1]!.mount!.capacity = 4 }],
+    ['a rack larger than the station takes', load => { Object.assign(load[1]!.mount!, { capacity: 4 }) }],
     ['more rounds than the rack holds', load => { load[1]!.remainingRounds = 4 }],
     ['a negative count', load => { load[2]!.remainingRounds = -1 }],
     ['a store of another kind', load => { load[1]!.category = 'LGB' }],

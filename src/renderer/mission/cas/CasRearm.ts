@@ -23,6 +23,8 @@ export interface RearmSample {
   /** `safeLanding`'s verdict on the latest touchdown. */
   safe: boolean
   touchdown: Touchdown | undefined
+  /** False once the mission is decided or being left: there is nothing to go back to. */
+  open: boolean
 }
 
 export class CasRearm {
@@ -34,8 +36,9 @@ export class CasRearm {
   private served: Touchdown | null = null
   private elapsedSec = 0
   private status: string | null = null
+  private replaced = 0
 
-  constructor(private readonly player: Pick<PlayerAircraft, 'snapshotLoadout' | 'restoreLoadout'>) {
+  constructor(private readonly player: Pick<PlayerAircraft, 'snapshotLoadout' | 'restoreLoadout' | 'gun'>) {
     this.manifest = player.snapshotLoadout()
   }
 
@@ -44,16 +47,21 @@ export class CasRearm {
     return this.status
   }
 
+  /** Gun rounds loaded to replace fired ones, so the debrief can still count them. */
+  get gunRoundsReplaced(): number {
+    return this.replaced
+  }
+
   cancel(): void {
     this.elapsedSec = 0
     this.status = null
   }
 
   /** One tick of sim time. Returns a caption on the tick the service ends. */
-  update(dtSec: number, { jet, aglM, safe, touchdown }: RearmSample): string | null {
+  update(dtSec: number, { jet, aglM, safe, touchdown, open }: RearmSample): string | null {
     if (!jet.onGround && aglM > FLOWN_AGL_M) this.flown = true
     const [north, east] = jet.positionNED
-    if (jet.ejected || !this.flown || !safe || !touchdown || touchdown === this.served ||
+    if (!open || jet.ejected || !this.flown || !safe || !touchdown || touchdown === this.served ||
         nearestField(north, east) !== HOME) {
       this.cancel()
       return null
@@ -71,6 +79,9 @@ export class CasRearm {
     this.served = touchdown
     this.flown = false
     this.cancel()
-    return this.player.restoreLoadout(this.manifest) ? 'REARMED' : 'REARM REFUSED'
+    const rounds = this.player.gun.getRoundsRemaining()
+    if (!this.player.restoreLoadout(this.manifest)) return 'REARM REFUSED'
+    this.replaced += this.player.gun.getRoundsRemaining() - rounds
+    return 'REARMED'
   }
 }

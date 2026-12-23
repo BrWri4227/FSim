@@ -1386,6 +1386,8 @@ export class FlightSession {
     const s = this.player.state
     const caption = rearm.update(dt, {
       jet: s, aglM: getAGLM(s.positionNED), safe: this.landedSafely, touchdown: this.landingRecord.last,
+      // A won CAS mission stays closed through the debrief and Continue Flying.
+      open: !this.completionScheduled && !this.missionAccomplished && !this.casWon && !this.missionAbortRequested,
     })
     if (caption) this.hud.showCaption(caption, 1)
   }
@@ -1676,7 +1678,9 @@ export class FlightSession {
       if (!this.hasBeenAirborne && this.startedOnRunway && !this.checklistPanel) {
         say('takeoff', towerReply('Departure', s, this.runwayBusy(a.field), getWeather()))
       } else if (this.hasBeenAirborne && s.iasKts < 40) {
-        say('rollout', a.field.name + ' ground. Welcome back. Taxi to the apron.')
+        // Taxiing in would take a CAS jet off the runway it rearms on.
+        say('rollout', a.field.name + ' ground. ' +
+          (this.casRearm?.line ? 'Hold on the runway to rearm.' : 'Welcome back. Taxi to the apron.'))
       }
     }
     if (a.onFinal && s.gearDown && a.height < 600 && a.distance > -300) {
@@ -1908,7 +1912,8 @@ export class FlightSession {
     const spec = this.player.spec
     const s = this.player.state
     const stats = this.sortieStats.finalize({
-      gunRoundsFired: (spec.gunSpec?.totalRounds ?? 0) - this.player.gun.getRoundsRemaining(),
+      gunRoundsFired: (spec.gunSpec?.totalRounds ?? 0) - this.player.gun.getRoundsRemaining() +
+        (this.casRearm?.gunRoundsReplaced ?? 0),
       flaresUsed: (spec.cmdsFlareCount ?? 120) - this.player.cmds.flareCount,
       chaffUsed: (spec.cmdsChaffCount ?? 120) - this.player.cmds.chaffCount,
     })
