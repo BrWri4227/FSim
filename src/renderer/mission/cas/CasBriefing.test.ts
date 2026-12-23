@@ -241,13 +241,13 @@ describe('Open Field from its card', () => {
   it('goes back to mission select from the briefing, by button or Escape, and drops its key handler', () => {
     chooseOpenField()
     click('← CHANGE MISSION')
-    expect(maybe('CONTINUE TO BRIEFING')).toBeDefined()
+    expect(maybe('FSIM — SELECT MISSION')).toBeDefined()
     expect(keys.size).toBe(0)
 
     card('Open Field').onclick!()
     click('CONTINUE TO BRIEFING')
     press('Escape')
-    expect(maybe('CONTINUE TO BRIEFING')).toBeDefined()
+    expect(maybe('FSIM — SELECT MISSION')).toBeDefined()
     expect(keys.size).toBe(0)
   })
 

@@ -1,5 +1,6 @@
 import { MissionSelectScreen } from './ui/MissionSelectScreen'
-import { LoadoutScreen } from './ui/LoadoutScreen'
+import { LoadoutScreen, type LoadoutDraft } from './ui/LoadoutScreen'
+import { CasBriefingScreen, casStartScenario, recommendedLoadout, type CasStart } from './ui/CasBriefingScreen'
 import { MainMenuScreen } from './ui/MainMenuScreen'
 import { MultiplayerLobbyScreen } from './ui/MultiplayerLobbyScreen'
 import { FlightSession, type LobbyRestoreBundle, type FlightOptions } from './FlightSession'
@@ -34,7 +35,25 @@ function flightOptionsFromSettings(scenario: ScenarioDescriptor): FlightOptions 
 }
 
 export type { FlightResult } from './types/mission'
-export type AppState = 'MAIN_MENU' | 'MISSION_SELECT' | 'LOADOUT' | 'LOBBY' | 'FLIGHT' | 'DEBRIEF'
+export type AppState = 'MAIN_MENU' | 'MISSION_SELECT' | 'BRIEFING' | 'LOADOUT' | 'LOBBY' | 'FLIGHT' | 'DEBRIEF'
+
+/** One CAS selection's choices, kept from its briefing until the pilot picks another mission. */
+interface CasSortie {
+  /** The mission as authored; the flown scenario is a copy with the chosen start. */
+  scenario: ScenarioDescriptor
+  start: CasStart
+  loadout: LoadoutDraft
+}
+
+function newCasSortie(scenario: ScenarioDescriptor): CasSortie {
+  const { spec, stations } = recommendedLoadout(scenario.cas!)
+  const preset = scenario.cas!.recommended.preset
+  return {
+    scenario,
+    start: 'air',
+    loadout: { aircraftId: spec.id, loadouts: { [spec.id]: { stations, preset } } },
+  }
+}
 
 interface FlightArgs {
   spec: AircraftSpec
@@ -48,6 +67,8 @@ export class App {
   private state: AppState = 'MAIN_MENU'
   private mainMenuScreen: MainMenuScreen | null = null
   private missionSelectScreen: MissionSelectScreen | null = null
+  private casBriefingScreen: CasBriefingScreen | null = null
+  private casSortie: CasSortie | null = null
   private loadoutScreen: LoadoutScreen | null = null
   private lobbyScreen: MultiplayerLobbyScreen | null = null
   private flightSession: FlightSession | null = null
@@ -77,6 +98,8 @@ export class App {
     this.mainMenuScreen = null
     this.missionSelectScreen?.dispose()
     this.missionSelectScreen = null
+    this.casBriefingScreen?.dispose()
+    this.casBriefingScreen = null
     this.loadoutScreen?.dispose()
     this.loadoutScreen = null
     this.lobbyScreen?.dispose()
@@ -166,8 +189,27 @@ export class App {
 
     this.missionSelectScreen = new MissionSelectScreen(this.uiOverlay, scenario => {
       this.selectedScenario = scenario
-      this.enterLoadout()
+      this.casSortie = scenario.cas ? newCasSortie(scenario) : null
+      if (this.casSortie) this.enterCasBriefing(this.casSortie)
+      else this.enterLoadout()
     }, () => this.enterMainMenu())
+  }
+
+  private enterCasBriefing(sortie: CasSortie): void {
+    this.state = 'BRIEFING'
+    this.clearScreens()
+    this.flightSession?.dispose()
+    this.flightSession = null
+
+    this.casBriefingScreen = new CasBriefingScreen(sortie.scenario, {
+      start: sortie.start,
+      onContinue: start => {
+        sortie.start = start
+        this.selectedScenario = casStartScenario(sortie.scenario, start)
+        this.enterLoadout()
+      },
+      onBack: () => this.enterMissionSelect(),
+    })
   }
 
   private enterLoadout(): void {
@@ -176,6 +218,7 @@ export class App {
     this.flightSession?.dispose()
     this.flightSession = null
 
+    const sortie = this.selectedScenario.cas ? this.casSortie : null
     this.loadoutScreen = new LoadoutScreen(
       this.uiOverlay,
       (spec, stores, multiplayer, client, options) => {
@@ -186,7 +229,8 @@ export class App {
       },
       {
         scenario: this.selectedScenario,
-        onBack: () => this.enterMissionSelect(),
+        onBack: sortie ? () => this.enterCasBriefing(sortie) : () => this.enterMissionSelect(),
+        draft: sortie?.loadout,
       }
     )
   }
