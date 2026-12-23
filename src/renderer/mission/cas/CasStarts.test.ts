@@ -4,7 +4,6 @@
  * here; the radio is a stand-in that records each call.
  */
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
-import * as THREE from 'three'
 
 vi.mock('../../scene/ExplosionEffect', async importOriginal => ({
   ...await importOriginal<typeof import('../../scene/ExplosionEffect')>(),
@@ -23,113 +22,29 @@ vi.mock('../../ui/BriefKneeboard', () => ({
   },
 }))
 
-import { FlightSession } from '../../FlightSession'
-import type { RadioRequest, RadioOutcome } from '../../audio/RadioVoice'
-import { A10C } from '../../data/aircraft/a10c'
-import { EntityManager } from '../../entities/EntityManager'
-import { PlayerAircraft } from '../../entities/PlayerAircraft'
-import { neutralControls } from '../../input/neutralControls'
-import { getTerrainHeightAtNED } from '../../scene/TerrainHeight'
 import type { ScenarioDescriptor } from '../../types/mission'
 import { casStartScenario, type CasStart } from '../../ui/CasBriefingScreen'
-import { applyPlayerSpawn } from '../ScenarioSpawner'
+import { DT, fakeRadio, launchSortie, settle, stubBrowser, type Sortie } from '../../../test/casSession'
 import { OPEN_FIELD } from '../scenarios'
 import { briefLines } from './Brief'
 import { AIR_BRIEF_DELAY_SEC, BriefSequencer, IP_ARRIVAL_M } from './BriefSequencer'
 
-const DT = 1 / 60
-const canvasDocument = globalThis.document
 const BRIEF = OPEN_FIELD.brief!
 const LINE_1 = briefLines(BRIEF)[0]!
 const IP = BRIEF.ip
 
-/** Let pending promise chains run. */
-const settle = () => new Promise<void>(done => setTimeout(done, 0))
-
-/** A radio that puts each call on the air at once and holds it until the test ends it. */
-function fakeRadio() {
-  const calls: RadioRequest[] = []
-  let end: (outcome: RadioOutcome) => void = () => {}
-  return {
-    calls,
-    finish: () => end('completed'),
-    play: (request: RadioRequest) => new Promise<RadioOutcome>(resolve => {
-      calls.push(request)
-      end = resolve
-      request.signal?.addEventListener('abort', () => resolve('cancelled'))
-      request.onStart?.({ speaker: request.speaker, text: request.text, audible: true, durationSec: 1 })
-    }),
-    whenIdle: async () => {},
-  }
-}
-
-/** Answers any property or call with more of itself, for collaborators a test does not look at. */
-const anything: unknown = new Proxy(function () {}, {
-  get: (_, key) => (key === Symbol.toPrimitive ? () => 0 : key === Symbol.iterator ? [][Symbol.iterator].bind([]) : anything),
-  apply: () => anything,
-})
-const lenient = <T extends object>(target: T): T => new Proxy(target, {
-  get: (t, key) => (key in t ? Reflect.get(t, key) : anything),
-})
-
-/** Launch a sortie through startInternal, with only the screen, sound and frame loop stubbed. */
+/** A sortie whose jet is placed relative to the IP. */
 async function launch(scenario: ScenarioDescriptor) {
-  const scene = new THREE.Scene()
-  const player = new PlayerAircraft(A10C, [], scene, true, false)
-  const em = new EntityManager(scene, player)
-  applyPlayerSpawn(player, scenario)
-  // The test places the jet itself, so the flight model is not integrated.
-  const flew = vi.spyOn(player, 'update').mockImplementation(() => {})
-  const radio = fakeRadio()
-  const controls = { fireGun: true, sayAgain: false }
-  const audioManager = { speakUtterance: vi.fn() }
-  const hud = { notifyPhase: vi.fn(), isRadarShootCueActive: () => false }
-  const desk = { setTasking: vi.fn() }
-  const nav = { route: [] as { name: string }[] }
-  const flight = lenient(Object.assign(Object.create(FlightSession.prototype), {
-    scenario, player, entityManager: em, combatEvents: em.combatEvents, radioVoice: radio,
-    audioManager: lenient(audioManager), hud: lenient(hud), desk: lenient(desk), nav,
-    inputManager: lenient({
-      getControls: () => neutralControls({ ...controls }),
-      pollAimingActions: () => ({ sightMode: false, visualTargetCycle: false, padlockHold: false }),
-    }),
-    multiplayerConfig: { mode: 'single' }, multiplayer: null, missionTracker: null, briefing: null,
-    disposed: false, completionScheduled: false, respawning: false, missionAccomplished: false,
-    simTimeSec: 0, practiceClockSec: 0, previousThrottle: null, switches: {}, localNetworkId: null,
-    startedOnRunway: Boolean(scenario.playerSpawn.onRunway), hasBeenAirborne: false, landingRecord: { last: null },
-    taskingNav: null, taskingPoints: [], kneeboard: null, pilotOutHandled: false, ejection: null,
-    wasRadarShootCueActive: false, seenInboundMissileIds: new Set<string>(),
-    isMultiplayerLive: () => false, initMultiplayer: async () => null, multiplayerSpawnInput: () => null,
-    openChecklist: vi.fn(), onVisibility: vi.fn(), loop: vi.fn(), updatePractice: vi.fn(),
-    updateAimingControls: vi.fn(), syncPodControl: vi.fn(), updateMissionEnd: vi.fn(),
-  }))
-  await flight.startInternal()
-
-  const run = async (ticks: number) => {
-    for (let i = 0; i < ticks; i++) flight.tick(DT)
-    await settle()
-  }
+  const sortie = await launchSortie(scenario)
   /** Put the jet `south` metres short of the IP, on the ground or 300 m above it. */
-  const place = (south: number, airborne: boolean) => {
-    const north = IP.north - south
-    const height = getTerrainHeightAtNED([north, IP.east, 0]) + (airborne ? 300 : 0)
-    player.state.positionNED = [north, IP.east, -height]
-    player.state.onGround = !airborne
-  }
-  const heard = () => radio.calls.map(call => call.text)
-  return { flight, player, em, flew, radio, controls, audioManager, hud, desk, nav, run, place, heard }
+  const place = (south: number, airborne: boolean) => sortie.placeAt(IP.north - south, IP.east, airborne)
+  return { ...sortie, place }
 }
 
 const start = (kind: CasStart) => launch(casStartScenario(OPEN_FIELD, kind))
 const GRACE_TICKS = AIR_BRIEF_DELAY_SEC / DT
 
-beforeEach(() => {
-  // Keeps the canvas stub the aircraft needs.
-  const createElement = (tag: string) => canvasDocument.createElement(tag)
-  vi.stubGlobal('document', { createElement, getElementById: () => null, addEventListener: vi.fn(), removeEventListener: vi.fn() })
-  vi.stubGlobal('window', { removeEventListener: vi.fn() })
-  vi.stubGlobal('cancelAnimationFrame', vi.fn())
-})
+beforeEach(stubBrowser)
 afterEach(() => vi.unstubAllGlobals())
 
 describe.each(['air', 'runway'] as const)('the %s start', kind => {
@@ -238,11 +153,11 @@ describe('the runway start', () => {
 
 describe('the arrival latch', () => {
   it.each([
-    ['the tasking has ended', (s: Awaited<ReturnType<typeof launch>>) => s.flight.endTasking()],
-    ['the session is disposed', (s: Awaited<ReturnType<typeof launch>>) => s.flight.dispose()],
-    ['the pilot is out of the jet', (s: Awaited<ReturnType<typeof launch>>) => { s.player.state.ejected = true }],
-    ['the mission is over', (s: Awaited<ReturnType<typeof launch>>) => { s.flight.completionScheduled = true }],
-    ['the pilot flies on after winning', (s: Awaited<ReturnType<typeof launch>>) => { s.flight.missionAccomplished = true }],
+    ['the tasking has ended', (s: Sortie) => s.flight.endTasking()],
+    ['the session is disposed', (s: Sortie) => s.flight.dispose()],
+    ['the pilot is out of the jet', (s: Sortie) => { s.player.state.ejected = true }],
+    ['the mission is over', (s: Sortie) => { s.flight.completionScheduled = true }],
+    ['the pilot flies on after winning', (s: Sortie) => { s.flight.missionAccomplished = true }],
   ])('says nothing once %s', async (_case, end) => {
     const s = await start('air')
     s.place(0, true)
@@ -279,7 +194,7 @@ describe('the arrival latch', () => {
 })
 
 it('places the same units under the same sky for both starts', async () => {
-  const where = (s: Awaited<ReturnType<typeof launch>>) =>
+  const where = (s: Sortie) =>
     s.em.getGroundTargets().map(u => [u.entityId, [...u.state.positionNED]])
   const air = await start('air')
   const runway = await start('runway')

@@ -1,0 +1,114 @@
+/**
+ * A solo CAS sortie on the real launch, spawn and tick paths, with only the
+ * screen, sound, frame loop and flight model stubbed. Test files using it mock
+ * the explosion pools and the kneeboard themselves (vi.mock is per file).
+ */
+import { vi } from 'vitest'
+import * as THREE from 'three'
+import { FlightSession } from '../renderer/FlightSession'
+import type { RadioOutcome, RadioRequest } from '../renderer/audio/RadioVoice'
+import { A10C } from '../renderer/data/aircraft/a10c'
+import { EntityManager } from '../renderer/entities/EntityManager'
+import { PlayerAircraft } from '../renderer/entities/PlayerAircraft'
+import { neutralControls } from '../renderer/input/neutralControls'
+import { applyPlayerSpawn } from '../renderer/mission/ScenarioSpawner'
+import { getTerrainHeightAtNED } from '../renderer/scene/TerrainHeight'
+import type { ScenarioDescriptor } from '../renderer/types/mission'
+
+export const DT = 1 / 60
+
+/** Let pending promise chains run. */
+export const settle = () => new Promise<void>(done => setTimeout(done, 0))
+
+/** A radio that puts each call on the air at once and holds it until the test ends it. */
+export function fakeRadio() {
+  const calls: RadioRequest[] = []
+  const open: ((outcome: RadioOutcome) => void)[] = []
+  return {
+    calls,
+    /** End the call that has been on the air longest. */
+    finish: (outcome: RadioOutcome = 'completed') => open.shift()?.(outcome),
+    play: (request: RadioRequest) => new Promise<RadioOutcome>(resolve => {
+      calls.push(request)
+      open.push(resolve)
+      request.signal?.addEventListener('abort', () => {
+        const at = open.indexOf(resolve)
+        if (at >= 0) open.splice(at, 1)
+        resolve('cancelled')
+      })
+      request.onStart?.({ speaker: request.speaker, text: request.text, audible: true, durationSec: 1 })
+    }),
+    whenIdle: async () => {},
+  }
+}
+
+/** Answers any property or call with more of itself, for collaborators a test does not look at. */
+const anything: unknown = new Proxy(function () {}, {
+  get: (_, key) => (key === Symbol.toPrimitive ? () => 0 : key === Symbol.iterator ? [][Symbol.iterator].bind([]) : anything),
+  apply: () => anything,
+})
+const lenient = <T extends object>(target: T): T => new Proxy(target, {
+  get: (t, key) => (key in t ? Reflect.get(t, key) : anything),
+})
+
+const canvasDocument = globalThis.document
+
+/** The page globals a launch touches. Undo with vi.unstubAllGlobals(). */
+export function stubBrowser(): void {
+  // Keeps the canvas stub the aircraft needs.
+  const createElement = (tag: string) => canvasDocument.createElement(tag)
+  vi.stubGlobal('document', { createElement, getElementById: () => null, addEventListener: vi.fn(), removeEventListener: vi.fn() })
+  vi.stubGlobal('window', { removeEventListener: vi.fn() })
+  vi.stubGlobal('cancelAnimationFrame', vi.fn())
+}
+
+/** Launch a sortie through startInternal. */
+export async function launchSortie(scenario: ScenarioDescriptor) {
+  const scene = new THREE.Scene()
+  const player = new PlayerAircraft(A10C, [], scene, true, false)
+  const em = new EntityManager(scene, player)
+  applyPlayerSpawn(player, scenario)
+  // The test places the jet itself, so the flight model is not integrated.
+  const flew = vi.spyOn(player, 'update').mockImplementation(() => {})
+  const radio = fakeRadio()
+  const controls = { fireGun: true, sayAgain: false }
+  const audioManager = { speakUtterance: vi.fn() }
+  const hud = { notifyPhase: vi.fn(), isRadarShootCueActive: () => false }
+  const desk = { setTasking: vi.fn() }
+  const nav = { route: [] as { name: string }[] }
+  const flight = lenient(Object.assign(Object.create(FlightSession.prototype), {
+    scenario, player, entityManager: em, combatEvents: em.combatEvents, radioVoice: radio,
+    audioManager: lenient(audioManager), hud: lenient(hud), desk: lenient(desk), nav,
+    sceneManager: lenient({ scene }),
+    inputManager: lenient({
+      getControls: () => neutralControls({ ...controls }),
+      pollAimingActions: () => ({ sightMode: false, visualTargetCycle: false, padlockHold: false }),
+    }),
+    multiplayerConfig: { mode: 'single' }, multiplayer: null, missionTracker: null, briefing: null, casMarks: null,
+    disposed: false, completionScheduled: false, respawning: false, missionAccomplished: false,
+    simTimeSec: 0, practiceClockSec: 0, previousThrottle: null, switches: {}, localNetworkId: null,
+    startedOnRunway: Boolean(scenario.playerSpawn.onRunway), hasBeenAirborne: false, landingRecord: { last: null },
+    taskingNav: null, taskingPoints: [], kneeboard: null, pilotOutHandled: false, ejection: null,
+    radioText: '', radioUntil: 0, requestIndex: -1,
+    wasRadarShootCueActive: false, seenInboundMissileIds: new Set<string>(),
+    isMultiplayerLive: () => false, initMultiplayer: async () => null, multiplayerSpawnInput: () => null,
+    openChecklist: vi.fn(), onVisibility: vi.fn(), loop: vi.fn(), updatePractice: vi.fn(),
+    updateAimingControls: vi.fn(), syncPodControl: vi.fn(), updateMissionEnd: vi.fn(),
+  }))
+  await flight.startInternal()
+
+  const run = async (ticks: number) => {
+    for (let i = 0; i < ticks; i++) flight.tick(DT)
+    await settle()
+  }
+  /** Put the jet at a map point, on the ground or 300 m above it. */
+  const placeAt = (north: number, east: number, airborne = true) => {
+    const height = getTerrainHeightAtNED([north, east, 0]) + (airborne ? 300 : 0)
+    player.state.positionNED = [north, east, -height]
+    player.state.onGround = !airborne
+  }
+  const heard = () => radio.calls.map(call => call.text)
+  return { flight, scene, player, em, flew, radio, controls, audioManager, hud, desk, nav, run, placeAt, heard }
+}
+
+export type Sortie = Awaited<ReturnType<typeof launchSortie>>
