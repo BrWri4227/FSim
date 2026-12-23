@@ -10,6 +10,7 @@ import { spawnEnemies } from '../mission/ScenarioSpawner'
 import { CAP_WITH_WINGMAN, HEAD_ON_BVR } from '../mission/scenarios'
 import type { Vec3 } from '../types/common'
 import { MatchEndScreen } from '../ui/MatchEndScreen'
+import type { NetworkAircraft } from '../entities/NetworkAircraft'
 import type { MultiplayerClient } from './MultiplayerClient'
 import type { GroundHit } from './MultiplayerTypes'
 
@@ -288,4 +289,74 @@ it('a host who relaunches joins the battlefield another pilot runs', async () =>
   expect(again.ai()).toEqual([])
   expect([a!.isSimulator(), b!.isSimulator()]).toEqual([false, true])
   expect([a!.getSimEpoch(), b!.getSimEpoch()]).toEqual([epoch, epoch])
+})
+
+type Flight = Awaited<ReturnType<typeof coopGame>>
+
+/** Missiles this game shows on the AI it has on another pilot's word. */
+const shownMissiles = (game: Flight) => game.manager.getAllAircraft()
+  .filter(a => game.mirrored().includes(a.entityId))
+  .flatMap(a => (a as NetworkAircraft).getNetMissiles())
+
+it('the new owner brings a fresh AI wave for everyone', async () => {
+  const { pilots: [a, b], flights: [, bravo, charlie] } = await coopMission('Alpha', 'Bravo', 'Charlie')
+  // Left over from an earlier turn at the role: a takeover starts the wait afresh.
+  bravo!.session['coopWaveTimerSec'] = 1
+  a!.returnToLobby()
+  await waitFor(() => b!.isSimulator(), 'the battlefield was not handed over')
+  bravo!.tick()
+  expect(bravo!.ai()).toEqual([])
+
+  bravo!.session['updateCoopWaves'](14.9)
+  expect(bravo!.ai()).toEqual([])
+  bravo!.session['updateCoopWaves'](0.2)
+  const wave = idsOf(bravo!.ai())
+  expect(wave.length).toBeGreaterThan(0)
+
+  await tickUntil([bravo!, charlie!], () => charlie!.mirrored().join() === wave.join(), 'the wave did not reach everyone')
+})
+
+it('losing the role removes the local AI at once', async () => {
+  const { pilots: [a, b], flights: [alpha, bravo, charlie] } = await coopMission('Alpha', 'Bravo', 'Charlie')
+  const own = alpha!.ai()
+  const bandit = own[0]!
+  bandit.missiles.launch('aim120b', bandit.state, 'player', bandit.entityId)
+  await tickUntil([alpha!, bravo!, charlie!], () => shownMissiles(charlie!).length === 1, 'the missile was not shown')
+
+  a!.returnToLobby()
+  await waitFor(() => !a!.isSimulator() && b!.isSimulator(), 'the battlefield was not handed over')
+  alpha!.tick()
+
+  expect(alpha!.ai()).toEqual([])
+  expect(own.map(ai => ai.mesh.parent)).toEqual(own.map(() => null))
+  expect(own.flatMap(ai => ai.missiles.getMissiles())).toEqual([])
+  await tickUntil([bravo!, charlie!], () => charlie!.mirrored().length === 0, 'the old AI stayed up')
+  expect(shownMissiles(charlie!)).toEqual([])
+
+  bravo!.tick()
+  bravo!.session['updateCoopWaves'](16)
+  const wave = idsOf(bravo!.ai())
+  await tickUntil([alpha!, bravo!, charlie!], () => alpha!.mirrored().join() === wave.join(), 'the old owner did not get the wave')
+  // One set of bandits: nothing of his own left beside it.
+  expect(idsOf(alpha!.manager.getAllAircraft()).filter(id => !id.startsWith('peer_'))).toEqual(wave)
+})
+
+it('removing AI at a handover credits nobody', async () => {
+  const { pilots, flights } = await coopMission('Alpha', 'Bravo')
+  const [a, b] = pilots
+  const [alpha, bravo] = flights
+  const destroyed: string[] = []
+  for (const game of flights) game.manager.combatEvents.on('DESTROYED', e => { destroyed.push(e.targetId) })
+  // A fresh hit of his own: a removal taken for a death would be credited to him.
+  for (const ai of alpha!.ai()) alpha!.manager.recordHit(ai.entityId, 'player')
+
+  a!.returnToLobby()
+  await waitFor(() => b!.isSimulator(), 'the battlefield was not handed over')
+  await tickUntil(flights, () => flights.every(g => g.ai().length === 0 && g.mirrored().length === 0), 'the old AI stayed up')
+  for (let tick = 0; tick < 10; tick++) for (const game of flights) game.tick()
+
+  expect(destroyed).toEqual([])
+  expect([alpha!, bravo!].map(g => [g.manager.killCount, g.manager.enemiesDestroyed])).toEqual([[0, 0], [0, 0]])
+  expect([alpha!, bravo!].flatMap(g => g.hud.notifyKill.mock.calls)).toEqual([])
+  expect(pilots.map(p => p.getScore(a!.getLocalPlayerId()!).kills)).toEqual([0, 0])
 })
