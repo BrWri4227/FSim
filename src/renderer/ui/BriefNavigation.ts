@@ -9,7 +9,7 @@
  * falls. Bearings are degrees clockwise from north.
  */
 import {
-  briefLines, restrictedBearings, type CasBrief, type MapPoint, type NamedPoint,
+  briefLines, briefedBearing, restrictedBearings, type CasBrief, type MapPoint, type NamedPoint,
 } from '../mission/cas/Brief'
 import type { Navigator, Point } from '../mission/Excursion'
 
@@ -25,6 +25,8 @@ export interface BriefNavigation {
   egress: NamedPoint
   /** No overflight: bearings from the target, clockwise. */
   restricted?: { fromDeg: number; toDeg: number; radiusM: number }
+  altitudeLimitsFt?: CasBrief['altitudeLimitsFt']
+  egressHeadingDeg?: CasBrief['egressHeadingDeg']
 }
 
 export function briefNavigation(brief: CasBrief): BriefNavigation {
@@ -39,6 +41,8 @@ export function briefNavigation(brief: CasBrief): BriefNavigation {
     friendlies: brief.friendlies && { ...brief.friendlies },
     egress: { ...brief.egress },
     restricted: restrictedBearings(brief) ?? undefined,
+    altitudeLimitsFt: brief.altitudeLimitsFt && { ...brief.altitudeLimitsFt },
+    egressHeadingDeg: brief.egressHeadingDeg && { ...brief.egressHeadingDeg },
   }
 }
 
@@ -296,7 +300,13 @@ export function drawBriefMap(
   label('INGRESS', middle.x - 8, middle.y + 6, MAP_COLOURS.ingress, 'right')
   label(`OFFSET ${nav.offset.toUpperCase()}`, tip.x + 5, tip.y, MAP_COLOURS.ingress)
   const out = view.toScreen(egressCurve(nav).apex)
-  label('EGRESS', out.x + 6, out.y, MAP_COLOURS.egress)
+  const headings = nav.egressHeadingDeg
+  label(headings ? `EGRESS ${briefedBearing(headings.from)}-${briefedBearing(headings.to)}` : 'EGRESS',
+    out.x + 6, out.y, MAP_COLOURS.egress)
+  if (nav.altitudeLimitsFt) {
+    const { floor, ceiling } = nav.altitudeLimitsFt
+    label(`ALT ${floor}-${ceiling} FT`, target.x + area + 5, target.y + 7, MAP_COLOURS.restricted)
+  }
   if (nav.restricted) {
     // Below the sector's far edge, clear of the friendly zone inside it.
     const { fromDeg, toDeg, radiusM } = nav.restricted

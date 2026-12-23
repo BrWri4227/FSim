@@ -131,7 +131,7 @@ export function mapGrid(point: MapPoint): string {
 }
 
 /** A bearing as it is briefed: whole degrees, 001 to 360. */
-function briefedBearing(deg: number): string {
+export function briefedBearing(deg: number): string {
   return String(((Math.round(deg) + 359) % 360) + 1).padStart(3, '0')
 }
 
@@ -189,6 +189,10 @@ export function briefRestrictions(brief: CasBrief): string[] {
     restrictions.push(
       `No overflight ${briefedBearing(sector.fromDeg)} to ${briefedBearing(sector.toDeg)} from target, ${sector.radiusM} m`)
   }
+  const altitude = brief.altitudeLimitsFt
+  if (altitude) restrictions.push(`Altitude ${altitude.floor} to ${altitude.ceiling} ft`)
+  const out = brief.egressHeadingDeg
+  if (out) restrictions.push(`Egress heading ${briefedBearing(out.from)} to ${briefedBearing(out.to)}`)
   return restrictions.length ? restrictions : ['No restrictions']
 }
 

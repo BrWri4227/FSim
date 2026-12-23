@@ -9,7 +9,7 @@ import { MAP_COLOURS, briefNavigation, fitView, type MapView } from './BriefNavi
 import { getAircraftById } from '../data/aircraft/catalog'
 import { buildPreset, presetsFor } from '../data/hardpoints/presets'
 import type { CasMission, CasTask } from '../mission/cas/CasCatalog'
-import type { MapPoint } from '../mission/cas/Brief'
+import { briefRestrictions, type CasBrief, type MapPoint } from '../mission/cas/Brief'
 import { WEATHER_PRESET_LABELS } from '../physics/WeatherPresets'
 import { TIME_OF_DAY } from '../scene/TimeOfDay'
 import type { ScenarioDescriptor } from '../types/mission'
@@ -194,6 +194,7 @@ export class CasBriefingScreen {
       this.section('SITUATION', mission.situation),
       this.section('THREATS', mission.threats),
       this.section('WEATHER', `${WEATHER_PRESET_LABELS[mission.weather]} · ${TIME_OF_DAY[mission.timeOfDay].label}`),
+      ...this.restrictionSections(mission.tasks[0]?.brief),
       this.recommendedSection(mission),
       this.startSection(),
       this.mapSection(mission.tasks[0]),
@@ -244,6 +245,13 @@ export class CasBriefingScreen {
       box.appendChild(element('div', line, 'font-size:12px;color:#88bb88;line-height:1.6'))
     }
     return box
+  }
+
+  /** What the first tasking rules out, when it rules out anything. */
+  private restrictionSections(brief: CasBrief | undefined): HTMLDivElement[] {
+    const limits = brief && (brief.finalAttackHeadingDeg || brief.restrictedSector ||
+      brief.altitudeLimitsFt || brief.egressHeadingDeg)
+    return limits ? [this.section('RESTRICTIONS', ...briefRestrictions(brief))] : []
   }
 
   private recommendedSection(mission: CasMission): HTMLDivElement {

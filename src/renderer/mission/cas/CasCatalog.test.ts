@@ -298,7 +298,7 @@ describe('the depot restrictions', () => {
         : key in made ? made[key] : () => {},
     })
     drawBriefMap(ctx as unknown as CanvasRenderingContext2D, taskingView(nav, 400, 420), nav)
-    expect(labels).toEqual(expect.arrayContaining(['FRIENDLY', 'ALT 6000-15000 FT', 'EGRESS 240-300', 'IP Cobalt']))
+    expect(labels).toEqual(expect.arrayContaining(['FRIENDLY', 'ALT 6000-15000 FT', 'EGRESS 240-300', 'Cobalt']))
   })
 
   it.each<[string, Partial<CasTaskDefinition['brief']>, RegExp]>([
