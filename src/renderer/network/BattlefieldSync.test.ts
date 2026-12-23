@@ -22,6 +22,9 @@ function plainWorld() {
   const applied: GroundDelta[] = []
   return {
     present, applied,
+    standingGroundUnit: (id: string) =>
+      present.has(id) && !applied.some(c => c.id === id && c.destroyed)
+        ? { name: id, team: 'RED' as const } : undefined,
     applyServerGroundState(change: GroundDelta): boolean {
       if (!present.has(change.id)) return false
       applied.push(change)
@@ -88,6 +91,28 @@ describe('BattlefieldSync', () => {
       expect(world.manager.groundKillCount).toBe(1)
       // A wreck counts as applied, so it takes no room among the units still to appear.
       expect(world.manager.applyServerGroundState(loss('gt:a'))).toBe(true)
+    } finally {
+      world.dispose()
+    }
+  })
+
+  it('returns each new loss once, with the unit, its side and the killer', () => {
+    const world = liveWorld()
+    world.truck('gt:a', 'RED')
+    try {
+      const lost = (killerId: string) => ({ name: URAL.displayName, team: 'RED', killerId })
+      expect(world.sync.sync([damage('gt:a', 10)], LOCAL)).toEqual([])
+      // A repeat before the wreck is made, and another after it, say nothing more.
+      expect(world.sync.sync([loss('gt:a', LOCAL), loss('gt:a', LOCAL)], LOCAL)).toEqual([lost(LOCAL)])
+      expect(world.sync.sync([loss('gt:a')], LOCAL)).toEqual([])
+      world.step()
+      expect(world.sync.sync([loss('gt:a')], LOCAL)).toEqual([])
+
+      // A unit that appears late is reported when it does.
+      expect(world.sync.sync([loss('gt:late')], LOCAL)).toEqual([])
+      world.truck('gt:late', 'RED')
+      expect(world.sync.sync([], LOCAL)).toEqual([lost('peer_2')])
+      expect(world.sync.sync([], LOCAL)).toEqual([])
     } finally {
       world.dispose()
     }
