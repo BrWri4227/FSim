@@ -7,6 +7,9 @@
  * times a second, staggered per site), and only after it has held a track for
  * its reaction time:
  *
+ * A unit is on one pilot at a time, the nearest it can see, and takes another
+ * only when he is clearly closer or the present one stays out of sight.
+ *
  * - SAM launchers (radar sites, IR sites and MANPADS teams) check their range
  *   and altitude envelope, keep one round in the air, and reload. Radar sites
  *   light up the RWR while they track and spike it while they guide; IR sites
@@ -36,6 +39,7 @@ import type { CombatEventSink } from '../combat/CombatEvents'
 import { defaultRng, type Rng } from '../combat/rng'
 import { sweepRound } from '../combat/HitResolver'
 import { hittableFromAircraft } from '../combat/Hittable'
+import { isAirframeLost } from '../types/damage'
 import { dragCoefficient, stepProjectile } from '../physics/Ballistics'
 import { quatConjugate, quatFromEulerZYX, quatRotateVec } from '../utils/MathUtils'
 import { getTerrainHeightAtNED } from '../scene/TerrainHeight'
@@ -55,6 +59,9 @@ const TRACK_DECAY_PER_SEC = 2
 /** Drawn length of an AAA tracer streak (m). */
 const TRACER_LENGTH_M = 14
 
+/** A site takes another pilot only when he is this much of the present one's distance, or less. */
+export const TARGET_SWITCH_RATIO = 0.8
+
 /** A SAM radar the player's RWR hears this tick. */
 type SamEmitter = { entityId: string; positionNED: [number, number, number]; engaging: boolean }
 
@@ -63,6 +70,14 @@ export type AirTarget = { entityId: string; side: GroundTeam } & (
   | { isLocal: true; aircraft: PlayerAircraft }
   | { isLocal: false; aircraft: Aircraft }
 )
+
+/** A pilot in the air, as one site measures him. */
+interface Contact {
+  pilot: AirTarget
+  state: AircraftState
+  agl: number
+  dist: number
+}
 
 interface AaaRound {
   positionNED: Vec3
@@ -93,6 +108,11 @@ interface SiteState {
   targetId: string | null
   /** Seconds of continuous track (decays when the track is lost). */
   trackSec: number
+  /** Seconds since the pilot it is on was last seen. */
+  unseenSec: number
+  /** Which other pilot is looked at next, and whether the next look is his. */
+  rival: number
+  rivalTurn: boolean
   aaa: AaaState | null
 }
 
@@ -242,12 +262,17 @@ export class AirDefence {
     return this.sites.get(entityId)?.trackSec ?? 0
   }
 
+  /** The pilot a site is on (null before it has seen one). */
+  getTargetId(entityId: string): string | null {
+    return this.sites.get(entityId)?.targetId ?? null
+  }
+
   private siteState(gt: GroundTarget): SiteState {
     let s = this.sites.get(gt.entityId)
     if (!s) {
       // Golden-ratio phases spread the LOS refreshes evenly across sites.
       const phase = (this.siteCounter++ * 0.618034) % 1
-      s = { los: new LosCache(0.2, phase), targetId: null, trackSec: 0, aaa: null }
+      s = { los: new LosCache(0.2, phase), targetId: null, trackSec: 0, unseenSec: 0, rival: 0, rivalTurn: true, aaa: null }
       s.los.invalidate()
       if (gt.spec.aaa) {
         s.aaa = {
@@ -272,10 +297,12 @@ export class AirDefence {
     this.holdSec = Math.max(0, this.holdSec - dt)
     // The margin lets the tick that reaches the end fire, whatever the sum of the steps rounds to.
     const held = this.holdSec > 1e-9
+    // Pilots on the ground or out of the jet are left alone.
     const inAir = targets.flatMap(pilot => {
       const state = pilot.aircraft.state
+      if (state.onGround || state.ejected || isAirframeLost(pilot.aircraft.damage)) return []
       const agl = -state.positionNED[2] - this.heightAt(state.positionNED)
-      return agl > MIN_TARGET_AGL_M && !state.onGround ? [{ pilot, state, agl }] : []
+      return agl > MIN_TARGET_AGL_M ? [{ pilot, state, agl }] : []
     })
 
     for (let i = groundTargets.length - 1; i >= 0; i--) {
@@ -291,16 +318,15 @@ export class AirDefence {
       const detectR = samCapable
         ? (gt.spec.samDetectionRangeM ?? 50000)
         : aaa!.detectionRangeM
-      const inDetect = inAir.filter(c => c.pilot.side !== gt.team && rangeTo(c.state.positionNED) <= detectR)
-      const sees = inDetect.length > 0 && site.los.step(dt, () => {
-        const found = inDetect.find(c => hasTerrainLOS(sensor, c.state.positionNED, this.heightAt))
-        if (found) site.targetId = found.pilot.entityId
-        return found !== undefined
-      })
-      const chosen = sees ? inDetect.find(c => c.pilot.entityId === site.targetId) : undefined
+      const enemies = inAir
+        .filter(c => c.pilot.side !== gt.team)
+        .map(c => ({ ...c, dist: rangeTo(c.state.positionNED) }))
+      const reactionSec = Math.max(samCapable ? (gt.spec.samReactionSec ?? 0) : 0, aaa?.reactionSec ?? 0)
+      const chosen = this.track(dt, site, sensor, enemies, detectR, reactionSec)
       if (chosen) site.trackSec += dt
       else site.trackSec = Math.max(0, site.trackSec - TRACK_DECAY_PER_SEC * dt)
-      const dist = chosen ? rangeTo(chosen.state.positionNED) : Infinity
+      site.unseenSec = chosen ? 0 : site.unseenSec + dt
+      const dist = chosen?.dist ?? Infinity
       const heightAboveSite = chosen ? sensor[2] - chosen.state.positionNED[2] : 0
       const targetAGL = chosen?.agl ?? 0
 
@@ -367,6 +393,49 @@ export class AirDefence {
       const live = new Set(groundTargets.map(g => g.entityId))
       for (const id of this.sites.keys()) if (!live.has(id)) this.sites.delete(id)
     }
+  }
+
+  /**
+   * The pilot the site sees this tick, choosing whom it is on. It keeps him
+   * until another is clearly closer, or he has been out of sight for as long as
+   * its track takes to decay. Each refresh checks the terrain once, for him or
+   * for one other pilot in turn, so more pilots cost no more.
+   */
+  private track(
+    dt: number, site: SiteState, sensor: Vec3, enemies: Contact[], detectR: number, reactionSec: number,
+  ): Contact | undefined {
+    const present = enemies.find(c => c.pilot.entityId === site.targetId)
+    const reachable = present && present.dist <= detectR ? present : undefined
+    const lost = !present || (site.unseenSec > 0 &&
+      (site.trackSec <= 0 || site.unseenSec * TRACK_DECAY_PER_SEC >= reactionSec))
+    const rivals = enemies
+      .filter(c => c !== present && c.dist <= detectR && (lost || c.dist <= present.dist * TARGET_SWITCH_RATIO))
+      // Nearest first; equal distances by id, whatever the list order.
+      .sort((a, b) => a.dist - b.dist || (a.pilot.entityId < b.pilot.entityId ? -1 : 1))
+    if (rivals.length === 0) {
+      site.rival = 0
+      site.rivalTurn = true
+      if (!reachable) return undefined
+    }
+
+    let chosen = reachable
+    const visible = site.los.step(dt, () => {
+      const rival = site.rivalTurn || !reachable ? rivals[site.rival % rivals.length] : undefined
+      site.rivalTurn = !rival
+      const looked = rival ?? reachable!
+      const clear = hasTerrainLOS(sensor, looked.state.positionNED, this.heightAt)
+      if (!rival) return clear
+      if (!clear) {
+        site.rival++
+        return reachable !== undefined && site.los.visible
+      }
+      site.targetId = rival.pilot.entityId
+      site.trackSec = 0
+      site.rival = 0
+      chosen = rival
+      return true
+    })
+    return visible ? chosen : undefined
   }
 
   private launchSam(gt: GroundTarget, targetId: string, target: AircraftState): void {
@@ -479,9 +548,18 @@ export class AirDefence {
       r.velocityNED = next.velocityNED
       r.ageSec += dt
 
-      const struck = pilots.find(p => p.pilot.side !== r.side && sweepRound(prev, r.positionNED, p.hit, dt))
+      // Every pilot of the other side is in the round's way; it stops at the first.
+      let struck: { pilot: AirTarget; contact: NonNullable<ReturnType<typeof sweepRound>>; alongM: number } | undefined
+      for (const { pilot, hit } of pilots) {
+        if (pilot.side === r.side) continue
+        const contact = sweepRound(prev, r.positionNED, hit, dt)
+        if (!contact) continue
+        const at = contact.impactNED
+        const alongM = Math.hypot(at[0] - prev[0], at[1] - prev[1], at[2] - prev[2])
+        if (!struck || alongM < struck.alongM) struck = { pilot, contact, alongM }
+      }
       if (struck) {
-        const contact = sweepRound(prev, r.positionNED, struck.hit, dt)!
+        const { contact } = struck
         const { aircraft, entityId } = struck.pilot
         const c = contact.targetNED
         const p = contact.impactNED
