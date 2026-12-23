@@ -1127,7 +1127,8 @@ describe('GameServer — reconnect grace period', () => {
     host.send(JSON.stringify({ type: 'start-match' }))
     await nextMessageOfType(pilot, 'match-state')
     const unit = { id: 'gt:ground_war:main:0', unitType: 'ural', team: 'BLUE', positionNED: [0, 0, 0], phaseId: null }
-    host.send(JSON.stringify({ type: 'ground-manifest', units: [unit] }))
+    // A second unit keeps BLUE in the match after the first is gone.
+    host.send(JSON.stringify({ type: 'ground-manifest', units: [unit, { ...unit, id: 'gt:ground_war:main:1' }] }))
     // The host hears the state only after the server has handled the unit list.
     host.send(JSON.stringify({ type: 'ping', t: 1 }))
     await nextMessageOfType(host, 'pong')

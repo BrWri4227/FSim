@@ -70,6 +70,19 @@ export class GroundLedger {
     return this.units.get(id)
   }
 
+  /** Units of a side still standing. */
+  aliveCount(side: Team): number {
+    let count = 0
+    for (const unit of this.units.values()) if (unit.team === side && !unit.destroyed) count++
+    return count
+  }
+
+  /** Whether the unit list gave this side anything to lose. */
+  hadUnits(side: Team): boolean {
+    for (const unit of this.units.values()) if (unit.team === side) return true
+    return false
+  }
+
   reset(): void {
     this.units.clear()
   }

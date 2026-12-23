@@ -21,10 +21,12 @@ import {
   DEFAULT_MATCH_SCENARIO_ID,
   DEFAULT_TEAM,
   PROTOCOL_VERSION,
+  TEAMS,
   UNKNOWN_BUILD,
   buildsCompatible,
   emptyTeamScores,
   lobbyMatchState,
+  opposingTeam,
 } from '../shared/network/MultiplayerTypes'
 import { isValidMatchConfig } from '../shared/network/validation'
 import { GROUND_WAR_POINTS, scenarioRules } from '../shared/combat/groundRules'
@@ -235,6 +237,12 @@ export function createGameServer(opts: GameServerOptions): Promise<GameServer> {
     const { BLUE, RED } = match.teamScores
     if (BLUE === RED) return null
     return BLUE > RED ? 'BLUE' : 'RED'
+  }
+
+  /** Ground War: the side that has just won by clearing the field or on points. */
+  function groundWarWinner(): Team | undefined {
+    const cleared = TEAMS.find(side => ground.hadUnits(side) && ground.aliveCount(side) === 0)
+    return cleared ? opposingTeam(cleared) : TEAMS.find(side => match.teamScores[side] >= matchConfig.scoreLimit)
   }
 
   /** FFA: the single pilot with the most kills; null when tied at the top. */
@@ -721,6 +729,7 @@ export function createGameServer(opts: GameServerOptions): Promise<GameServer> {
         const shooter = { id: peerId, team: side, positionNED: peer.state?.positionNED ?? null }
         const { kind, friendlyGroundHits } = rules()
         let scored = false
+        let winner: Team | undefined
         for (const hit of batch.ground ?? []) {
           const change = ground.applyHit(hit, shooter, friendlyGroundHits)
           if (!change) continue
@@ -730,12 +739,16 @@ export function createGameServer(opts: GameServerOptions): Promise<GameServer> {
             if (kind === 'GROUND_WAR') {
               match.teamScores[side] += GROUND_WAR_POINTS[ground.get(change.id)!.rule.worth]
               scored = true
+              winner = groundWarWinner()
             }
           }
           // The sender included: nobody's game changes a unit on its own.
           broadcast({ type: 'ground-delta', ...change, killerScore: change.destroyed ? scoreOf(peer) : null })
+          // Whatever follows the deciding hit is too late.
+          if (winner) break
         }
         if (scored) broadcastMatchState()
+        if (winner) endMatch(winner)
         return
       }
 
