@@ -1,5 +1,5 @@
 import { TEXT_HOLD_SEC, radioCalls, type RadioRequest, type RadioStart, type RadioVoice } from './audio/RadioVoice'
-import { BriefSequencer } from './mission/cas/BriefSequencer'
+import { BriefSequencer, type BriefApproach } from './mission/cas/BriefSequencer'
 import type { AISkill } from './types/mission'
 import { viewReplay } from './ui/ReplayViewer'
 import { FlightDesk } from './ui/FlightDesk'
@@ -88,6 +88,10 @@ import { setAirTime } from './physics/TurbulenceNoise'
 import { keyLabel, preferences } from './input/PilotPreferences'
 import { getTerrainHeightAtNED } from './scene/TerrainHeight'
 import { podDragDegrees, wheelNotches } from './input/podPointer'
+import { CasMarks, type CasJet } from './battlefield/CasMarks'
+import { CasBda, type CasFieldState } from './mission/cas/CasBda'
+import { CasRearm } from './mission/cas/CasRearm'
+import { CasRetask } from './mission/cas/CasRetask'
 import { Marks } from './battlefield/Marks'
 import { getWeather, setWeather, type WeatherConfig } from './physics/WeatherState'
 import { gateRadius, gates, relayAltitude, type RelayStatus } from '../shared/network/Formation'
@@ -221,6 +225,7 @@ export class FlightSession {
   private wasRadarShootCueActive = false
   private scenario: ScenarioDescriptor
   private missionTracker: MissionTracker | null = null
+  private offObjectiveDeaths: (() => void) | null = null
   private missionAbortRequested = false
 
   // ── Practice and training (gameplay roadmap) ───────────────────────────────
@@ -250,12 +255,21 @@ export class FlightSession {
   private readonly radioVoice: RadioVoice
   /** The 9-line of the tasking being flown, if it has one. */
   private briefing: BriefSequencer | null = null
+  /** The CAS JTAC's mark for the active tasking. */
+  private casMarks: CasMarks | null = null
+  /** The CAS JTAC's damage reports: one for the sortie, restarted for each tasking. */
+  private casBda: CasBda | null = null
+  private casRetask: CasRetask | null = null
+  /** The target set is destroyed; the debrief waits for the last damage report. */
+  private casWon = false
+  /** Rearming at home, solo CAS sorties only (D-15). */
+  private casRearm: CasRearm | null = null
   /** Where the active tasking is; the HUD and map view read it. */
   private taskingNav: BriefNavigation | null = null
   /** The tasking's IP and target, as they were put on the route. */
   private taskingPoints: Point[] = []
   private kneeboard: BriefKneeboard | null = null
-  /** Coded laser spots in this session: the pod writes now, a JTAC later. */
+  /** Coded laser spots in this session: the pod's and the JTAC's. */
   private readonly marks = new Marks()
   private towerCalls = new Set<string>()
   /** Called once, after the first flight frame is drawn (loading screen hand-off). */
@@ -803,7 +817,10 @@ export class FlightSession {
     })
     const mpSpawn = this.multiplayerSpawnInput()
     if (mpSpawn) this.applySpawnPose(initialSpawn(mpSpawn))
+    // Taken here, before anything is spent from the load.
+    if (this.scenario.cas && this.multiplayerConfig.mode === 'single') this.casRearm = new CasRearm(this.player)
     this.missionTracker = new MissionTracker(this.scenario, spawnCounts)
+    this.watchObjectiveDeaths()
     this.announcePhase()
     this.openChecklist()
     this.sessionStartTime = performance.now()
@@ -818,6 +835,18 @@ export class FlightSession {
     this.onVisibility()
     this.loop(this.sessionStartTime)
     this.startBriefing()
+  }
+
+  /** Solo only: a target set is met by its units' confirmed deaths, not by a kill count. */
+  private watchObjectiveDeaths(): void {
+    if (this.multiplayerConfig.mode !== 'single' ||
+        !this.scenario.objectives.some(o => o.type === 'destroy_target_set')) return
+    this.offObjectiveDeaths = this.combatEvents.on('DESTROYED', e => {
+      if (e.targetKind !== 'GROUND') return
+      // A friendly caught by the enemy's own fire is not the pilot's fratricide.
+      if (e.friendlyToLocal && e.killerId !== null && e.killerId !== LOCAL_PLAYER_SOURCE_ID) return
+      this.missionTracker?.recordGroundDestroyed(e.targetId)
+    })
   }
 
   /** Put a combat call on the shared radio. Its text follows from presentRadio. */
@@ -842,19 +871,51 @@ export class FlightSession {
     this.hud.showCaption(start.text, 2, holdSec)
   }
 
-  /** Read the tasking's 9-line, if it has one. Controls are not involved. */
-  private startBriefing(): void {
-    const brief = this.scenario.brief
+  /** A JTAC call outside the brief: on the comms line, with no caption over the gunsight. */
+  private presentJtacCall(start: RadioStart): void {
+    this.radioText = start.text
+    this.radioUntil = this.simTimeSec + Math.max(TEXT_HOLD_SEC, start.durationSec)
+    this.practiceClockSec = 0
+  }
+
+  /** The jet as the JTAC sees it when marking; null once there is nobody to mark for. */
+  private casJet(): CasJet | null {
+    const { positionNED, velocityNED, onGround, ejected } = this.player.state
+    if (ejected || this.completionScheduled || this.missionAccomplished) return null
+    return { positionNED, velocityNED, airborne: !onGround }
+  }
+
+  /** What the JTAC can see for a damage report: our weapons still in the air, the units and the wrecks. */
+  private casField(): CasFieldState {
+    const p = this.player
+    return {
+      outstanding: p.gun.activeRoundCount + p.bombs.outstandingCount +
+        p.rockets.getRockets().length + p.missiles.getMissiles().length,
+      live: this.entityManager.getGroundTargets(),
+      wrecks: this.entityManager.getGroundWrecks(),
+    }
+  }
+
+  /**
+   * Read a tasking's 9-line, if it has one. Controls are not involved.
+   * `inFlight`: it replaces the tasking now being flown, and is read at once.
+   */
+  private startBriefing(task = this.scenario.cas?.tasks[0], inFlight = false): void {
+    const brief = task?.brief ?? this.scenario.brief
     if (!brief || this.disposed) return
-    this.endTasking()
+    this.endTasking(inFlight)
     // The navigation cues are up from the start; only the spoken lines arrive in turn.
     const tasking = briefNavigation(brief)
     this.taskingNav = tasking
     if (this.player) {
       const { north, east } = tasking.target
       this.player.podCueNED = [north, east, -getTerrainHeightAtNED([north, east, 0])]
-      // Once per tasking: a say again must not undo the pilot's own setting.
-      this.player.targetingPod?.loadCode(brief.laserCode)
+      // Once per tasking: a say again must not undo the pilot's own setting. In flight the same
+      // code, or a weapon still out, leaves the pod and its laser alone.
+      const pod = this.player.targetingPod
+      if (!inFlight || (pod?.state.laserCode !== brief.laserCode && this.casField().outstanding === 0)) {
+        pod?.loadCode(brief.laserCode)
+      }
     }
     this.taskingPoints = briefSteerpoints(tasking)
     this.loadSteerpoints()
@@ -868,7 +929,36 @@ export class FlightSession {
       kneeboard.update(sequencer)
     })
     this.briefing = sequencer
-    sequencer.start(brief)
+    // A CAS mission's 9-line is read at the IP; the cues above are up already.
+    if (this.scenario.cas && !inFlight) sequencer.hold(brief, this.briefApproach())
+    else sequencer.start(brief)
+    if (task) {
+      this.casMarks = new CasMarks(task, {
+        scene: this.sceneManager.scene,
+        radio: this.radioVoice,
+        onText: start => this.presentJtacCall(start),
+        marks: this.player.marks,
+        inFlight,
+      })
+      this.casBda ??= new CasBda({
+        bus: this.combatEvents,
+        shooterId: LOCAL_PLAYER_SOURCE_ID,
+        radio: this.radioVoice,
+        onText: (start, lost) => {
+          this.presentJtacCall(start)
+          // Out of the jet the comms line is no longer drawn.
+          if (lost) this.hud.showCaption(start.text, 2, start.durationSec)
+        },
+        simRate: () => this.desk.rate,
+      })
+      this.casBda.startTask(task)
+      this.casRetask ??= new CasRetask()
+    }
+  }
+
+  private briefApproach(): BriefApproach {
+    const [north, east] = this.player.state.positionNED
+    return { north, east, airborne: !this.startedOnRunway || this.hasBeenAirborne }
   }
 
   private loadSteerpoints(): void {
@@ -884,14 +974,20 @@ export class FlightSession {
       ? { north: next.north, east: next.east, label: next.name } : null)
   }
 
-  /** The tasking is over: silence the brief and take its cues off every view. */
-  private endTasking(): void {
+  /**
+   * The tasking is over: silence the brief and take its cues off every view.
+   * `replacing`: the next one follows at once, so the pod and the frame are left.
+   */
+  private endTasking(replacing = false): void {
     this.briefing?.stop()
+    this.casMarks?.dispose()
+    this.casMarks = null
+    this.casBda?.silence()
     if (!this.taskingNav) return
     this.taskingNav = null
     if (this.player) {
       this.player.podCueNED = null
-      this.player.targetingPod?.loadCode(null)
+      if (!replacing) this.player.targetingPod?.loadCode(null)
     }
     unloadSteerpoints(this.nav, this.taskingPoints)
     this.taskingPoints = []
@@ -902,7 +998,7 @@ export class FlightSession {
     this.hud.setPracticeLines([])
     this.practiceClockSec = 0
     // The debrief freezes the last frame behind it; redraw it without the cues.
-    this.hud.render(this.sceneManager.camera, this.cameraManager.getMode())
+    if (!replacing) this.hud.render(this.sceneManager.camera, this.cameraManager.getMode())
   }
 
   /**
@@ -1129,15 +1225,14 @@ export class FlightSession {
    *  [4]  syncMultiplayer.
    *  [5]  entityManager.update (AI, their weapons, ground units, credit).
    *  [5b] Insertion point: AirDefence.tick (Track 2, Phase 7).
-   *  [6]  Insertion point: Marks.tick (Track 2, Phase 8).
+   *  [6]  CasMarks.update: the CAS JTAC's run watch, mark flight and smoke.
    *  [7]  AWACS picture, inbound-missile RWR and CMDS notifications, sortie
    *       incoming count.
-   *  [8]  Insertion point: JtacDirector.tick / CommsSequencer.tick (Track 2,
-   *       Phase 8). They run after [5]-[7] so they consume this tick's
-   *       CombatEvents.
+   *  [8]  The JTAC: BriefSequencer.tick, CasBda.update, then CasMarks.transmit.
+   *       They run after [5]-[7] so they consume this tick's CombatEvents.
    *  [9]  audioManager.update and the SHOOT cue.
    *  [10] Mission tracking and end: sampleFlightState, updateCoopWaves,
-   *       updateMissionEnd.
+   *       updateMissionEnd, updateRearm.
    *
    * New session systems go in at their named point; do not reorder the steps.
    */
@@ -1204,7 +1299,9 @@ export class FlightSession {
     // [5] Entities: AI aircraft, their weapons, ground units and kill credit.
     this.entityManager.update(dt, this.player)
     // [5b] Insertion point: AirDefence.tick (Track 2, Phase 7).
-    // [6] Insertion point: Marks.tick (Track 2, Phase 8).
+    // [6] The CAS JTAC's mark (Track 2).
+    this.casMarks?.update(dt, this.casJet(), this.entityManager.getGroundTargets(),
+      this.briefing?.delivered.some(line => line.number === 7) === true)
     // [7] Awareness: AWACS picture, RWR and CMDS threat notifications.
     // AWACS builds the whole picture and colours it itself, so it needs both
     // sides — handing it only hostiles would erase teammates from the datalink.
@@ -1245,8 +1342,12 @@ export class FlightSession {
         this.sortieStats.onIncomingMissile()
       }
     }
-    // [8] Insertion point: JtacDirector.tick / CommsSequencer.tick (Track 2,
-    //     Phase 8). They consume this tick's CombatEvents.
+    // [8] The JTAC (Track 2), after this tick's CombatEvents.
+    if (!this.completionScheduled && !this.missionAccomplished && !this.casBda?.allTargetsDown) {
+      this.briefing?.tick(dt, this.briefApproach())
+    }
+    this.casBda?.update(this.simTimeSec, this.casField())
+    this.casMarks?.transmit()
     // [9] Audio and the SHOOT cue.
     this.audioManager.update(this.player, controls, this.entityManager.getHostiles(),
       [...this.entityManager.getAllAircraft(), ...this.entityManager.getWingmen()])
@@ -1263,6 +1364,7 @@ export class FlightSession {
     this.sampleFlightState()
     this.updateCoopWaves(dt)
     this.updateMissionEnd(dt)
+    this.updateRearm(dt)
   }
 
   /**
@@ -1303,6 +1405,18 @@ export class FlightSession {
     this.landedSafely = safeLanding(s, this.landingRecord.last)
   }
 
+  private updateRearm(dt: number): void {
+    const rearm = this.casRearm
+    if (!rearm) return
+    const s = this.player.state
+    const caption = rearm.update(dt, {
+      jet: s, aglM: getAGLM(s.positionNED), safe: this.landedSafely, touchdown: this.landingRecord.last,
+      // A won CAS mission stays closed through the debrief and Continue Flying.
+      open: !this.completionScheduled && !this.missionAccomplished && !this.casWon && !this.missionAbortRequested,
+    })
+    if (caption) this.hud.showCaption(caption, 1)
+  }
+
   private updateMissionEnd(_dt: number): void {
     if (this.completionScheduled || this.respawning) return
 
@@ -1311,7 +1425,10 @@ export class FlightSession {
     const playerEjected = this.player.state.ejected && this.player.voluntaryEject
 
     if (this.missionAbortRequested) {
-      this.scheduleMissionEnd('aborted', 0.5)
+      // Leaving during the last damage report does not undo the win; a friendly death or a lost jet does.
+      const won = playerKilled ? 'killed' : playerEjected ? 'ejected' : 'success'
+      this.scheduleMissionEnd(
+        this.missionTracker?.friendlyLost ? 'failure' : this.casWon ? won : 'aborted', 0.5)
       return
     }
 
@@ -1328,6 +1445,7 @@ export class FlightSession {
         hasBeenAirborne: this.hasBeenAirborne,
         landedSafely: this.landedSafely,
         playerPositionNED: this.player.state.positionNED,
+        nextTaskReady: !!this.casBda && !!this.casRetask?.due(elapsed, this.casBda),
       })
 
       if (evaluation.phaseToStart !== null) this.beginPhase(evaluation.phaseToStart)
@@ -1339,14 +1457,22 @@ export class FlightSession {
       // debrief and took every bandit with it, while the others flew on alone.
       const sessionOwnsEnd = this.isMultiplayerLive()
       if (evaluation.outcome === 'success' && !sessionOwnsEnd) {
-        this.scheduleMissionEnd('success', 2)
+        if (!this.casBda) {
+          this.scheduleMissionEnd('success', 2)
+          return
+        }
+        // A CAS win is latched now and shown after its report; a loss can still overtake it.
+        this.casWon = true
+        if (this.casBda.readyToEnd) this.scheduleMissionEnd('success', 0)
         return
       }
       if (evaluation.outcome === 'failure' && !sessionOwnsEnd) {
+        this.casBda?.lose()
         this.scheduleMissionEnd('failure', 2)
         return
       }
       if (evaluation.outcome === 'killed' || evaluation.outcome === 'ejected') {
+        this.casBda?.lose()
         this.handlePlayerDown(evaluation.outcome)
         return
       }
@@ -1377,6 +1503,9 @@ export class FlightSession {
       groundKills: this.entityManager.groundKillCount,
     })
     this.announcePhase()
+    // A CAS phase is a tasking: its brief, map, steerpoints and marks replace the last one's.
+    const task = this.scenario.cas?.tasks.find(t => t.id === phase.id)
+    if (task) this.startBriefing(task, true)
   }
 
   /** Banner + radio call for the phase now being flown. */
@@ -1390,7 +1519,8 @@ export class FlightSession {
       `PHASE ${tracker.currentPhaseIndex + 1}/${tracker.phaseCount} — ${phase.name.toUpperCase()}`,
       message,
     )
-    this.audioManager.speakUtterance(message, { rate: 1.0, pitch: 0.95 })
+    // In a CAS mission the only voice is the JTAC's, and it must not be talked over.
+    if (!this.scenario.cas) this.audioManager.speakUtterance(message, { rate: 1.0, pitch: 0.95 })
   }
 
   private missionStatusForHud(): MissionHudStatus | null {
@@ -1549,6 +1679,7 @@ export class FlightSession {
     }
     const briefLine = this.briefing?.onAir
     if (briefLine) lines.push(briefLine.text)
+    if (this.casRearm?.line) lines.push(this.casRearm.line)
     if (s.gearDown) {
       const a = approachData(s)
       if (a.range < 15000) {
@@ -1579,7 +1710,9 @@ export class FlightSession {
       if (!this.hasBeenAirborne && this.startedOnRunway && !this.checklistPanel) {
         say('takeoff', towerReply('Departure', s, this.runwayBusy(a.field), getWeather()))
       } else if (this.hasBeenAirborne && s.iasKts < 40) {
-        say('rollout', a.field.name + ' ground. Welcome back. Taxi to the apron.')
+        // Taxiing in would take a CAS jet off the runway it rearms on.
+        say('rollout', a.field.name + ' ground. ' +
+          (this.casRearm?.line ? 'Hold on the runway to rearm.' : 'Welcome back. Taxi to the apron.'))
       }
     }
     if (a.onFinal && s.gearDown && a.height < 600 && a.distance > -300) {
@@ -1812,7 +1945,8 @@ export class FlightSession {
     const spec = this.player.spec
     const s = this.player.state
     const stats = this.sortieStats.finalize({
-      gunRoundsFired: (spec.gunSpec?.totalRounds ?? 0) - this.player.gun.getRoundsRemaining(),
+      gunRoundsFired: (spec.gunSpec?.totalRounds ?? 0) - this.player.gun.getRoundsRemaining() +
+        (this.casRearm?.gunRoundsReplaced ?? 0),
       flaresUsed: (spec.cmdsFlareCount ?? 120) - this.player.cmds.flareCount,
       chaffUsed: (spec.cmdsChaffCount ?? 120) - this.player.cmds.chaffCount,
     })
@@ -1871,6 +2005,7 @@ export class FlightSession {
     if (this.disposed) return
     this.missionAccomplished = true
     this.completionScheduled = false
+    this.missionAbortRequested = false // It has been answered; the pilot may have left during the last report.
     if (this.completionTimer !== null) {
       clearTimeout(this.completionTimer)
       this.completionTimer = null
@@ -2408,6 +2543,8 @@ export class FlightSession {
     this.audioManager.onCaption = undefined
     this.exitPodControl()
     this.endTasking()
+    this.casBda?.dispose()
+    this.casRearm = null
     this.checklistPanel?.dispose()
     this.checklistPanel = null
     setAirTime(null)
@@ -2439,6 +2576,7 @@ export class FlightSession {
     window.removeEventListener('blur', this.onPodBlur)
     this.inputManager.dispose()
     this.combatFeedback.dispose()
+    this.offObjectiveDeaths?.()
     this.player.setCombatEventBus(null, LOCAL_PLAYER_SOURCE_ID)
     this.entityManager.dispose()
     this.player.dispose()

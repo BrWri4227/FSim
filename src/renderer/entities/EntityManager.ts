@@ -475,12 +475,14 @@ export class EntityManager {
     if (idx < 0) return
     const gt = this.groundTargets[idx]!
     const credit = this.getKillCredit(gt.entityId)
+    // By the part the scenario gave it: units without one count as they always have.
+    const friendly = gt.role === 'FRIENDLY'
     this.bus.emit({
       kind: 'DESTROYED',
       targetId: gt.entityId,
       targetKind: 'GROUND',
       targetDisplayName: gt.spec.displayName,
-      friendlyToLocal: false,
+      friendlyToLocal: friendly,
       ...credit,
     })
     // The model stays where it died, as a burning wreck; the entity goes.
@@ -488,10 +490,13 @@ export class EntityManager {
     this.wrecks.add(gt.entityId, gt.spec.displayName, gt.state.positionNED, gt.detachWreckMesh(), Math.max(lengthM, widthM))
     gt.dispose()
     this.groundTargets.splice(idx, 1)
-    this.groundKillCount++
-    if (credit.killerId === LOCAL_PLAYER_SOURCE_ID) {
-      this.playerGroundKillCount++
-      this.onEnemyDestroyed?.(gt.spec.displayName)
+    // A friendly is a casualty, not a kill: nothing is counted or credited.
+    if (!friendly) {
+      this.groundKillCount++
+      if (credit.killerId === LOCAL_PLAYER_SOURCE_ID) {
+        this.playerGroundKillCount++
+        this.onEnemyDestroyed?.(gt.spec.displayName)
+      }
     }
     this.lastHitBy.delete(gt.entityId)
   }

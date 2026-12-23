@@ -3,6 +3,7 @@ import type { TimeOfDayPreset } from '../scene/TimeOfDay'
 import type { WeatherPreset } from '../physics/WeatherPresets'
 import type { SortieStatsResult } from '../mission/SortieStats'
 import type { CasBrief } from '../mission/cas/Brief'
+import type { CasMission } from '../mission/cas/CasCatalog'
 
 export type MissionOutcome = 'success' | 'failure' | 'aborted' | 'ejected' | 'killed'
 
@@ -14,6 +15,7 @@ export type ObjectiveType =
   | 'takeoff'
   | 'land'
   | 'reach_waypoint'
+  | 'destroy_target_set'
 
 export interface MissionObjective {
   id: string
@@ -22,6 +24,8 @@ export interface MissionObjective {
   /** Required count for destroy_* objectives; defaults to all spawned of that type. */
   targetCount?: number
   optional?: boolean
+  /** For `destroy_target_set`: ids of the ground units that must each be destroyed. */
+  targetIds?: readonly string[]
   /** For `reach_waypoint`: world position (metres north/east of the airbase). */
   waypoint?: MissionWaypoint
 }
@@ -117,7 +121,7 @@ export interface ScenarioGroundSpawn {
 }
 
 export type WinCondition = 'primary_objectives_complete' | 'all_enemies_destroyed'
-export type LoseCondition = 'player_killed' | 'player_ejected' | 'time_limit'
+export type LoseCondition = 'player_killed' | 'player_ejected' | 'time_limit' | 'fratricide'
 
 /**
  * How a scenario plays in a LAN session.
@@ -132,6 +136,8 @@ export interface ScenarioDescriptor {
   objectiveBriefing?: ObjectiveBriefing
   /** A JTAC 9-line read out over the radio once the flight starts. */
   brief?: CasBrief
+  /** The catalog mission behind a CAS card: roster, launch choices and briefing text. */
+  cas?: CasMission
   id: string
   name: string
   description: string

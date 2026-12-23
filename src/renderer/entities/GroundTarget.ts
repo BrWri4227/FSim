@@ -1,5 +1,6 @@
 import * as THREE from 'three'
 import { armourOf, type ArmourClass, type GroundTargetSpec, type GroundTargetState, type GroundTeam } from '../types/groundTarget'
+import type { GroundSpawnRole } from '../types/mission'
 import { armouredDamage, type GroundDamageKind } from '../combat/DamageTable'
 import { nedToThree } from '../utils/MathUtils'
 import { SPAWN_FIRE_DELAY_SEC } from '../mission/spawnRules'
@@ -7,6 +8,9 @@ import { getTerrainHeightAtNED } from '../scene/TerrainHeight'
 import { buildGroundTargetModel } from '../scene/GroundTargetModels'
 
 let _gtCounter = 0
+
+/** Signal orange, unlit, so it reads the same from any side of the sun. */
+const PANEL_COLOUR = 0xff5a00
 
 /**
  * A static or slow-moving ground entity. Receives damage from missiles / bombs
@@ -19,6 +23,8 @@ export class GroundTarget {
   readonly armour: ArmourClass
   /** Side the unit fights for; RED units engage the player, BLUE ones do not. */
   team: GroundTeam = 'RED'
+  /** Part the scenario gives the unit, for briefs and BDA; null where it gives none. */
+  role: GroundSpawnRole | null = null
   /** Scenario group (a layered-defence cluster, a column), for briefs and BDA. */
   groupId: string | null = null
   /** Shared ground units apply only health changes confirmed by the server. */
@@ -71,6 +77,24 @@ export class GroundTarget {
     this.radarDish = model.radarPivot
     this.turret = model.turretPivot
     return model.group
+  }
+
+  /**
+   * Orange recognition panels on the roof and sides, so a pilot can tell a
+   * friendly vehicle from the enemy's of the same model. Each unit gets its own
+   * geometry and material: a wreck chars them and dispose() frees them.
+   */
+  addRecognitionPanels(): void {
+    const { lengthM, widthM, heightM } = this.spec.meshSize
+    const panel = (w: number, h: number, l: number, x: number, y: number): void => {
+      const mesh = new THREE.Mesh(new THREE.BoxGeometry(w, h, l), new THREE.MeshBasicMaterial({ color: PANEL_COLOUR }))
+      mesh.name = 'recognition-panel'
+      // Over the load bed, behind the cab.
+      mesh.position.set(x, y, lengthM * 0.18)
+      this.mesh.add(mesh)
+    }
+    panel(widthM, 0.1, lengthM * 0.5, 0, heightM + 0.2)
+    for (const side of [-1, 1]) panel(0.1, heightM * 0.3, lengthM * 0.45, side * (widthM / 2 + 0.06), heightM * 0.72)
   }
 
   /**

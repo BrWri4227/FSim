@@ -1,4 +1,4 @@
-import { button } from './PilotOptions'
+import { button, element } from './PilotOptions'
 import { persist, preferences } from '../input/PilotPreferences'
 import { handlingCard } from './HandlingCard'
 import type { AircraftSpec } from '../types/aircraft'
@@ -66,11 +66,30 @@ function canCarryStore(nation: 'USA' | 'RUS', storeId: string): boolean {
   return store !== undefined && (store.nation === undefined || store.nation === nation)
 }
 
-function storeLabel(selection: string): string {
+export function storeLabel(selection: string): string {
   if (selection === 'none') return '(Empty)'
   const { weaponId, count } = parseStationSelection(selection)
   const label = getFuelTankSpec(weaponId)?.displayName ?? getLoadoutStore(weaponId)?.label ?? weaponId
   return count > 1 ? `${label} ×${count}` : label
+}
+
+/** A mission selection's own jet, stores and conditions, held instead of the pilot's saved ones. */
+export interface LoadoutDraft {
+  aircraftId: string
+  /** Stations and equipped preset for each jet the pilot has had on screen. */
+  loadouts: Partial<Record<string, { stations: Record<string, string>; preset: LoadoutPreset | null }>>
+  timeOfDay?: TimeOfDayPreset
+  weather?: WeatherPreset
+  preflight?: PreflightConfig
+}
+
+/** Why this mission cannot be launched, or null when its task data are sound. A second check: the catalog throws first. */
+export function casLaunchIssue(scenario: ScenarioDescriptor): string | null {
+  const mission = scenario.cas
+  if (!mission?.tasks[0]) return 'This mission has no task data, so it cannot be flown.'
+  const sound = Object.values(mission.starts).every(spawn =>
+    [...(spawn.positionNED ?? []), ...(spawn.velocityNED ?? [])].every(Number.isFinite))
+  return sound ? null : 'This mission has a faulty start position, so it cannot be flown.'
 }
 
 export class LoadoutScreen {
@@ -101,6 +120,7 @@ export class LoadoutScreen {
   /** Recomputes the loadout's weight line; the preflight fuel slider calls it too. */
   private refreshSummary: () => void = () => {}
   private onBack: (() => void) | null
+  private draft: LoadoutDraft | null
 
   constructor(
     _container: HTMLElement,
@@ -108,6 +128,7 @@ export class LoadoutScreen {
     options?: {
       scenario?: ScenarioDescriptor
       onBack?: () => void
+      draft?: LoadoutDraft
     }
   ) {
     this.onLaunch = onLaunch
@@ -126,6 +147,7 @@ export class LoadoutScreen {
       multiplayer: 'versus',
     }
     this.onBack = options?.onBack ?? null
+    this.draft = options?.draft ?? null
 
     // Restore persisted preferences, then apply per-scenario environment defaults.
     const saved = loadSettings()
@@ -134,11 +156,13 @@ export class LoadoutScreen {
     this.invertPitch = saved.invertPitch
     this.masterVolume = saved.masterVolume
     this.postFXQuality = saved.postFXQuality
-    this.preflight = { ...saved.preflight }
-    const savedSpec = saved.lastAircraftId ? getAircraftById(saved.lastAircraftId) : null
+    this.preflight = { ...(this.draft?.preflight ?? saved.preflight) }
+    const wantedId = this.draft ? this.draft.aircraftId : saved.lastAircraftId
+    const savedSpec = (wantedId ? getAircraftById(wantedId) : null) ??
+      (this.draft ? getAircraftById(this.scenario.cas?.recommended.aircraftId ?? '') : null)
     if (savedSpec) this.selectedSpec = savedSpec
-    this.timeOfDay = this.scenario.timeOfDay ?? saved.lastTimeOfDay
-    this.weatherPreset = this.scenario.weather ?? saved.lastWeatherPreset
+    this.timeOfDay = this.draft?.timeOfDay ?? this.scenario.timeOfDay ?? saved.lastTimeOfDay
+    this.weatherPreset = this.draft?.weather ?? this.scenario.weather ?? saved.lastWeatherPreset
     this.loadSavedLoadout()
 
     this.el = document.createElement('div')
@@ -180,6 +204,13 @@ export class LoadoutScreen {
     this.selectedWeaponByHardpoint.clear()
     this.previewPreset = null
     this.tankMode = 'NONE'
+    const drafted = this.draft?.loadouts[this.selectedSpec.id]
+    if (drafted) {
+      this.selectedPreset = presetsFor(this.selectedSpec).find(p => p.id === drafted.preset)?.id ?? null
+      this.selectedWeaponByHardpoint = new Map(Object.entries(drafted.stations))
+      this.tankMode = this.deriveTankMode()
+      return
+    }
     const stored = loadoutFor(this.selectedSpec.id)
     const entries = Object.entries(stored)
     if (entries.length === 0) {
@@ -197,6 +228,19 @@ export class LoadoutScreen {
       this.selectedWeaponByHardpoint.set(hpId, weaponId)
     }
     this.tankMode = this.deriveTankMode()
+  }
+
+  /** Put what is on screen back in the selection's draft, if there is one. */
+  private keepDraft(): void {
+    if (!this.draft) return
+    this.draft.aircraftId = this.selectedSpec.id
+    this.draft.loadouts[this.selectedSpec.id] = {
+      stations: Object.fromEntries(this.selectedWeaponByHardpoint),
+      preset: this.selectedPreset,
+    }
+    this.draft.timeOfDay = this.timeOfDay
+    this.draft.weather = this.weatherPreset
+    this.draft.preflight = { ...this.preflight }
   }
 
   private tankStations(mode: TankMode): HardpointDef[] {
@@ -288,16 +332,18 @@ export class LoadoutScreen {
     const missionBanner = document.createElement('div')
     missionBanner.style.cssText =
       'border:1px solid #226644;padding:10px 12px;width:100%;box-sizing:border-box;text-align:center'
-    missionBanner.innerHTML =
-      `<div style="font-size:11px;color:#aaffcc;letter-spacing:1px">MISSION</div>` +
-      `<div style="font-size:14px;color:#00ff88;margin-top:4px">${this.scenario.name}</div>` +
+    missionBanner.append(
+      element('div', 'MISSION', 'font-size:11px;color:#aaffcc;letter-spacing:1px'),
+      element('div', this.scenario.name, 'font-size:14px;color:#00ff88;margin-top:4px'),
       // Worded for the jet picked below: a jet with no radar reads a different line.
-      `<div style="font-size:10px;color:#88bb88;margin-top:4px">${scenarioForAircraft(this.scenario, this.selectedSpec).description}</div>`
+      element('div', scenarioForAircraft(this.scenario, this.selectedSpec).description,
+        'font-size:10px;color:#88bb88;margin-top:4px'),
+    )
     this.contentEl.appendChild(missionBanner)
 
     if (this.onBack) {
       const backBtn = document.createElement('button')
-      backBtn.textContent = '← CHANGE MISSION'
+      backBtn.textContent = this.scenario.cas ? '← BRIEFING' : '← CHANGE MISSION'
       backBtn.style.cssText =
         'padding:8px 16px;font:11px monospace;background:#0a150a;color:#88bb88;border:1px solid #226644;cursor:pointer;letter-spacing:1px'
       backBtn.onclick = () => this.onBack!()
@@ -327,14 +373,17 @@ export class LoadoutScreen {
       }).join('')
       // A jet with no radar flying a mission whose text refers to one says so on its card.
       const radarNote = menuRadarNote(this.scenario, spec)
+      const recommended = spec.id === this.scenario.cas?.recommended.aircraftId
       card.innerHTML = `
         <div style="font-size:15px;font-weight:bold;color:${spec.nation === 'USA' ? '#4488ff' : '#ff4444'}">${spec.displayName}</div>
         <div style="font-size:10px;color:#aaffcc;letter-spacing:1px;margin-top:3px">${identity.role.toUpperCase()}</div>
+        ${recommended ? '<div style="font-size:10px;color:#ffe66d;margin-top:3px;letter-spacing:1px">RECOMMENDED</div>' : ''}
         <div style="margin-top:7px">${bars}</div>
         <div style="font-size:10px;color:#88bb88;margin-top:8px;line-height:1.45">${identity.blurb}</div>
         ${radarNote ? `<div style="font-size:10px;color:#ffc76a;margin-top:6px;letter-spacing:0.5px">${radarNote}</div>` : ''}
       `
       card.onclick = () => {
+        this.keepDraft()
         this.selectedSpec = spec
         this.loadSavedLoadout()
         this.render()
@@ -447,7 +496,12 @@ export class LoadoutScreen {
     stationSummary.style.cssText = 'font-size:11px;color:#88bb88;cursor:pointer;margin-bottom:6px'
     stationDetails.appendChild(stationSummary)
 
-    const currentLoadout = () => buildStationLoadout(this.selectedSpec, Object.fromEntries(this.selectedWeaponByHardpoint))
+    const casIssue = this.scenario.cas ? casLaunchIssue(this.scenario) : null
+    const currentLoadout = () => {
+      const loadout = buildStationLoadout(this.selectedSpec, Object.fromEntries(this.selectedWeaponByHardpoint))
+      if (casIssue) loadout.errors.unshift(casIssue)
+      return loadout
+    }
     const refreshPreview = (): void => {
       for (const preset of presets) {
         const btn = presetButtons.get(preset.id)!
@@ -795,18 +849,22 @@ export class LoadoutScreen {
         if (errors.length > 0) return
         // This screen is the single-player path; LAN launches come from the lobby.
         const multiplayer: MultiplayerConfig = { mode: 'single', host: '127.0.0.1', port: 45454 }
-        saveLoadoutFor(this.selectedSpec.id, Object.fromEntries(this.selectedWeaponByHardpoint))
+        // A selection with a draft keeps its jet, stores and conditions there, so
+        // a mission's recommendation never replaces the pilot's own choices.
+        if (!this.draft) saveLoadoutFor(this.selectedSpec.id, Object.fromEntries(this.selectedWeaponByHardpoint))
         saveSettings({
-          lastAircraftId: this.selectedSpec.id,
           lastScenarioId: this.scenario.id,
           glocEnabled: this.glocEnabled,
           autoRudder: this.autoRudder,
           invertPitch: this.invertPitch,
-          lastTimeOfDay: this.timeOfDay,
-          lastWeatherPreset: this.weatherPreset,
           masterVolume: this.masterVolume,
           postFXQuality: this.postFXQuality,
-          preflight: this.preflight,
+          ...(this.draft ? {} : {
+            lastAircraftId: this.selectedSpec.id,
+            lastTimeOfDay: this.timeOfDay,
+            lastWeatherPreset: this.weatherPreset,
+            preflight: this.preflight,
+          }),
         })
 
         const options: FlightOptions = {
@@ -962,6 +1020,7 @@ export class LoadoutScreen {
    */
 
   dispose(): void {
+    this.keepDraft()
     this.previewPreset = null
     document.body.removeChild(this.el)
   }

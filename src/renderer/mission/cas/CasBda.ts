@@ -1,0 +1,401 @@
+/**
+ * The JTAC's damage reports for one CAS sortie. A pass opens on the player's
+ * own release, hit or impact and closes once, after five quiet sim seconds with
+ * none of the player's weapons still in the air. Only a confirmed ground
+ * DESTROYED counts a target. The report that accounts for the last target, or
+ * that the pilot's loss forces out, is the tasking's final one; a count summary
+ * stands in only when no pass covers that. `update` runs at the session's comms
+ * step, after the entities, so it sees the whole tick's events. Timers are sim
+ * time, so pause holds them. A weapon still out when a tasking opens belongs to
+ * the one before it, and opens no pass on this one.
+ *
+ * It also warns the pilot off the friendlies: a hit of theirs that damages one
+ * and leaves it standing draws a check-fire call. A death is the mission
+ * tracker's to judge.
+ */
+import { TEXT_HOLD_SEC, type RadioStart } from '../../audio/RadioVoice'
+import type { CombatEventBus } from '../../combat/CombatEventBus'
+import type { CombatEvent } from '../../combat/CombatEvents'
+import type { Vec3 } from '../../types/common'
+import { distanceM, type MapPoint } from './Brief'
+import { MAX_REFUSALS, type BriefRadio } from './BriefSequencer'
+import {
+  CHECK_FIRE, FROM_SMOKE, jtacCall, offsetSentence, reportSentences, sentence,
+  type CallSentence, type CasCall, type PassEffect, type TargetTally,
+} from './CasCalls'
+import type { CasTask } from './CasCatalog'
+
+/** Sim seconds without an impact that end a pass. */
+export const PASS_QUIET_SEC = 5
+/** Sim seconds after the final report has played before the sortie may end. */
+export const END_PAUSE_SEC = 1.5
+/** With every target gone, a pass closes this long after even if a weapon is still out. */
+export const TERMINAL_PASS_SEC = 60
+/** Real seconds a report may wait to get on the radio before it is shown as text. */
+export const PLAYBACK_START_SEC = 20
+/** Real seconds over its clips' length before playback counts as over. */
+export const PLAYBACK_GRACE_SEC = 2
+/** Absorbs rounding in the summed sim steps. */
+const EPSILON_SEC = 1e-9
+
+export interface CasFieldState {
+  /** The player's rounds, rockets, missiles, bombs and bomblets still in the air. */
+  outstanding: number
+  live: readonly { entityId: string; state: { positionNED: Readonly<Vec3>; destroyed?: boolean } }[]
+  wrecks: readonly { entityId: string; positionNED: Readonly<Vec3> }[]
+}
+
+export interface CasReport {
+  readonly taskId: string
+  /** 1 upwards, over the sortie. */
+  readonly number: number
+  /** A summary is a count with no pass behind it. */
+  readonly kind: 'pass' | 'summary'
+  /** What the pass did; null for a summary. */
+  readonly effect: PassEffect | null
+  /** Required targets: those this pass destroyed, or all of them in a summary. */
+  readonly destroyed: readonly TargetTally[]
+  readonly remaining: readonly TargetTally[]
+  /** The last report on its task: nothing remains, or the pilot was lost. */
+  readonly final: boolean
+  readonly atSec: number
+  readonly call: CasCall
+}
+
+export interface CasBdaDeps {
+  bus: CombatEventBus
+  /** Whose weapons are reported on. */
+  shooterId: string
+  radio: BriefRadio
+  /** Show a report on the comms line. `lost`: the pilot is out, and it will not be spoken. */
+  onText: (start: RadioStart, lost: boolean) => void
+  /** Sim seconds per real second, for time acceleration. */
+  simRate?: () => number
+}
+
+interface Pass {
+  /** When a weapon of the player's was last in the air. */
+  airborneAtSec: number
+  impactAtSec: number | null
+  /** Required targets that took damage. */
+  damaged: Set<string>
+  /** Some other enemy unit was damaged or destroyed. */
+  otherHit: boolean
+}
+
+/** A report waiting to be heard. */
+interface Playback {
+  report: CasReport
+  controller: AbortController
+  /** Real seconds it may still take; audio does not speed up with the sim. */
+  remainingSec: number
+  shown: boolean
+  done: boolean
+}
+
+type WeaponEvent = Extract<CombatEvent, { kind: 'RELEASE' | 'IMPACT' | 'HIT' }>
+
+const mapPoint = ([north, east]: Readonly<Vec3>): MapPoint => ({ north, east })
+
+export class CasBda {
+  private task: CasTask | null = null
+  private generationCount = 0
+  private readonly reports: CasReport[] = []
+  /** The newest report on the current tasking. */
+  private latest: CasReport | null = null
+  private pass: Pass | null = null
+  /** Required targets confirmed destroyed, and when. */
+  private readonly dead = new Map<string, number>()
+  private readonly reported = new Set<string>()
+  private allDownAtSec: number | null = null
+  /** The report that accounted for the last target; nothing is counted after it. */
+  private closing: CasReport | null = null
+  private closingHeardAtSec: number | null = null
+  private lost = false
+  /** Weapons from before this tasking are still out: until they are gone, only a new release opens a pass. */
+  private leftover = false
+  /** Friendly vehicles of every tasking so far: an earlier one's stay protected. */
+  private readonly friendlies = new Set<string>()
+  /** Enemy units of every tasking so far: an earlier one's defences may still be standing. */
+  private readonly enemies = new Set<string>()
+  /** Friendlies the player's weapons have damaged since the last step. */
+  private readonly hurt = new Set<string>()
+  /** The check-fire not yet heard to its end. */
+  private warning: AbortController | null = null
+  private nowSec = 0
+  private field: CasFieldState = { outstanding: 0, live: [], wrecks: [] }
+  private readonly pending = new Set<Playback>()
+  private readonly off: (() => void)[]
+
+  constructor(private readonly deps: CasBdaDeps) {
+    const { bus } = deps
+    this.off = [
+      bus.on('RELEASE', e => {
+        if (e.shooterId === deps.shooterId) this.leftover = false
+        this.attack(e)
+      }),
+      bus.on('IMPACT', e => this.impact(e)),
+      bus.on('HIT', e => this.hit(e)),
+      bus.on('DESTROYED', e => this.destroyed(e)),
+    ]
+  }
+
+  /** Every report made, oldest first. */
+  get history(): readonly CasReport[] { return [...this.reports] }
+
+  /** Counts up with each tasking, so a later step can tell which one it waited on. */
+  get generation(): number { return this.generationCount }
+
+  /** Every target is destroyed, reported or not. */
+  get allTargetsDown(): boolean { return this.allDownAtSec !== null }
+
+  /** The tasking's final report has been heard, or has had all the time it gets. */
+  get taskReported(): boolean { return this.closing !== null && this.closingHeardAtSec !== null }
+
+  /** The same, plus a short pause: the sortie may now end on a win. */
+  get readyToEnd(): boolean {
+    return this.taskReported && this.nowSec - this.closingHeardAtSec! >= END_PAUSE_SEC - EPSILON_SEC
+  }
+
+  /** Report on a new tasking. Earlier reports are kept; nothing still waiting is. */
+  startTask(task: CasTask): void {
+    this.silence()
+    this.task = task
+    for (const unit of task.roster) {
+      if (unit.role === 'FRIENDLY') this.friendlies.add(unit.id)
+      else if (unit.team === 'RED') this.enemies.add(unit.id)
+    }
+    this.generationCount++
+    this.latest = null
+    this.pass = null
+    this.dead.clear()
+    this.reported.clear()
+    this.allDownAtSec = null
+    this.closing = null
+    this.closingHeardAtSec = null
+    this.lost = false
+    this.leftover = this.field.outstanding > 0
+  }
+
+  /** One sim step, after this tick's events. */
+  update(nowSec: number, field: CasFieldState): void {
+    if (!this.task) return
+    const realSec = (nowSec - this.nowSec) / Math.max(1, this.deps.simRate?.() ?? 1)
+    this.nowSec = nowSec
+    this.field = field
+    for (const playback of this.pending) {
+      playback.remainingSec -= realSec
+      if (playback.remainingSec > EPSILON_SEC) continue
+      if (!playback.shown) this.showText(playback.report, false)
+      this.finish(playback)
+      playback.controller.abort()
+    }
+    if (field.outstanding === 0) this.leftover = false // This tick's impacts are already in.
+    this.checkFire()
+    const pass = this.pass
+    if (pass) {
+      if (field.outstanding > 0) pass.airborneAtSec = nowSec
+      // A pass that never struck anything is quiet from when its last weapon expired.
+      const quiet = field.outstanding === 0 &&
+        nowSec - (pass.impactAtSec ?? pass.airborneAtSec) >= PASS_QUIET_SEC - EPSILON_SEC
+      const overdue = this.allDownAtSec !== null && nowSec - this.allDownAtSec >= TERMINAL_PASS_SEC
+      if (quiet || overdue) this.speak(this.close('pass'))
+    } else if (this.allDownAtSec !== null && !this.closing && !this.lost) {
+      this.speak(this.close('summary'))
+    }
+  }
+
+  /** The pilot is lost or the mission failed: get the final count out, once, as text. */
+  lose(): void {
+    if (!this.task || this.lost) return
+    const unheard = this.pending.size > 0
+    this.silence()
+    this.lost = true
+    let report = unheard ? this.latest : null
+    if (!this.closing) {
+      const unreported = [...this.dead.keys()].some(id => !this.reported.has(id))
+      if (this.pass) report = this.close('pass')
+      else if (!this.latest || unreported) report = this.close('summary')
+    }
+    if (report) this.showText(report, true)
+  }
+
+  /** Nothing more to be said on the radio. */
+  silence(): void {
+    this.hurt.clear()
+    this.warning?.abort()
+    this.warning = null
+    for (const playback of [...this.pending]) {
+      this.finish(playback)
+      playback.controller.abort()
+    }
+  }
+
+  dispose(): void {
+    for (const off of this.off) off()
+    this.silence()
+    this.task = null
+    this.pass = null
+  }
+
+  /** The pass a weapon event of the player's belongs to; null for anyone else's, or too late. */
+  private attack(e: WeaponEvent): Pass | null {
+    if (!this.task || this.closing || this.lost || this.leftover || e.shooterId !== this.deps.shooterId) return null
+    return this.pass ??= { airborneAtSec: e.t, impactAtSec: null, damaged: new Set(), otherHit: false }
+  }
+
+  private impact(e: WeaponEvent): Pass | null {
+    const pass = this.attack(e)
+    if (pass) pass.impactAtSec = e.t
+    return pass
+  }
+
+  private hit(e: Extract<CombatEvent, { kind: 'HIT' }>): void {
+    // Watched past the last report: a bomb still falling can find a friendly.
+    if (this.task && !this.lost && e.shooterId === this.deps.shooterId && e.damage > 0 &&
+      this.friendlies.has(e.targetId)) this.hurt.add(e.targetId)
+    const pass = this.impact(e)
+    if (!pass || e.targetKind !== 'GROUND' || !(e.damage > 0)) return
+    const unit = this.task!.roster.find(u => u.id === e.targetId)
+    if (unit?.role === 'TARGET') pass.damaged.add(unit.id)
+    else if (this.enemies.has(e.targetId)) pass.otherHit = true
+  }
+
+  private destroyed(e: Extract<CombatEvent, { kind: 'DESTROYED' }>): void {
+    if (!this.task || this.closing || this.lost || e.targetKind !== 'GROUND') return
+    const unit = this.task.roster.find(u => u.id === e.targetId)
+    if (unit?.role !== 'TARGET') {
+      if (this.pass && this.enemies.has(e.targetId)) this.pass.otherHit = true
+    } else if (!this.dead.has(unit.id)) {
+      this.dead.set(unit.id, e.t)
+      if (this.dead.size === this.task.targetIds.length) this.allDownAtSec = e.t
+    }
+  }
+
+  /**
+   * One call for all of a tick's damage, and none while the last is still to be
+   * heard. A unit the same tick killed is no longer standing, and gets none.
+   */
+  private checkFire(): void {
+    const standing = this.field.live.some(u => this.hurt.has(u.entityId) && !u.state.destroyed)
+    this.hurt.clear()
+    if (standing && !this.warning) void this.warn()
+  }
+
+  private async warn(): Promise<void> {
+    const controller = this.warning = new AbortController()
+    const call = jtacCall(this.task!.brief.jtac, sentence(CHECK_FIRE))
+    await this.deps.radio.play({
+      speaker: 'jtac', text: call.text, clips: call.clips, priority: 'urgent', signal: controller.signal,
+      onStart: start => this.deps.onText(start, false),
+    })
+    if (this.warning === controller) this.warning = null
+  }
+
+  private close(kind: CasReport['kind']): CasReport {
+    const task = this.task!
+    const pass = this.pass
+    this.pass = null
+    // Both lists run in roster order, however the deaths arrived.
+    const gone = task.targetIds.filter(id => this.dead.has(id) && (kind === 'summary' || !this.reported.has(id)))
+    const left = task.targetIds.filter(id => !this.dead.has(id))
+    for (const id of gone) this.reported.add(id)
+
+    let effect: PassEffect | null = null
+    if (kind === 'pass') {
+      if (gone.length) effect = 'destroyed'
+      else if (left.some(id => pass!.damaged.has(id))) effect = 'damaged'
+      else effect = pass!.otherHit ? 'other' : 'none'
+    }
+    const destroyed = this.tally(gone)
+    const remaining = this.tally(left)
+    const reference = kind === 'pass' && !this.lost ? this.smokeReference(left) : null
+    const report: CasReport = Object.freeze({
+      taskId: task.id,
+      number: this.reports.length + 1,
+      kind,
+      effect,
+      destroyed,
+      remaining,
+      final: left.length === 0 || this.lost,
+      atSec: this.nowSec,
+      call: jtacCall(task.brief.jtac, ...reportSentences(effect, destroyed, remaining), reference),
+    })
+    this.reports.push(report)
+    this.latest = report
+    if (left.length === 0) this.closing = report
+    return report
+  }
+
+  private tally(ids: readonly string[]): readonly TargetTally[] {
+    const counts = new Map<string, number>()
+    for (const unit of this.task!.roster) {
+      if (ids.includes(unit.id)) counts.set(unit.targetId, (counts.get(unit.targetId) ?? 0) + 1)
+    }
+    return Object.freeze([...counts].map(([targetId, count]) => Object.freeze({ targetId, count })))
+  }
+
+  /** From the newest wreck to the survivor nearest it; the roster breaks both ties. */
+  private smokeReference(left: readonly string[]): CallSentence | null {
+    let from: MapPoint | null = null
+    let newest = -Infinity
+    for (const id of this.task!.targetIds) {
+      const at = this.dead.get(id)
+      const wreck = this.field.wrecks.find(w => w.entityId === id)
+      if (at === undefined || at <= newest || !wreck) continue
+      newest = at
+      from = mapPoint(wreck.positionNED)
+    }
+    if (!from) return null
+    let next: MapPoint | null = null
+    for (const id of left) {
+      const unit = this.field.live.find(u => u.entityId === id)
+      const point = mapPoint(unit?.state.positionNED ?? this.task!.roster.find(u => u.id === id)!.positionNED)
+      if (!next || distanceM(from, point) < distanceM(from, next)) next = point
+    }
+    return next && offsetSentence(FROM_SMOKE, from, next)
+  }
+
+  private speak(report: CasReport): void {
+    const playback: Playback = {
+      report, controller: new AbortController(), remainingSec: PLAYBACK_START_SEC, shown: false, done: false,
+    }
+    this.pending.add(playback)
+    void this.say(playback)
+  }
+
+  private async say(playback: Playback): Promise<void> {
+    const { report, controller: { signal } } = playback
+    for (let refusals = 0; ;) {
+      const outcome = await this.deps.radio.play({
+        speaker: 'jtac', text: report.call.text, clips: report.call.clips, signal,
+        onStart: start => {
+          if (playback.done) return
+          playback.shown = true
+          playback.remainingSec = start.durationSec + PLAYBACK_GRACE_SEC
+          this.deps.onText(start, false)
+        },
+      })
+      if (playback.done) return
+      if (outcome === 'completed' || outcome === 'unavailable' || outcome === 'cancelled') break
+      // Only an urgent call interrupts, so that cannot repeat without a new one.
+      if (outcome !== 'interrupted' && ++refusals >= MAX_REFUSALS) break
+      playback.remainingSec = PLAYBACK_START_SEC
+      await this.deps.radio.whenIdle()
+      if (playback.done) return
+      if (report !== this.latest) break // newer news has replaced it
+    }
+    if (!playback.shown && report === this.latest) this.showText(report, false)
+    this.finish(playback)
+  }
+
+  private finish(playback: Playback): void {
+    playback.done = true
+    this.pending.delete(playback)
+    if (playback.report === this.closing) this.closingHeardAtSec ??= this.nowSec
+  }
+
+  private showText(report: CasReport, lost: boolean): void {
+    this.deps.onText({ speaker: 'jtac', text: report.call.text, audible: false, durationSec: TEXT_HOLD_SEC }, lost)
+  }
+}

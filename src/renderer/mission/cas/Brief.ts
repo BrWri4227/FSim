@@ -7,8 +7,8 @@
  * north. Grid references are read easting first, then northing.
  *
  * Every spoken line has its own clip. After changing a tasking, copy the new
- * `phrase` and `spoken` values into tools/tts/catalog.json and regenerate;
- * Brief.test.ts fails until the text and the clips agree.
+ * `phrase` and `spoken` values into tools/tts/catalog.json (tools/tts/cas11.json
+ * for a CAS mission) and regenerate; Brief.test.ts fails until they agree.
  */
 
 export interface MapPoint {
@@ -20,8 +20,8 @@ export interface NamedPoint extends MapPoint {
   name: string
 }
 
-/** Line 7. Marks arrive with the CAS missions; until then the grid is all there is. */
-export type BriefMark = 'none'
+/** Line 7. `none` leaves the grid as all there is. */
+export type BriefMark = 'none' | 'red smoke' | 'white WP' | 'laser'
 
 export interface CasBrief {
   /** Names the tasking and its clips. */
@@ -37,17 +37,21 @@ export interface CasBrief {
   mark: BriefMark
   /**
    * The code the JTAC's laser and the pod work on. On the kneeboard card and
-   * preset into the pod; it has no line of its own and no clip.
+   * preset into the pod; said in Line 7 when the mark is a laser.
    */
   laserCode: number
-  /** Line 8. `radiusM` is the friendly zone drawn on the map. */
-  friendlies: MapPoint & { radiusM: number }
+  /** Line 8. `radiusM` is the friendly zone drawn on the map. Left out when there are none nearby. */
+  friendlies?: MapPoint & { radiusM: number }
   /** Line 9: where to go after the attack. */
   egress: NamedPoint
   /** Attack headings allowed in the final run, clockwise `from` to `to`. */
-  finalAttackHeadingDeg: { from: number; to: number }
+  finalAttackHeadingDeg?: { from: number; to: number }
   /** No overflight within this half angle and range of the friendlies' bearing from the target. */
-  restrictedSector: { halfAngleDeg: number; radiusM: number }
+  restrictedSector?: { halfAngleDeg: number; radiusM: number }
+  /** Altitudes to stay between in the target area, feet above sea level. */
+  altitudeLimitsFt?: { floor: number; ceiling: number }
+  /** Headings allowed on the way out, clockwise `from` to `to`. */
+  egressHeadingDeg?: { from: number; to: number }
   remarks: readonly string[]
 }
 
@@ -68,8 +72,12 @@ export interface BriefLine {
   clipId: string
 }
 
+/** A tasking flown with friendlies close by, so with every restriction. */
+export type RestrictedBrief = CasBrief &
+  Required<Pick<CasBrief, 'friendlies' | 'finalAttackHeadingDeg' | 'restrictedSector'>>
+
 /** The development tasking: four parked trucks, friendlies to the south west. */
-export const DEV_TASKING: CasBrief = {
+export const DEV_TASKING: RestrictedBrief = {
   id: 'dev',
   jtac: 'Axe 21',
   ip: { name: 'Copper', north: 2000, east: 1500 },
@@ -85,8 +93,19 @@ export const DEV_TASKING: CasBrief = {
 }
 
 const DIGITS = ['zero', 'one', 'two', 'three', 'four', 'fife', 'six', 'seven', 'eight', 'niner']
-const COMPASS = ['north', 'north east', 'east', 'south east', 'south', 'south west', 'west', 'north west']
+export const COMPASS = ['north', 'north east', 'east', 'south east', 'south', 'south west', 'west', 'north west']
 const METRES_PER_NM = 1852
+
+/** Line 7 as the card shows it, as comms text and as it is said. */
+function markLine({ mark, laserCode }: CasBrief): [value: string, phrase: string, spoken: string] {
+  switch (mark) {
+    case 'none': return ['None, grid only', 'No mark, grid only', 'No mark, grid only']
+    case 'red smoke': return ['Red smoke', 'Mark is red smoke', 'Mark is red smoke']
+    case 'white WP': return ['White WP', 'Mark is white WP', 'Mark is white W P']
+    case 'laser': return [`Laser, code ${laserCode}`, `Mark is laser, code ${laserCode}`,
+      `Mark is laser, code ${sayDigits(String(laserCode))}`]
+  }
+}
 
 /** The 100 km grid square centred on the airbase. */
 const GRID_SQUARE = { letters: 'FS', spoken: 'Foxtrot Sierra', halfSizeM: 50000 }
@@ -117,11 +136,12 @@ export function mapGrid(point: MapPoint): string {
 }
 
 /** A bearing as it is briefed: whole degrees, 001 to 360. */
-function briefedBearing(deg: number): string {
+export function briefedBearing(deg: number): string {
   return String(((Math.round(deg) + 359) % 360) + 1).padStart(3, '0')
 }
 
-function compass(deg: number): string {
+/** The nearest of the eight compass points, as said. */
+export function compass(deg: number): string {
   return COMPASS[Math.round(deg / 45) % 8]!
 }
 
@@ -146,8 +166,13 @@ function sayHundreds(value: number): string {
 
 const capitalise = (text: string): string => text.charAt(0).toUpperCase() + text.slice(1)
 
-/** The area no attack should overfly, as bearings from the target. */
-export function restrictedBearings(brief: CasBrief): { fromDeg: number; toDeg: number; radiusM: number } {
+export interface RestrictedBearings { fromDeg: number; toDeg: number; radiusM: number }
+
+/** The area no attack should overfly, as bearings from the target; null when there is none. */
+export function restrictedBearings(brief: RestrictedBrief): RestrictedBearings
+export function restrictedBearings(brief: CasBrief): RestrictedBearings | null
+export function restrictedBearings(brief: CasBrief): RestrictedBearings | null {
+  if (!brief.friendlies || !brief.restrictedSector) return null
   const centre = bearingDeg(brief.target, brief.friendlies)
   const { halfAngleDeg, radiusM } = brief.restrictedSector
   return {
@@ -159,12 +184,21 @@ export function restrictedBearings(brief: CasBrief): { fromDeg: number; toDeg: n
 
 /** Restrictions as kneeboard text. They are on the card and are not spoken. */
 export function briefRestrictions(brief: CasBrief): string[] {
-  const { from, to } = brief.finalAttackHeadingDeg
+  const restrictions: string[] = []
+  const heading = brief.finalAttackHeadingDeg
+  if (heading) {
+    restrictions.push(`Final attack heading ${briefedBearing(heading.from)} to ${briefedBearing(heading.to)}`)
+  }
   const sector = restrictedBearings(brief)
-  return [
-    `Final attack heading ${briefedBearing(from)} to ${briefedBearing(to)}`,
-    `No overflight ${briefedBearing(sector.fromDeg)} to ${briefedBearing(sector.toDeg)} from target, ${sector.radiusM} m`,
-  ]
+  if (sector) {
+    restrictions.push(
+      `No overflight ${briefedBearing(sector.fromDeg)} to ${briefedBearing(sector.toDeg)} from target, ${sector.radiusM} m`)
+  }
+  const altitude = brief.altitudeLimitsFt
+  if (altitude) restrictions.push(`Altitude ${altitude.floor} to ${altitude.ceiling} ft`)
+  const out = brief.egressHeadingDeg
+  if (out) restrictions.push(`Egress heading ${briefedBearing(out.from)} to ${briefedBearing(out.to)}`)
+  return restrictions.length ? restrictions : ['No restrictions']
 }
 
 /** The nine lines, in order. */
@@ -174,8 +208,17 @@ export function briefLines(brief: CasBrief): BriefLine[] {
   const distance = (distanceM(ip, target) / METRES_PER_NM).toFixed(1)
   const elevation = String(target.elevationFt)
   const [easting, northing] = gridDigits(target)
-  const friendlyDirection = compass(bearingDeg(target, friendlies))
-  const friendlyMetres = Math.round(distanceM(target, friendlies) / 100) * 100
+  // Line 8: where they are from the target, or that there is nobody to brief.
+  let friendlyRow = ['None nearby', 'No friendlies nearby', 'No friendlies nearby'] as [string, string, string]
+  if (friendlies) {
+    const direction = compass(bearingDeg(target, friendlies))
+    const metres = Math.round(distanceM(target, friendlies) / 100) * 100
+    friendlyRow = [
+      `${capitalise(direction)} ${metres} m`,
+      `Friendlies ${direction} ${metres} metres`,
+      `Friendlies ${direction}, ${sayHundreds(metres)} metres`,
+    ]
+  }
   const egressDirection = compass(bearingDeg(target, egress))
 
   // [label, kneeboard value, comms phrase, spoken form]
@@ -196,10 +239,8 @@ export function briefLines(brief: CasBrief): BriefLine[] {
     ['Location', mapGrid(target),
       `Grid ${mapGrid(target)}`,
       `Grid, ${GRID_SQUARE.spoken}, ${sayDigits(easting)}, ${sayDigits(northing)}`],
-    ['Mark', 'None, grid only', 'No mark, grid only', 'No mark, grid only'],
-    ['Friendlies', `${capitalise(friendlyDirection)} ${friendlyMetres} m`,
-      `Friendlies ${friendlyDirection} ${friendlyMetres} metres`,
-      `Friendlies ${friendlyDirection}, ${sayHundreds(friendlyMetres)} metres`],
+    ['Mark', ...markLine(brief)],
+    ['Friendlies', ...friendlyRow],
     ['Egress', `${capitalise(egressDirection)} to IP ${egress.name}`,
       `Egress ${egressDirection} to IP ${egress.name}`,
       `Egress ${egressDirection}, to I P ${egress.name}`],

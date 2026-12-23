@@ -20,7 +20,9 @@ const listen = args.includes('--listen')
 const manifest = JSON.parse(fs.readFileSync(path.join(root, 'src/renderer/audio/radioManifest.json'), 'utf8'))
 
 async function main() {
-  const game = await launchGame()
+  // Muted unless someone is listening; the signal is still measured in the audio graph.
+  const game = await launchGame(listen ? [] : ['--mute-audio', '--disable-renderer-backgrounding',
+    '--disable-backgrounding-occluded-windows', '--disable-features=CalculateNativeWinOcclusion'])
   const { page, exited } = game
   try {
     const requests = new Set()
