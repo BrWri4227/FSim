@@ -484,6 +484,37 @@ describe('GameServer match', () => {
     await nextMessageOfType(listener, 'state')
   }
 
+  async function chooseGroundWar(host: WebSocket, listener: WebSocket, mode: 'TDM' | 'FFA') {
+    host.send(JSON.stringify({
+      type: 'set-match-config',
+      config: { mode, scoreLimit: 40, timeLimitSec: 1200, scenarioId: 'ground_war' },
+    }))
+    return (await nextMessageOfType(listener, 'match-config'))['config']
+  }
+
+  it('Ground War is always a team match', async () => {
+    const server = await startServer()
+    const { host, other } = await twoSides(server.port)
+    expect(await chooseGroundWar(host, other, 'FFA')).toMatchObject({ mode: 'TDM', scenarioId: 'ground_war' })
+  })
+
+  it('automatic teams balance Ground War', async () => {
+    const server = await startServer()
+    const host = await connect(server.port)
+    host.send(JSON.stringify(joinMsg(BLUE)))
+    await nextMessageOfType(host, 'welcome')
+    await chooseGroundWar(host, host, 'TDM')
+    const second = await connect(server.port)
+    second.send(JSON.stringify(joinMsg(BLUE, { autoTeam: true })))
+    expect((await nextMessageOfType(second, 'welcome'))['assignedTeam']).toBe('RED')
+    const third = await connect(server.port)
+    third.send(JSON.stringify(joinMsg(RED)))
+    await nextMessageOfType(third, 'welcome')
+    const fourth = await connect(server.port)
+    fourth.send(JSON.stringify(joinMsg(RED, { autoTeam: true })))
+    expect((await nextMessageOfType(fourth, 'welcome'))['assignedTeam']).toBe('BLUE')
+  })
+
   it('one refused entry does not lose the others', async () => {
     const server = await startServer()
     const { host, other, hostId, otherId } = await twoSides(server.port)
