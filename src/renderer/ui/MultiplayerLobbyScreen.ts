@@ -981,7 +981,7 @@ export class MultiplayerLobbyScreen {
       ? ' Co-op: everyone flies on the host\'s side, and a new wave arrives when the last is down.'
       : ''
     note.textContent = (isHost
-      ? 'You run the AI for everyone. Time of day and weather come from the scenario.'
+      ? 'Time of day and weather come from the scenario.'
       : `Flying ${current.name}, chosen by the host.`) + coopNote
     note.style.cssText = 'font-size:10px;color:#446644;margin-top:6px'
     box.appendChild(note)
