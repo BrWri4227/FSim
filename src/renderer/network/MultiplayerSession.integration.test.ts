@@ -12,68 +12,12 @@
  * Node 18+ exposes a global `WebSocket`, which is what the renderer client uses,
  * so the exact production code path runs here unmodified.
  */
-import { afterEach, describe, expect, it } from 'vitest'
-import type { GameServer } from '../../server/GameServer'
-import { startTestSession } from '../../test/sessionServer'
+import { describe, expect, it } from 'vitest'
+import { multiplayerClients, playerState, pushState, waitFor } from '../../test/multiplayerClients'
 import { MultiplayerClient } from './MultiplayerClient'
-import type { NetAIEntity, NetPlayerState, Team } from './MultiplayerTypes'
+import type { NetAIEntity, Team } from './MultiplayerTypes'
 
-const servers: GameServer[] = []
-const clients: MultiplayerClient[] = []
-
-afterEach(async () => {
-  while (clients.length) clients.pop()!.disconnect()
-  while (servers.length) await servers.pop()!.close()
-})
-
-async function startServer(): Promise<GameServer> {
-  const srv = await startTestSession()
-  servers.push(srv)
-  return srv
-}
-
-async function joinClient(
-  port: number,
-  callsign: string,
-  aircraftId = 'f16c',
-  team: Team = 'BLUE',
-): Promise<MultiplayerClient> {
-  const client = new MultiplayerClient({ aircraftId, callsign, team })
-  clients.push(client)
-  await client.connect({ mode: 'join', host: '127.0.0.1', port })
-  await waitFor(() => client.getLocalPlayerId() !== null, `${callsign} never received a welcome`)
-  return client
-}
-
-/** Poll until `predicate` holds. Network delivery is async; there is nothing to await on. */
-async function waitFor(predicate: () => boolean, message: string, timeoutMs = 2000): Promise<void> {
-  const deadline = Date.now() + timeoutMs
-  while (Date.now() < deadline) {
-    if (predicate()) return
-    await new Promise(r => setTimeout(r, 10))
-  }
-  throw new Error(`timed out: ${message}`)
-}
-
-function playerState(pos: [number, number, number]): NetPlayerState {
-  return {
-    positionNED: pos,
-    velocityNED: [200, 0, 0],
-    attitudeQuat: [1, 0, 0, 0],
-    throttle: 0.6,
-    ejected: false,
-    structuralFailure: false,
-    radar: { mode: 'RWS', sttTargetId: null },
-    missiles: [],
-    countermeasures: null,
-  }
-}
-
-/** Force an immediate send regardless of the 20 Hz throttle. */
-function pushState(client: MultiplayerClient, pos: [number, number, number]): void {
-  client.queueState(playerState(pos))
-  client.flushStateSend(1)
-}
+const { startServer, joinClient, clients } = multiplayerClients()
 
 describe('multiplayer session (client ↔ server, end to end)', () => {
   it('balances simultaneous automatic joins and preserves manual changes', async () => {
@@ -293,8 +237,7 @@ describe('multiplayer session (client ↔ server, end to end)', () => {
   })
 
   it('refuses a join with the wrong password and admits the right one', async () => {
-    const srv = await startTestSession({ password: 'hunter2' })
-    servers.push(srv)
+    const srv = await startServer({ password: 'hunter2' })
 
     const wrong = new MultiplayerClient({ aircraftId: 'f16c', callsign: 'Nope' })
     clients.push(wrong)
@@ -320,7 +263,7 @@ describe('multiplayer session (client ↔ server, end to end)', () => {
   })
 
   it('tells the player when the session goes away underneath them', async () => {
-    const srv = await startTestSession()
+    const srv = await startServer()
     const alice = new MultiplayerClient({ aircraftId: 'f16c', callsign: 'Alice' })
     clients.push(alice)
     await alice.connect({ mode: 'join', host: '127.0.0.1', port: srv.port })
