@@ -8,8 +8,11 @@
  * `forward` is north and `right` is east.
  */
 import { groundUnitId } from '../../battlefield/groundIds'
+import { getAircraftById } from '../../data/aircraft/catalog'
 import { GROUND_TARGET_SPECS } from '../../data/groundTargets/catalog'
-import type { LoadoutPreset } from '../../data/hardpoints/presets'
+import { buildPreset, presetsFor, type LoadoutPreset } from '../../data/hardpoints/presets'
+import { A10_POD_ID } from '../../data/weapons/groundStores'
+import { buildStationLoadout } from '../../data/weapons/stationLoadout'
 import type { WeatherPreset } from '../../physics/WeatherPresets'
 import { getTerrainHeightAtNED } from '../../scene/TerrainHeight'
 import type { TimeOfDayPreset } from '../../scene/TimeOfDay'
@@ -19,7 +22,7 @@ import type {
   GroundSpawnRole, MissionPhase, ScenarioDescriptor, ScenarioGroundSpawn,
 } from '../../types/mission'
 import { column, layeredDefence } from '../airDefenceTemplates'
-import type { WeaponFamily } from './attackRules'
+import { WEAPON_FAMILIES, weaponFamily, type WeaponFamily } from './attackRules'
 import { briefLines, type CasBrief, type MapPoint } from './Brief'
 
 export type CasUnit = ScenarioGroundSpawn & { role: GroundSpawnRole }
@@ -129,7 +132,35 @@ function rosterUnit(missionId: string, taskId: string, unit: CasUnit, index: num
   })
 }
 
-function buildTask(missionId: string, task: CasTaskDefinition): CasTask {
+/** The families the recommended jet takes off with, its gun included. */
+function recommendedFamilies(
+  missionId: string, { aircraftId, preset }: CasMissionDefinition['recommended'],
+): ReadonlySet<WeaponFamily> {
+  const spec = getAircraftById(aircraftId)
+  if (!spec) throw new Error(`${missionId}: unknown aircraft "${aircraftId}"`)
+  if (!presetsFor(spec).some(option => option.id === preset)) {
+    throw new Error(`${missionId}: the ${aircraftId} has no "${preset}" preset`)
+  }
+  const families = new Set<WeaponFamily>(spec.gunSpec ? ['gun'] : [])
+  for (const { weaponId } of buildStationLoadout(spec, buildPreset(spec, preset)).stores) {
+    if (weaponId === A10_POD_ID) continue
+    const family = weaponFamily(weaponId)
+    if (!family) throw new Error(`${missionId}: "${weaponId}" has no weapon family`)
+    families.add(family)
+  }
+  return families
+}
+
+function checkRequested(where: string, requested: readonly string[], carried: ReadonlySet<string>): void {
+  if (!requested?.length) throw new Error(`${where}: no requested weapons`)
+  const unknown = requested.find(family => !(WEAPON_FAMILIES as readonly string[]).includes(family))
+  if (unknown !== undefined) throw new Error(`${where}: unknown weapon family "${unknown}"`)
+  if (!requested.some(family => carried.has(family))) {
+    throw new Error(`${where}: the recommended load carries none of the requested weapons`)
+  }
+}
+
+function buildTask(missionId: string, task: CasTaskDefinition, carried: ReadonlySet<WeaponFamily>): CasTask {
   const where = `${missionId}/${task.id}`
   const roster = Object.freeze(task.units.map((unit, index) => rosterUnit(missionId, task.id, unit, index)))
   const targets = roster.filter(u => u.role === 'TARGET')
@@ -154,7 +185,8 @@ function buildTask(missionId: string, task: CasTaskDefinition): CasTask {
     }
     friendlies = { ...centreOf(friends), radiusM: friendlyZoneM }
   }
-  const { requestedWeapons } = task
+  checkRequested(where, task.requestedWeapons, carried)
+  const requestedWeapons = Object.freeze([...task.requestedWeapons])
   const brief: CasBrief = {
     ...authored,
     remarks: [requestedWeaponsRemark(requestedWeapons), ...authored.remarks],
@@ -176,7 +208,8 @@ export function buildCasMission(definition: CasMissionDefinition): CasMission {
   for (const spawn of Object.values(starts)) {
     requireFinite(`${id} start`, ...(spawn.positionNED ?? []), ...(spawn.velocityNED ?? []))
   }
-  const built = Object.freeze(tasks.map(task => buildTask(id, task)))
+  const carried = recommendedFamilies(id, definition.recommended)
+  const built = Object.freeze(tasks.map(task => buildTask(id, task, carried)))
   const phases: MissionPhase[] = built.map((task, i) => {
     const { name, message, objective, units } = tasks[i]!
     return {
