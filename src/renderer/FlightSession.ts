@@ -1383,6 +1383,34 @@ export class FlightSession {
       this.entityManager.getLocalTeam(),
       id => this.entityManager.teamOf(id),
     )
+    this.updateThreatWarnings()
+    // [8] The JTAC (Track 2), after this tick's CombatEvents.
+    if (!this.completionScheduled && !this.missionAccomplished && !this.casBda?.allTargetsDown) {
+      this.briefing?.tick(dt, this.briefApproach())
+    }
+    this.casBda?.update(this.simTimeSec, this.casField())
+    this.casMarks?.transmit()
+    // [9] Audio and the SHOOT cue.
+    this.audioManager.update(this.player, controls, this.entityManager.getHostiles(),
+      [...this.entityManager.getAllAircraft(), ...this.entityManager.getWingmen()])
+    const radarShootCueActive = this.hud.isRadarShootCueActive()
+    if (radarShootCueActive && !this.wasRadarShootCueActive) {
+      this.audioManager.play('SHOOT')
+    }
+    this.wasRadarShootCueActive = radarShootCueActive
+
+    // G-LOC physiology (oxygen debt / AGSM / incapacitation) is advanced inside
+    // PlayerAircraft.update() so it can gate the pilot's control inputs.
+
+    // [10] Mission tracking and end.
+    this.sampleFlightState()
+    this.updateCoopWaves(dt)
+    this.updateMissionEnd(dt)
+    this.updateRearm(dt)
+  }
+
+  /** The missiles coming at the pilot: HUD, RWR, countermeasure program and radio. */
+  private updateThreatWarnings(): void {
     const targetIds = this.localNetworkId ? ['player', this.localNetworkId] : ['player']
     const inboundMissiles = this.entityManager.getInboundMissiles(targetIds)
     this.hud.setInboundPicture(inboundMissiles)
@@ -1411,29 +1439,6 @@ export class FlightSession {
         this.sortieStats.onIncomingMissile()
       }
     }
-    // [8] The JTAC (Track 2), after this tick's CombatEvents.
-    if (!this.completionScheduled && !this.missionAccomplished && !this.casBda?.allTargetsDown) {
-      this.briefing?.tick(dt, this.briefApproach())
-    }
-    this.casBda?.update(this.simTimeSec, this.casField())
-    this.casMarks?.transmit()
-    // [9] Audio and the SHOOT cue.
-    this.audioManager.update(this.player, controls, this.entityManager.getHostiles(),
-      [...this.entityManager.getAllAircraft(), ...this.entityManager.getWingmen()])
-    const radarShootCueActive = this.hud.isRadarShootCueActive()
-    if (radarShootCueActive && !this.wasRadarShootCueActive) {
-      this.audioManager.play('SHOOT')
-    }
-    this.wasRadarShootCueActive = radarShootCueActive
-
-    // G-LOC physiology (oxygen debt / AGSM / incapacitation) is advanced inside
-    // PlayerAircraft.update() so it can gate the pilot's control inputs.
-
-    // [10] Mission tracking and end.
-    this.sampleFlightState()
-    this.updateCoopWaves(dt)
-    this.updateMissionEnd(dt)
-    this.updateRearm(dt)
   }
 
   /**
