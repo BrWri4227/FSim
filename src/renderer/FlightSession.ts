@@ -828,6 +828,7 @@ export class FlightSession {
         shooterId: LOCAL_PLAYER_SOURCE_ID,
         radio: this.radioVoice,
         onText: start => this.presentJtacCall(start),
+        takeoff: { stores: this.player.snapshotLoadout(), gunRounds: this.player.gun.getRoundsRemaining() },
       })
       : null
     this.missionTracker = new MissionTracker(this.scenario, spawnCounts)

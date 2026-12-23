@@ -26,6 +26,7 @@ import { createAttackRun } from '../../../test/casAttackRun'
 import { stubBrowser, type SortieOptions } from '../../../test/casSession'
 import { A10C } from '../../data/aircraft/a10c'
 import { buildStationLoadout, type StationSelection } from '../../data/weapons/stationLoadout'
+import type { ControlInputs } from '../../types/aircraft'
 import type { ScenarioDescriptor } from '../../types/mission'
 import { DEPOT_RIDGE, OPEN_FIELD, getScenarioById } from '../scenarios'
 import type { AttackAssessor } from './AttackAssessor'
@@ -41,7 +42,7 @@ const MIXED: StationSelection = { W2: 'targeting_pod', W3: 'agm65d*3', E3: 'mk82
 const DIVE = { heightM: 700, diveDeg: 30 }
 const TIMBER_EDGE = getScenarioById('cas_timber_edge')!
 /** Aim this far past a unit for a rocket's drop to land on it. */
-const WP_OVER_M = 15
+const WP_OVER_M = 20
 
 async function sortie(load: StationSelection = MIXED, scenario: ScenarioDescriptor = OPEN_FIELD, options: SortieOptions = {}) {
   const stores = buildStationLoadout(A10C, load).stores
@@ -180,10 +181,11 @@ describe('delayed, reversed and multiple effects', () => {
     expect(s.passes()[0]!.friendlyIds).toContain(friend.entityId)
     expect(s.passes()[0]!.wrongIds).toEqual([])
 
-    const truck = named(s, 'ural', 'TARGET')
-    await s.maverick('agm65d', truck)
+    // The seeker takes the truck nearest its nose, which need not be the one flown at.
+    await s.maverick('agm65d', named(s, 'ural', 'TARGET'))
     await s.quiet()
-    expect(truck.state.destroyed).toBe(true)
+    const struck = s.units.find(u => u.entityId === s.of('RELEASE').filter(r => r.shooterId === 'player').pop()!.aimTargetId)!
+    expect([struck.spec.id, struck.role, struck.state.destroyed]).toEqual(['ural', 'TARGET', true])
     expect(s.assessor().buildDebrief().destroyed).toEqual([{ targetId: 'ural', count: 1 }])
     expect(s.assessor().buildDebrief().remaining)
       .toEqual([{ targetId: 'shelter', count: 1 }, { targetId: 'ural', count: 2 }])
@@ -284,9 +286,12 @@ describe('delayed, reversed and multiple effects', () => {
     const fire = async (at: MapPoint) => {
       s.aim.at = at
       await s.select('hydra70_wp')
-      s.controls.fireMissile = true
+      const controls = s.controls as Partial<ControlInputs>
+      controls.fireMissile = true
       await s.fly(1)
-      s.controls.fireMissile = false
+      controls.fireMissile = false
+      // Past the rocket's flight, then long enough for the pass to close.
+      await s.flySec(2)
       await s.quiet()
     }
     const short = { north: s.place(truck).north - 80, east: s.place(truck).east }

@@ -5,6 +5,7 @@
  */
 import type { WeaponFamily } from './attackRules'
 import type { CasReport } from './CasBda'
+import type { TargetTally } from './CasCalls'
 
 export type DeviationKind = 'WRONG_ORDNANCE'
 
@@ -34,6 +35,9 @@ export interface PassRecord {
   /** Sim time of its first release. */
   startSec: number
   weapons: readonly PassWeapon[]
+  /** Parked neutral vehicles and friendlies the pass damaged, each once. */
+  wrongIds: readonly string[]
+  friendlyIds: readonly string[]
   deviations: readonly PassDeviation[]
   /** The damage report that closed the pass; null while there is none. */
   report: CasReport | null
@@ -41,4 +45,7 @@ export interface PassRecord {
 
 export interface CasDebrief {
   passes: readonly PassRecord[]
+  /** Required targets of every tasking flown, by type. */
+  destroyed: readonly TargetTally[]
+  remaining: readonly TargetTally[]
 }

@@ -4,7 +4,12 @@
  * The bus listeners only buffer. `tick` runs at the session's comms step, before
  * the damage report's, on what is left aboard and in the air after that tick. A
  * release is filed under its releaseId and judged only once that id is no longer
- * outstanding, so an effect that is still to come can never retract a call.
+ * outstanding, so an effect that is still to come can never retract a call. A
+ * release still unjudged when its pass is filed stays in the list as a weapon
+ * used and counts as no mistake.
+ *
+ * It keeps its own copy of the tasking, so it does not depend on the brief being
+ * on screen.
  */
 import type { RadioStart } from '../../audio/RadioVoice'
 import type { CombatEventBus } from '../../combat/CombatEventBus'
@@ -15,6 +20,7 @@ import type { LoadedStore } from '../../types/weapons'
 import { AIM_CONE_DEG, weaponFamily, weaponFootprintM, type WeaponFamily } from './attackRules'
 import type { BriefRadio } from './BriefSequencer'
 import type { CasReport } from './CasBda'
+import type { TargetTally } from './CasCalls'
 import type { CasRosterUnit, CasTask } from './CasCatalog'
 import type { CasDebrief, DeviationKind, PassDeviation, PassRecord, PassWeapon } from './casDebrief'
 import { wrongOrdnanceRequest } from './JtacCalls'
@@ -31,6 +37,8 @@ export interface AttackSnapshot {
   nowSec: number
   stores: readonly CarriedStore[]
   gunRounds: number
+  /** The pilot is out: nothing more is said to him. */
+  pilotLost: boolean
   liveUnits: readonly LiveUnit[]
   /** Stores and gun bursts with an effect still to come. */
   unresolvedReleaseIds: ReadonlySet<string>
@@ -48,6 +56,7 @@ export function attackSnapshot(
     nowSec,
     stores: jet.state.loadedStores,
     gunRounds: jet.gun.getRoundsRemaining(),
+    pilotLost: jet.state.ejected,
     liveUnits,
     unresolvedReleaseIds: new Set([
       ...jet.bombs.unresolvedReleaseIds, ...jet.rockets.unresolvedReleaseIds, ...jet.gun.unresolvedReleaseIds,
@@ -65,12 +74,15 @@ export interface AttackAssessorDeps {
   radio: Pick<BriefRadio, 'play'>
   /** Show a call on the comms line. */
   onText: (start: RadioStart) => void
+  /** What the jet took off with; a rearm puts the same load back. */
+  takeoff: { stores: readonly CarriedStore[]; gunRounds: number }
 }
 
 type Release = Extract<CombatEvent, { kind: 'RELEASE' }>
 type Effect = Extract<CombatEvent, { kind: 'HIT' | 'IMPACT' }>
 
 interface Entry {
+  pass: OpenPass
   releaseId: string
   weaponId: string
   family: WeaponFamily
@@ -81,11 +93,26 @@ interface Entry {
   aimGuessed: boolean
   /** A requested weapon was still aboard when it left. */
   requestedAboard: boolean
+  /** The jet took off without any requested weapon. */
+  noneLoaded: boolean
+  /** Stores, or gun rounds fired so far in the burst. */
   count: number
   effects: Effect[]
   settled: boolean
   onThreat: boolean
+  exemptWp: boolean
 }
+
+/** One place a release struck. */
+interface Contact {
+  at: Readonly<Vec3>
+  t: number
+  /** The unit a round or a warhead hit there. */
+  targetId: string | null
+}
+
+/** Effects this close on one tick are the same contact. */
+const SAME_CONTACT_M = 1
 
 interface OpenPass {
   passId: number
@@ -93,6 +120,8 @@ interface OpenPass {
   startSec: number
   entries: Entry[]
   deviations: PassDeviation[]
+  wrongIds: Set<string>
+  friendlyIds: Set<string>
 }
 
 const keyOf = (e: Release | Effect): string => `${e.shooterId}|${e.weaponClass}|${e.releaseId}`
@@ -115,6 +144,12 @@ export class AttackAssessor {
   private readonly roster = new Map<string, CasRosterUnit>()
   private releases: Release[] = []
   private effects: Effect[] = []
+  /** Required targets of every tasking so far, and every ground unit confirmed destroyed. */
+  private readonly targets = new Set<string>()
+  private readonly dead = new Set<string>()
+  /** The gun burst that rounds now being fired belong to. */
+  private burst: Entry | null = null
+  private gunRounds: number
   private readonly entries = new Map<string, Entry>()
   private readonly open = new Map<number, OpenPass>()
   private readonly filed: PassRecord[] = []
@@ -123,6 +158,7 @@ export class AttackAssessor {
 
   constructor(private readonly deps: AttackAssessorDeps) {
     const { bus, shooterId } = deps
+    this.gunRounds = deps.takeoff.gunRounds
     const effect = (e: Effect) => {
       if (e.shooterId === shooterId && e.releaseId !== undefined) this.effects.push(e)
     }
@@ -132,22 +168,35 @@ export class AttackAssessor {
       }),
       bus.on('HIT', effect),
       bus.on('IMPACT', effect),
+      bus.on('DESTROYED', e => {
+        if (e.targetKind === 'GROUND') this.dead.add(e.targetId)
+      }),
     ]
   }
 
-  /** Judge by a new tasking from now on. */
+  /** Judge by a new tasking from now on. Passes of the last one are filed as they stand. */
   startTask(task: CasTask): void {
+    this.drain()
+    for (const pass of [...this.open.values()]) this.file(pass, null)
+    this.silence()
     this.task = task
     for (const unit of task.roster) this.roster.set(unit.id, unit)
+    for (const id of task.targetIds) this.targets.add(id)
   }
 
   /** One sim step, after this tick's events. */
   tick(snapshot: AttackSnapshot): void {
     for (const release of this.releases.splice(0)) this.record(release, snapshot)
+    // One gun fires one burst at a time, so the rounds gone this tick are the latest burst's.
+    if (this.burst) this.burst.count += Math.max(0, this.gunRounds - snapshot.gunRounds)
+    this.gunRounds = snapshot.gunRounds
     this.drain()
+    if (snapshot.pilotLost) this.silence()
     for (const pass of this.open.values()) {
       for (const entry of pass.entries) {
-        if (!entry.settled && !snapshot.unresolvedReleaseIds.has(entry.releaseId)) this.settle(pass, entry)
+        if (!entry.settled && !snapshot.unresolvedReleaseIds.has(entry.releaseId)) {
+          this.settle(entry, snapshot.pilotLost)
+        }
       }
     }
   }
@@ -156,19 +205,19 @@ export class AttackAssessor {
   onPassClosed(passId: number, _taskId: string, _closedSec: number, report: CasReport): void {
     this.drain()
     const pass = this.open.get(passId)
-    if (!pass) return
-    this.open.delete(passId)
-    this.filed.push(this.passRecord(pass, report))
-    for (const [key, entry] of this.entries) {
-      if (pass.entries.includes(entry)) this.entries.delete(key)
-    }
+    if (pass) this.file(pass, report)
   }
 
   /** The sortie so far. Takes nothing away, so the pilot can fly on. */
   buildDebrief(): CasDebrief {
     this.drain()
     const passes = [...this.filed, ...[...this.open.values()].map(pass => this.passRecord(pass, null))]
-    return { passes: passes.sort((a, b) => a.passId - b.passId) }
+    const ids = [...this.targets]
+    return {
+      passes: passes.sort((a, b) => a.passId - b.passId),
+      destroyed: this.tally(ids.filter(id => this.dead.has(id))),
+      remaining: this.tally(ids.filter(id => !this.dead.has(id))),
+    }
   }
 
   /** Nothing more to be said on the radio. */
@@ -184,22 +233,28 @@ export class AttackAssessor {
     this.effects = []
     this.entries.clear()
     this.open.clear()
+    this.burst = null
     this.task = null
   }
 
   private record(e: Release, snapshot: AttackSnapshot): void {
     const task = this.task
     const family = weaponFamily(e.weaponId, e.weaponClass)
+    if (family === 'gun') this.burst = null
     // With no pass open the tasking is over, and there is nothing left to judge it against.
     if (!task || !family || snapshot.passId === null) return
     let pass = this.open.get(snapshot.passId)
     if (!pass) {
-      pass = { passId: snapshot.passId, taskId: task.id, startSec: e.t, entries: [], deviations: [] }
+      pass = {
+        passId: snapshot.passId, taskId: task.id, startSec: e.t,
+        entries: [], deviations: [], wrongIds: new Set(), friendlyIds: new Set(),
+      }
       this.open.set(snapshot.passId, pass)
     }
     // A guided weapon goes where its seeker or the pod points, not where the jet is heading.
     const guided = e.aimTargetId !== undefined || family === 'lgb' || family === 'jdam'
     const entry: Entry = {
+      pass,
       releaseId: e.releaseId!,
       weaponId: e.weaponId,
       family,
@@ -207,17 +262,38 @@ export class AttackAssessor {
       aimId: guided ? e.aimTargetId ?? snapshot.podTargetId : this.pointedAt(e, snapshot),
       aimGuessed: !guided,
       requestedAboard: this.carriesRequested(snapshot.stores, snapshot.gunRounds),
-      count: 1,
+      noneLoaded: !this.carriesRequested(this.deps.takeoff.stores, this.deps.takeoff.gunRounds),
+      count: family === 'gun' ? 0 : 1,
       effects: [],
       settled: false,
       onThreat: false,
+      exemptWp: false,
     }
+    if (family === 'gun') this.burst = entry
     pass.entries.push(entry)
     this.entries.set(keyOf(e), entry)
   }
 
   private drain(): void {
-    for (const effect of this.effects.splice(0)) this.entries.get(keyOf(effect))?.effects.push(effect)
+    for (const effect of this.effects.splice(0)) {
+      const entry = this.entries.get(keyOf(effect))
+      if (!entry) continue
+      entry.effects.push(effect)
+      // Damage done is a fact whatever the release is judged to be.
+      if (effect.kind !== 'HIT' || !(effect.damage > 0)) continue
+      const role = this.roster.get(effect.targetId)?.role
+      if (role === 'FRIENDLY') entry.pass.friendlyIds.add(effect.targetId)
+      else if (role === 'NEUTRAL') entry.pass.wrongIds.add(effect.targetId)
+    }
+  }
+
+  private file(pass: OpenPass, report: CasReport | null): void {
+    this.open.delete(pass.passId)
+    this.filed.push(this.passRecord(pass, report))
+    for (const [key, entry] of this.entries) {
+      if (entry.pass === pass) this.entries.delete(key)
+    }
+    if (this.burst?.pass === pass) this.burst = null
   }
 
   private carriesRequested(stores: readonly CarriedStore[], gunRounds: number): boolean {
@@ -246,9 +322,19 @@ export class AttackAssessor {
     return this.task!.targetIds.includes(id)
   }
 
-  /** Where the release went off. */
-  private detonations(entry: Entry): Readonly<Vec3>[] {
-    return entry.effects.map(effect => effect.impactNED)
+  /** The distinct places it struck. A dispenser counts once, at its pattern's centre. */
+  private contacts(entry: Entry): Contact[] {
+    const contacts: Contact[] = []
+    for (const effect of entry.effects) {
+      if (entry.family === 'cluster' && effect.kind === 'HIT') continue
+      const targetId = effect.kind === 'HIT' ? effect.targetId : null
+      const at = effect.impactNED
+      const same = contacts.find(c => c.t === effect.t &&
+        Math.hypot(c.at[0] - at[0], c.at[1] - at[1], c.at[2] - at[2]) < SAME_CONTACT_M)
+      if (same) same.targetId ??= targetId
+      else contacts.push({ at, t: effect.t, targetId })
+    }
+    return contacts
   }
 
   private nearestM(at: Readonly<Vec3>, wanted: (unit: CasRosterUnit) => boolean): number {
@@ -259,16 +345,25 @@ export class AttackAssessor {
     return nearest
   }
 
+  /** It went off nearer a listed defence than any required target, close enough to be meant for it. */
+  private struckThreat(entry: Entry, at: Readonly<Vec3>): boolean {
+    const threat = this.nearestM(at, unit => unit.role === 'THREAT')
+    return threat <= weaponFootprintM(entry.weaponId, entry.family) &&
+      threat < this.nearestM(at, unit => this.required(unit.id))
+  }
+
   /** Spent on a listed air-defence threat, which is always allowed. */
   private spentOnThreat(entry: Entry): boolean {
     // Damage to a briefed target outweighs a guess that it was meant for the defences.
     if (entry.aimId !== null && this.roster.get(entry.aimId)?.role === 'THREAT' &&
       !(entry.aimGuessed && this.damagedRequired(entry))) return true
-    const footprint = weaponFootprintM(entry.weaponId, entry.family)
-    return this.detonations(entry).some(at => {
-      const threat = this.nearestM(at, unit => unit.role === 'THREAT')
-      return threat <= footprint && threat < this.nearestM(at, unit => this.required(unit.id))
-    })
+    const contacts = this.contacts(entry)
+    if (entry.family !== 'gun') return contacts.some(c => this.struckThreat(entry, c.at))
+    // A burst goes where most of its rounds did: a round that hit a unit says which.
+    const onThreat = contacts.filter(c => c.targetId === null
+      ? this.struckThreat(entry, c.at)
+      : this.roster.get(c.targetId)?.role === 'THREAT')
+    return onThreat.length * 2 > contacts.length
   }
 
   private damagedRequired(entry: Entry): boolean {
@@ -280,19 +375,26 @@ export class AttackAssessor {
     if (this.damagedRequired(entry)) return true
     if (entry.aimId !== null) return this.required(entry.aimId)
     const { north, east, radiusM } = this.task!.brief.target
-    return this.detonations(entry).some(at => horizontalM(at, [north, east, 0]) <= radiusM)
+    return this.contacts(entry).some(c => horizontalM(c.at, [north, east, 0]) <= radiusM)
   }
 
-  private settle(pass: OpenPass, entry: Entry): void {
+  private settle(entry: Entry, pilotLost: boolean): void {
     entry.settled = true
     entry.onThreat = this.spentOnThreat(entry)
-    if (entry.onThreat || this.task!.requestedWeapons.includes(entry.family)) return
-    if (!entry.requestedAboard || !this.attackedRequired(entry)) return
-    this.mistake(pass, 'WRONG_ORDNANCE', entry.t)
+    entry.exemptWp = !entry.onThreat && this.onlyMarked(entry)
+    if (entry.onThreat || entry.exemptWp || this.task!.requestedWeapons.includes(entry.family)) return
+    // Once the requested weapons are gone anything goes, unless none were ever loaded.
+    if (!(entry.requestedAboard || entry.noneLoaded) || !this.attackedRequired(entry)) return
+    this.mistake(entry.pass, 'WRONG_ORDNANCE', entry.t, pilotLost)
+  }
+
+  /** A WP rocket that hurt no briefed target was a mark. */
+  private onlyMarked(entry: Entry): boolean {
+    return entry.family === 'rocket_wp' && !this.damagedRequired(entry)
   }
 
   /** One of each kind for a pass, called once. */
-  private mistake(pass: OpenPass, kind: DeviationKind, t: number): void {
+  private mistake(pass: OpenPass, kind: DeviationKind, t: number, pilotLost: boolean): void {
     const known = pass.deviations.find(d => d.kind === kind)
     if (known) {
       known.t = Math.min(known.t, t)
@@ -300,7 +402,7 @@ export class AttackAssessor {
     }
     const deviation: PassDeviation = { kind, t, spoken: false }
     pass.deviations.push(deviation)
-    void this.say(deviation)
+    if (!pilotLost) void this.say(deviation)
   }
 
   private async say(deviation: PassDeviation): Promise<void> {
@@ -326,15 +428,31 @@ export class AttackAssessor {
         weapons.set(entry.weaponId, weapon)
       }
       weapon.count += entry.count
-      if (entry.onThreat) weapon.onThreat += entry.count
+      // Unjudged, only what it was aimed at is known.
+      const onThreat = entry.settled
+        ? entry.onThreat
+        : entry.aimId !== null && this.roster.get(entry.aimId)?.role === 'THREAT'
+      if (onThreat) weapon.onThreat += entry.count
+      if (entry.settled ? entry.exemptWp : !onThreat && this.onlyMarked(entry)) weapon.exemptWp += entry.count
     }
     return {
       passId: pass.passId,
       taskId: pass.taskId,
       startSec: pass.startSec,
       weapons: [...weapons.values()],
+      wrongIds: [...pass.wrongIds],
+      friendlyIds: [...pass.friendlyIds],
       deviations: pass.deviations.map(deviation => ({ ...deviation })),
       report,
     }
+  }
+
+  /** How many of each kind of unit, in roster order. */
+  private tally(ids: readonly string[]): TargetTally[] {
+    const counts = new Map<string, number>()
+    for (const unit of this.roster.values()) {
+      if (ids.includes(unit.id)) counts.set(unit.targetId, (counts.get(unit.targetId) ?? 0) + 1)
+    }
+    return [...counts].map(([targetId, count]) => ({ targetId, count }))
   }
 }
