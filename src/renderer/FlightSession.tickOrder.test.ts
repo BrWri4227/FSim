@@ -54,6 +54,7 @@ function tickHarness() {
   const radio = vi.fn()
   const briefing = { delivered: [{ number: 7 }], tick: vi.fn().mockName('briefing.tick') }
   const casMarks = { update: vi.fn().mockName('casMarks.update'), transmit: vi.fn().mockName('casMarks.transmit') }
+  const casBda = { update: vi.fn().mockName('casBda.update') }
   const session: FlightSession = Object.assign(Object.create(FlightSession.prototype), {
     simTimeSec: 0,
     isMultiplayerLive: () => false,
@@ -81,8 +82,10 @@ function tickHarness() {
     updateMissionEnd,
     briefing,
     casMarks,
+    casBda,
+    casField: () => 'the field',
   })
-  return { session, scene, player, entityManager, awacs, audioManager, syncMultiplayer, updateMissionEnd, radio, briefing, casMarks }
+  return { session, scene, player, entityManager, awacs, audioManager, syncMultiplayer, updateMissionEnd, radio, briefing, casMarks, casBda }
 }
 
 describe('FlightSession tick order', () => {
@@ -120,6 +123,17 @@ describe('FlightSession tick order', () => {
     expect(h.casMarks.update).toHaveBeenCalledExactlyOnceWith(
       DT, expect.objectContaining({ airborne: true }), [], true)
     expect(h.casMarks.transmit).toHaveBeenCalledTimes(1)
+  })
+
+  it('closes a damage report at [8], after the brief and before the mark calls and the verdict', () => {
+    const h = tickHarness()
+
+    h.session['tick'](DT)
+
+    expect(h.briefing.tick).toHaveBeenCalledBefore(h.casBda.update)
+    expect(h.casBda.update).toHaveBeenCalledBefore(h.casMarks.transmit)
+    expect(h.casBda.update).toHaveBeenCalledBefore(h.updateMissionEnd)
+    expect(h.casBda.update).toHaveBeenCalledExactlyOnceWith(DT, 'the field')
   })
 
   it('voices an inbound missile once, when it is first seen', () => {

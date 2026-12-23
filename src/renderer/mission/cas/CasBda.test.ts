@@ -22,81 +22,55 @@ vi.mock('../../ui/BriefKneeboard', () => ({
   },
 }))
 
-import { DT, launchSortie, settle, stubBrowser, type SortieOptions } from '../../../test/casSession'
-import { createSeededRng } from '../../combat/rng'
-import { BOMB_SPECS } from '../../data/weapons/bombs'
-import { getTerrainHeightAtNED } from '../../scene/TerrainHeight'
-import type { Vec3 } from '../../types/common'
-import { casStartScenario } from '../../ui/CasBriefingScreen'
-import { OPEN_FIELD } from '../scenarios'
-import { PASS_QUIET_SEC } from './CasBda'
-import type { MapPoint } from './Brief'
+import { DT, fakeRadio, settle, stubBrowser } from '../../../test/casSession'
+import { openFieldSortie as sortie } from '../../../test/casOpenField'
+import type { RadioOutcome, RadioRequest, RadioStart } from '../../audio/RadioVoice'
+import { CombatEventBus } from '../../combat/CombatEventBus'
+import { CasBda, PASS_QUIET_SEC, PLAYBACK_GRACE_SEC, PLAYBACK_START_SEC, TERMINAL_PASS_SEC } from './CasBda'
+import { buildCasMission, OPEN_FIELD_CAS, OPEN_FIELD_DEFINITION, type CasTask } from './CasCatalog'
 
 const QUIET_TICKS = Math.round(PASS_QUIET_SEC / DT)
-const ground = (p: MapPoint): number => getTerrainHeightAtNED([p.north, p.east, 0])
+const TASK = OPEN_FIELD_CAS.tasks[0]!
+const [TANK_A, TANK_B, TRUCK] = TASK.targetIds as [string, string, string]
+const AAA = TASK.roster.find(u => u.role === 'THREAT')!.id
+const LEFT = 'Two tanks, one truck remaining'
 
-/** Open Field from the air start, with the jet's own weapons working. */
-async function sortie(options: SortieOptions = {}) {
-  const s = await launchSortie(casStartScenario(OPEN_FIELD, 'air'), { weapons: true, ...options })
-  s.controls.fireGun = false
-  s.player.state.invincible = true // The gun beside the targets is not what is on trial.
-  s.player.gun.setRng(createSeededRng(1))
-  s.player.rockets.setRng(createSeededRng(2))
-  s.player.bombs.setRng(createSeededRng(3))
-
-  const units = [...s.em.getGroundTargets()]
-  const tanks = units.filter(u => u.spec.id === 't90')
-  const truck = units.find(u => u.spec.id === 'ural')!
-  const aaa = units.find(u => u.spec.id === 'zu232')!
-  const place = (unit: (typeof units)[number]): MapPoint =>
-    ({ north: unit.state.positionNED[0], east: unit.state.positionNED[1] })
-  /** Open ground well clear of every unit. */
-  const clear: MapPoint = { north: place(truck).north - 900, east: place(truck).east + 900 }
-
-  /** Hold the jet south of `at`, nose on it, `heightM` above it. */
-  const aim = { at: clear, backM: 600, heightM: 200 }
-  const pose = () => {
-    const height = ground(aim.at) + aim.heightM
-    const pitch = -Math.atan2(aim.heightM, aim.backM)
-    const q: [number, number, number, number] = [Math.cos(pitch / 2), 0, Math.sin(pitch / 2), 0]
-    const speed = 150
-    const velocity: Vec3 = [speed * Math.cos(pitch), 0, -speed * Math.sin(pitch)]
-    const position: Vec3 = [aim.at.north - aim.backM, aim.at.east, -height]
-    Object.assign(s.player.state, {
-      positionNED: position, velocityNED: velocity, attitudeQuat: q, onGround: false,
-      sv: [...position, ...velocity, ...q, 0, 0, 0],
-    })
-  }
-  const fly = async (ticks: number) => {
-    for (let i = 0; i < ticks; i++) {
-      pose()
-      s.flight.tick(DT)
+/** A report keeper on its own bus and clock, for what a flown sortie cannot arrange. */
+function bench(task: CasTask = TASK, radio = fakeRadio()) {
+  let now = 0
+  const bus = new CombatEventBus(() => now)
+  const shown: RadioStart[] = []
+  const bda = new CasBda({ bus, shooterId: 'player', radio, onText: start => shown.push(start) })
+  bda.startTask(task)
+  const wrecks: { entityId: string; positionNED: Readonly<[number, number, number]> }[] = []
+  let outstanding = 0
+  const step = async (sec: number) => {
+    for (let i = Math.round(sec / DT); i > 0; i--) {
+      now += DT
+      bda.update(now, { outstanding, live: [], wrecks })
     }
     await settle()
   }
-  const flySec = (sec: number) => fly(Math.round(sec / DT))
-  /** Squeeze the trigger at a point for a few ticks. */
-  const burst = async (at: MapPoint, ticks = 20) => {
-    aim.at = at
-    s.controls.fireGun = true
-    await fly(ticks)
-    s.controls.fireGun = false
-  }
-  /** Let a bomb go over a point, from a standstill so that it falls onto it. */
-  const bomb = (id: string, at: MapPoint, aboveM: number) => {
-    s.player.bombs.drop(BOMB_SPECS[id]!, [at.north, at.east, -(ground(at) + aboveM)], [0, 0, 0], [1, 0, 0, 0])
-  }
-  const kill = (...dead: typeof units) => { for (const unit of dead) unit.applyDamage(1e9) }
-  /** An impact of the player's own, as a weapon reports one. */
-  const impact = (at: MapPoint = clear) => s.bus.emit({
-    kind: 'IMPACT', shooterId: 'player', weaponId: 'gau8', weaponClass: 'GUN', impactNED: [at.north, at.east, 0],
+  const impact = () => bus.emit({
+    kind: 'IMPACT', shooterId: 'player', weaponId: 'gau8', weaponClass: 'GUN', impactNED: [0, 0, 0],
   })
-  /** The damage reports put on the radio. */
-  const reports = () => s.radio.calls.filter(call => /remaining/i.test(call.text))
-  const said = () => reports().map(call => call.text)
-  const quiet = () => flySec(PASS_QUIET_SEC + 1)
-
-  return { ...s, units, tanks, truck, aaa, place, clear, fly, flySec, burst, bomb, kill, impact, reports, said, quiet }
+  const hit = (targetId: string, damage: number) => bus.emit({
+    kind: 'HIT', shooterId: 'player', weaponId: 'gau8', weaponClass: 'GUN', targetId, targetKind: 'GROUND',
+    damage, impactNED: [0, 0, 0],
+  })
+  const destroyed = (targetId: string) => bus.emit({
+    kind: 'DESTROYED', targetId, targetKind: 'GROUND', targetDisplayName: 'x', friendlyToLocal: false,
+    killerId: 'player', weaponClass: 'GUN',
+  })
+  /** The wreck a destroyed roster unit leaves. */
+  const wreck = (id: string) =>
+    wrecks.push({ entityId: id, positionNED: task.roster.find(u => u.id === id)!.positionNED })
+  const said = () => radio.calls.map(call => call.text)
+  return {
+    bus, bda, radio, shown, step, impact, hit, destroyed, wreck, said,
+    hold: (rounds: number) => { outstanding = rounds },
+    quiet: () => step(PASS_QUIET_SEC + 0.5),
+  }
 }
 
 beforeEach(() => stubBrowser())
@@ -191,5 +165,196 @@ describe('one weapon pass on Open Field', () => {
       expect.stringContaining('One tank destroyed, one truck remaining'),
     ])
     expect(s.flight.casBda.history.map((r: { number: number }) => r.number)).toEqual([1, 2])
+  })
+})
+
+describe('what a pass report says', () => {
+  it('says No effect, and what remains, for a burst into open ground', async () => {
+    const s = await sortie()
+    await s.burst(s.clear)
+    await s.quiet()
+    expect(s.said()).toEqual([`Axe 21: No effect. ${LEFT}`])
+    expect(s.em.getGroundTargets()).toHaveLength(4)
+  })
+
+  it('reports No effect and one remaining on a single target, then zero remaining', async () => {
+    const lone = buildCasMission({
+      ...OPEN_FIELD_DEFINITION,
+      tasks: [{ ...OPEN_FIELD_DEFINITION.tasks[0]!, units: [OPEN_FIELD_DEFINITION.tasks[0]!.units[2]!] }],
+    }).tasks[0]!
+    const b = bench(lone)
+    b.impact()
+    await b.quiet()
+    b.impact()
+    b.destroyed(lone.targetIds[0]!)
+    await b.quiet()
+    expect(b.said()).toEqual([
+      'Axe 21: No effect. One truck remaining',
+      'Axe 21: One truck destroyed, no targets remaining',
+    ])
+    expect(b.bda.history[1]).toMatchObject({ final: true, remaining: [] })
+  })
+
+  it('tells damage from destruction, and never counts it as a kill', async () => {
+    const b = bench()
+    b.hit(TANK_A, 12)
+    await b.quiet()
+    b.hit(TANK_A, 0) // a round that did nothing
+    await b.quiet()
+    b.hit(AAA, 30)
+    b.destroyed(AAA)
+    await b.quiet()
+    expect(b.said()).toEqual([
+      `Axe 21: Damage only. ${LEFT}`,
+      `Axe 21: No effect. ${LEFT}`,
+      `Axe 21: No targets destroyed. ${LEFT}`,
+    ])
+    expect(b.bda.history.map(r => r.destroyed)).toEqual([[], [], []])
+  })
+
+  it('counts each death once, and ignores units that are not on the tasking', async () => {
+    const b = bench()
+    b.impact()
+    b.destroyed('gt:elsewhere:main:0')
+    b.destroyed(TRUCK)
+    b.destroyed(TRUCK)
+    await b.quiet()
+    b.impact()
+    b.destroyed(TRUCK)
+    await b.quiet()
+    expect(b.said()).toEqual([
+      'Axe 21: One truck destroyed, two tanks remaining',
+      'Axe 21: No effect. Two tanks remaining',
+    ])
+  })
+
+  it('reads the same whatever order equal-time deaths arrive in', async () => {
+    const say = async (...order: string[]) => {
+      const b = bench()
+      b.impact()
+      for (const id of order) {
+        b.wreck(id)
+        b.destroyed(id)
+      }
+      await b.quiet()
+      return b.said()
+    }
+    const forward = await say(TANK_A, TANK_B)
+    expect(forward).toEqual(['Axe 21: Two tanks destroyed, one truck remaining. From the smoke, west one hundred'])
+    expect(await say(TANK_B, TANK_A)).toEqual(forward)
+  })
+
+  it('points to the nearest survivor from the newest wreck', async () => {
+    const s = await sortie()
+    s.impact()
+    s.kill(s.tanks[0]!)
+    await s.quiet()
+    s.impact()
+    s.kill(s.tanks[1]!)
+    await s.quiet()
+    expect(s.said()).toEqual([
+      'Axe 21: One tank destroyed, one tank, one truck remaining. From the smoke, west fifty',
+      'Axe 21: One tank destroyed, one truck remaining. From the smoke, west fifty',
+    ])
+  })
+
+  it('gives the types alone when there is no wreck to point from', async () => {
+    const b = bench()
+    b.impact()
+    b.destroyed(TANK_A)
+    await b.quiet()
+    expect(b.said()).toEqual(['Axe 21: One tank destroyed, one tank, one truck remaining'])
+  })
+})
+
+describe('a report on the radio', () => {
+  it('is read again when an urgent call cuts it off, unless a newer one replaces it', async () => {
+    const b = bench()
+    b.impact()
+    await b.quiet()
+    b.radio.end(b.radio.calls[0]!, 'interrupted')
+    await settle()
+    expect(b.said()).toEqual([`Axe 21: No effect. ${LEFT}`, `Axe 21: No effect. ${LEFT}`])
+
+    // Cut off again, but by the time the channel is free there is newer news.
+    let free = () => {}
+    b.radio.whenIdle = () => new Promise<void>(done => { free = done })
+    b.radio.end(b.radio.calls[1]!, 'interrupted')
+    b.impact()
+    b.destroyed(TRUCK)
+    await b.quiet()
+    free()
+    await settle()
+    expect(b.said()).toHaveLength(3)
+    expect(b.said()[2]).toContain('One truck destroyed')
+  })
+
+  it('gives up on playback that never ends, two seconds after its clips should have', async () => {
+    const b = bench()
+    b.impact()
+    b.destroyed(TANK_A)
+    b.destroyed(TANK_B)
+    b.destroyed(TRUCK)
+    await b.step(PASS_QUIET_SEC + 0.1)
+    expect(b.radio.calls).toHaveLength(1)
+    await b.step(1 + PLAYBACK_GRACE_SEC - 0.3) // the fake call runs one second
+    expect(b.bda.taskReported).toBe(false)
+    await b.step(0.5)
+    expect(b.bda.taskReported).toBe(true)
+    expect(b.radio.calls[0]!.signal!.aborted).toBe(true)
+    expect(b.shown).toHaveLength(1)
+  })
+
+  it('is shown as text if the radio never starts it', async () => {
+    const calls: RadioRequest[] = []
+    const stuck = {
+      ...fakeRadio(), calls,
+      play: (request: RadioRequest) => new Promise<RadioOutcome>(() => { calls.push(request) }),
+    }
+    const b = bench(TASK, stuck)
+    b.impact()
+    await b.quiet()
+    expect(b.shown).toEqual([])
+    await b.step(PLAYBACK_START_SEC)
+    expect(b.shown.map(s => [s.text, s.audible])).toEqual([[`Axe 21: No effect. ${LEFT}`, false]])
+  })
+
+  it('does not wait for ever on a weapon that never lands once the targets are gone', async () => {
+    const b = bench()
+    b.hold(1)
+    b.impact()
+    b.destroyed(TANK_A)
+    b.destroyed(TANK_B)
+    b.destroyed(TRUCK)
+    await b.step(TERMINAL_PASS_SEC - 1)
+    expect(b.said()).toEqual([])
+    await b.step(1.5)
+    expect(b.said()).toEqual(['Axe 21: Two tanks, one truck destroyed, no targets remaining'])
+  })
+
+  it('keeps history across a new tasking and takes nothing late from the old one', async () => {
+    const b = bench()
+    b.impact()
+    await b.quiet()
+    const old = b.radio.calls[0]!
+    b.bda.startTask(TASK)
+    expect(old.signal!.aborted).toBe(true)
+    old.onStart!({ speaker: 'jtac', text: old.text, audible: true, durationSec: 1 })
+    expect(b.shown).toHaveLength(1)
+    expect(b.bda.taskReported).toBe(false)
+    b.impact()
+    await b.quiet()
+    expect(b.bda.history.map(r => r.number)).toEqual([1, 2])
+    expect(Object.isFrozen(b.bda.history[0])).toBe(true)
+    expect(b.bda.generation).toBe(2)
+  })
+
+  it('stops listening when it is disposed', async () => {
+    const b = bench()
+    b.bda.dispose()
+    b.impact()
+    await b.quiet()
+    expect(b.said()).toEqual([])
+    expect(b.bda.history).toEqual([])
   })
 })
