@@ -40,6 +40,7 @@ import { quantizePlayerState } from '../shared/network/serialization'
 import { encodeDamageParts, type DamageZone } from './types/damage'
 import { CombatEventBus } from './combat/CombatEventBus'
 import { createCombatFeedback } from './ui/combatFeedback'
+import { AttackAssessor, attackSnapshot } from './mission/cas/AttackAssessor'
 import { createHudTrackSlots, type HudTrackSlots } from './ui/hudSlots'
 import type { MatchState } from './network/MultiplayerTypes'
 import type { AircraftSpec, ControlInputs } from './types/aircraft'
@@ -259,6 +260,7 @@ export class FlightSession {
   private casMarks: CasMarks | null = null
   /** The CAS JTAC's damage reports: one for the sortie, restarted for each tasking. */
   private casBda: CasBda | null = null
+  private attackAssessor: AttackAssessor | null = null
   private casRetask: CasRetask | null = null
   /** The target set is destroyed; the debrief waits for the last damage report. */
   private casWon = false
@@ -818,7 +820,16 @@ export class FlightSession {
     const mpSpawn = this.multiplayerSpawnInput()
     if (mpSpawn) this.applySpawnPose(initialSpawn(mpSpawn))
     // Taken here, before anything is spent from the load.
-    if (this.scenario.cas && this.multiplayerConfig.mode === 'single') this.casRearm = new CasRearm(this.player)
+    const soloCas = !!this.scenario.cas && this.multiplayerConfig.mode === 'single'
+    if (soloCas) this.casRearm = new CasRearm(this.player)
+    this.attackAssessor = soloCas
+      ? new AttackAssessor({
+        bus: this.combatEvents,
+        shooterId: LOCAL_PLAYER_SOURCE_ID,
+        radio: this.radioVoice,
+        onText: start => this.presentJtacCall(start),
+      })
+      : null
     this.missionTracker = new MissionTracker(this.scenario, spawnCounts)
     this.watchObjectiveDeaths()
     this.announcePhase()
@@ -950,8 +961,10 @@ export class FlightSession {
           if (lost) this.hud.showCaption(start.text, 2, start.durationSec)
         },
         simRate: () => this.desk.rate,
+        onPassClosed: (...closed) => this.attackAssessor?.onPassClosed(...closed),
       })
       this.casBda.startTask(task)
+      this.attackAssessor?.startTask(task)
       this.casRetask ??= new CasRetask()
     }
   }
@@ -983,6 +996,7 @@ export class FlightSession {
     this.casMarks?.dispose()
     this.casMarks = null
     this.casBda?.silence()
+    this.attackAssessor?.silence()
     if (!this.taskingNav) return
     this.taskingNav = null
     if (this.player) {
@@ -1343,6 +1357,8 @@ export class FlightSession {
       }
     }
     // [8] The JTAC (Track 2), after this tick's CombatEvents.
+    this.attackAssessor?.tick(attackSnapshot(
+      this.simTimeSec, this.player, this.entityManager.getGroundTargets(), this.casBda?.openPassId ?? null))
     if (!this.completionScheduled && !this.missionAccomplished && !this.casBda?.allTargetsDown) {
       this.briefing?.tick(dt, this.briefApproach())
     }
@@ -2544,6 +2560,7 @@ export class FlightSession {
     this.exitPodControl()
     this.endTasking()
     this.casBda?.dispose()
+    this.attackAssessor?.dispose()
     this.casRearm = null
     this.checklistPanel?.dispose()
     this.checklistPanel = null

@@ -47,6 +47,8 @@ export interface CasFieldState {
 
 export interface CasReport {
   readonly taskId: string
+  /** The pass it closed, 1 upwards over the sortie; null for a summary. */
+  readonly passId: number | null
   /** 1 upwards, over the sortie. */
   readonly number: number
   /** A summary is a count with no pass behind it. */
@@ -71,9 +73,12 @@ export interface CasBdaDeps {
   onText: (start: RadioStart, lost: boolean) => void
   /** Sim seconds per real second, for time acceleration. */
   simRate?: () => number
+  /** A pass has closed into this report. */
+  onPassClosed?: (passId: number, taskId: string, closedSec: number, report: CasReport) => void
 }
 
 interface Pass {
+  id: number
   /** When a weapon of the player's was last in the air. */
   airborneAtSec: number
   impactAtSec: number | null
@@ -104,6 +109,7 @@ export class CasBda {
   /** The newest report on the current tasking. */
   private latest: CasReport | null = null
   private pass: Pass | null = null
+  private passCount = 0
   /** Required targets confirmed destroyed, and when. */
   private readonly dead = new Map<string, number>()
   private readonly reported = new Set<string>()
@@ -142,6 +148,9 @@ export class CasBda {
 
   /** Every report made, oldest first. */
   get history(): readonly CasReport[] { return [...this.reports] }
+
+  /** The number of the pass now open; null between passes. */
+  get openPassId(): number | null { return this.pass?.id ?? null }
 
   /** Counts up with each tasking, so a later step can tell which one it waited on. */
   get generation(): number { return this.generationCount }
@@ -241,7 +250,9 @@ export class CasBda {
   /** The pass a weapon event of the player's belongs to; null for anyone else's, or too late. */
   private attack(e: WeaponEvent): Pass | null {
     if (!this.task || this.closing || this.lost || this.leftover || e.shooterId !== this.deps.shooterId) return null
-    return this.pass ??= { airborneAtSec: e.t, impactAtSec: null, damaged: new Set(), otherHit: false }
+    return this.pass ??= {
+      id: ++this.passCount, airborneAtSec: e.t, impactAtSec: null, damaged: new Set(), otherHit: false,
+    }
   }
 
   private impact(e: WeaponEvent): Pass | null {
@@ -312,6 +323,7 @@ export class CasBda {
     const reference = kind === 'pass' && !this.lost ? this.smokeReference(left) : null
     const report: CasReport = Object.freeze({
       taskId: task.id,
+      passId: kind === 'pass' ? pass!.id : null,
       number: this.reports.length + 1,
       kind,
       effect,
@@ -324,6 +336,7 @@ export class CasBda {
     this.reports.push(report)
     this.latest = report
     if (left.length === 0) this.closing = report
+    if (report.passId !== null) this.deps.onPassClosed?.(report.passId, task.id, this.nowSec, report)
     return report
   }
 

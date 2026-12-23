@@ -1,0 +1,44 @@
+/**
+ * What a CAS sortie's attacks did, pass by pass, as the debrief reads it. Plain
+ * data: AttackAssessor builds it, and a mistake is in it only once every effect
+ * of the release behind it is known.
+ */
+import type { WeaponFamily } from './attackRules'
+import type { CasReport } from './CasBda'
+
+export type DeviationKind = 'WRONG_ORDNANCE'
+
+export interface PassDeviation {
+  kind: DeviationKind
+  /** Sim time of the release it was judged on. */
+  t: number
+  /** The JTAC's call for it has gone out. */
+  spoken: boolean
+}
+
+export interface PassWeapon {
+  weaponId: string
+  family: WeaponFamily
+  /** Stores released; rounds for the gun. */
+  count: number
+  /** Of `count`, spent on a listed air-defence threat. */
+  onThreat: number
+  /** Of `count`, WP rockets that only marked. */
+  exemptWp: number
+}
+
+export interface PassRecord {
+  /** CasBda's pass number, unique over the sortie. */
+  passId: number
+  taskId: string
+  /** Sim time of its first release. */
+  startSec: number
+  weapons: readonly PassWeapon[]
+  deviations: readonly PassDeviation[]
+  /** The damage report that closed the pass; null while there is none. */
+  report: CasReport | null
+}
+
+export interface CasDebrief {
+  passes: readonly PassRecord[]
+}
