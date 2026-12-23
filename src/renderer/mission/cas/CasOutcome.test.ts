@@ -32,12 +32,14 @@ import { URAL } from '../../data/groundTargets/catalog'
 import { EntityManager } from '../../entities/EntityManager'
 import { PlayerAircraft } from '../../entities/PlayerAircraft'
 import type { CombatEvent } from '../../combat/CombatEvents'
+import { CombatEventBus } from '../../combat/CombatEventBus'
+import { fakeRadio } from '../../../test/casSession'
 import type { FlightResult, ScenarioDescriptor } from '../../types/mission'
 import { createCombatFeedback, type CombatFeedbackDeps } from '../../ui/combatFeedback'
 import { createHudTrackSlots } from '../../ui/hudSlots'
 import { MissionTracker, type MissionTickState } from '../MissionTracker'
 import { DEPOT_RIDGE } from '../scenarios'
-import { END_PAUSE_SEC, PASS_QUIET_SEC, PLAYBACK_GRACE_SEC } from './CasBda'
+import { CasBda, END_PAUSE_SEC, PASS_QUIET_SEC, PLAYBACK_GRACE_SEC } from './CasBda'
 import { DEPOT_RIDGE_DEFINITION, buildCasMission } from './CasCatalog'
 
 const ALL_DOWN = 'Axe 21: Two tanks, one truck destroyed, no targets remaining'
@@ -419,5 +421,139 @@ describe('the fratricide verdict', () => {
     expect(between.evaluate(state).outcome).toBeNull()
     between.recordGroundDestroyed(early)
     expect(between.evaluate({ ...state, elapsedSec: 60 })).toMatchObject({ outcome: 'failure', phaseToStart: null })
+  })
+})
+
+// ── Depot Ridge: a friendly damaged ──────────────────────────────────────────
+
+const CHECK_FIRE = 'Axe 21: Check fire, check fire, friendlies'
+
+async function damaging() {
+  const s = await depot()
+  const warnings = () => s.radio.calls.filter(call => /check fire/i.test(call.text))
+  /** A hit reported by a weapon; the unit's health is left to the caller. */
+  const hit = (targetId: string, damage: number, shooterId = 'player') => s.bus.emit({
+    kind: 'HIT', shooterId, weaponId: 'gau8', weaponClass: 'GUN', targetId, targetKind: 'GROUND',
+    damage, impactNED: [0, 0, 0],
+  })
+  const [first, second] = [s.friends[0]!, s.friends[1]!]
+  return { ...s, warnings, hit, first, second }
+}
+
+describe('a friendly vehicle damaged and still standing', () => {
+  it('draws one urgent check-fire from a real bomb splash, and the mission goes on', async () => {
+    const s = await damaging()
+    // 47 m east of one truck is inside a Mk-82's 50 m, and out of the other's.
+    const at = s.place(s.first)
+    s.bomb('mk82', { north: at.north, east: at.east + 47 }, 150)
+    await s.flySec(7)
+
+    expect(s.first.state.hp).toBeGreaterThan(0)
+    expect(s.first.state.hp).toBeLessThan(s.first.spec.hpMax)
+    expect(s.second.state.hp).toBe(s.second.spec.hpMax)
+    expect(s.warnings()).toEqual([expect.objectContaining(
+      { speaker: 'jtac', text: CHECK_FIRE, clips: ['jtac.check_fire'], priority: 'urgent' })])
+    expect(s.flight.radioText).toBe(CHECK_FIRE)
+    await s.wait(10)
+    expect(s.outcomes()).toEqual([])
+    expect(s.flight.casWon).toBe(false)
+  })
+
+  it('collapses every hit of a tick, and holds its peace while the call is on the air', async () => {
+    const s = await damaging()
+    for (const unit of [s.first, s.first, s.second]) s.hit(unit.entityId, 1)
+    await s.fly(1)
+    expect(s.warnings()).toHaveLength(1)
+
+    s.hit(s.first.entityId, 1)
+    await s.fly(30)
+    expect(s.warnings()).toHaveLength(1)
+
+    s.radio.end(s.warnings()[0]!)
+    await settle()
+    await s.fly(30)
+    expect(s.warnings()).toHaveLength(1) // the earlier hits are spent
+    s.hit(s.first.entityId, 1)
+    await s.fly(1)
+    expect(s.warnings()).toHaveLength(2)
+  })
+
+  it('is not warned about when the same tick kills it', async () => {
+    const s = await damaging()
+    s.hit(s.first.entityId, 5)
+    s.kill(s.first)
+    await s.fly(1)
+    await s.wait(2)
+    expect(s.warnings()).toEqual([])
+    expect(s.outcomes()).toEqual(['failure'])
+  })
+
+  it('withdraws the warning when a later hit kills it', async () => {
+    const s = await damaging()
+    s.hit(s.first.entityId, 5)
+    await s.fly(1)
+    s.kill(s.first)
+    await s.fly(1)
+    expect(s.warnings()).toHaveLength(1)
+    expect(s.warnings()[0]!.signal!.aborted).toBe(true)
+  })
+
+  it.each<[string, (s: Awaited<ReturnType<typeof damaging>>) => unknown]>([
+    ['a hit that does no damage', s => s.hit(s.first.entityId, 0)],
+    ['another shooter', s => s.hit(s.first.entityId, 5, 'ai-1')],
+    ['an enemy truck', s => s.hit(s.trucks[0]!.entityId, 5)],
+    ['an air defence', s => s.hit(s.threats[0]!.entityId, 5)],
+    ['a bomb inside the zone that touches nothing', s => {
+      const at = s.place(s.first)
+      s.bomb('mk82', { north: at.north - 20, east: at.east + 70 }, 150)
+    }],
+  ])('is not warned about for %s', async (_case, act) => {
+    const s = await damaging()
+    act(s)
+    await s.flySec(7)
+    expect(s.warnings()).toEqual([])
+    expect(s.friends.map(u => u.state.hp)).toEqual(s.friends.map(u => u.spec.hpMax))
+    await s.wait(5)
+    expect(s.outcomes()).toEqual([])
+  })
+
+  it('says nothing to a pilot who is lost', async () => {
+    const s = await damaging()
+    s.hit(s.first.entityId, 5)
+    s.player.state.ejected = true
+    await s.fly(1)
+    expect(s.warnings()).toEqual([])
+  })
+
+  it('tells a friendly from a neutral, and remembers it on the next task', async () => {
+    const task = DEPOT_RIDGE_DEFINITION.tasks[0]!
+    const neutral = { targetId: 'ural', role: 'NEUTRAL' as const, team: 'BLUE' as const, group: 'n',
+      offsetM: { forward: 15000, right: -5000 } }
+    const mission = buildCasMission({ ...DEPOT_RIDGE_DEFINITION, tasks: [
+      { ...task, units: [...task.units, neutral] },
+      { ...task, id: 'second', units: task.units.filter(u => u.role !== 'FRIENDLY'),
+        brief: { ...task.brief, friendlyZoneM: undefined } },
+    ] })
+    const radio = fakeRadio()
+    let now = 0
+    const bus = new CombatEventBus(() => now)
+    const bda = new CasBda({ bus, shooterId: 'player', radio, onText: () => {} })
+    const roster = mission.tasks[0]!.roster
+    const friend = roster.find(u => u.role === 'FRIENDLY')!
+    const passerBy = roster.find(u => u.role === 'NEUTRAL')!
+    const live = [friend, passerBy].map(u => ({ entityId: u.id, state: { positionNED: u.positionNED, destroyed: false } }))
+    const hurt = (targetId: string) => {
+      bus.emit({ kind: 'HIT', shooterId: 'player', weaponId: 'gau8', weaponClass: 'GUN', targetId,
+        targetKind: 'GROUND', damage: 3, impactNED: [0, 0, 0] })
+      bda.update(now += 1, { outstanding: 0, live, wrecks: [] })
+    }
+    bda.startTask(mission.tasks[0]!)
+    hurt(passerBy.id)
+    expect(radio.calls).toEqual([])
+    bda.startTask(mission.tasks[1]!)
+    hurt(friend.id)
+    expect(radio.calls.map(c => c.text)).toEqual([CHECK_FIRE])
+    bda.dispose()
+    expect(radio.calls[0]!.signal!.aborted).toBe(true)
   })
 })

@@ -13,12 +13,14 @@ import type { ScenarioDescriptor } from '../../types/mission'
 import { briefNavigation, drawBriefMap, taskingView } from '../../ui/BriefNavigation'
 import { nedToThree } from '../../utils/MathUtils'
 import { applyPlayerSpawn, spawnPhase, spawnScenario } from '../ScenarioSpawner'
+import { casMapItems } from '../../ui/CasBriefingScreen'
+import type { Mesh } from 'three'
 import {
   CAS_BRIEF_DEV, MULTIPLAYER_SCENARIOS, SCENARIO_CATALOG, STRIKE_PACKAGE, getScenarioById,
 } from '../scenarios'
 import { bearingDeg, briefLines, briefRestrictions, mapGrid, type MapPoint } from './Brief'
 import {
-  OPEN_FIELD_DEFINITION, buildCasMission,
+  DEPOT_RIDGE_CAS, OPEN_FIELD_DEFINITION, buildCasMission,
   type CasMissionDefinition, type CasTaskDefinition, type CasUnit,
 } from './CasCatalog'
 
@@ -187,6 +189,71 @@ describe('what the later screens read', () => {
     expect(SCENARIO_CATALOG).not.toContain(CAS_BRIEF_DEV)
     expect(SCENARIO_CATALOG.filter(s => s.cas || s.brief).map(s => s.id)).toEqual(['cas_open_field', 'cas_depot_ridge'])
     expect(MULTIPLAYER_SCENARIOS.filter(s => s.cas)).toEqual([])
+  })
+})
+
+describe('friendly vehicles', () => {
+  const panels = (u: { mesh: import('three').Group }) =>
+    u.mesh.children.filter(c => c.name === 'recognition-panel') as Mesh[]
+
+  function depot() {
+    const scenario = getScenarioById('cas_depot_ridge')!
+    const made = world(scenario.cas!.starts.air)
+    spawnScenario(scenario, made.manager, made.player)
+    return made.manager.getGroundTargets()
+  }
+
+  it('wear their own recognition panels, which no enemy truck of the same model does', () => {
+    const units = depot()
+    const friends = units.filter(u => u.role === 'FRIENDLY')
+    const enemies = units.filter(u => u.spec.id === 'ural' && u.role === 'TARGET')
+    expect([friends.length, enemies.length]).toEqual([2, 3])
+    for (const enemy of enemies) expect(panels(enemy)).toEqual([])
+    for (const friend of friends) {
+      expect(panels(friend).length).toBeGreaterThanOrEqual(3)
+      // The truck itself is the same model; the panels are added to it.
+      expect(friend.mesh.children.length - panels(friend).length).toBe(enemies[0]!.mesh.children.length)
+      for (const panel of panels(friend)) expect(panel.visible).toBe(true)
+    }
+    const owned = units.flatMap(u => u.mesh.children.flatMap(c => {
+      const mesh = c as Mesh
+      return mesh.isMesh ? [mesh.geometry, mesh.material] : []
+    }))
+    const sharedAcross = panels(friends[0]!).filter(panel =>
+      owned.filter(o => o === panel.geometry).length > 1)
+    expect(sharedAcross).toEqual([])
+    expect(panels(friends[0]!)[0]!.material).not.toBe(panels(friends[1]!)[0]!.material)
+  })
+
+  it('dispose of their panels with the truck', () => {
+    const friend = depot().find(u => u.role === 'FRIENDLY')!
+    let disposed = 0
+    for (const panel of panels(friend)) {
+      panel.geometry.addEventListener('dispose', () => { disposed++ })
+    }
+    const count = panels(friend).length
+    friend.dispose()
+    expect(disposed).toBe(count)
+    expect(count).toBeGreaterThan(0)
+  })
+
+  it('stand inside the zone the map draws, clear of the depot', () => {
+    const task = DEPOT_RIDGE_CAS.tasks[0]!
+    const zone = casMapItems(task).find(item => item.layer === 'friendly')!
+    expect(zone).toBeDefined()
+    expect(briefNavigation(task.brief).friendlies).toMatchObject({ north: zone.north, east: zone.east })
+    for (const u of depot().filter(u => u.role === 'FRIENDLY')) {
+      const [north, east] = u.state.positionNED
+      expect(Math.hypot(north - zone.north, east - zone.east)).toBeLessThan(zone.radiusM!)
+      // Well outside the reach of a bomb that is on the depot.
+      expect(Math.hypot(north - task.brief.target.north, east - task.brief.target.east)).toBeGreaterThan(400)
+    }
+  })
+
+  it('are not on Open Field, on the roster or the map', () => {
+    const task = openField().cas!.tasks[0]!
+    expect(task.roster.filter(u => u.team === 'BLUE')).toEqual([])
+    expect(casMapItems(task).map(i => i.layer)).toEqual(['ip', 'target'])
   })
 })
 

@@ -37,7 +37,7 @@ import { briefLines, type MapPoint } from './Brief'
 import { CasBda, END_PAUSE_SEC, PASS_QUIET_SEC } from './CasBda'
 import { BriefSequencer } from './BriefSequencer'
 import {
-  CAS_CALL_PARTS, FROM_MARK, FROM_SMOKE, MARK_ON_THE_WAY, MARK_ON_TOP, jtacCall, offsetSentence, reportSentences,
+  CAS_CALL_PARTS, CHECK_FIRE, FROM_MARK, FROM_SMOKE, MARK_ON_THE_WAY, MARK_ON_TOP, jtacCall, offsetSentence, reportSentences,
   sentence, type CasCall, type PassEffect, type TargetTally,
 } from './CasCalls'
 import { OPEN_FIELD_CAS, type CasTask } from './CasCatalog'
@@ -262,6 +262,14 @@ describe('the bundled Depot Ridge speech', () => {
     brief.start(depot.brief)
     await r.until(() => brief.delivered.length === 9 && !brief.onAir)
     expect(r.shown.map(s => [s.text, s.audible])).toEqual(briefLines(depot.brief).map(line => [line.text, true]))
+  })
+
+  it('speaks the check-fire call whole, saying what it shows', async () => {
+    const r = radio()
+    const call = jtacCall(BRIEF.jtac, sentence(CHECK_FIRE))
+    expect(call).toEqual({ text: 'Axe 21: Check fire, check fire, friendlies', clips: ['jtac.check_fire'] })
+    expect(await r.play(call)).toBe('completed')
+    expect(r.shown).toMatchObject([{ text: call.text, audible: true }])
   })
 })
 
