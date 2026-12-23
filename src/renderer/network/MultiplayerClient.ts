@@ -154,6 +154,8 @@ export class MultiplayerClient {
   private cmSendAccumSec = 0
   private pendingState: NetPlayerState | null = null
   private lastSentRadarMode: string | null = null
+  private lastSentEjected = false
+  private lastSentStructuralFailure = false
   private lastSentMissileKey = ''
   private lastCmSignature = '0:0'
   private lastSentStoresKey: string | null = null
@@ -504,6 +506,8 @@ export class MultiplayerClient {
   /** Send a complete frame after a visibility transition or a lobby round trip. */
   refreshNextState(): void {
     this.lastSentRadarMode = null
+    this.lastSentEjected = false
+    this.lastSentStructuralFailure = false
     this.lastSentStoresKey = null
     this.lastCmSignature = ''
   }
@@ -517,7 +521,8 @@ export class MultiplayerClient {
     if (!this.isConnected() || !this.pendingState) return
 
     const state = this.pendingState
-    const critical = state.ejected || state.structuralFailure
+    const criticalChanged = state.ejected !== this.lastSentEjected ||
+      state.structuralFailure !== this.lastSentStructuralFailure
     const radarChanged = state.radar.mode !== this.lastSentRadarMode
     const missileKey = missileSetKey(state.missiles)
     const missilesChanged = missileKey !== this.lastSentMissileKey
@@ -525,7 +530,7 @@ export class MultiplayerClient {
     this.stateSendAccumSec += dtSec
     this.cmSendAccumSec += dtSec
     const due = this.stateSendAccumSec >= STATE_SEND_INTERVAL_SEC
-    if (!critical && !radarChanged && !missilesChanged && !due) return
+    if (!criticalChanged && !radarChanged && !missilesChanged && !due) return
 
     // Attach the countermeasure payload only when the flare/chaff set changed
     // (dispense or expiry) or on a periodic re-sync — the receiver ages its
@@ -534,7 +539,7 @@ export class MultiplayerClient {
     const cmSig = cm ? `${cm.flares.length}:${cm.chaffClouds.length}` : '0:0'
     const cmChanged = cmSig !== this.lastCmSignature
     const cmActive = !!cm && (cm.flares.length > 0 || cm.chaffClouds.length > 0)
-    const includeCm = critical || cmChanged || (cmActive && this.cmSendAccumSec >= CM_RESYNC_INTERVAL_SEC)
+    const includeCm = criticalChanged || cmChanged || (cmActive && this.cmSendAccumSec >= CM_RESYNC_INTERVAL_SEC)
 
     // Stores change only on a shot or a jettison: send them then, and on a
     // slow re-sync for anyone who joined since.
@@ -553,6 +558,8 @@ export class MultiplayerClient {
 
     this.stateSendAccumSec = 0
     this.lastSentRadarMode = state.radar.mode
+    this.lastSentEjected = state.ejected
+    this.lastSentStructuralFailure = state.structuralFailure
     this.lastSentMissileKey = missileKey
     if (includeCm) {
       this.cmSendAccumSec = 0
@@ -681,6 +688,8 @@ export class MultiplayerClient {
     this.cmSendAccumSec = 0
     this.pendingState = null
     this.lastSentRadarMode = null
+    this.lastSentEjected = false
+    this.lastSentStructuralFailure = false
     this.lastSentMissileKey = ''
     this.lastCmSignature = '0:0'
     this.rttMs = null
