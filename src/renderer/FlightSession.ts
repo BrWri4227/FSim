@@ -2006,6 +2006,7 @@ export class FlightSession {
       replay: this.replay.snapshot(),
       marks: this.replay.marks(),
       damage: damageReport(this.player.damage),
+      cas: this.attackAssessor?.buildDebrief(),
       canContinue,
     })
 

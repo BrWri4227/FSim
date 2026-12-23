@@ -5,6 +5,7 @@ import { landingReview } from '../mission/Practice'
 import { markText, viewReplay } from './ReplayViewer'
 import { damageBar, inspectAirframe } from '../mission/DamageReport'
 import { mToFt } from '../utils/Units'
+import { casDebriefSection } from './CasDebriefSection'
 
 function debriefTitle(outcome: MissionOutcome): string {
   switch (outcome) {
@@ -105,6 +106,8 @@ export class DebriefScreen {
     if (stats.objectiveLabels.length > 0) {
       this.el.appendChild(this.panel(stats.objectiveLabels.join('\n'), { small: true, color: '#88bb88' }))
     }
+
+    if (stats.cas) this.el.appendChild(casDebriefSection(stats.cas))
 
     const metric = plan.units === 'Metric'
     const s = stats.stats
