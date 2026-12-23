@@ -937,6 +937,35 @@ describe('GameServer match', () => {
     expect(await change()).toMatchObject({ playerId: earlyId, handover: true })
   })
 
+  it('running the battlefield gives no room rights', async () => {
+    const server = await startServer()
+    const { host, other, otherId } = await twoSides(server.port)
+    await takeOff(host, [host, other])
+    await sendFlyingState(other, host, [400, 0, -5000])
+    host.send(JSON.stringify({ type: 'return-to-lobby' }))
+    expect(await nextMessageOfType(other, 'sim-changed')).toMatchObject({ playerId: otherId, handover: true })
+
+    /** What the room was told before the server answered this pilot's ping. */
+    const answered = async () => {
+      other.send(JSON.stringify({ type: 'ping', t: 1 }))
+      const types: unknown[] = []
+      for (;;) {
+        const { type } = await nextMessage(other)
+        if (type === 'pong') return types.filter(t => t === 'match-config' || t === 'match-state')
+        types.push(type)
+      }
+    }
+    const config = { mode: 'TDM', scoreLimit: 2, timeLimitSec: 60 }
+    other.send(JSON.stringify({ type: 'set-match-config', config }))
+    other.send(JSON.stringify({ type: 'start-match' }))
+    expect(await answered()).toEqual([])
+
+    host.send(JSON.stringify({ type: 'start-match' }))
+    expect((await nextMessageOfType(other, 'match-state'))['match']).toMatchObject({ phase: 'LIVE' })
+    other.send(JSON.stringify({ type: 'request-rematch' }))
+    expect(await answered()).toEqual([])
+  })
+
   it('a hit on an AI goes to the player who runs it', async () => {
     const server = await startServer()
     const { host, other } = await twoSides(server.port)

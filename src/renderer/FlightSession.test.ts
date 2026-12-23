@@ -8,7 +8,8 @@ import { getStoreDragPenalty } from './data/weapons/catalog'
 import { spendStoreRound } from './data/weapons/racks'
 import { PlayerAircraft } from './entities/PlayerAircraft'
 import { respawnPose } from './mission/multiplayerSpawn'
-import { DOGFIGHT } from './mission/scenarios'
+import { CAP_WITH_WINGMAN, DOGFIGHT } from './mission/scenarios'
+import { EntityManager } from './entities/EntityManager'
 import { CombatBatcher } from './network/CombatBatcher'
 import { MultiplayerClient } from './network/MultiplayerClient'
 import type { NetPlayerState } from './network/MultiplayerTypes'
@@ -298,5 +299,51 @@ describe('combat radio', () => {
     session['transmit'](radioCalls.awacsIncomingMissile())
     expect(play).not.toHaveBeenCalled()
     expect(showCaption).toHaveBeenCalledWith('AWACS: Incoming missile', 2, 3)
+  })
+})
+
+describe('change of battlefield owner', () => {
+  it('a change of role keeps the player\'s own jet, stores and score', () => {
+    const scene = new Scene()
+    const player = new PlayerAircraft(F16C, [{
+      hardpointId: F16C.hardpoints[0]!.id,
+      weaponId: AIM120B.id,
+      category: AIM120B.category,
+      remainingRounds: 1,
+      massKg: AIM120B.massKg,
+      dragPenalty: getStoreDragPenalty(AIM120B),
+    }], scene, true, false)
+    const entityManager = new EntityManager(scene, player)
+    let owner = false
+    let epoch = 0
+    const session: FlightSession = Object.assign(Object.create(FlightSession.prototype), {
+      player, entityManager, scenario: CAP_WITH_WINGMAN, localNetworkId: null,
+      combatBatcher: new CombatBatcher(), multiplayerConfig: { mode: 'join' },
+      trackedAIIds: new Set(), _aiIdSwap: new Set(), reportedAIDeaths: new Set(), aiLastDamageBy: new Map(),
+      aiSendAccumSec: 0, aiCmSync: new Map(),
+      multiplayer: {
+        isConnected: () => true, isSimulator: () => owner, getSimEpoch: () => epoch,
+        wasHandedOver: () => true, getRemoteAI: () => [], sendAIState: vi.fn(),
+        getMatchState: () => ({ phase: 'LIVE' }),
+      },
+    })
+    const mine = () => structuredClone({
+      state: player.state, damage: player.damage, gun: player.gun.roundsRemaining,
+      kills: entityManager.killCount,
+    })
+    try {
+      player.applyIncomingHit('ENGINE', 0.2)
+      entityManager.killCount = 2
+      const before = mine()
+      for (const next of [true, false, true]) {
+        owner = next
+        epoch++
+        session['syncSessionEvents'](1 / 60)
+      }
+      expect(mine()).toEqual(before)
+    } finally {
+      entityManager.dispose()
+      player.dispose()
+    }
   })
 })

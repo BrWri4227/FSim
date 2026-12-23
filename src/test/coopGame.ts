@@ -20,10 +20,14 @@ export async function coopGame(client: MultiplayerClient) {
   const manager = new EntityManager(scene, player)
   // As the session's constructor leaves him: on the scenario start.
   applyPlayerSpawn(player, scenario)
+  const hud = {
+    setLocalNetworkId() {}, setScoreboard() {}, setLinkQuality() {}, setMatchStatus() {}, notifyKill: vi.fn(),
+  }
+  let torn = false
   const session: FlightSession = Object.assign(Object.create(FlightSession.prototype), {
     multiplayer: client, multiplayerConfig: { mode: 'join' }, scenario, player, entityManager: manager,
-    hud: { setLocalNetworkId() {}, setScoreboard() {}, setLinkQuality() {}, setMatchStatus() {}, notifyKill() {} },
-    audioManager: { play() {} }, replay: { mark() {} }, combatBatcher: new CombatBatcher(),
+    hud, audioManager: { play() {} }, replay: { mark() {} }, combatBatcher: new CombatBatcher(),
+    coopWaveTimerSec: FlightSession['COOP_WAVE_DELAY_SEC'],
     trackedAIIds: new Set(), _aiIdSwap: new Set(), trackedRemoteIds: new Set(), _remoteIdSwap: new Set(),
     aiSendAccumSec: 0, aiCmSync: new Map(), reportedAIDeaths: new Set(), aiLastDamageBy: new Map(), sessionDeaths: 0,
     loop() {}, onVisibility() {}, openChecklist() {}, startBriefing() {}, watchForDisconnect() {},
@@ -38,13 +42,34 @@ export async function coopGame(client: MultiplayerClient) {
     vi.unstubAllGlobals()
   }
   return {
-    client, player, manager, session,
+    client, player, manager, session, hud,
+    /** The real teardown of a sortie that goes back to the lobby; the screens and the sound are stubbed. */
+    leaveCockpit() {
+      const gone = { dispose() {} }
+      Object.assign(session, {
+        cameraManager: { setPadlockTarget() {}, dispose() {} }, sceneManager: { scene, dispose() {} },
+        hud: { ...hud, dispose() {} }, audioManager: { play() {}, dispose() {} },
+        desk: gone, inputManager: gone, combatFeedback: gone, debugOverlay: gone, debugVisuals: gone,
+        flareEffect: gone, chaffEffect: gone, cockpit: gone, podCamera: gone, maverickCamera: gone,
+        postFX: gone, lowFlight: gone, airfieldLife: gone, exitPodControl() {}, endTasking() {},
+      })
+      vi.stubGlobal('window', page)
+      vi.stubGlobal('document', { ...page, getElementById: () => null })
+      vi.stubGlobal('cancelAnimationFrame', () => {})
+      try {
+        session.dispose({ preserveMultiplayer: true })
+        torn = true
+      } finally {
+        vi.unstubAllGlobals()
+      }
+    },
     /** The AI this game runs itself. */
     ai: () => manager.getSimulatedAI(),
     /** The AI it shows on another pilot's word. */
     mirrored: () => [...session['trackedAIIds']].sort(),
     tick: () => session['syncMultiplayer'](1 / 60),
     dispose() {
+      if (torn) return
       manager.dispose()
       player.dispose()
     },

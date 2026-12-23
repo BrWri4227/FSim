@@ -9,8 +9,15 @@ import { GROUND_WAR } from '../mission/groundWar'
 import { spawnEnemies } from '../mission/ScenarioSpawner'
 import { CAP_WITH_WINGMAN, HEAD_ON_BVR } from '../mission/scenarios'
 import type { Vec3 } from '../types/common'
+import { MatchEndScreen } from '../ui/MatchEndScreen'
 import type { MultiplayerClient } from './MultiplayerClient'
 import type { GroundHit } from './MultiplayerTypes'
+
+vi.mock('../ui/MatchEndScreen', () => ({
+  MatchEndScreen: vi.fn(class {
+    dispose = vi.fn()
+  }),
+}))
 
 const { startServer, joinClient } = multiplayerClients()
 const UNITS = groundPlacements(GROUND_WAR)
@@ -20,7 +27,7 @@ const RED_LINE: Vec3 = [15000, 0, -5000]
 
 type Game = ReturnType<typeof groundGame>
 
-const games: Game[] = []
+const games: Array<{ dispose(): void }> = []
 const links: Array<Awaited<ReturnType<typeof droppableLink>>> = []
 
 afterEach(() => {
@@ -34,7 +41,7 @@ function unitId(side: 'BLUE' | 'RED', unitType: string): string {
 
 const bombHit = (targetId: string): GroundHit => ({ targetId, kind: 'BOMB', raw: 150, rounds: 1 })
 
-const tickUntil = (flying: Game[], predicate: () => boolean, message: string) => waitFor(() => {
+const tickUntil = (flying: Array<{ tick(): void }>, predicate: () => boolean, message: string) => waitFor(() => {
   for (const game of flying) game.tick()
   return predicate()
 }, message)
@@ -200,4 +207,85 @@ it('a takeover does not repeat the opening AI', async () => {
     alpha.dispose()
     bravo.dispose()
   }
+})
+
+/**
+ * A live co-op mission with everyone in the air. The first pilot is the host and
+ * runs the battlefield, and the others show his opening AI.
+ */
+async function coopMission(...callsigns: string[]) {
+  const server = await startServer()
+  const pilots: MultiplayerClient[] = []
+  for (const callsign of callsigns) pilots.push(await joinClient(server.port, callsign))
+  const host = pilots[0]!
+  host.setMatchConfig({ ...host.getMatchConfig(), mode: 'TDM', scenarioId: CAP_WITH_WINGMAN.id })
+  await waitFor(() => pilots.every(p => p.getMatchConfig().scenarioId === CAP_WITH_WINGMAN.id), 'the mission did not reach everyone')
+  host.startMatch()
+  await waitFor(() => pilots.every(p => p.getMatchState().phase === 'LIVE'), 'the mission did not start')
+  const flights: Array<Awaited<ReturnType<typeof coopGame>>> = []
+  for (const pilot of pilots) flights.push(await coopGame(pilot))
+  games.push(...flights)
+  flights[0]!.tick()
+  await waitFor(() => host.isSimulator(), 'the first pilot to fly did not get the battlefield')
+  await tickUntil(flights, () => flights.slice(1).every(f => f.mirrored().length === 3), 'the opening AI did not reach everyone')
+  return { server, pilots, flights }
+}
+
+const idsOf = (aircraft: Array<{ entityId: string }>) => aircraft.map(a => a.entityId).sort()
+
+it('the host keeps the lobby controls after handing over the battlefield', async () => {
+  const server = await startServer()
+  const a = await joinClient(server.port, 'Alpha', 'f16c', 'BLUE')
+  const b = await joinClient(server.port, 'Bravo', 'f16c', 'RED')
+  const rules = { ...a.getMatchConfig(), mode: 'TDM' as const, scenarioId: GROUND_WAR.id, scoreLimit: 1 }
+  a.setMatchConfig(rules)
+  await waitFor(() => b.getMatchConfig().scoreLimit === 1, 'the rules did not reach the second pilot')
+  a.startMatch()
+  await waitFor(() => b.getMatchState().phase === 'LIVE', 'Ground War did not start')
+  const bravo = groundGame(b)
+  games.push(bravo)
+  pushState(a, BLUE_LINE)
+  await waitFor(() => a.isSimulator(), 'the host did not get the battlefield')
+  pushState(b, RED_LINE)
+  await waitFor(() => a.getRemoteSnapshots().every(p => p.state), 'the second pilot is not flying')
+
+  a.returnToLobby()
+  await waitFor(() => b.isSimulator() && b.getNotice() === NOTICE, 'the battlefield was not handed over')
+  expect([a.isHost(), b.isHost()]).toEqual([true, false])
+  expect([a.getMatchState().phase, b.getMatchState().phase]).toEqual(['LIVE', 'LIVE'])
+
+  b.sendDeath(a.getLocalPlayerId())
+  await tickUntil([bravo], () => vi.mocked(MatchEndScreen).mock.calls.length > 0, 'the match did not end')
+  expect(vi.mocked(MatchEndScreen).mock.calls[0]![0]).toMatchObject({ isHost: false })
+
+  a.setMatchConfig({ ...rules, scoreLimit: 5 })
+  await waitFor(() => b.getMatchConfig().scoreLimit === 5, 'the host could not change the rules')
+  a.startMatch()
+  await waitFor(() => b.getMatchState().phase === 'LIVE', 'the host could not start the next match')
+})
+
+it('leaving the cockpit for the lobby hands the battlefield over at once', async () => {
+  const { pilots: [a, b], flights: [alpha] } = await coopMission('Alpha', 'Bravo')
+  alpha!.leaveCockpit()
+  await waitFor(() => b!.isSimulator() && b!.getNotice() === NOTICE, 'the battlefield waited for the lobby screen')
+  expect(a!.isHost()).toBe(true)
+})
+
+it('a host who relaunches joins the battlefield another pilot runs', async () => {
+  const { pilots: [a, b], flights: [alpha, bravo] } = await coopMission('Alpha', 'Bravo')
+  alpha!.leaveCockpit()
+  await waitFor(() => b!.isSimulator(), 'the battlefield was not handed over')
+  const epoch = b!.getSimEpoch()
+  bravo!.tick()
+  bravo!.session['updateCoopWaves'](16)
+  const wave = idsOf(bravo!.ai())
+  expect(wave.length).toBeGreaterThan(0)
+
+  const again = await coopGame(a!)
+  games.push(again)
+  await tickUntil([bravo!, again], () => again.mirrored().join() === wave.join(), 'the host did not receive the AI')
+
+  expect(again.ai()).toEqual([])
+  expect([a!.isSimulator(), b!.isSimulator()]).toEqual([false, true])
+  expect([a!.getSimEpoch(), b!.getSimEpoch()]).toEqual([epoch, epoch])
 })
