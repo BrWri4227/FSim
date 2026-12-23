@@ -1,8 +1,23 @@
 import { describe, expect, it, vi } from 'vitest'
+import { Scene } from 'three'
 import { FlightSession } from './FlightSession'
 import { radioCalls } from './audio/RadioVoice'
+import { F16C } from './data/aircraft/f16c'
+import { AIM120B } from './data/weapons/aim120b'
+import { getStoreDragPenalty } from './data/weapons/catalog'
+import { spendStoreRound } from './data/weapons/racks'
+import { PlayerAircraft } from './entities/PlayerAircraft'
+import { respawnPose } from './mission/multiplayerSpawn'
+import { DOGFIGHT } from './mission/scenarios'
 import { MultiplayerClient } from './network/MultiplayerClient'
 import type { NetPlayerState } from './network/MultiplayerTypes'
+import { RespawnOverlay } from './ui/RespawnOverlay'
+
+vi.mock('./ui/RespawnOverlay', () => ({
+  RespawnOverlay: vi.fn(class {
+    dispose = vi.fn()
+  }),
+}))
 
 describe('first frame', () => {
   it('finishes loading exactly once even if the first frame is paused', () => {
@@ -89,6 +104,106 @@ describe('FlightSession remote lifecycle', () => {
     expect(removeRemotePlayer).toHaveBeenCalledExactlyOnceWith(peer.playerId)
     sync(state)
     expect(present.size).toBe(1)
+  })
+})
+
+describe('multiplayer respawn', () => {
+  function respawnSession() {
+    const player = new PlayerAircraft(F16C, [{
+      hardpointId: F16C.hardpoints[0]!.id,
+      weaponId: AIM120B.id,
+      category: AIM120B.category,
+      remainingRounds: 1,
+      massKg: AIM120B.massKg,
+      dragPenalty: getStoreDragPenalty(AIM120B),
+    }], new Scene(), true, false)
+    const sendDeath = vi.fn()
+    const session: FlightSession = Object.assign(Object.create(FlightSession.prototype), {
+      player,
+      scenario: DOGFIGHT,
+      localNetworkId: 'peer_2',
+      multiplayerConfig: { mode: 'join' },
+      multiplayer: {
+        sendDeath,
+        isConnected: () => true,
+        getProfile: () => ({ team: 'RED' }),
+        getMatchConfig: () => ({ mode: 'TDM' }),
+        getRemoteSnapshots: () => [{ playerId: 'peer_1', profile: { team: 'BLUE', callsign: 'Shooter' } }],
+      },
+      entityManager: { getHostiles: () => [] },
+      hud: { acknowledgeDamage: vi.fn() },
+      clearPilotOut: vi.fn(),
+      seenInboundMissileIds: new Set(['incoming']),
+      lastDamageSourceId: 'peer_1',
+      lastDamageAtMs: performance.now(),
+      sessionDeaths: 0,
+      respawning: false,
+      disposed: false,
+    })
+    return { session, player, sendDeath }
+  }
+
+  it('respawns once after five seconds with full stores', () => {
+    vi.useFakeTimers()
+    vi.mocked(RespawnOverlay).mockClear()
+    const { session, player, sendDeath } = respawnSession()
+    const respawn = vi.spyOn(player, 'respawn')
+    const random = vi.spyOn(Math, 'random').mockReturnValue(0.5)
+    try {
+      const fullRounds = player.gun.roundsRemaining
+      const store = player.state.loadedStores[0]!
+      spendStoreRound(store)
+      player.gun.fire(player.state, player.spec)
+      player.gun.update(0.5, [])
+      expect(store.remainingRounds).toBe(0)
+      expect(player.gun.roundsRemaining).toBeLessThan(fullRounds)
+      const expectedPose = respawnPose(session['multiplayerSpawnInput']()!, [], () => 0.5)
+
+      session['beginRespawn']('killed')
+      const overlay = session['respawnOverlay']
+      session['beginRespawn']('killed')
+      expect(sendDeath).toHaveBeenCalledExactlyOnceWith('peer_1')
+      expect(RespawnOverlay).toHaveBeenCalledExactlyOnceWith(expect.objectContaining({
+        killerName: 'Shooter', outcome: 'killed', delaySec: 5,
+      }))
+      expect(session['sessionDeaths']).toBe(1)
+      expect(session['respawning']).toBe(true)
+
+      vi.advanceTimersByTime(4999)
+      expect(respawn).not.toHaveBeenCalled()
+      vi.advanceTimersByTime(1)
+      expect(respawn).toHaveBeenCalledTimes(1)
+      expect(overlay?.dispose).toHaveBeenCalledTimes(1)
+      expect(player.state.positionNED).toEqual(expectedPose.positionNED)
+      expect(player.state.velocityNED).toEqual(expectedPose.velocityNED)
+      expect(player.state.loadedStores[0]!.remainingRounds).toBe(1)
+      expect(player.gun.roundsRemaining).toBe(fullRounds)
+      expect(session['lastDamageSourceId']).toBeNull()
+      expect(session['seenInboundMissileIds'].size).toBe(0)
+      expect(session['respawning']).toBe(false)
+    } finally {
+      random.mockRestore()
+      respawn.mockRestore()
+      player.dispose()
+      vi.useRealTimers()
+    }
+  })
+
+  it('a session that ends during the wait does not respawn', () => {
+    vi.useFakeTimers()
+    const { session, player } = respawnSession()
+    const respawn = vi.spyOn(player, 'respawn')
+    try {
+      session['beginRespawn']('ejected')
+      // Model the disposal flag with the timer still queued to exercise its guard.
+      session['disposed'] = true
+      vi.advanceTimersByTime(5000)
+      expect(respawn).not.toHaveBeenCalled()
+    } finally {
+      respawn.mockRestore()
+      player.dispose()
+      vi.useRealTimers()
+    }
   })
 })
 
