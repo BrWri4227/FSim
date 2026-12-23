@@ -1092,6 +1092,16 @@
       "sha256": "6a057a1267a55fd211034a7db4cd6cbb4b0ab4da7f3aea4d2e4a26e7646892e8"
     },
     {
+      "id": "jtac.abort",
+      "speaker": "jtac",
+      "voice": "am_michael",
+      "phrase": "Abort, abort, abort",
+      "spoken": "Abort, abort, abort.",
+      "file": "jtac.abort.wav",
+      "durationSec": 1.624,
+      "sha256": "932a6d3d6626c66ff67ab19d722627ef377822e062fca89743b2ed66f5342112"
+    },
+    {
       "id": "jtac.why_ordnance_mid",
       "speaker": "jtac",
       "voice": "am_michael",

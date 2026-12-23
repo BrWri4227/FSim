@@ -17,7 +17,7 @@ import type { PassDeviation, SpokenKind } from './casDebrief'
 /** Absorbs rounding in the summed sim steps. */
 const EPSILON_SEC = 1e-6
 
-/** Leads an escalated call. Text only until it has a clip, so it is not in JTAC_CALL_PARTS. */
+/** Leads an escalated call. */
 export const ABORT: CallPart = {
   clipId: 'jtac.abort', phrase: 'Abort, abort, abort', spoken: 'Abort, abort, abort.',
 }
@@ -58,7 +58,7 @@ export const WHY_SECTOR_END: CallPart = {
 
 /** Every part these calls are made of; tools/tts/cas11.json holds the same, as for CAS_CALL_PARTS. */
 export const JTAC_CALL_PARTS: readonly CallPart[] = [
-  WHY_ORDNANCE_MID, WHY_ORDNANCE_END, WHY_HEADING_MID, WHY_HEADING_END, WHY_MIN_MID, WHY_MIN_END,
+  ABORT, WHY_ORDNANCE_MID, WHY_ORDNANCE_END, WHY_HEADING_MID, WHY_HEADING_END, WHY_MIN_MID, WHY_MIN_END,
   WHY_MAX_MID, WHY_MAX_END, WHY_SECTOR_MID, WHY_SECTOR_END,
 ]
 

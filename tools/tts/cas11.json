@@ -77,6 +77,7 @@
     {"id": "jtac.brief_timber_column_line7", "speaker": "jtac", "phrase": "Line 7. Mark is white WP", "spoken": "Line seven. Mark is white W P."},
     {"id": "jtac.brief_timber_column_line8", "speaker": "jtac", "phrase": "Line 8. No friendlies nearby", "spoken": "Line eight. No friendlies nearby."},
     {"id": "jtac.brief_timber_column_line9", "speaker": "jtac", "phrase": "Line 9. Egress south to IP Amber", "spoken": "Line niner. Egress south, to I P Amber."},
+    {"id": "jtac.abort", "speaker": "jtac", "phrase": "Abort, abort, abort", "spoken": "Abort, abort, abort."},
     {"id": "jtac.why_ordnance_mid", "speaker": "jtac", "phrase": "wrong ordnance", "spoken": "wrong ordnance,"},
     {"id": "jtac.why_ordnance_end", "speaker": "jtac", "phrase": "Wrong ordnance.", "spoken": "Wrong ordnance."},
     {"id": "jtac.why_heading_mid", "speaker": "jtac", "phrase": "off heading", "spoken": "off heading,"},
