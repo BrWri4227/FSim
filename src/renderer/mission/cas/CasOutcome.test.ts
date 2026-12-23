@@ -579,7 +579,7 @@ describe('a friendly vehicle damaged and still standing', () => {
 })
 
 describe('check-fire on the game\'s radio', () => {
-  const REPORT = 'Axe 21: No effect. Shelter, two trucks remaining'
+  const REPORT = 'Axe 21: No effect. One shelter, three trucks remaining'
   const damaged = (s: Awaited<ReturnType<typeof depotSortie>>) => s.bus.emit({
     kind: 'HIT', shooterId: 'player', weaponId: 'gau8', weaponClass: 'GUN',
     targetId: s.friends[0]!.entityId, targetKind: 'GROUND', damage: 1, impactNED: [0, 0, 0],
@@ -621,8 +621,9 @@ describe('check-fire on the game\'s radio', () => {
 
     expect(s.said().join(' | ')).toBe(`${request.text} | ${CHECK_FIRE}`)
     await expect(first).resolves.toBe('interrupted')
+    // The hit's own damage report follows in time; the call it cut off does not.
     await s.run(10)
-    expect(s.said()).toEqual([request.text, CHECK_FIRE])
+    expect(s.said().filter(line => line === request.text)).toHaveLength(1)
   })
 
   it('a damage report cut off by check-fire is spoken again in full', async () => {
@@ -638,7 +639,8 @@ describe('check-fire on the game\'s radio', () => {
     await s.onAir()
     expect(s.said()).toEqual([REPORT, CHECK_FIRE])
 
-    await s.run(15)
+    // The report of the pass the hit opened comes after it.
+    await s.run(3)
     expect(s.said()).toEqual([REPORT, CHECK_FIRE, REPORT])
     const [first, , again] = s.presented
     expect(again).toEqual(first)

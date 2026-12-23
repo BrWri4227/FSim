@@ -297,7 +297,7 @@ export class CasBda {
     const controller = this.warning = new AbortController()
     const call = jtacCall(this.task!.brief.jtac, sentence(CHECK_FIRE))
     await this.deps.radio.play({
-      speaker: 'jtac', text: call.text, clips: call.clips, priority: 'urgent', signal: controller.signal,
+      speaker: 'jtac', text: call.text, clips: call.clips, priority: 'checkfire', signal: controller.signal,
       onStart: start => this.deps.onText(start, false),
     })
     if (this.warning === controller) this.warning = null
@@ -391,7 +391,7 @@ export class CasBda {
       })
       if (playback.done) return
       if (outcome === 'completed' || outcome === 'unavailable' || outcome === 'cancelled') break
-      // Only an urgent call interrupts, so that cannot repeat without a new one.
+      // Only a higher-ranked call interrupts, so that cannot repeat without a new one.
       if (outcome !== 'interrupted' && ++refusals >= MAX_REFUSALS) break
       playback.remainingSec = PLAYBACK_START_SEC
       await this.deps.radio.whenIdle()

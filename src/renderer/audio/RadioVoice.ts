@@ -8,12 +8,17 @@
 import manifest from './radioManifest.json'
 
 export type RadioSpeaker = 'jtac' | 'wingman' | 'awacs' | 'player'
-export type RadioPriority = 'routine' | 'urgent'
+export type RadioPriority = 'routine' | 'urgent' | 'abort' | 'checkfire'
+
+const RANKS: Record<RadioPriority, number> = { routine: 0, urgent: 1, abort: 2, checkfire: 3 }
+
+/** A call cuts off, and goes ahead of, one of a lower rank only. */
+export const radioRank = (priority: RadioPriority = 'routine'): number => RANKS[priority]
 
 export type RadioOutcome =
   /** Every clip played to the end. */
   | 'completed'
-  /** Cut off by an urgent call. Play it again to restart it. */
+  /** Cut off by a higher-ranked call. Play it again to restart it. */
   | 'interrupted'
   /** No usable audio; the text was shown once and held on screen. */
   | 'unavailable'
@@ -134,6 +139,8 @@ interface Entry {
   resolve: (outcome: RadioOutcome) => void
 }
 
+const rankOf = (entry: Entry): number => radioRank(entry.request.priority)
+
 interface Active {
   entry: Entry
   started: boolean
@@ -152,7 +159,7 @@ export class RadioVoice {
 
   constructor(private readonly deps: RadioVoiceDeps) {}
 
-  /** Queue a call. An urgent call cuts off a routine one that is playing. */
+  /** Queue a call. It cuts off the one on the air only if that ranks lower. */
   play(request: RadioRequest): Promise<RadioOutcome> {
     return new Promise(resolve => {
       const { signal, key } = request
@@ -164,12 +171,8 @@ export class RadioVoice {
       const entry: Entry = { request, deadline: this.deps.context.currentTime + maxAge, resolve }
       signal?.addEventListener('abort', () => this.withdraw(entry), { once: true })
       if (key) this.supersede(key)
-      if (request.priority !== 'urgent') {
-        this.pending.push(entry)
-      } else {
-        this.insertAhead(entry)
-        this.preempt()
-      }
+      this.enqueue(entry)
+      this.preempt(rankOf(entry))
       this.trim()
       this.pump()
     })
@@ -196,10 +199,14 @@ export class RadioVoice {
     this.settleIdle()
   }
 
-  /** Behind the urgent calls already waiting, ahead of every routine one. */
-  private insertAhead(entry: Entry): void {
-    const firstRoutine = this.pending.findIndex(p => p.request.priority !== 'urgent')
-    this.pending.splice(firstRoutine < 0 ? this.pending.length : firstRoutine, 0, entry)
+  /** Behind the calls of its rank already waiting, ahead of every lower one. */
+  private enqueue(entry: Entry): void {
+    this.insertBefore(entry, p => rankOf(p) < rankOf(entry))
+  }
+
+  private insertBefore(entry: Entry, follows: (waiting: Entry) => boolean): void {
+    const at = this.pending.findIndex(follows)
+    this.pending.splice(at < 0 ? this.pending.length : at, 0, entry)
   }
 
   /** Drop older calls with this key that nobody has heard yet. */
@@ -213,11 +220,12 @@ export class RadioVoice {
     for (const entry of stale) entry.resolve('superseded')
   }
 
-  /** Keep the queue bounded, losing the oldest routine call first. */
+  /** Keep the queue bounded, losing the oldest call of the lowest rank first. */
   private trim(): void {
     while (this.pending.length > MAX_PENDING) {
-      const routine = this.pending.findIndex(p => p.request.priority !== 'urgent')
-      const [lost] = this.pending.splice(Math.max(routine, 0), 1)
+      // The queue runs from the highest rank to the lowest.
+      const lowest = rankOf(this.pending[this.pending.length - 1]!)
+      const [lost] = this.pending.splice(this.pending.findIndex(p => rankOf(p) === lowest), 1)
       lost!.resolve('dropped')
     }
   }
@@ -238,18 +246,18 @@ export class RadioVoice {
     for (const resolve of this.idleWaiters.splice(0)) resolve()
   }
 
-  /** Make way for an urgent call. Urgent calls never cut each other off. */
-  private preempt(): void {
+  /** Make way for a call of `rank`. Calls of one rank never cut each other off. */
+  private preempt(rank: number): void {
     const active = this.active
-    if (!active || active.entry.request.priority === 'urgent') return
+    if (!active || rank <= rankOf(active.entry)) return
     this.active = null
     if (active.started) {
       this.silence(active)
       active.entry.resolve('interrupted')
       return
     }
-    // Still loading, so nothing was heard or shown: it waits its turn instead.
-    this.insertAhead(active.entry)
+    // Still loading, so nothing was heard or shown: it goes back to the head of its rank.
+    this.insertBefore(active.entry, p => rankOf(p) <= rankOf(active.entry))
   }
 
   private pump(): void {
