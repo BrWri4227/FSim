@@ -1,6 +1,7 @@
-import { ProceduralAirframe } from '../core/AirframeKit'
+import { hullRing, mirrorGeometryX, ProceduralAirframe, ringLoftGeometry } from '../core/AirframeKit'
+import type { JetVariant } from '../core/jetVariant'
 
-export interface F15CExteriorOptions { landingGearDown?: boolean; canopyOpen?: boolean }
+export interface F15CExteriorOptions { landingGearDown?: boolean; canopyOpen?: boolean; variant?: JetVariant }
 
 /**
  * F-15C Eagle — 19.43 m long, 13.05 m span, 5.63 m tall.
@@ -13,7 +14,7 @@ export class F15CExterior extends ProceduralAirframe {
     super('F-15C Eagle Exterior', {
       skin: 0x8a9097, accent: 0x737a82, radome: 0x949aa0,
       camo: { kind: 'soft', colors: [0x8a9097, 0x656c74], weights: [0.6, 0.4], tileM: 18, seed: 15 },
-    })
+    }, 'f15c', options.variant)
     const b = this.b, m = this.mats
 
     b.hullParts([
@@ -30,20 +31,28 @@ export class F15CExterior extends ProceduralAirframe {
       { name: 'ForwardFuselage', toZ: 99 },
     ])
     b.hull('CentreBody', [
-      { z: -4.8, w: 0.9, top: 0.45, bot: 0.45, n: 3.5 },
-      { z: -3.0, w: 1.55, top: 0.5, bot: 0.48, n: 4 },
+      // Starts behind the cockpit opening; narrow until the intake ducts end, so it does not show inside the mouths.
+      { z: -4.55, w: 0.78, top: 0.45, bot: 0.45, n: 3.5 },
+      { z: -2.8, w: 0.85, top: 0.49, bot: 0.47, n: 4 },
+      { z: -1.6, w: 1.6, top: 0.51, bot: 0.49, n: 4 },
       { z: 1.0, w: 1.72, top: 0.52, bot: 0.5, n: 4.5 },
       { z: 4.0, w: 1.55, top: 0.5, bot: 0.48, n: 3.5 },
       { z: 6.5, w: 1.25, top: 0.42, bot: 0.45, n: 3 },
       { z: 7.6, w: 1.1, top: 0.36, bot: 0.4, n: 3 },
     ])
     b.hull('Spine', [
-      { z: -4.6, y: 0.2, w: 0.48, top: 0.6, bot: 0.2 },
+      { z: -4.58, y: 0.2, w: 0.3, top: 0.42, bot: 0.2 },
+      { z: -4.1, y: 0.21, w: 0.49, top: 0.6, bot: 0.2 },
       { z: -1.0, y: 0.25, w: 0.55, top: 0.52, bot: 0.2 },
       { z: 3.0, y: 0.25, w: 0.45, top: 0.42, bot: 0.2 },
       { z: 6.0, y: 0.2, w: 0.2, top: 0.2, bot: 0.1 },
     ])
-    b.box('SpeedBrake', [0.9, 0.03, 2.2], [0, 0.78, -1.6], m.accent, [-0.04, 0, 0])
+    // Closed speed brake: a skin lying just proud of the spine.
+    b.hull('SpeedBrake', [
+      { z: -2.7, y: 0.226, w: 0.53, top: 0.578, bot: 0.2 },
+      { z: -1.6, y: 0.24, w: 0.555, top: 0.56, bot: 0.2 },
+      { z: -0.5, y: 0.25, w: 0.56, top: 0.53, bot: 0.2 },
+    ], { mat: m.accent, sub: 1 })
 
     // Raked rectangular intakes with the upper ramp lip forward.
     b.intake('Side', [
@@ -52,6 +61,11 @@ export class F15CExterior extends ProceduralAirframe {
       { z: -1.5, x: 1.26, y: -0.05, w: 0.5, top: 0.5, bot: 0.48, n: 5 },
       { z: 1.0, x: 1.1, y: -0.05, w: 0.45, top: 0.4, bot: 0.42, n: 4 },
     ])
+    // Rounded lip closing the gap between intake skin and duct.
+    const lip = (k: number, dz: number) => hullRing({ z: -5.3 + dz, x: 1.27, y: -0.05, w: 0.48 * k, top: 0.55 * k, bot: 0.48 * k, n: 6, nb: 6, rake: -0.55, shear: 0 }, 24)
+    const lipGeo = ringLoftGeometry([lip(1.004, 0.1), lip(1.004, 0), lip(0.97, -0.03), lip(0.9, -0.025), lip(0.8, 0.02), lip(0.8, 0.1), lip(1.004, 0.1)], false, false)
+    b.add('RightIntakeLip', lipGeo, m.skin)
+    b.add('LeftIntakeLip', mirrorGeometryX(lipGeo), m.skin)
 
     for (const side of [-1, 1] as const) {
       const x = side * 0.66
@@ -64,9 +78,17 @@ export class F15CExterior extends ProceduralAirframe {
         { z: 2.8, x: side * 1.55, y: -0.12, w: 0.08, top: 0.08, bot: 0.1 },
         { z: 4.2, x: side * 1.55, y: -0.12, w: 0.24, top: 0.26, bot: 0.22 },
         { z: 8.6, x: side * 1.55, y: -0.12, w: 0.2, top: 0.22, bot: 0.2 },
-        { z: 9.2, x: side * 1.55, y: -0.12, w: 0.04, top: 0.04, bot: 0.04 },
-      ], { radial: 16 })
+        { z: 8.85, x: side * 1.55, y: -0.12, w: 0.18, top: 0.195, bot: 0.18 },
+        { z: 9.08, x: side * 1.55, y: -0.12, w: 0.115, top: 0.12, bot: 0.115 },
+        { z: 9.2, x: side * 1.55, y: -0.12, w: 0.02, top: 0.02, bot: 0.02 },
+      ], { radial: 16, sub: 3 })
     }
+    // Fairing filling the valley between the engines.
+    b.hull('AftDeck', [
+      { z: 7.0, w: 0.85, top: 0.36, bot: 0.4, n: 3 },
+      { z: 7.7, w: 0.5, top: 0.32, bot: 0.34, n: 3 },
+      { z: 8.35, w: 0.12, top: 0.1, bot: 0.12 },
+    ], { radial: 20 })
     this.nozzleAnchors.push(
       b.nozzle('LeftEngineNozzle', [-0.66, 0, 8.85], { rIn: 0.53, rOut: 0.47, len: 0.85 }),
       b.nozzle('RightEngineNozzle', [0.66, 0, 8.85], { rIn: 0.53, rOut: 0.47, len: 0.85 }),
@@ -95,16 +117,29 @@ export class F15CExterior extends ProceduralAirframe {
       { s: 2.3, le: 6.75, c: 2.45, t: 0.1 },
       { s: 4.3, le: 8.25, c: 0.95, t: 0.04 },
     ], { pos: [0, -0.12, 0], controls: [{ role: 'stabilator', from: 0, to: 1, hinge: 0.35 }] })
-    b.surface('VerticalTail', [
+    const fins = b.surface('VerticalTail', [
       { s: 0, le: 4.6, c: 3.6, t: 0.16 },
       { s: 0.5, le: 5.0, c: 3.2, t: 0.13 },
       { s: 3.05, le: 7.05, c: 1.35, t: 0.05 },
     ], { pos: [1.32, 0.42, 0], vertical: true, angle: 0.02, controls: [{ role: 'rudder', s0: 0.5, s1: 2.3, from: 0.72, to: 1 }] })
 
+    // Warning-receiver pods on the fin tips, the port one larger. They leave with their fin.
+    for (const side of [-1, 1] as const) {
+      const r = side < 0 ? 0.085 : 0.055, x = side * 1.38, y = 3.45
+      const pod = b.hull(side < 0 ? 'LeftFinPod' : 'RightFinPod', [
+        { z: 6.92, x, y, w: 0.015, top: 0.015, bot: 0.015 },
+        { z: 7.08, x, y, w: r * 0.85, top: r * 0.85, bot: r * 0.85 },
+        { z: 7.5, x, y, w: r, top: r, bot: r },
+        { z: 8.3, x, y, w: r * 0.85, top: r * 0.85, bot: r * 0.85 },
+        { z: 8.48, x, y, w: 0.02, top: 0.02, bot: 0.02 },
+      ], { radial: 12, sub: 2 })
+      fins[side > 0 ? 0 : 1]!.attach(pod)
+    }
+
     for (const side of [-1, 1] as const) {
       b.probe(side < 0 ? 'LeftPitot' : 'RightPitot', [side * 0.5, 0.1, -8.2], 0.45, 0.018)
     }
-    b.box('DorsalAntenna', [0.04, 0.24, 0.35], [0, 1.0, -2.6], m.accent, [-0.3, 0, 0])
+    b.box('DorsalAntenna', [0.025, 0.16, 0.24], [0, 0.845, -2.98], m.accent, [-0.3, 0, 0])
     b.navLights([6.35, 0.32, 3.55], [1.36, 3.55, 8.45])
 
 

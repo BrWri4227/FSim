@@ -1,6 +1,7 @@
 import { ProceduralAirframe } from '../core/AirframeKit'
+import type { JetVariant } from '../core/jetVariant'
 
-export interface MiG29AExteriorOptions { landingGearDown?: boolean; canopyOpen?: boolean }
+export interface MiG29AExteriorOptions { landingGearDown?: boolean; canopyOpen?: boolean; variant?: JetVariant }
 
 /**
  * MiG-29A Fulcrum — 17.32 m long, 11.36 m span, 4.73 m tall.
@@ -13,7 +14,7 @@ export class MiG29AExterior extends ProceduralAirframe {
     super('MiG-29A Fulcrum Exterior', {
       skin: 0x8f989d, accent: 0x6f7b82, radome: 0xcfd2cb,
       camo: { kind: 'soft', colors: [0x8f989d, 0x6f7b82, 0xa6aeb1], weights: [0.5, 0.3, 0.2], tileM: 15, seed: 29 },
-    })
+    }, 'mig29', options.variant)
     const b = this.b, m = this.mats
 
     b.hullParts([
@@ -21,8 +22,8 @@ export class MiG29AExterior extends ProceduralAirframe {
       { z: -8.7, w: 0.26, top: 0.26, bot: 0.26, y: -0.14 },
       { z: -7.6, w: 0.43, top: 0.43, bot: 0.42, y: -0.06 },
       { z: -6.4, w: 0.52, top: 0.52, bot: 0.5 },
-      { z: -5.0, w: 0.58, top: 0.58, bot: 0.52, y: 0.05 },
-      { z: -3.4, w: 0.72, top: 0.58, bot: 0.45, y: 0.1, n: 2.3 },
+      { z: -5.0, w: 0.58, top: 0.58, bot: 0.55, y: 0.05, nb: 2.6 },
+      { z: -3.4, w: 0.72, top: 0.58, bot: 0.58, y: 0.1, n: 2.3, nb: 3 },
       { z: -1.5, w: 1.25, top: 0.5, bot: 0.3, y: 0.15, n: 3 },
       { z: 1.5, w: 1.4, top: 0.45, bot: 0.28, y: 0.15, n: 3.5 },
       { z: 4.5, w: 1.1, top: 0.35, bot: 0.24, y: 0.12, n: 3 },
@@ -33,7 +34,8 @@ export class MiG29AExterior extends ProceduralAirframe {
       { name: 'Fuselage', toZ: 99 },
     ])
     b.hull('Spine', [
-      { z: -4.0, y: 0.38, w: 0.42, top: 0.48, bot: 0.2 },
+      { z: -3.66, y: 0.38, w: 0.27, top: 0.26, bot: 0.2 },
+      { z: -3.2, y: 0.39, w: 0.44, top: 0.5, bot: 0.2 },
       { z: -1.5, y: 0.42, w: 0.5, top: 0.46, bot: 0.2 },
       { z: 2.0, y: 0.35, w: 0.42, top: 0.32, bot: 0.15 },
       { z: 5.0, y: 0.25, w: 0.2, top: 0.15, bot: 0.1 },
@@ -66,9 +68,9 @@ export class MiG29AExterior extends ProceduralAirframe {
       { z: -4.1, y: 0.54, w: 0.44, top: 0.55, bot: 0.06 },
       { z: -3.5, y: 0.58, w: 0.32, top: 0.38, bot: 0.05 },
       { z: -3.1, y: 0.62, w: 0.1, top: 0.08, bot: 0.04 },
-    ], [-5.45, -4.7])
-    b.sphere('IRSTBall', 0.12, [0.24, 0.63, -6.35], m.glass)
-    b.sphere('IRSTBase', 0.13, [0.24, 0.58, -6.35], m.dark, [1, 0.5, 1])
+    ], [-5.2, -3.72])
+    b.sphere('IRSTBall', 0.12, [0.22, 0.52, -6.35], m.glass)
+    b.sphere('IRSTBase', 0.13, [0.22, 0.4, -6.35], m.dark, [1, 1.1, 1.4])
 
     b.surface('LEX', [
       { s: 0.55, le: -5.3, c: 5.6, t: 0.1 },

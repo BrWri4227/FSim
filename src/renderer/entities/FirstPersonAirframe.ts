@@ -22,7 +22,9 @@ const TUB = {
  * cover the cockpit interior. Every exterior material gets the same six
  * clipping planes with `clipIntersection`, which cuts away exactly the box the
  * cockpit tub occupies; the interior model fills that hole. The exterior
- * canopy is hidden, since the interior draws its own frame.
+ * canopy is hidden, since the interior draws its own frame, and so are the
+ * pilot, seat and head-up display: we are the pilot, and not every type's eye
+ * point sits where its seat is drawn.
  *
  * The planes stay assigned in the external view and are just parked so that
  * nothing is clipped: changing the plane count recompiles shaders, which
@@ -31,7 +33,7 @@ const TUB = {
 export class FirstPersonAirframe {
   private readonly planes = Array.from({ length: 6 }, () => new THREE.Plane())
   private readonly localPlanes: THREE.Plane[]
-  private readonly canopies: THREE.Object3D[] = []
+  private readonly hidden: THREE.Object3D[] = []
   private readonly matrix = new THREE.Matrix4()
   private readonly one = new THREE.Vector3(1, 1, 1)
   private active = false
@@ -62,7 +64,7 @@ export class FirstPersonAirframe {
 
     const visit = (obj: THREE.Object3D): void => {
       if (skip(obj)) return
-      if (obj.name === 'Canopy') this.canopies.push(obj)
+      if (obj.name === 'Canopy' || obj.name === 'CockpitOccupant') this.hidden.push(obj)
       if (obj instanceof THREE.Mesh) {
         const mats = Array.isArray(obj.material) ? obj.material : [obj.material]
         for (const m of mats) {
@@ -79,7 +81,7 @@ export class FirstPersonAirframe {
   setActive(active: boolean): void {
     if (active === this.active) return
     this.active = active
-    for (const c of this.canopies) c.visible = !active
+    for (const c of this.hidden) c.visible = !active
     if (!active) this.park()
   }
 

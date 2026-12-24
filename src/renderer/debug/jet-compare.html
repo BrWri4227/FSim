@@ -1,0 +1,28 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <title>FSim — aircraft model comparison</title>
+  <style>
+    html, body { margin: 0; height: 100%; background: #1b2126; color: #eee; font: 14px system-ui, sans-serif; overflow: hidden; }
+    #bar { height: 40px; padding: 0 12px; display: flex; gap: 14px; align-items: center; }
+    canvas { display: block; }
+    .tag { position: fixed; top: 48px; padding: 3px 9px; background: rgba(20, 24, 28, .8); border-radius: 4px; font-weight: 600; }
+    #stats { margin-left: auto; opacity: .8; }
+  </style>
+</head>
+<body>
+  <div id="bar">
+    <strong>aircraft model comparison</strong>
+    <label>jet <select id="jet"></select></label>
+    <label>show <select id="show"></select></label>
+    <label>angle <select id="angle"></select></label>
+    <label>time <select id="tod"></select></label>
+    <label><input type="checkbox" id="exercise" /> move controls</label>
+    <label><input type="checkbox" id="gear" /> cycle gear</label>
+    <label><input type="checkbox" id="fire" /> on fire</label>
+    <span id="stats"></span>
+  </div>
+  <script type="module" src="./jetCompare.ts"></script>
+</body>
+</html>

@@ -3,9 +3,9 @@ import { buildStoreMesh, createPlaceholderAircraftMesh, createNozzlePoints, getG
 import { getAircraftById } from '../data/aircraft/catalog'
 import { createControlSurfaceRig, updateControlSurfaceRig, type ControlSurfaceRig } from '../scene/ControlSurfaces'
 import { AIRCRAFT_IDS } from '../../shared/registry/ids'
-import { preloadF16Assets } from '../aircraftmodels/f16c/F16Assets'
+import { preloadJetAssets } from '../aircraftmodels/core/JetAssets'
 
-await preloadF16Assets('/models/f16c/')
+await preloadJetAssets('/models/')
 
 /**
  * Dev-only aircraft model viewer (renderer dev server: /debug/model-viewer.html?id=f16c).

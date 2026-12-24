@@ -36,8 +36,11 @@ export function multiplayerClients() {
   return { startServer, joinClient, clients }
 }
 
-/** Poll until an asynchronous network update arrives. */
-export async function waitFor(predicate: () => boolean, message: string, timeoutMs = 2000): Promise<void> {
+/**
+ * Poll until an asynchronous network update arrives. The simulated gunfights take
+ * a second on an idle machine, so the limit leaves room for a busy one.
+ */
+export async function waitFor(predicate: () => boolean, message: string, timeoutMs = 4000): Promise<void> {
   const deadline = Date.now() + timeoutMs
   while (Date.now() < deadline) {
     if (predicate()) return

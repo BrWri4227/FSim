@@ -1,6 +1,7 @@
 import { ProceduralAirframe } from '../core/AirframeKit'
+import type { JetVariant } from '../core/jetVariant'
 
-export interface HornetExteriorOptions { landingGearDown?: boolean; canopyOpen?: boolean }
+export interface HornetExteriorOptions { landingGearDown?: boolean; canopyOpen?: boolean; variant?: JetVariant }
 
 /**
  * F/A-18 Hornet family. The legacy Hornet (C) and Super Hornet (E) share the
@@ -74,8 +75,9 @@ abstract class HornetExterior extends ProceduralAirframe {
       { z: -3.3 * k, y: 0.48, w: 0.44, top: 0.5, bot: 0.06 },
       { z: -2.7 * k, y: 0.52, w: 0.22, top: 0.22, bot: 0.05 },
       { z: -2.4 * k, y: 0.55, w: 0.06, top: 0.05, bot: 0.04 },
-    ], [-5.6 * k, -4.55 * k])
+    ], [-5.6 * k])
     b.hull('Spine', [
+      { z: -3.35 * k, y: 0.35, w: 0.2, top: 0.2, bot: 0.1 },
       { z: -2.8 * k, y: 0.35, w: 0.36, top: 0.5, bot: 0.2 },
       { z: 0.5, y: 0.35, w: 0.42, top: 0.4, bot: 0.2 },
       { z: 4.5, y: 0.3, w: 0.3, top: 0.28, bot: 0.15 },
@@ -118,9 +120,9 @@ abstract class HornetExterior extends ProceduralAirframe {
     ], { pos: [0.85, 0.45, 0], vertical: true, angle: 0.35, controls: [{ role: 'rudder', s0: 0.3, s1: 1.8, from: 0.7, to: 1 }] })
 
     b.box('Tailhook', [0.08, 0.08, 1.4], [0, -0.42, 6.6 * k], m.gear, [0.12, 0, 0])
-    b.box('GunPort', [0.12, 0.06, 0.25], [0, 0.55, -8.0 * k], m.intake, [0.25, 0, 0])
-    b.box('DorsalAntenna', [0.04, 0.22, 0.32], [0, 0.82, 1.2], m.accent, [-0.3, 0, 0])
-    b.navLights([tip - 0.05, -0.02, super_ ? 3.6 : 3.0], [0, 0.4, 7.4 * k])
+    b.box('GunPort', [0.12, 0.06, 0.25], [0, 0.215, -8.0 * k], m.intake, [0.25, 0, 0])
+    b.box('DorsalAntenna', [0.04, 0.22, 0.32], [0, 0.76, 1.2], m.accent, [-0.3, 0, 0])
+    b.navLights([tip - 0.05, -0.02, super_ ? 3.6 : 3.0], [0, 0.44, 7.15 * k])
 
 
     this.setGear({
@@ -139,7 +141,7 @@ export class FA18CExterior extends HornetExterior {
     super('F/A-18C Hornet Exterior', {
       skin: 0x8c939a, accent: 0x737b82, radome: 0x80878d,
       camo: { kind: 'soft', colors: [0x8c939a, 0x6f777f], weights: [0.65, 0.35], tileM: 16, seed: 18 },
-    })
+    }, 'fa18c', options.variant)
     this.buildHornet(false, options)
   }
 }
@@ -150,7 +152,7 @@ export class FA18EExterior extends HornetExterior {
     super('F/A-18E Super Hornet Exterior', {
       skin: 0x8a9298, accent: 0x6d757c, radome: 0x7e868c,
       camo: { kind: 'soft', colors: [0x8a9298, 0x6c747b], weights: [0.7, 0.3], tileM: 16, seed: 19 },
-    })
+    }, 'fa18e', options.variant)
     this.buildHornet(true, options)
   }
 }

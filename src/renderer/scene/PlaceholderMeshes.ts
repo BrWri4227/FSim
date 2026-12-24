@@ -3,7 +3,8 @@ import * as THREE from 'three'
 import type { GearRig } from '../aircraftmodels/core/AirframeKit'
 import { F15CExterior } from '../aircraftmodels/f15c/F15CExterior'
 import { F16CExterior } from '../aircraftmodels/f16c/F16CExterior'
-import { getF16Variant } from '../aircraftmodels/f16c/f16Variant'
+import { getJetVariant, type JetVariant } from '../aircraftmodels/core/jetVariant'
+import type { DetailedJetId } from '../aircraftmodels/core/JetSpecs'
 import { A10CExterior } from '../aircraftmodels/a10c/A10CExterior'
 import { F22ARaptorExterior } from '../aircraftmodels/f22a-raptor/F22ARaptorExterior'
 import { F35AExterior } from '../aircraftmodels/f35a/F35AExterior'
@@ -297,18 +298,23 @@ function buildV2Exterior(ext: ProceduralAirframe): THREE.Group {
 // ── Roster builders ─────────────────────────────────────────────────────────
 // Each exterior is a ProceduralAirframe at real-world scale (see aircraftmodels/);
 // nozzle anchors come from the model's own nozzle meshes.
-const EXTERIORS: Record<string, () => ProceduralAirframe> = {
-  f15c: () => new F15CExterior({ landingGearDown: true }),
-  f16c: () => new F16CExterior({ landingGearDown: true, variant: getF16Variant() }),
-  fa18c: () => new FA18CExterior({ landingGearDown: true }),
-  fa18e: () => new FA18EExterior({ landingGearDown: true }),
-  mig29: () => new MiG29AExterior({ landingGearDown: true }),
-  su27: () => new Su27Exterior({ landingGearDown: true }),
-  su35: () => new Su35SExterior({ landingGearDown: true }),
-  f22: () => new F22ARaptorExterior({ landingGearDown: true }),
-  f35a: () => new F35AExterior({ landingGearDown: true }),
-  su57: () => new Su57Exterior({ landingGearDown: true }),
-  a10c: () => new A10CExterior({ landingGearDown: true }),
+const EXTERIORS: Record<DetailedJetId, (o: { landingGearDown: boolean; variant: JetVariant }) => ProceduralAirframe> = {
+  f15c: o => new F15CExterior(o),
+  f16c: o => new F16CExterior(o),
+  fa18c: o => new FA18CExterior(o),
+  fa18e: o => new FA18EExterior(o),
+  mig29: o => new MiG29AExterior(o),
+  su27: o => new Su27Exterior(o),
+  su35: o => new Su35SExterior(o),
+  f22: o => new F22ARaptorExterior(o),
+  f35a: o => new F35AExterior(o),
+  su57: o => new Su57Exterior(o),
+  a10c: o => new A10CExterior(o),
+}
+
+/** A type's exterior on its own, gear down (also used by the Blender export). */
+export function createExterior(id: DetailedJetId, variant: JetVariant = getJetVariant()): ProceduralAirframe {
+  return EXTERIORS[id]({ landingGearDown: true, variant })
 }
 
 /**
@@ -361,9 +367,8 @@ function buildGeneric(_nation: 'USA' | 'RUS'): THREE.Group {
 const cannonStations = new Map<string, THREE.Vector3>()
 
 export function createPlaceholderAircraftMesh(aircraftId: string, nation: 'USA' | 'RUS'): THREE.Group {
-  const build = EXTERIORS[aircraftId]
-  if (!build) return buildGeneric(nation)
-  const exterior = build()
+  if (!(aircraftId in EXTERIORS)) return buildGeneric(nation)
+  const exterior = createExterior(aircraftId as DetailedJetId)
   const offset = getAircraftById(aircraftId)?.gunMuzzleBodyM
   if (offset) {
     const anchor = new THREE.Object3D()

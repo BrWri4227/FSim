@@ -1,6 +1,8 @@
+import * as THREE from 'three'
 import { ProceduralAirframe } from '../core/AirframeKit'
+import type { JetVariant } from '../core/jetVariant'
 
-export interface Su57ExteriorOptions { landingGearDown?: boolean; canopyOpen?: boolean }
+export interface Su57ExteriorOptions { landingGearDown?: boolean; canopyOpen?: boolean; variant?: JetVariant }
 
 /**
  * Su-57 Felon — 20.1 m long, 14.1 m span, 4.6 m tall.
@@ -14,7 +16,7 @@ export class Su57Exterior extends ProceduralAirframe {
     super('Su-57 Felon Exterior', {
       skin: 0x8f9ba3, accent: 0x6d7a84, radome: 0x5d6870, goldCanopy: true, roughness: 0.7,
       camo: { kind: 'splinter', colors: [0x8f9ba3, 0x6d7a84, 0xb0b9be, 0x4f5b64], weights: [0.35, 0.3, 0.2, 0.15], tileM: 9, seed: 57 },
-    })
+    }, 'su57', options.variant)
     const b = this.b, m = this.mats
 
     b.hullParts([
@@ -68,8 +70,19 @@ export class Su57Exterior extends ProceduralAirframe {
       { z: -0.5, y: 0.38, w: 0.7, top: 0.28, bot: 0.2, n: 3 },
       { z: 5.0, y: 0.3, w: 0.45, top: 0.16, bot: 0.12, n: 3 },
     ])
-    b.sphere('IRSTBall', 0.13, [0.24, 0.6, -8.15], m.glass)
-    b.sphere('IRSTBase', 0.14, [0.24, 0.55, -8.15], m.dark, [1, 0.5, 1])
+    // Infra-red sensor: a dark glass ball half sunk in its fairing.
+    const lens = new THREE.MeshStandardMaterial({ color: 0x12171b, roughness: 0.12, metalness: 0.4 })
+    b.sphere('IRSTBall', 0.1, [0.24, 0.41, -8.17], lens)
+    b.sphere('IRSTBase', 0.135, [0.24, 0.335, -8.1], m.skin, [1, 0.72, 1.5])
+    // Fixed roots the all-moving fins turn on.
+    for (const side of [-1, 1] as const) {
+      b.hull(side < 0 ? 'LeftFinRoot' : 'RightFinRoot', [
+        { z: 3.7, x: side * 1.96, y: 0.08, w: 0.03, top: 0.03, bot: 0.1, n: 2.5 },
+        { z: 4.9, x: side * 1.96, y: 0.08, w: 0.17, top: 0.24, bot: 0.2, n: 2.5 },
+        { z: 7.2, x: side * 1.96, y: 0.08, w: 0.16, top: 0.24, bot: 0.2, n: 2.5 },
+        { z: 8.3, x: side * 1.99, y: 0.04, w: 0.03, top: 0.05, bot: 0.08, n: 2.5 },
+      ], { radial: 16 })
+    }
 
     b.surface('LEVCON', [
       { s: 0.95, le: -5.9, c: 3.5, t: 0.1 },
