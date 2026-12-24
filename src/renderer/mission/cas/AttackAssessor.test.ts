@@ -38,6 +38,7 @@ import { ftToM } from '../../utils/Units'
 import { DEPOT_RIDGE, OPEN_FIELD, getScenarioById } from '../scenarios'
 import { attackSnapshot, type AttackAssessor } from './AttackAssessor'
 import { releasedTowards } from './attackRules'
+import { CasRearm, REARM_SEC } from './CasRearm'
 import { distanceM, type MapPoint } from './Brief'
 import type { CasTask } from './CasCatalog'
 
@@ -2095,6 +2096,89 @@ describe('the required targets and their lookalikes', () => {
     await vi.advanceTimersByTimeAsync(1000)
     const { cas } = s.onComplete.mock.calls.at(-1)![0] as FlightResult
     expect({ destroyed: cas!.destroyed, remaining: cas!.remaining }).toEqual(TRUCK_DOWN)
+    vi.useRealTimers()
+  })
+})
+
+describe('every pass, to the end of the sortie', () => {
+  const gunRounds = (s: Awaited<ReturnType<typeof sortie>>) =>
+    s.passes().map(pass => pass.weapons.find(w => w.family === 'gun')!.count)
+
+  /** The sortie's own rearm service, told the jet has flown and then stopped at home. */
+  function service(s: Awaited<ReturnType<typeof sortie>>) {
+    const rearm = s.flight.casRearm as CasRearm
+    const jet = { velocityNED: [0, 0, 0] as [number, number, number], ejected: false }
+    const touchdown = { offsetM: 0, thresholdM: 500, bounces: 0, goArounds: 0, sinkMS: 1, gearIntact: true }
+    rearm.update(DT, {
+      jet: { ...jet, positionNED: [0, 0, -300], onGround: false }, aglM: 250, safe: false, touchdown: undefined, open: true,
+    })
+    expect(rearm.update(REARM_SEC, {
+      jet: { ...jet, positionNED: [0, 0, -52], onGround: true }, aglM: 2, safe: true, touchdown, open: true,
+    })).toBe('REARMED')
+  }
+
+  it('a rearm does not lose or invent gun rounds', async () => {
+    const s = await sortie()
+    const full = s.player.gun.getRoundsRemaining()
+    const fired: number[] = []
+    const pass = async () => {
+      // The trigger is down on the first tick after the service.
+      await s.burst(s.place(s.tank), 40)
+      await s.quiet()
+      fired.push(full - s.player.gun.getRoundsRemaining())
+      service(s)
+      expect(s.player.gun.getRoundsRemaining()).toBe(full)
+    }
+
+    await pass()
+    await pass()
+    await s.quiet()
+
+    expect(fired[1]).toBeGreaterThan(20)
+    expect(gunRounds(s)).toEqual(fired)
+  })
+
+  it('death in mid-pass still files that pass', async () => {
+    vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] })
+    const s = await sortie(MIXED, OPEN_FIELD, { judged: true })
+    await s.maverick('agm65d', s.tank)
+    await s.quiet()
+    await s.drop('mk82', s.tank2, { ...DIVE, wait: false })
+
+    s.player.state.ejected = true
+    await s.fly(1)
+    await vi.advanceTimersByTimeAsync(10_000)
+
+    const result = s.onComplete.mock.calls.at(-1)![0] as FlightResult
+    expect(result.outcome).toBe('killed')
+    expect(result.cas!.passes.map(p => p.weapons.map(w => w.weaponId))).toEqual([['agm65d'], ['mk82']])
+    // The count forced out by the loss is that pass's report.
+    expect(result.cas!.passes[1]!.report).toBe(s.flight.casBda.history.at(-1))
+    expect(result.cas!.passes[1]!.report!.passId).toBe(result.cas!.passes[1]!.passId)
+    vi.useRealTimers()
+  })
+
+  it("keeps the first task's passes after a re-task", async () => {
+    vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] })
+    const s = await sortie(TIMBER_LOAD, TIMBER_EDGE, { judged: true })
+    const first = s.units.filter(u => u.role === 'TARGET')
+    await s.maverick('agm65d', s.tank)
+    await s.quiet()
+    const before = s.passes()
+    s.kill(...first.filter(u => !u.state.destroyed))
+    await s.flySec(40)
+
+    const second = s.em.getGroundTargets().filter(u => u.role === 'TARGET' && !first.includes(u))
+    expect(second.length).toBeGreaterThan(0)
+    await s.drop('gbu12', second[0]!)
+    await s.quiet()
+
+    const passes = s.passes()
+    expect(passes.map(p => p.taskId)).toEqual(['treeline', 'column'])
+    expect(passes[0]).toEqual(before[0])
+    const { destroyed, remaining } = s.assessor().buildDebrief()
+    const counted = [...destroyed, ...remaining].reduce((sum, tally) => sum + tally.count, 0)
+    expect(counted).toBe(first.length + second.length)
     vi.useRealTimers()
   })
 })
