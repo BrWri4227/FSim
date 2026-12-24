@@ -34,6 +34,12 @@ export const DEVIATION_LABELS: Record<DeviationKind, string> = {
   FRIENDLY_DAMAGED: 'Friendly damaged',
 }
 
+/** Collateral is charged for each vehicle, so a row that means more than one says how many. */
+function mistakeText(kind: DeviationKind, pass: PassRecord): string {
+  const vehicles = kind === 'WRONG_TARGET' ? pass.wrongIds : kind === 'FRIENDLY_DAMAGED' ? pass.friendlyIds : []
+  return vehicles.length > 1 ? `${DEVIATION_LABELS[kind]} (${vehicles.length} vehicles)` : DEVIATION_LABELS[kind]
+}
+
 /** The heavier mistake is listed first. */
 const weight = (kind: DeviationKind): number => kind === 'RELEASED_AFTER_ABORT' ? 1 : 0
 
@@ -95,7 +101,7 @@ export function casDebriefRows(cas: CasAttacks, recordingStartSec = 0): CasDebri
     timeSec: pass.startSec,
     heading: passTitle(pass, index + 1, taskName(pass.taskId), recordingStartSec),
     mistakes: [...pass.deviations].sort((a, b) => weight(b.kind) - weight(a.kind))
-      .map(deviation => DEVIATION_LABELS[deviation.kind]),
+      .map(deviation => mistakeText(deviation.kind, pass)),
     report: pass.report?.call.text ?? 'No report',
   }))
 }

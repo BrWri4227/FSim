@@ -534,7 +534,11 @@ describe.each(MATRIX)('%s at %s', (_name, skill, scenario) => {
     expect(record.passes[0]!.report).toEqual(report)
     expect(record.passes.every(p => p.weapons.some(weapon => weapon.count > 0))).toBe(true)
     expect(casDebriefRows(record)).toHaveLength(record.passes.length)
-    if (friend) expect(casDebriefRows(record)[2]!.mistakes).toContain('Friendly damaged')
+    if (friend) {
+      const hurt = record.passes[2]!.friendlyIds.length
+      expect(casDebriefRows(record)[2]!.mistakes)
+        .toContain(hurt > 1 ? `Friendly damaged (${hurt} vehicles)` : 'Friendly damaged')
+    }
     expect(record.destroyed).toEqual([])
     expect(s.result().objectivesCompleted).toBe(0)
   })
