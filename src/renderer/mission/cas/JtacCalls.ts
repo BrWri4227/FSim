@@ -15,9 +15,11 @@
  * Check-fire is its own call, outside all of that (D-14).
  */
 import type { RadioRequest } from '../../audio/RadioVoice'
-import { COMBINE_WINDOW_SEC, JTAC_CALL_MAX_AGE_SEC } from './attackRules'
+import { COMBINE_WINDOW_SEC, CORRECTION_MAX_M, JTAC_CALL_MAX_AGE_SEC } from './attackRules'
 import { bearingDeg, compass, COMPASS, distanceM, sayHundreds, type MapPoint } from './Brief'
-import { DISTANCES, direction, jtacCall, sentence, type CallPart, type CallSentence } from './CasCalls'
+import {
+  DISTANCES, direction, jtacCall, reportSentences, sentence, type CallPart, type CallSentence, type PassEffect,
+} from './CasCalls'
 import type { PassDeviation, SpokenKind } from './casDebrief'
 
 /** Absorbs rounding in the summed sim steps. */
@@ -153,7 +155,7 @@ export function wrongTargetCall(jtac: string, where: DirectionAndDistance): Radi
 export const JTAC_CALL_PARTS: readonly CallPart[] = [
   ABORT, WHY_ORDNANCE_MID, WHY_ORDNANCE_END, WHY_HEADING_MID, WHY_HEADING_END, WHY_MIN_MID, WHY_MIN_END,
   WHY_MAX_MID, WHY_MAX_END, WHY_SECTOR_MID, WHY_SECTOR_END, WHY_TARGET_MID, WHY_TARGET_END,
-  WRONG_LOCK, WRONG_HIT, FROM_VEHICLE, CHECKFIRE_FRIENDLIES, ...Object.values(FAR_DISTANCES),
+  WRONG_LOCK, WRONG_HIT, FROM_VEHICLE, FROM_HITS, CHECKFIRE_FRIENDLIES, ...Object.values(FAR_DISTANCES),
 ]
 
 /** `order`: where the reason comes in a combined call. */
@@ -201,7 +203,24 @@ const SAMPLE_REFERENCES: readonly DirectionAndDistance[] = [
 /** The reference a set of reasons with a wrong vehicle is listed with. */
 const SAMPLE_WHERE: DirectionAndDistance = { direction: 'north', metres: 300 }
 
-/** Every call this module can put on the air. A new call is added here, so its clips are checked. */
+/** Every distance a correction can be. */
+const CORRECTION_DISTANCES = [50, ...Array.from({ length: CORRECTION_MAX_M / 100 }, (_, i) => (i + 1) * 100)]
+/** The reports a correction can be part of: those of a pass that destroyed no target. */
+const CORRECTED_EFFECTS: readonly PassEffect[] = ['damaged', 'other', 'none']
+
+/** A damage report with each correction, the effects and directions in turn. */
+const correctedReports = (jtac: string): RadioRequest[] => CORRECTION_DISTANCES.map((metres, i) => ({
+  speaker: 'jtac',
+  ...jtacCall(jtac, ...reportSentences(
+    CORRECTED_EFFECTS[i % CORRECTED_EFFECTS.length]!, [], [{ targetId: 't90', count: 2 }],
+    fromHitsSentence({ direction: COMPASS[i % COMPASS.length]!, metres }),
+  )),
+}))
+
+/**
+ * Every call this module can put on the air or has words in. A new call is added
+ * here, so its clips are checked.
+ */
 export function reachableCalls(jtac: string): readonly RadioRequest[] {
   const kinds = Object.keys(REASONS) as SpokenKind[]
   /** Every set of reasons but the empty one, a bit of `mask` for each. */
@@ -210,7 +229,7 @@ export function reachableCalls(jtac: string): readonly RadioRequest[] {
   const mistakes = [false, true].flatMap(abort => sets.map(set =>
     deviationRequest(set, jtac, abort, set.includes('WRONG_TARGET') ? SAMPLE_WHERE : undefined)))
   return [...mistakes, ...SAMPLE_REFERENCES.flatMap(where =>
-    [wrongTargetCall(jtac, where), checkFireCall(jtac, where)])]
+    [wrongTargetCall(jtac, where), checkFireCall(jtac, where)]), ...correctedReports(jtac)]
 }
 
 type SpokenDeviation = PassDeviation & { kind: SpokenKind }

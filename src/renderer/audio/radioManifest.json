@@ -1142,6 +1142,16 @@
       "sha256": "dedce302c23e6d472edb4d61b245318aa98e29cd1d4f14043ee2cbdcf6321e03"
     },
     {
+      "id": "jtac.from_hits",
+      "speaker": "jtac",
+      "voice": "am_michael",
+      "phrase": "From hits,",
+      "spoken": "From hits,",
+      "file": "jtac.from_hits.wav",
+      "durationSec": 0.858,
+      "sha256": "3bc313ce333e505df5628359eb1aa1f4ad1072beefbc3b83c42bae54d2bb6e0b"
+    },
+    {
       "id": "jtac.checkfire_friendlies",
       "speaker": "jtac",
       "voice": "am_michael",

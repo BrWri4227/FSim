@@ -82,6 +82,7 @@
     {"id": "jtac.wrong_lock", "speaker": "jtac", "phrase": "Negative, wrong target", "spoken": "Negative, wrong target."},
     {"id": "jtac.wrong_hit", "speaker": "jtac", "phrase": "Negative! You are hitting the wrong target", "spoken": "Negative! You are hitting the wrong target."},
     {"id": "jtac.from_vehicle", "speaker": "jtac", "phrase": "From that vehicle, target is", "spoken": "From that vehicle, target is"},
+    {"id": "jtac.from_hits", "speaker": "jtac", "phrase": "From hits,", "spoken": "From hits,"},
     {"id": "jtac.checkfire_friendlies", "speaker": "jtac", "phrase": "Check fire! Friendlies", "spoken": "Check fire! Friendlies"},
     {"id": "jtac.m_600", "speaker": "jtac", "phrase": "six hundred", "spoken": "six hundred."},
     {"id": "jtac.m_700", "speaker": "jtac", "phrase": "seven hundred", "spoken": "seven hundred."},
