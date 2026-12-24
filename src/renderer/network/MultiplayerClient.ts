@@ -1,4 +1,4 @@
-import type { AirHit, CombatBatch, MultiplayerConfig, NetPlayerProfile, NetPlayerState, ServerMessage, ClientMessage, NetScore, MatchConfig, MatchState, JoinRejectionReason, NetAIEntity } from './MultiplayerTypes'
+import type { AirHit, CombatBatch, MultiplayerConfig, NetPlayerProfile, NetPlayerState, ServerMessage, ClientMessage, NetScore, MatchConfig, MatchState, JoinRejectionReason, NetAIEntity, GroundDelta, GroundManifestUnit, GroundSnapshotUnit, NetGroundFire, NetGroundAmmo } from './MultiplayerTypes'
 
 import { DEFAULT_MATCH_CONFIG, PROTOCOL_VERSION, lobbyMatchState, isTeam } from './MultiplayerTypes'
 
@@ -6,7 +6,7 @@ import { DEFAULT_MATCH_CONFIG, PROTOCOL_VERSION, lobbyMatchState, isTeam } from 
 export type DeathEvent = Extract<ServerMessage, { type: 'death' }>
 /** The server's `ai-death` broadcast, as handed to the session. */
 export type AIDeathEvent = Extract<ServerMessage, { type: 'ai-death' }>
-import { quantizePlayerState, missileSetKey } from '../../shared/network/serialization'
+import { quantizeGroundFire, quantizePlayerState, missileSetKey } from '../../shared/network/serialization'
 import { isValidCombatBatch } from '../../shared/network/validation'
 import { resolveSessionUrl } from './sessionAddress'
 export { resolveSessionUrl } from './sessionAddress'
@@ -28,8 +28,11 @@ const PING_INTERVAL_MS = 1000
 /** Smoothing on the RTT readout, so the HUD number does not flicker. */
 const RTT_SMOOTHING = 0.3
 const MAX_INBOUND_HITS = 256
+const MAX_INBOUND_BURSTS = 256
 /** Deaths are far rarer than hits, but the queue still needs a ceiling. */
 const MAX_INBOUND_DEATHS = 64
+/** Ground changes wait here while the player is in the lobby. */
+const MAX_INBOUND_GROUND = 256
 /** Outbound state snapshots — 20 Hz instead of sim rate (60 Hz). */
 const STATE_SEND_INTERVAL_SEC = 1 / 20
 /** Full countermeasure re-sync cadence while flares/chaff are active (they age locally between). */
@@ -120,10 +123,17 @@ export class MultiplayerClient {
   private remotePlayers = new Map<string, RemoteSnapshot>()
   private inboundHits: AirHit[] = []
   private inboundDeaths: DeathEvent[] = []
+  private inboundGround: GroundDelta[] = []
+  /** Units below full health in the match in progress, by id. */
+  private groundField = new Map<string, GroundSnapshotUnit>()
   /** Server-authoritative standings, keyed by player id (local player included). */
   private scores = new Map<string, NetScore>()
   /** Whose rules the server takes. Only this peer may configure or start a match. */
   private hostId: string | null = null
+  /** Who runs AI, ground units and air defences, and how often that has changed. */
+  private simulatorId: string | null = null
+  private simEpoch = 0
+  private simHandover = false
   private matchConfig: MatchConfig = { ...DEFAULT_MATCH_CONFIG }
   private matchState: MatchState = lobbyMatchState()
   /** Set once when the match ends; drained by the session. */
@@ -138,10 +148,14 @@ export class MultiplayerClient {
    */
   private lastStateArrivalMs = 0
   /**
-   * AI the host is simulating, as of its last frame. Empty on the host itself —
-   * it owns the real aircraft and never renders its own replicas.
+   * AI the simulator is running, as of its last frame. Empty on the simulator
+   * itself — it owns the real aircraft and never renders its own replicas.
    */
   private remoteAI: NetAIEntity[] = []
+  /** The simulator's newest ground fire, until the session takes it. */
+  private inboundGroundFire: NetGroundFire | null = null
+  /** What the units of this match had left when the battlefield last changed hands. */
+  private groundAmmo: NetGroundAmmo[] = []
   private inboundAIDeaths: AIDeathEvent[] = []
   private pingTimer: ReturnType<typeof setInterval> | null = null
   private disconnectListeners: Array<(info: DisconnectInfo) => void> = []
@@ -276,8 +290,17 @@ export class MultiplayerClient {
         this.localPlayerId = msg.playerId
         this.remotePlayers.clear()
         this.inboundHits.length = 0
+        this.inboundGround.length = 0
+        this.groundField.clear()
+        this.groundAmmo = []
+        if (msg.ground && msg.ground.startedAtMs === msg.match.startedAtMs) {
+          for (const unit of msg.ground.units) this.groundField.set(unit[0], unit)
+        }
         this.scores.clear()
         this.hostId = msg.hostId
+        this.simulatorId = msg.simulatorId
+        this.simEpoch = msg.simEpoch
+        this.simHandover = false
         this.matchConfig = msg.config
         this.matchState = msg.match
         this.scores.set(msg.playerId, msg.score)
@@ -300,7 +323,7 @@ export class MultiplayerClient {
           profile: msg.profile,
           state: null,
         })
-        this.scores.set(msg.playerId, msg.score ?? { kills: 0, deaths: 0 })
+        this.scores.set(msg.playerId, msg.score ?? { kills: 0, deaths: 0, groundKills: 0 })
         this.notifyRosterChanged()
         return
       }
@@ -344,10 +367,37 @@ export class MultiplayerClient {
         return
       }
 
+      if (msg.type === 'ground-delta') {
+        if (msg.startedAtMs !== this.matchState.startedAtMs) return
+        const { id, hp, destroyed, killerId, kind } = msg
+        // Kept for a later sortie on this connection, which gets no new welcome.
+        this.groundField.set(id, [id, hp, destroyed])
+        if (this.inboundGround.length < MAX_INBOUND_GROUND) this.inboundGround.push({ id, hp, destroyed, killerId, kind })
+        if (msg.killerId && msg.killerScore) {
+          this.scores.set(msg.killerId, msg.killerScore)
+          this.notifyRosterChanged()
+        }
+        return
+      }
+
       if (msg.type === 'ai-state') {
         // The whole live set each frame, so anything missing has gone.
         this.remoteAI = msg.entities
         this.lastStateArrivalMs = performance.now()
+        return
+      }
+
+      if (msg.type === 'ground-fire') {
+        // The last owner's word, arriving late.
+        if (msg.epoch < this.simEpoch) return
+        // Only the newest set matters, but each frame's gun rounds and launches are told once.
+        const held = this.inboundGroundFire?.bursts ?? []
+        const launched = new Set(this.inboundGroundFire?.tracks.filter(t => t.engaging).map(t => t.unitId))
+        this.inboundGroundFire = {
+          missiles: msg.missiles,
+          tracks: msg.tracks.map(t => ({ ...t, engaging: t.engaging || launched.has(t.unitId) })),
+          bursts: [...held, ...msg.bursts].slice(-MAX_INBOUND_BURSTS),
+        }
         return
       }
 
@@ -366,6 +416,16 @@ export class MultiplayerClient {
         return
       }
 
+      if (msg.type === 'sim-changed') {
+        this.simulatorId = msg.playerId
+        this.simEpoch = msg.epoch
+        this.simHandover = msg.handover
+        this.groundAmmo = msg.ammo ?? []
+        // The last owner's, not yet taken in.
+        this.inboundGroundFire = null
+        return
+      }
+
       if (msg.type === 'match-config') {
         this.matchConfig = msg.config
         this.notifyRosterChanged()
@@ -374,6 +434,16 @@ export class MultiplayerClient {
 
       if (msg.type === 'match-state') {
         const previousPhase = this.matchState.phase
+        // Unit ids repeat from match to match; an old loss must not reach the new field.
+        if (msg.match.startedAtMs !== this.matchState.startedAtMs) {
+          this.inboundGround.length = 0
+          this.groundField.clear()
+          this.groundAmmo = []
+          this.inboundGroundFire = null
+        }
+        // The server zeroes every tally for a new match and for the lobby before
+        // it, and sends no scores then.
+        if (msg.match.startedAtMs !== this.matchState.startedAtMs || msg.match.phase === 'LOBBY') this.scores.clear()
         this.matchState = msg.match
         // The transition into ENDED is the moment the session has to react to —
         // queue it the way deaths are queued rather than making the session poll.
@@ -400,10 +470,17 @@ export class MultiplayerClient {
       this.stopPinging()
       this.remotePlayers.clear()
       this.inboundHits.length = 0
+      this.inboundGround.length = 0
+      this.groundField.clear()
+      this.groundAmmo = []
       this.scores.clear()
       this.localPlayerId = null
+      this.simulatorId = null
+      this.simEpoch = 0
+      this.simHandover = false
       this.rttMs = null
       this.remoteAI = []
+      this.inboundGroundFire = null
       this.notifyRosterChanged()
 
       // A close we asked for is not news. One we did not is the thing that used
@@ -576,7 +653,14 @@ export class MultiplayerClient {
 
   sendCombatBatch(batch: CombatBatch): void {
     if (!this.isConnected()) return
-    this.send({ type: 'combat-batch', batch })
+    const { startedAtMs } = this.matchState
+    const ground = batch.ground?.map(hit => ({ ...hit, startedAtMs }))
+    // A hit that is not our own is an AI's, which only the battlefield's owner may send.
+    const fromAI = batch.air?.some(hit => hit.sourceId !== this.localPlayerId)
+    this.send({
+      type: 'combat-batch',
+      batch: { ...batch, ...(ground && { ground }), ...(fromAI && { epoch: this.simEpoch }) },
+    })
   }
 
   consumeInboundHits(): AirHit[] {
@@ -600,9 +684,9 @@ export class MultiplayerClient {
     return out
   }
 
-  // ── AI (host-simulated) ────────────────────────────────────────────────────
+  // ── AI (simulator-run) ─────────────────────────────────────────────────────
 
-  /** The host's live AI set. Empty on the host, which has the real aircraft. */
+  /** The simulator's live AI set. Empty on the simulator, which has the real aircraft. */
   getRemoteAI(): readonly NetAIEntity[] {
     return this.remoteAI
   }
@@ -613,16 +697,54 @@ export class MultiplayerClient {
     return out
   }
 
-  /** Host only — the server drops these from anyone else. */
+  /** Simulator only — the server drops these from anyone else. */
   sendAIState(entities: NetAIEntity[]): void {
     if (!this.isConnected()) return
-    this.send({ type: 'ai-state', entities })
+    this.send({ type: 'ai-state', epoch: this.simEpoch, entities })
   }
 
-  /** Host only. Reports an AI destroyed, and who to credit. */
+  /** Simulator only. Reports an AI destroyed, and who to credit. */
   sendAIDeath(aiId: string, killerId: string | null): void {
     if (!this.isConnected()) return
-    this.send({ type: 'ai-death', aiId, killerId })
+    this.send({ type: 'ai-death', epoch: this.simEpoch, aiId, killerId })
+  }
+
+  // ── Ground units (server-owned) ────────────────────────────────────────────
+
+  /** Simulator only. False when the frame did not leave this machine. */
+  sendGroundFire(frame: NetGroundFire): boolean {
+    if (!this.isConnected()) return false
+    return this.send({ type: 'ground-fire', epoch: this.simEpoch, ...quantizeGroundFire(frame) })
+  }
+
+  getGroundAmmo(): readonly NetGroundAmmo[] {
+    return this.groundAmmo
+  }
+
+  /** The newest ground fire not yet taken, or null when none has arrived. */
+  consumeGroundFire(): NetGroundFire | null {
+    const out = this.inboundGroundFire
+    this.inboundGroundFire = null
+    return out
+  }
+
+  /** Simulator only, once per match. The server drops it from anyone else. */
+  sendGroundManifest(units: readonly GroundManifestUnit[]): void {
+    if (!this.isConnected()) return
+    this.send({
+      type: 'ground-manifest',
+      epoch: this.simEpoch,
+      units: units.map(({ id, unitType, team, positionNED, phaseId }) => ({ id, unitType, team, positionNED, phaseId })),
+    })
+  }
+
+  consumeGroundDeltas(): GroundDelta[] {
+    return this.inboundGround.splice(0)
+  }
+
+  /** What a world built now must already show. */
+  getGroundSnapshot(): GroundSnapshotUnit[] {
+    return [...this.groundField.values()]
   }
 
   // ── Match ──────────────────────────────────────────────────────────────────
@@ -635,6 +757,16 @@ export class MultiplayerClient {
   isHost(): boolean {
     return this.localPlayerId !== null && this.localPlayerId === this.hostId
   }
+
+  /** True when this client runs the battlefield. The server names one flying player. */
+  isSimulator(): boolean {
+    return this.localPlayerId !== null && this.localPlayerId === this.simulatorId
+  }
+
+  getSimEpoch(): number { return this.simEpoch }
+
+  /** True when the latest change took the battlefield straight from one pilot to another. */
+  wasHandedOver(): boolean { return this.simHandover }
 
   /** Drain the one-shot "the match just ended" signal. */
   consumeMatchEnd(): MatchState | null {
@@ -661,7 +793,7 @@ export class MultiplayerClient {
 
   /** Server-authoritative standings for one player. Zeroes if not yet known. */
   getScore(playerId: string): NetScore {
-    return this.scores.get(playerId) ?? { kills: 0, deaths: 0 }
+    return this.scores.get(playerId) ?? { kills: 0, deaths: 0, groundKills: 0 }
   }
 
   getScores(): ReadonlyMap<string, NetScore> {
@@ -679,8 +811,14 @@ export class MultiplayerClient {
     this.localPlayerId = null
     this.inboundHits.length = 0
     this.inboundDeaths.length = 0
+    this.inboundGround.length = 0
+    this.groundField.clear()
+    this.groundAmmo = []
     this.scores.clear()
     this.hostId = null
+    this.simulatorId = null
+    this.simEpoch = 0
+    this.simHandover = false
     this.matchConfig = { ...DEFAULT_MATCH_CONFIG }
     this.matchState = lobbyMatchState()
     this.pendingMatchEnd = null
@@ -695,13 +833,15 @@ export class MultiplayerClient {
     this.rttMs = null
     this.lastStateArrivalMs = 0
     this.remoteAI = []
+    this.inboundGroundFire = null
     this.inboundAIDeaths.length = 0
     this.notifyRosterChanged()
   }
 
-  private send(msg: ClientMessage): void {
-    if (!this.ws || this.ws.readyState !== WebSocket.OPEN) return
+  private send(msg: ClientMessage): boolean {
+    if (!this.ws || this.ws.readyState !== WebSocket.OPEN) return false
     this.ws.send(JSON.stringify(msg))
+    return true
   }
 
   private notifyRosterChanged(): void {

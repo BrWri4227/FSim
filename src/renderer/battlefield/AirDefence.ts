@@ -2,10 +2,13 @@
  * Ground air defence: the session system that owns surface-to-air engagement
  * (GRND-04 to GRND-07).
  *
- * Each tick it walks the ground units. A unit engages only RED-on-player, only
- * while it has terrain line of sight to the aircraft (cached a few times a
- * second, staggered per site), and only after it has held a track for its
- * reaction time:
+ * Each tick it walks the ground units. A unit engages only pilots of the other
+ * side, only while it has terrain line of sight to the aircraft (cached a few
+ * times a second, staggered per site), and only after it has held a track for
+ * its reaction time:
+ *
+ * A unit is on one pilot at a time, the nearest it can see, and takes another
+ * only when he is clearly closer or the present one stays out of sight.
  *
  * - SAM launchers (radar sites, IR sites and MANPADS teams) check their range
  *   and altitude envelope, keep one round in the air, and reload. Radar sites
@@ -17,6 +20,12 @@
  *   crossing rate, and pauses between bursts. Its rounds are real ballistic
  *   projectiles with tracers and an airburst at self-destruct.
  *
+ * In a session one machine runs all of it, with every pilot in the air in the
+ * target list; a remote jet takes no damage here.
+ *
+ * The other machines get each gun's new rounds as a direction and a count, and
+ * draw their own.
+ *
  * EntityManager still owns the SAM MissileSystem (bus wiring, decoys, threat
  * collection) and the ground-unit lifecycle; it calls tick() once per update
  * and updateMeshes() once per frame.
@@ -27,12 +36,15 @@ import type { GroundTarget } from '../entities/GroundTarget'
 import type { PlayerAircraft } from '../entities/PlayerAircraft'
 import type { Aircraft } from '../entities/Aircraft'
 import type { AircraftState } from '../types/aircraft'
-import type { AAASpec } from '../types/groundTarget'
+import type { AAASpec, GroundTeam } from '../types/groundTarget'
 import type { Vec3 } from '../types/common'
+import type { NetGroundAmmo, NetGroundTrack, NetGunBurst } from '../network/MultiplayerTypes'
+import { MAX_NET_BURST_ROUNDS } from '../../shared/network/validation'
 import type { CombatEventSink } from '../combat/CombatEvents'
 import { defaultRng, type Rng } from '../combat/rng'
 import { sweepRound } from '../combat/HitResolver'
 import { hittableFromAircraft } from '../combat/Hittable'
+import { isAirframeLost } from '../types/damage'
 import { dragCoefficient, stepProjectile } from '../physics/Ballistics'
 import { quatConjugate, quatFromEulerZYX, quatRotateVec } from '../utils/MathUtils'
 import { getTerrainHeightAtNED } from '../scene/TerrainHeight'
@@ -44,16 +56,34 @@ import { hasTerrainLOS, LosCache, type HeightAt } from './TerrainLOS'
 
 const G0 = 9.80665
 /** Sensor and muzzle height above the unit's ground position (m). */
-const SENSOR_HEIGHT_M = 3
+export const SENSOR_HEIGHT_M = 3
 /** An aircraft below this height above the terrain is on the ground: not engaged. */
 const MIN_TARGET_AGL_M = 3
 /** A lost track decays this many seconds per second, so a brief mask does not reset it. */
 const TRACK_DECAY_PER_SEC = 2
 /** Drawn length of an AAA tracer streak (m). */
-const TRACER_LENGTH_M = 14
+export const TRACER_LENGTH_M = 14
+export const TRACER_STYLE = { color: 0xffa040, radiusM: 0.18 } as const
+
+/** A site takes another pilot only when he is this much of the present one's distance, or less. */
+export const TARGET_SWITCH_RATIO = 0.8
 
 /** A SAM radar the player's RWR hears this tick. */
 type SamEmitter = { entityId: string; positionNED: [number, number, number]; engaging: boolean }
+
+/** One pilot the air defences may shoot at. `isLocal` is the one flying on this machine. */
+export type AirTarget = { entityId: string; side: GroundTeam } & (
+  | { isLocal: true; aircraft: PlayerAircraft }
+  | { isLocal: false; aircraft: Aircraft }
+)
+
+/** A pilot in the air, as one site measures him. */
+interface Contact {
+  pilot: AirTarget
+  state: AircraftState
+  agl: number
+  dist: number
+}
 
 interface AaaRound {
   positionNED: Vec3
@@ -61,6 +91,7 @@ interface AaaRound {
   ageSec: number
   tracer: boolean
   shooterId: string
+  side: GroundTeam
   weaponId: string
   spec: AAASpec
   dragK: number
@@ -79,8 +110,15 @@ interface AaaState {
 
 interface SiteState {
   los: LosCache
+  /** The pilot the site is on. */
+  targetId: string | null
   /** Seconds of continuous track (decays when the track is lost). */
   trackSec: number
+  /** Seconds since the pilot it is on was last seen. */
+  unseenSec: number
+  /** Which other pilot is looked at next, and whether the next look is his. */
+  rival: number
+  rivalTurn: boolean
   aaa: AaaState | null
 }
 
@@ -91,7 +129,7 @@ export interface AirDefenceOptions {
   rng?: Rng
   /** Terrain height lookup (defaults to the game terrain). */
   heightAt?: HeightAt
-  /** Where AAA hits on the player are published (read each time, so a late-bound bus works). */
+  /** Where AAA hits on pilots are published (read each time, so a late-bound bus works). */
   eventSink?: () => CombatEventSink | null
 }
 
@@ -167,7 +205,7 @@ function coarseMiss(
 }
 
 /** Two unit vectors across a direction of fire. */
-function crossAxes(dir: Vec3): [Vec3, Vec3] {
+export function crossAxes(dir: Vec3): [Vec3, Vec3] {
   // Horizontal axis to the right of the line of fire, then the one perpendicular to both.
   let u: Vec3 = [-dir[1], dir[0], 0]
   const ul = Math.hypot(u[0], u[1])
@@ -181,13 +219,43 @@ function crossAxes(dir: Vec3): [Vec3, Vec3] {
 }
 
 /** Standard normal sample (Box–Muller) from a uniform source. */
-function gauss(rng: Rng): number {
+export function gauss(rng: Rng): number {
   const a = Math.max(1e-9, rng())
   const b = rng()
   return Math.sqrt(-2 * Math.log(a)) * Math.cos(2 * Math.PI * b)
 }
 
 const lerpRange = (rng: Rng, r: readonly [number, number]): number => r[0] + rng() * (r[1] - r[0])
+
+/** Small dark flak puff where a round self-destructs. */
+export function flakBurst(scene: THREE.Scene, p: Vec3): void {
+  const f = getTrailFields(scene)
+  if (f.frozen || Math.random() > 0.35) return
+  const shade = 0.08 + Math.random() * 0.06
+  f.smoke.spawn({
+    x: p[1], y: -p[2], z: -p[0],
+    vx: 0, vy: 0.5, vz: 0,
+    life: 3 + Math.random() * 2, fadeIn: 0.05,
+    size0: 2, size1: 9,
+    r: shade, g: shade, b: shade, alpha: 0.75,
+    drag: 1, rise: 0.3,
+  })
+  f.fire.spawn({
+    x: p[1], y: -p[2], z: -p[0], vx: 0, vy: 0, vz: 0,
+    life: 0.08, fadeIn: 0.01, size0: 3, size1: 1,
+    r: 1, g: 0.7, b: 0.3, alpha: 0.9, drag: 0, rise: 0,
+  })
+}
+
+export function muzzleFlash(scene: THREE.Scene, p: Vec3): void {
+  const f = getTrailFields(scene)
+  if (f.frozen) return
+  f.fire.spawn({
+    x: p[1], y: -p[2], z: -p[0], vx: 0, vy: 0, vz: 0,
+    life: 0.06, fadeIn: 0.01, size0: 3.5, size1: 1.5,
+    r: 1, g: 0.75, b: 0.35, alpha: 0.9, drag: 0, rise: 0,
+  })
+}
 
 export class AirDefence {
   private readonly sites = new Map<string, SiteState>()
@@ -199,6 +267,16 @@ export class AirDefence {
   private readonly scene: THREE.Scene | null
   private tracers: RoundRenderer | null = null
   private siteCounter = 0
+  /** Seconds left in which no site may fire. */
+  private holdSec = 0
+  /** Radar sites on a pilot at the last tick, for the machines that do not run them. */
+  private tracks: Array<Omit<NetGroundTrack, 'engaging'>> = []
+  /** Sites that have launched since the tracks were last taken. */
+  private readonly launched = new Set<string>()
+  /** Gun rounds fired since they were last taken, by unit. */
+  private readonly bursts = new Map<string, NetGunBurst>()
+  /** Magazines that changed and are not yet reported, as they then stood: the unit may be gone by then. */
+  private readonly ammo = new Map<string, NetGroundAmmo>()
 
   constructor(private readonly samMissiles: MissileSystem, opts: AirDefenceOptions = {}) {
     this.rng = opts.rng ?? defaultRng
@@ -212,9 +290,79 @@ export class AirDefence {
     return this.rounds
   }
 
-  /** The current track time a site holds on the player (0 when it has none). */
+  /** No site fires for this long, though each goes on looking and tracking. A new call starts it again. */
+  holdFire(seconds: number): void {
+    this.holdSec = seconds
+  }
+
+  /** Every AAA round and SAM in the air goes, without harm; magazines stay as they are. */
+  clearInFlight(): void {
+    this.rounds.length = 0
+    this.samMissiles.clear()
+    this.tracks = []
+    this.launched.clear()
+    this.bursts.clear()
+  }
+
+  /** The field is rebuilt under the same unit ids: nothing of the old sites carries over. */
+  reset(): void {
+    this.clearInFlight()
+    this.sites.clear()
+    this.ammo.clear()
+    this.holdSec = 0
+  }
+
+  /** The current track time a site holds on its target (0 when it has none). */
   getTrackSec(entityId: string): number {
     return this.sites.get(entityId)?.trackSec ?? 0
+  }
+
+  /**
+   * Every radar site on a pilot, to be sent to the other machines. A launch
+   * lasts one tick, so it is held until asked for.
+   */
+  takeTracks(): NetGroundTrack[] {
+    const out = this.tracks.map(t => ({ ...t, engaging: this.launched.has(t.unitId) }))
+    this.launched.clear()
+    return out
+  }
+
+  /** Each gun's rounds since the last call, as one direction and a count. */
+  takeBursts(): NetGunBurst[] {
+    const out = [...this.bursts.values()]
+    this.bursts.clear()
+    return out
+  }
+
+  /** Each magazine that changed and has not been confirmed as sent. */
+  peekAmmo(): NetGroundAmmo[] {
+    return [...this.ammo.values()]
+  }
+
+  /** These went out. One that changed again since it was read stays. */
+  confirmAmmo(sent: readonly NetGroundAmmo[]): void {
+    for (const entry of sent) if (this.ammo.get(entry.unitId) === entry) this.ammo.delete(entry.unitId)
+  }
+
+  /** What another machine's gun had left. The site need not have looked at anyone yet. */
+  limitGunRounds(gt: GroundTarget, rounds: number): void {
+    const { aaa } = this.siteState(gt)
+    if (aaa) aaa.roundsLeft = Math.min(aaa.roundsLeft, rounds)
+  }
+
+  private noteAmmo(gt: GroundTarget): void {
+    const sam = gt.samRoundsRemaining
+    const gun = this.sites.get(gt.entityId)?.aaa?.roundsLeft
+    this.ammo.set(gt.entityId, {
+      unitId: gt.entityId,
+      ...(Number.isFinite(sam) && { sam }),
+      ...(gun !== undefined && { gun }),
+    })
+  }
+
+  /** The pilot a site is on (null before it has seen one). */
+  getTargetId(entityId: string): string | null {
+    return this.sites.get(entityId)?.targetId ?? null
   }
 
   private siteState(gt: GroundTarget): SiteState {
@@ -222,7 +370,7 @@ export class AirDefence {
     if (!s) {
       // Golden-ratio phases spread the LOS refreshes evenly across sites.
       const phase = (this.siteCounter++ * 0.618034) % 1
-      s = { los: new LosCache(0.2, phase), trackSec: 0, aaa: null }
+      s = { los: new LosCache(0.2, phase), targetId: null, trackSec: 0, unseenSec: 0, rival: 0, rivalTurn: true, aaa: null }
       s.los.invalidate()
       if (gt.spec.aaa) {
         s.aaa = {
@@ -236,16 +384,25 @@ export class AirDefence {
   }
 
   /**
-   * Engage the player from every hostile site, step SAM and AAA rounds, then
-   * push the emitters onto the RWR. Sites are walked in reverse list order;
-   * destroyed sites are skipped (the caller despawns them).
+   * Engage the other side's pilots from every site, step SAM and AAA rounds, then
+   * push the emitters onto the local pilot's RWR. Sites are walked in reverse
+   * list order; destroyed sites are skipped (the caller despawns them).
    */
-  tick(dt: number, player: PlayerAircraft, groundTargets: readonly GroundTarget[]): void {
+  tick(dt: number, targets: readonly AirTarget[], groundTargets: readonly GroundTarget[]): void {
     const samEmitters: SamEmitter[] = []
-    let radarSiteSees = false
-    const target = player.state
-    const targetAGL = -target.positionNED[2] - this.heightAt(target.positionNED)
-    const airborne = targetAGL > MIN_TARGET_AGL_M && !target.onGround
+    /** Pilots some radar site sees: their SAMs get midcourse updates. */
+    const radarSeen = new Map<string, AircraftState>()
+    this.tracks = []
+    this.holdSec = Math.max(0, this.holdSec - dt)
+    // The margin lets the tick that reaches the end fire, whatever the sum of the steps rounds to.
+    const held = this.holdSec > 1e-9
+    // Pilots on the ground or out of the jet are left alone.
+    const inAir = targets.flatMap(pilot => {
+      const state = pilot.aircraft.state
+      if (state.onGround || state.ejected || isAirframeLost(pilot.aircraft.damage)) return []
+      const agl = -state.positionNED[2] - this.heightAt(state.positionNED)
+      return agl > MIN_TARGET_AGL_M ? [{ pilot, state, agl }] : []
+    })
 
     for (let i = groundTargets.length - 1; i >= 0; i--) {
       const gt = groundTargets[i]!
@@ -253,22 +410,24 @@ export class AirDefence {
       const samCapable = gt.isSamLauncher
       const aaa = gt.spec.aaa
       if (!samCapable && !aaa) continue
-      if (gt.team !== 'RED') continue
       const site = this.siteState(gt)
 
       const sensor: Vec3 = [gt.state.positionNED[0], gt.state.positionNED[1], gt.state.positionNED[2] - SENSOR_HEIGHT_M]
-      const dx = target.positionNED[0] - sensor[0]
-      const dy = target.positionNED[1] - sensor[1]
-      const dz = target.positionNED[2] - sensor[2]
-      const dist = Math.hypot(dx, dy, dz)
-      const heightAboveSite = -dz
+      const rangeTo = (p: Vec3): number => Math.hypot(p[0] - sensor[0], p[1] - sensor[1], p[2] - sensor[2])
       const detectR = samCapable
         ? (gt.spec.samDetectionRangeM ?? 50000)
         : aaa!.detectionRangeM
-      const inDetect = airborne && dist <= detectR
-      const sees = inDetect && site.los.step(dt, () => hasTerrainLOS(sensor, target.positionNED, this.heightAt))
-      if (sees) site.trackSec += dt
+      const enemies = inAir
+        .filter(c => c.pilot.side !== gt.team)
+        .map(c => ({ ...c, dist: rangeTo(c.state.positionNED) }))
+      const reactionSec = Math.max(samCapable ? (gt.spec.samReactionSec ?? 0) : 0, aaa?.reactionSec ?? 0)
+      const chosen = this.track(dt, site, sensor, enemies, detectR, reactionSec)
+      if (chosen) site.trackSec += dt
       else site.trackSec = Math.max(0, site.trackSec - TRACK_DECAY_PER_SEC * dt)
+      site.unseenSec = chosen ? 0 : site.unseenSec + dt
+      const dist = chosen?.dist ?? Infinity
+      const heightAboveSite = chosen ? sensor[2] - chosen.state.positionNED[2] : 0
+      const targetAGL = chosen?.agl ?? 0
 
       if (samCapable) {
         const radar = (gt.spec.samGuidance ?? 'RADAR') === 'RADAR'
@@ -283,40 +442,52 @@ export class AirDefence {
         // Same discipline the BVR brain follows: one round in the air at a
         // time. A site that re-fires on its reload timer regardless stacks
         // missiles on a target that is still defending the last one.
-        const launch = sees && inEnvelope && site.trackSec >= (gt.spec.samReactionSec ?? 0) &&
+        const launch = !held && chosen !== undefined && inEnvelope && site.trackSec >= (gt.spec.samReactionSec ?? 0) &&
           gt.samReadyToFire() && !ownRoundAirborne
-        if (launch) this.launchSam(gt, player)
-        if (radar && sees) {
-          radarSiteSees = true
-          samEmitters.push({
-            entityId: gt.entityId,
-            positionNED: [...gt.state.positionNED] as [number, number, number],
-            engaging: launch,
-          })
+        if (launch) this.launchSam(gt, chosen.pilot.entityId, chosen.state)
+        if (radar && chosen) {
+          radarSeen.set(chosen.pilot.entityId, chosen.state)
+          this.tracks.push({ unitId: gt.entityId, targetId: chosen.pilot.entityId })
+          if (launch) this.launched.add(gt.entityId)
+          if (chosen.pilot.isLocal) {
+            samEmitters.push({
+              entityId: gt.entityId,
+              positionNED: [...gt.state.positionNED] as [number, number, number],
+              engaging: launch,
+            })
+          }
         }
       }
 
       if (aaa && site.aaa) {
         const radarTrack = aaa.radarDirected && targetAGL >= (aaa.radarMinAltM ?? 0)
-        const canFire = sees && dist <= aaa.maxEngageRangeM && heightAboveSite <= aaa.maxAltitudeM &&
+        const canFire = !held && dist <= aaa.maxEngageRangeM && heightAboveSite <= aaa.maxAltitudeM &&
           site.trackSec >= aaa.reactionSec && gt.gunReadyToFire()
-        this.stepGun(dt, gt, site.aaa, aaa, canFire, sensor, player, radarTrack)
+        this.stepGun(dt, gt, site.aaa, aaa, canFire ? chosen?.state : undefined, sensor, radarTrack)
       }
     }
 
-    // Step SAM missiles forward against the player. Only a radar site that
-    // can still see the player feeds its rounds midcourse updates: drop
-    // behind a ridge and the command guidance goes blind.
-    this.samMissiles.update(
-      dt, player.state, [], player as unknown as Aircraft,
-      radarSiteSees ? id => (id === player.entityId ? player.state : undefined) : undefined,
-      groundTargets as GroundTarget[],
-    )
+    // Step SAM missiles forward. Only a radar site that can still see the pilot
+    // feeds its rounds midcourse updates: drop behind a ridge and the command
+    // guidance goes blind. A remote pilot is reached through the same list AI
+    // missiles use, with his own flares and chaff.
+    const local = targets.find(t => t.isLocal)
+    if (targets.length > 0) {
+      const aimedAt = new Set(this.samMissiles.getMissiles().map(m => m.targetEntityId))
+      this.samMissiles.update(
+        dt, targets[0]!.aircraft.state,
+        targets.filter(t => !t.isLocal && aimedAt.has(t.entityId)).map(t => t.aircraft),
+        local?.aircraft,
+        radarSeen.size > 0 ? id => radarSeen.get(id) : undefined,
+        // A session's ground units take damage from the server only.
+        groundTargets.some(g => g.serverOwned) ? [] : groundTargets as GroundTarget[],
+      )
+    }
 
-    this.stepRounds(dt, player)
+    this.stepRounds(dt, targets)
 
     // Push SAM emitters onto player RWR
-    if (samEmitters.length > 0) player.rwr.addSAMEmitterThreats(samEmitters, player.state)
+    if (samEmitters.length > 0) local?.aircraft.rwr.addSAMEmitterThreats(samEmitters, local.aircraft.state)
 
     // Forget sites that are gone.
     if (this.sites.size > groundTargets.length) {
@@ -325,7 +496,50 @@ export class AirDefence {
     }
   }
 
-  private launchSam(gt: GroundTarget, player: PlayerAircraft): void {
+  /**
+   * The pilot the site sees this tick, choosing whom it is on. It keeps him
+   * until another is clearly closer, or he has been out of sight for as long as
+   * its track takes to decay. Each refresh checks the terrain once, for him or
+   * for one other pilot in turn, so more pilots cost no more.
+   */
+  private track(
+    dt: number, site: SiteState, sensor: Vec3, enemies: Contact[], detectR: number, reactionSec: number,
+  ): Contact | undefined {
+    const present = enemies.find(c => c.pilot.entityId === site.targetId)
+    const reachable = present && present.dist <= detectR ? present : undefined
+    const lost = !present || (site.unseenSec > 0 &&
+      (site.trackSec <= 0 || site.unseenSec * TRACK_DECAY_PER_SEC >= reactionSec))
+    const rivals = enemies
+      .filter(c => c !== present && c.dist <= detectR && (lost || c.dist <= present.dist * TARGET_SWITCH_RATIO))
+      // Nearest first; equal distances by id, whatever the list order.
+      .sort((a, b) => a.dist - b.dist || (a.pilot.entityId < b.pilot.entityId ? -1 : 1))
+    if (rivals.length === 0) {
+      site.rival = 0
+      site.rivalTurn = true
+      if (!reachable) return undefined
+    }
+
+    let chosen = reachable
+    const visible = site.los.step(dt, () => {
+      const rival = site.rivalTurn || !reachable ? rivals[site.rival % rivals.length] : undefined
+      site.rivalTurn = !rival
+      const looked = rival ?? reachable!
+      const clear = hasTerrainLOS(sensor, looked.state.positionNED, this.heightAt)
+      if (!rival) return clear
+      if (!clear) {
+        site.rival++
+        return reachable !== undefined && site.los.visible
+      }
+      site.targetId = rival.pilot.entityId
+      site.trackSec = 0
+      site.rival = 0
+      chosen = rival
+      return true
+    })
+    return visible ? chosen : undefined
+  }
+
+  private launchSam(gt: GroundTarget, targetId: string, target: AircraftState): void {
     const samMissileId = gt.spec.samMissileId ?? 'r77'
     const p = gt.state.positionNED
     let attitude: [number, number, number, number]
@@ -335,7 +549,7 @@ export class AirDefence {
       attitude = [Math.cos(halfAng), 0, Math.sin(halfAng), 0]
     } else {
       // Rail launch toward the target, at least 15° above the horizon.
-      const t = player.state.positionNED
+      const t = target.positionNED
       const az = Math.atan2(t[1] - p[1], t[0] - p[0])
       const el = Math.max(15 * Math.PI / 180, Math.atan2(-(t[2] - p[2]), Math.hypot(t[0] - p[0], t[1] - p[1])))
       attitude = quatFromEulerZYX(az, el, 0) as [number, number, number, number]
@@ -346,19 +560,20 @@ export class AirDefence {
       attitudeQuat: attitude,
     } as unknown as AircraftState
     this.samMissiles.launch(
-      samMissileId, synthState, 'player', gt.entityId,
-      [...player.state.positionNED] as [number, number, number],
-      [...player.state.velocityNED] as [number, number, number],
+      samMissileId, synthState, targetId, gt.entityId,
+      [...target.positionNED] as [number, number, number],
+      [...target.velocityNED] as [number, number, number],
     )
     gt.triggerSamCooldown()
+    this.noteAmmo(gt)
   }
 
   private stepGun(
-    dt: number, gt: GroundTarget, s: AaaState, aaa: AAASpec, canFire: boolean,
-    muzzle: Vec3, player: PlayerAircraft, radarTrack: boolean,
+    dt: number, gt: GroundTarget, s: AaaState, aaa: AAASpec, t: AircraftState | undefined,
+    muzzle: Vec3, radarTrack: boolean,
   ): void {
     if (s.pauseSec > 0) s.pauseSec = Math.max(0, s.pauseSec - dt)
-    if (!canFire || s.roundsLeft <= 0) {
+    if (!t || s.roundsLeft <= 0) {
       // Track lost or out of reach: the burst ends; the bolt does not bank time.
       s.burstLeft = 0
       s.fireTimer = Math.max(0, s.fireTimer - dt)
@@ -367,7 +582,6 @@ export class AirDefence {
     if (s.pauseSec > 0) return
 
     const dragK = dragCoefficient(aaa)
-    const t = player.state
     const sol = solveAaaLead(muzzle, t.positionNED, t.velocityNED, aaa.muzzleVelocityMS, dragK)
 
     if (s.burstLeft <= 0) {
@@ -390,6 +604,13 @@ export class AirDefence {
     const [u, v] = crossAxes(sol.dir)
     const spreadMrad = aaa.dispersionMrad * (1 + Math.max(0, (sol.rangeM - aaa.effectiveRangeM) / aaa.effectiveRangeM))
     const interval = 60 / aaa.rateOfFireRPM
+    // Where this burst is pointed, before each round's own spread.
+    const laid = unit([
+      sol.dir[0] + u[0] * s.biasU + v[0] * s.biasV,
+      sol.dir[1] + u[1] * s.biasU + v[1] * s.biasV,
+      sol.dir[2] + u[2] * s.biasU + v[2] * s.biasV,
+    ])
+    const before = s.roundsLeft
     s.fireTimer -= dt
     while (s.fireTimer <= 1e-9 && s.burstLeft > 0 && s.roundsLeft > 0) {
       const lag = Math.min(dt, Math.max(0, -s.fireTimer))
@@ -408,24 +629,34 @@ export class AirDefence {
         ageSec: lag,
         tracer: s.roundsFired % aaa.tracerEvery === 0,
         shooterId: gt.entityId,
+        side: gt.team,
         weaponId: gt.spec.id,
         spec: aaa,
         dragK,
       })
+      this.countRound(gt.entityId, laid)
       s.roundsFired++
       s.roundsLeft--
       s.burstLeft--
       s.fireTimer += interval
     }
+    if (s.roundsLeft < before) this.noteAmmo(gt)
     if (s.fireTimer < 0) s.fireTimer = 0
     if (s.burstLeft <= 0) s.pauseSec = lerpRange(this.rng, aaa.burstPauseSec)
-    this.muzzleFlash(muzzle)
+    if (this.scene) muzzleFlash(this.scene, muzzle)
   }
 
-  private stepRounds(dt: number, player: PlayerAircraft): void {
+  private countRound(unitId: string, direction: Vec3): void {
+    const rounds = (this.bursts.get(unitId)?.rounds ?? 0) + 1
+    // Capped: in single player nothing takes them.
+    this.bursts.set(unitId, { unitId, direction, rounds: Math.min(rounds, MAX_NET_BURST_ROUNDS) })
+  }
+
+  private stepRounds(dt: number, targets: readonly AirTarget[]): void {
     if (this.rounds.length === 0) return
-    const playerHit = hittableFromAircraft(player as unknown as Aircraft)
-    const playerAlive = !playerHit.isDestroyed()
+    const pilots = targets.map(pilot => ({ pilot, hit: hittableFromAircraft(pilot.aircraft) }))
+    const local = pilots.find(p => p.pilot.isLocal)
+    const localAlive = local !== undefined && !local.hit.isDestroyed()
     for (let i = this.rounds.length - 1; i >= 0; i--) {
       const r = this.rounds[i]!
       const prev = r.positionNED
@@ -434,33 +665,44 @@ export class AirDefence {
       r.velocityNED = next.velocityNED
       r.ageSec += dt
 
-      if (playerAlive) {
-        const contact = sweepRound(prev, r.positionNED, playerHit, dt)
-        if (contact) {
-          const c = contact.targetNED
-          const p = contact.impactNED
-          const off: Vec3 = [p[0] - c[0], p[1] - c[1], p[2] - c[2]]
-          const zone = gunHitZoneFromBodyOffset(quatRotateVec(quatConjugate(player.state.attitudeQuat), off))
-          player.applyIncomingHit(zone, r.spec.roundSeverity)
-          this.eventSink()?.({
-            kind: 'HIT',
-            shooterId: r.shooterId,
-            targetId: player.entityId,
-            targetKind: 'AIR',
-            weaponId: r.weaponId,
-            weaponClass: 'AAA',
-            zone,
-            damage: r.spec.roundSeverity,
-            impactNED: p,
-          })
-          this.rounds.splice(i, 1)
-          continue
-        }
-        if (!this.nearMissed.has(r) && reportNearMiss('round', prev, r.positionNED, r.ageSec)) this.nearMissed.add(r)
+      // Every pilot of the other side is in the round's way; it stops at the first.
+      let struck: { pilot: AirTarget; contact: NonNullable<ReturnType<typeof sweepRound>>; alongM: number } | undefined
+      for (const { pilot, hit } of pilots) {
+        if (pilot.side === r.side) continue
+        const contact = sweepRound(prev, r.positionNED, hit, dt)
+        if (!contact) continue
+        const at = contact.impactNED
+        const alongM = Math.hypot(at[0] - prev[0], at[1] - prev[1], at[2] - prev[2])
+        if (!struck || alongM < struck.alongM) struck = { pilot, contact, alongM }
+      }
+      if (struck) {
+        const { contact } = struck
+        const { aircraft, entityId } = struck.pilot
+        const c = contact.targetNED
+        const p = contact.impactNED
+        const off: Vec3 = [p[0] - c[0], p[1] - c[1], p[2] - c[2]]
+        const zone = gunHitZoneFromBodyOffset(quatRotateVec(quatConjugate(aircraft.state.attitudeQuat), off))
+        aircraft.applyIncomingHit(zone, r.spec.roundSeverity)
+        this.eventSink()?.({
+          kind: 'HIT',
+          shooterId: r.shooterId,
+          targetId: entityId,
+          targetKind: 'AIR',
+          weaponId: r.weaponId,
+          weaponClass: 'AAA',
+          zone,
+          damage: r.spec.roundSeverity,
+          impactNED: p,
+        })
+        this.rounds.splice(i, 1)
+        continue
+      }
+      if (localAlive && !this.nearMissed.has(r) && reportNearMiss('round', prev, r.positionNED, r.ageSec)) {
+        this.nearMissed.add(r)
       }
 
       if (r.ageSec >= r.spec.selfDestructSec) {
-        this.airburst(r.positionNED)
+        if (this.scene) flakBurst(this.scene, r.positionNED)
         this.rounds.splice(i, 1)
         continue
       }
@@ -470,44 +712,12 @@ export class AirDefence {
     }
   }
 
-  /** Small dark flak puff where a round self-destructs. */
-  private airburst(p: Vec3): void {
-    if (!this.scene) return
-    const f = getTrailFields(this.scene)
-    if (f.frozen || Math.random() > 0.35) return
-    const shade = 0.08 + Math.random() * 0.06
-    f.smoke.spawn({
-      x: p[1], y: -p[2], z: -p[0],
-      vx: 0, vy: 0.5, vz: 0,
-      life: 3 + Math.random() * 2, fadeIn: 0.05,
-      size0: 2, size1: 9,
-      r: shade, g: shade, b: shade, alpha: 0.75,
-      drag: 1, rise: 0.3,
-    })
-    f.fire.spawn({
-      x: p[1], y: -p[2], z: -p[0], vx: 0, vy: 0, vz: 0,
-      life: 0.08, fadeIn: 0.01, size0: 3, size1: 1,
-      r: 1, g: 0.7, b: 0.3, alpha: 0.9, drag: 0, rise: 0,
-    })
-  }
-
-  private muzzleFlash(p: Vec3): void {
-    if (!this.scene) return
-    const f = getTrailFields(this.scene)
-    if (f.frozen) return
-    f.fire.spawn({
-      x: p[1], y: -p[2], z: -p[0], vx: 0, vy: 0, vz: 0,
-      life: 0.06, fadeIn: 0.01, size0: 3.5, size1: 1.5,
-      r: 1, g: 0.75, b: 0.35, alpha: 0.9, drag: 0, rise: 0,
-    })
-  }
-
   /** Redraw the tracers: one instanced draw for every AAA round in the air. */
   updateMeshes(): void {
     if (!this.scene) return
     if (!this.tracers) {
       if (this.rounds.length === 0) return
-      this.tracers = new RoundRenderer(this.scene, { capacity: 1024, color: 0xffa040, radiusM: 0.18 })
+      this.tracers = new RoundRenderer(this.scene, { capacity: 1024, ...TRACER_STYLE })
     }
     const tr = this.tracers
     tr.begin()
@@ -517,6 +727,8 @@ export class AirDefence {
 
   dispose(): void {
     this.rounds.length = 0
+    this.bursts.clear()
+    this.ammo.clear()
     this.sites.clear()
     this.tracers?.dispose()
     this.tracers = null

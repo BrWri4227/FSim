@@ -145,7 +145,8 @@ export class RocketSystem {
         for (const { target, distanceM } of blastTargets(at, r.spec.lethalRadiusM, hittables, { horizontal: true })) {
           const gt = groundTargets[hittables.indexOf(target)]
           if (!gt) continue
-          const dealt = gt.applyDamage(r.spec.damageAtCenter * (1 - distanceM / r.spec.lethalRadiusM), 'ROCKET')
+          const raw = r.spec.damageAtCenter * (1 - distanceM / r.spec.lethalRadiusM)
+          const dealt = gt.applyDamage(raw, 'ROCKET')
           this.eventSink?.({
             kind: 'HIT',
             shooterId: this.shooterId,
@@ -154,6 +155,8 @@ export class RocketSystem {
             weaponId: r.spec.id,
             weaponClass: 'ROCKET',
             damage: dealt,
+            rawDamage: raw,
+            damageKind: 'ROCKET',
             impactNED: at,
             releaseId: r.releaseId,
           })

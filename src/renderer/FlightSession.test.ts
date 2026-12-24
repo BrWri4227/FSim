@@ -3,15 +3,18 @@ import { Scene } from 'three'
 import { FlightSession } from './FlightSession'
 import { radioCalls } from './audio/RadioVoice'
 import { F16C } from './data/aircraft/f16c'
+import { CombatEventBus } from './combat/CombatEventBus'
 import { AIM120B } from './data/weapons/aim120b'
 import { getStoreDragPenalty } from './data/weapons/catalog'
 import { spendStoreRound } from './data/weapons/racks'
 import { PlayerAircraft } from './entities/PlayerAircraft'
 import { respawnPose } from './mission/multiplayerSpawn'
-import { DOGFIGHT } from './mission/scenarios'
+import { CAP_WITH_WINGMAN, DOGFIGHT } from './mission/scenarios'
+import { EntityManager } from './entities/EntityManager'
 import { CombatBatcher } from './network/CombatBatcher'
 import { MultiplayerClient } from './network/MultiplayerClient'
-import type { NetPlayerState } from './network/MultiplayerTypes'
+import type { AirHit, NetPlayerState } from './network/MultiplayerTypes'
+import type { DamageZone } from './types/damage'
 import { RespawnOverlay } from './ui/RespawnOverlay'
 
 vi.mock('./ui/RespawnOverlay', () => ({
@@ -225,6 +228,92 @@ describe('multiplayer respawn', () => {
     }
   })
 
+  /** A jet in the fight, hit from over the network or by the defences on its own machine. */
+  function underFire() {
+    const { session, player, sendDeath } = respawnSession()
+    Object.assign(session['entityManager'], { recordHit: vi.fn(), getSimulatedAI: () => [] })
+    Object.assign(session['multiplayer']!, { getRemoteAI: () => [] })
+    const combatEvents = new CombatEventBus(() => 0)
+    Object.assign(session, { combatEvents, lastDamageSourceId: null, lastDamageAtMs: 0 })
+    session['wireHitReports']()
+    return {
+      session,
+      player,
+      remote(sourceId: string, weapon: AirHit['weapon'], zone: DamageZone, severity: number) {
+        session['applyInboundAirHit']({ sourceId, targetId: 'peer_2', weapon, parts: [[zone, severity, 1]] })
+      },
+      /** As the defences here do it: the damage first, then the report. */
+      local(weaponClass: 'AAA' | 'SAM', zone: DamageZone, severity: number) {
+        player.applyIncomingHit(zone, severity)
+        combatEvents.emit({
+          kind: 'HIT', shooterId: SITE, targetId: player.entityId, targetKind: 'AIR', weaponId: 'site_weapon',
+          weaponClass, zone, damage: severity, impactNED: [0, 0, 0],
+        })
+      },
+      /** Who the death report names. */
+      reportedKiller() {
+        vi.useFakeTimers()
+        session['beginRespawn']('killed')
+        vi.useRealTimers()
+        return sendDeath.mock.lastCall?.[0]
+      },
+    }
+  }
+  const SITE = 'gt:ground_war:main:7'
+
+  it('a jet destroyed by a ground unit gives nobody points', () => {
+    for (const from of ['remote', 'local'] as const) {
+      const jet = underFire()
+      jet.remote('peer_1', 'GUN', 'ENGINE', 0.1)
+      if (from === 'remote') jet.remote(SITE, 'SAM', 'FUSELAGE', 1.15)
+      else jet.local('SAM', 'FUSELAGE', 1.15)
+      expect(jet.reportedKiller(), from).toBeNull()
+      jet.player.dispose()
+    }
+  })
+
+  it('a crippling hit by a pilot still counts after ground fire', () => {
+    const clock = vi.spyOn(performance, 'now')
+    try {
+      for (const from of ['remote', 'local'] as const) {
+        clock.mockReturnValue(1000)
+        const jet = underFire()
+        jet.remote('peer_1', 'MISSILE', 'WING_LEFT', 1)
+        // He rides it down for a minute, and the guns graze him on the way.
+        clock.mockReturnValue(61_000)
+        if (from === 'remote') jet.remote(SITE, 'AAA', 'ENGINE', 0.045)
+        else jet.local('AAA', 'ENGINE', 0.045)
+        expect(jet.reportedKiller(), from).toBe('peer_1')
+        jet.player.dispose()
+      }
+    } finally {
+      clock.mockRestore()
+    }
+  })
+
+  it('ground fire into a jet a pilot has already destroyed takes nothing from him', () => {
+    const jet = underFire()
+    jet.remote('peer_1', 'MISSILE', 'FUSELAGE', 1)
+    jet.remote(SITE, 'SAM', 'FUSELAGE', 1.15)
+    expect(jet.reportedKiller()).toBe('peer_1')
+    jet.player.dispose()
+  })
+
+  it('a new jet forgets the ground fire that took the last one', () => {
+    vi.useFakeTimers()
+    const jet = underFire()
+    try {
+      jet.local('SAM', 'FUSELAGE', 1.15)
+      jet.session['beginRespawn']('killed')
+      vi.advanceTimersByTime(5000)
+      jet.remote('peer_1', 'GUN', 'ENGINE', 0.1)
+      expect(jet.session['resolveKillerId']()).toBe('peer_1')
+    } finally {
+      jet.player.dispose()
+      vi.useRealTimers()
+    }
+  })
+
   it('applies each repeated hit with its original damage and notifies once per air entry', () => {
     const { session, player } = respawnSession()
     const applyIncomingHit = vi.spyOn(player, 'applyIncomingHit').mockReturnValue(false)
@@ -298,5 +387,86 @@ describe('combat radio', () => {
     session['transmit'](radioCalls.awacsIncomingMissile())
     expect(play).not.toHaveBeenCalled()
     expect(showCaption).toHaveBeenCalledWith('AWACS: Incoming missile', 2, 3)
+  })
+})
+
+describe('change of battlefield owner', () => {
+  /** A live co-op session on the real role handling; `hand` gives the role or takes it away. */
+  function roleSession() {
+    const scene = new Scene()
+    const player = new PlayerAircraft(F16C, [{
+      hardpointId: F16C.hardpoints[0]!.id,
+      weaponId: AIM120B.id,
+      category: AIM120B.category,
+      remainingRounds: 1,
+      massKg: AIM120B.massKg,
+      dragPenalty: getStoreDragPenalty(AIM120B),
+    }], scene, true, false)
+    const entityManager = new EntityManager(scene, player)
+    let owner = false
+    let phase = 'LIVE'
+    let epoch = 0
+    const session: FlightSession = Object.assign(Object.create(FlightSession.prototype), {
+      player, entityManager, scenario: CAP_WITH_WINGMAN, localNetworkId: null,
+      combatBatcher: new CombatBatcher(), multiplayerConfig: { mode: 'join' },
+      trackedAIIds: new Set(), _aiIdSwap: new Set(), reportedAIDeaths: new Set(), aiLastDamageBy: new Map(),
+      aiSendAccumSec: 0, aiCmSync: new Map(),
+      multiplayer: {
+        isConnected: () => true, isSimulator: () => owner, getSimEpoch: () => epoch,
+        wasHandedOver: () => true, getRemoteAI: () => [], sendAIState: vi.fn(),
+        getMatchState: () => ({ phase }),
+      },
+    })
+    const hand = (next: boolean, matchPhase = 'LIVE') => {
+      owner = next
+      phase = matchPhase
+      epoch++
+      session['syncSessionEvents'](1 / 60)
+    }
+    return {
+      player, entityManager, hand,
+      dispose() {
+        entityManager.dispose()
+        player.dispose()
+      },
+    }
+  }
+
+  it('a change of role keeps the player\'s own jet, stores and score', () => {
+    const { player, entityManager, hand, dispose } = roleSession()
+    const mine = () => structuredClone({
+      state: player.state, damage: player.damage, gun: player.gun.roundsRemaining,
+      kills: entityManager.killCount,
+    })
+    try {
+      player.applyIncomingHit('ENGINE', 0.2)
+      entityManager.killCount = 2
+      const before = mine()
+      for (const next of [true, false, true]) hand(next)
+      expect(mine()).toEqual(before)
+    } finally {
+      dispose()
+    }
+  })
+
+  it('taking over clears the air and holds fire, losing the role only clears it', () => {
+    const { entityManager, hand, dispose } = roleSession()
+    const clear = vi.spyOn(entityManager.airDefence, 'clearInFlight')
+    const hold = vi.spyOn(entityManager.airDefence, 'holdFire')
+    try {
+      hand(true)
+      expect(clear).toHaveBeenCalledBefore(hold)
+      expect(hold).toHaveBeenCalledExactlyOnceWith(5)
+      vi.clearAllMocks()
+      hand(false)
+      expect(clear).toHaveBeenCalledOnce()
+      expect(hold).not.toHaveBeenCalled()
+      vi.clearAllMocks()
+      // After the buzzer there is nothing to be fair about.
+      hand(true, 'ENDED')
+      expect(hold).not.toHaveBeenCalled()
+    } finally {
+      dispose()
+    }
   })
 })

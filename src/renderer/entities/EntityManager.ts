@@ -22,13 +22,19 @@ import { getAGLM } from '../scene/Terrain'
 import { isAirframeLost } from '../types/damage'
 import { nedToThree, nedQuatToThree, MESH_BIAS_QUAT } from '../utils/MathUtils'
 import { GroundTarget } from './GroundTarget'
-import { AirDefence } from '../battlefield/AirDefence'
-import { GroundWrecks } from '../scene/GroundWrecks'
-import type { GroundTargetSpec } from '../types/groundTarget'
-import type { DamageZone, NetPlayerState, Team } from '../network/MultiplayerTypes'
+import { AirDefence, type AirTarget } from '../battlefield/AirDefence'
+import { RemoteGroundFire } from '../network/RemoteGroundFire'
+import type { NetGroundAmmo, NetGroundFire } from '../network/MultiplayerTypes'
+import {
+  MAX_NET_GROUND_AMMO, MAX_NET_GROUND_BURSTS, MAX_NET_GROUND_MISSILES, MAX_NET_GROUND_TRACKS,
+} from '../../shared/network/validation'
+import { GroundWrecks, WRECK_BURN_SEC, type GroundWreck } from '../scene/GroundWrecks'
+import type { GroundTargetSpec, GroundTeam } from '../types/groundTarget'
+import type { DamageZone, GroundDelta, HitEvent, NetPlayerState, Team } from '../network/MultiplayerTypes'
+import type { GroundDamageKind } from '../combat/DamageTable'
 import { DEFAULT_TEAM, opposingTeam } from '../network/MultiplayerTypes'
 import { CombatEventBus } from '../combat/CombatEventBus'
-import type { CombatEvent, CombatEventDraft, WeaponClass } from '../combat/CombatEvents'
+import type { CombatEvent, CombatEventDraft, ExtraHit, WeaponClass } from '../combat/CombatEvents'
 
 /** Horizontal distance beyond which AI physics/behaviour updates are skipped. */
 const AI_SIM_CULL_RANGE_M = 80_000
@@ -58,6 +64,10 @@ const WINGMAN_THREAT_BONUS = 0.6
 const WINGMAN_CALLSIGNS = ['Two', 'Three', 'Four'] as const
 /** Shooter id the player's own weapons report hits under. */
 export const LOCAL_PLAYER_SOURCE_ID = 'player'
+/** The weapon a server-confirmed ground loss is put down to. */
+const GROUND_WEAPON_CLASS: Readonly<Record<GroundDamageKind, WeaponClass>> = {
+  GUN_HEI: 'GUN', GUN_API: 'GUN', AAM_FRAG: 'MISSILE', AGM: 'MISSILE', BOMB: 'BOMB', CLUSTER: 'BOMB', ROCKET: 'ROCKET',
+}
 
 /**
  * An active missile closing on a watched entity. Locally simulated missiles
@@ -90,11 +100,13 @@ export class EntityManager {
   private player: PlayerAircraft
   /** Separate missile system used exclusively for debug-spawned inbound missiles */
   private debugMissiles: MissileSystem
-  /** Missile system used by SAM ground-launchers to engage the player. */
+  /** Missile system used by SAM ground-launchers to engage pilots. */
   private samMissiles: MissileSystem
-  /** Ground air defence: SAM engagement against the player, stepped after the ground units. */
-  private readonly airDefence: AirDefence
+  /** Ground air defence, stepped after the ground units; in a session only on the simulator. */
+  readonly airDefence: AirDefence
   private groundDefenceEnabled = true
+  /** The simulator's ground fire, when that is another machine. */
+  readonly remoteGroundFire: RemoteGroundFire
   /** Burning wrecks the destroyed ground units leave behind. */
   private readonly wrecks: GroundWrecks
   /** Bandits the local player is credited with destroying. */
@@ -182,6 +194,11 @@ export class EntityManager {
       eventSink: () => e => this.bus.emit(e),
     })
     this.wrecks = new GroundWrecks(scene)
+    this.remoteGroundFire = new RemoteGroundFire(
+      scene,
+      () => [this.player, ...this.remotePlayers.values()].map(jet => jet.state.positionNED),
+      id => this.groundTargets.find(g => g.entityId === id),
+    )
   }
 
   /** The bus this manager publishes on: the session's once injected, else its own. */
@@ -204,17 +221,19 @@ export class EntityManager {
 
   /**
    * Kill credit for every shooter, from the one hit stream. A hit by one of
-   * our AI on a remote player is also passed on, since remote players are
-   * invincible locally and only their own client can apply it.
+   * our AI or a ground unit on a remote player is also passed on, since remote
+   * players are invincible locally and only their own client can apply it.
    */
   private readonly onCombatHit = (e: Extract<CombatEvent, { kind: 'HIT' }>): void => {
     // A wingman's hit on a bandit is the wingman's kill, not the player's.
     this.recordHit(e.targetId, e.shooterId, e.weaponClass)
-    if (!this.aiShooterIds.has(e.shooterId)) return
-    if (e.weaponClass !== 'GUN' && e.weaponClass !== 'MISSILE') return
+    const weapon = e.weaponClass
+    if (weapon === 'BOMB' || weapon === 'ROCKET') return
+    // AAA and SAM name a ground unit's fire; a gun or missile counts only when it is an AI's.
+    if ((weapon === 'GUN' || weapon === 'MISSILE') && !this.aiShooterIds.has(e.shooterId)) return
     // Only remote players need telling; local damage already happened.
     if (e.zone === undefined || !this.remotePlayers.has(e.targetId)) return
-    this.onAIHitRemotePlayer?.(e.shooterId, e.targetId, e.zone, e.damage, e.weaponClass)
+    this.onAIHitRemotePlayer?.(e.shooterId, e.targetId, e.zone, e.damage, weapon, e.extraHits)
   }
 
   private readonly handleWingmanRadio = (event: CombatEvent): void => {
@@ -246,17 +265,18 @@ export class EntityManager {
     return wm
   }
 
-  // ── AI replication (host only) ─────────────────────────────────────────────
+  // ── AI replication (simulator only) ────────────────────────────────────────────
 
   /**
-   * Told when one of our AI hits a remote player.
+   * Told when one of our AI, or a ground unit, hits a remote player.
    *
-   * Only the host simulates AI, and remote players are invincible locally, so
+   * Only the simulator runs AI and air defences, and remote players are invincible locally, so
    * the damage has to be reported to the victim's own client — nobody else is
    * in a position to know it happened.
    */
   onAIHitRemotePlayer:
-    | ((aiEntityId: string, targetId: string, zone: DamageZone, severity: number, weapon: 'GUN' | 'MISSILE') => void)
+    | ((sourceId: string, targetId: string, zone: DamageZone, severity: number, weapon: HitEvent['weapon'],
+      extraHits?: readonly ExtraHit[]) => void)
     | null = null
 
   /**
@@ -309,11 +329,28 @@ export class EntityManager {
   }
 
   /**
+   * Take every AI this game runs out of the world, with its missiles, as the
+   * battlefield passes to another pilot. Nobody is credited, nothing is announced.
+   */
+  removeSimulatedAI(): void {
+    for (const ai of this.getSimulatedAI()) {
+      this.lastHitBy.delete(ai.entityId)
+      // Not dispose(): that would take every explosion on screen with it.
+      ai.retireKeepingMissiles().clear()
+    }
+    for (const orphan of this.orphanMissiles) orphan.system.clear()
+    this.enemies.length = 0
+    this.wingmen.length = 0
+    this.orphanMissiles.length = 0
+    this.invalidateContactCaches()
+  }
+
+  /**
    * Apply a hit that a remote player reported against one of our AI.
    *
    * Returns true when the AI was destroyed by it, so the caller can report the
    * kill. Damage stays client-authoritative, as it is for players — the
-   * difference is that for AI the authority is the host rather than the victim.
+   * difference is that for AI the authority is the simulator rather than the victim.
    */
   applyHitToAI(aiEntityId: string, zone: DamageZone, severity: number, sourceId?: string): boolean {
     const ai = this.getSimulatedAI().find(a => a.entityId === aiEntityId)
@@ -325,7 +362,7 @@ export class EntityManager {
   }
 
   /**
-   * Mirror the host's AI as ordinary remote aircraft.
+   * Mirror the simulator's AI as ordinary remote aircraft.
    *
    * Reusing [upsertRemotePlayer] is the whole trick: an AI arriving over the
    * wire is indistinguishable from a human as far as interpolation, team
@@ -377,7 +414,21 @@ export class EntityManager {
     return this.groundTargets
   }
 
+  /** Every ground unit and wreck goes, ahead of a new match on a fresh field. */
+  clearGroundUnits(): void {
+    for (const gt of this.groundTargets) {
+      this.lastHitBy.delete(gt.entityId)
+      gt.dispose()
+    }
+    this.groundTargets.length = 0
+    this.airDefence.reset()
+    this.remoteGroundFire.clear()
+    this.wrecks.dispose()
+  }
+
   setGroundDefenceEnabled(enabled: boolean): void {
+    // Nothing would move what is in the air any more.
+    if (!enabled && this.groundDefenceEnabled) this.airDefence.clearInFlight()
     this.groundDefenceEnabled = enabled
   }
 
@@ -407,7 +458,7 @@ export class EntityManager {
     this.invalidateContactCaches()
     this.enemiesDestroyed++
     // Only the player's own kills are the player's. Wingman kills, bandits
-    // that flew into terrain, and (on a multiplayer host) bandits a peer shot
+    // that flew into terrain, and (on a multiplayer simulator) bandits a peer shot
     // down all used to be announced as "You" with a kill sound.
     if (this.isPlayerKill(ai.entityId)) {
       this.killCount++
@@ -470,13 +521,64 @@ export class EntityManager {
     )
   }
 
+  /** A unit's name and side while it stands. */
+  standingGroundUnit(id: string): { name: string; team: GroundTeam } | undefined {
+    const gt = this.groundTargets.find(g => g.entityId === id)
+    return gt && !gt.state.destroyed ? { name: gt.spec.displayName, team: gt.team } : undefined
+  }
+
+  /**
+   * Take the server's word on a shared unit; the next update makes the wreck.
+   * Health only goes down. False when the unit has not appeared in this world.
+   */
+  applyServerGroundState({ id, hp, destroyed, killerId, kind }: GroundDelta): boolean {
+    const gt = this.groundTargets.find(g => g.entityId === id)
+    if (!gt) return this.wrecks.getWrecks().some(w => w.entityId === id)
+    if (gt.state.destroyed) return true
+    gt.state.hp = destroyed ? 0 : Math.min(gt.state.hp, hp)
+    if (!destroyed) return true
+    gt.state.destroyed = true
+    // The server's killer stands, whoever hit the unit last in this game.
+    if (killerId === null) this.lastHitBy.delete(id)
+    else this.recordHit(id, killerId, GROUND_WEAPON_CLASS[kind])
+    return true
+  }
+
+  /**
+   * The field as it stood when this world joined it: health only goes down, an
+   * old loss is already a burnt-out wreck, and nothing is announced or counted.
+   * False when the unit has not appeared in this world.
+   */
+  restoreGroundState(id: string, hp: number, destroyed: boolean): boolean {
+    const gt = this.groundTargets.find(g => g.entityId === id)
+    if (!gt) return this.wrecks.getWrecks().some(w => w.entityId === id)
+    // A loss already confirmed here is left to make its own wreck.
+    if (gt.state.destroyed) return true
+    gt.state.hp = destroyed ? 0 : Math.min(gt.state.hp, hp)
+    if (!destroyed) return true
+    gt.state.destroyed = true
+    this.leaveGroundWreck(gt).ageSec = WRECK_BURN_SEC
+    return true
+  }
+
+  /** The model stays where it died, as a burning wreck; the entity goes. */
+  private leaveGroundWreck(gt: GroundTarget): GroundWreck {
+    const { lengthM, widthM } = gt.spec.meshSize
+    const wreck = this.wrecks.add(gt.entityId, gt.spec.displayName, gt.state.positionNED, gt.detachWreckMesh(), Math.max(lengthM, widthM))
+    gt.dispose()
+    this.groundTargets.splice(this.groundTargets.indexOf(gt), 1)
+    return wreck
+  }
+
   private despawnGround(entityId: string): void {
-    const idx = this.groundTargets.findIndex(g => g.entityId === entityId)
-    if (idx < 0) return
-    const gt = this.groundTargets[idx]!
+    const gt = this.groundTargets.find(g => g.entityId === entityId)
+    if (!gt) return
     const credit = this.getKillCredit(gt.entityId)
-    // By the part the scenario gave it: units without one count as they always have.
-    const friendly = gt.role === 'FRIENDLY'
+    // A shared unit is friendly to its own side. Solo goes by the part the scenario
+    // gave it: units without one count as they always have.
+    const friendly = gt.serverOwned
+      ? !this.isFreeForAll() && gt.team === this.getLocalTeam()
+      : gt.role === 'FRIENDLY'
     this.bus.emit({
       kind: 'DESTROYED',
       targetId: gt.entityId,
@@ -485,11 +587,7 @@ export class EntityManager {
       friendlyToLocal: friendly,
       ...credit,
     })
-    // The model stays where it died, as a burning wreck; the entity goes.
-    const { lengthM, widthM } = gt.spec.meshSize
-    this.wrecks.add(gt.entityId, gt.spec.displayName, gt.state.positionNED, gt.detachWreckMesh(), Math.max(lengthM, widthM))
-    gt.dispose()
-    this.groundTargets.splice(idx, 1)
+    this.leaveGroundWreck(gt)
     // A friendly is a casualty, not a kill: nothing is counted or credited.
     if (!friendly) {
       this.groundKillCount++
@@ -547,7 +645,7 @@ export class EntityManager {
     for (const ai of this.enemies) {
       for (const m of ai.missiles.getMissiles()) add(m)
     }
-    // Shots from other players. Only the host simulates AI, and it used to
+    // Shots from other players. Only the simulator runs AI, and it used to
     // see nothing but its own pilot's missiles, so a bandit never defended
     // against anyone else in the session.
     for (const remote of this.remotePlayers.values()) {
@@ -567,7 +665,7 @@ export class EntityManager {
 
   /**
    * Every pilot the bandits fight: the local player plus each human on the
-   * local side. Host AI used to fight only the host, so in a session every
+   * local side. Session AI used to fight only its owner, so in a session every
    * other pilot was ignored — never chased, locked or shot at.
    *
    * Bandits play for the side opposite ours (see FlightSession.publishAI), so
@@ -743,7 +841,7 @@ export class EntityManager {
       }
 
       // Culled only when every pilot it could fight is out of range, so a
-      // bandit near a distant teammate keeps flying on the host.
+      // bandit near a distant teammate keeps flying on the simulator.
       let distM = Infinity
       for (const t of banditTargets) {
         distM = Math.min(distM, this.horizontalDistM(ai.state.positionNED, t.state.positionNED))
@@ -842,8 +940,64 @@ export class EntityManager {
     // SAM engagement, SAM rounds and the RWR emitter push (battlefield/AirDefence).
     // Same reverse site order as the loop above: each site's engagement reads
     // only its own freshly stepped state and its own rounds in the air.
-    if (this.groundDefenceEnabled) this.airDefence.tick(dt, player, this.groundTargets)
+    this.remoteGroundFire.update(dt)
+    if (this.groundDefenceEnabled) this.airDefence.tick(dt, this.airTargets(player), this.groundTargets)
+    else this.pushRemoteEmitters(player)
     this.wrecks.update(dt)
+  }
+
+  /** Radar sites that another machine says are on the local pilot, onto his RWR. */
+  private pushRemoteEmitters(player: PlayerAircraft): void {
+    const emitters = this.remoteGroundFire.getTracks().flatMap(track => {
+      if (track.targetId !== player.entityId) return []
+      const site = this.groundTargets.find(g => g.entityId === track.unitId)
+      if (!site || site.state.destroyed || !site.isSamLauncher || site.spec.samGuidance === 'IR') return []
+      const positionNED = [...site.state.positionNED] as [number, number, number]
+      return [{ entityId: site.entityId, positionNED, engaging: track.engaging }]
+    })
+    if (emitters.length > 0) player.rwr.addSAMEmitterThreats(emitters, player.state)
+  }
+
+  /** What this machine's defences have fired and have on their radars, for the others. */
+  takeGroundFire(): NetGroundFire {
+    return {
+      missiles: this.samMissiles.getMissiles().filter(m => m.active).slice(0, MAX_NET_GROUND_MISSILES).map(m => ({
+        id: m.id,
+        shooterId: m.shooterEntityId,
+        positionNED: [...m.positionNED] as [number, number, number],
+        velocityNED: [...m.velocityNED] as [number, number, number],
+        targetEntityId: m.targetEntityId,
+        active: true,
+        weaponId: m.spec.id,
+      })),
+      tracks: this.airDefence.takeTracks().slice(0, MAX_NET_GROUND_TRACKS),
+      bursts: this.airDefence.takeBursts().slice(0, MAX_NET_GROUND_BURSTS),
+      // Kept until confirmGroundAmmo: a count must not be lost with a frame that never left.
+      ammo: this.airDefence.peekAmmo().slice(0, MAX_NET_GROUND_AMMO),
+    }
+  }
+
+  confirmGroundAmmo(sent: readonly NetGroundAmmo[]): void {
+    this.airDefence.confirmAmmo(sent)
+  }
+
+  /** A new owner of the battlefield carries on with what each unit has left. */
+  restoreGroundAmmo(ammo: readonly NetGroundAmmo[]): void {
+    for (const { unitId, sam, gun } of ammo) {
+      const gt = this.groundTargets.find(u => u.entityId === unitId)
+      if (!gt || gt.state.destroyed) continue
+      if (sam !== undefined) gt.samRoundsRemaining = Math.min(gt.samRoundsRemaining, sam)
+      if (gun !== undefined) this.airDefence.limitGunRounds(gt, gun)
+    }
+  }
+
+  /** Every pilot the air defences may shoot at: the local one and the remote ones. */
+  private airTargets(player: PlayerAircraft): AirTarget[] {
+    const out: AirTarget[] = [{ entityId: player.entityId, side: this.localTeam, aircraft: player, isLocal: true }]
+    for (const remote of this.remotePlayers.values()) {
+      out.push({ entityId: remote.entityId, side: remote.team, aircraft: remote, isLocal: false })
+    }
+    return out
   }
 
   /** Wrecks of the ground units destroyed this sortie (for BDA). */
@@ -869,6 +1023,7 @@ export class EntityManager {
     for (const rp of this.remotePlayers.values()) rp.updateMesh(meshDt)
     for (const gt of this.groundTargets) gt.updateMesh()
     this.airDefence.updateMeshes()
+    this.remoteGroundFire.updateMeshes()
   }
 
   /**
@@ -955,14 +1110,14 @@ export class EntityManager {
     return out
   }
 
-  /** Flares from other players and from the host's AI, for the effects. */
+  /** Flares from other players and from the simulator's AI, for the effects. */
   getAllRemoteFlares(): FlareContact[] {
     const out: FlareContact[] = []
     for (const r of this.remotePlayers.values()) out.push(...r.cmds.getActiveFlares())
     return out
   }
 
-  /** Chaff from other players and from the host's AI, for the effects. */
+  /** Chaff from other players and from the simulator's AI, for the effects. */
   getAllRemoteChaff(): ChaffCloud[] {
     const out: ChaffCloud[] = []
     for (const r of this.remotePlayers.values()) out.push(...r.cmds.getActiveChaffClouds())
@@ -1019,6 +1174,10 @@ export class EntityManager {
 
     for (const m of this.samMissiles.getMissiles()) {
       if (m.active && idSet.has(m.targetEntityId) && this.isInboundToPlayer(m.positionNED, m.velocityNED)) out.push(m)
+    }
+
+    for (const m of this.remoteGroundFire.getMissiles()) {
+      if (idSet.has(m.targetEntityId) && this.isInboundToPlayer(m.positionNED, m.velocityNED)) out.push(m)
     }
 
     for (const ai of this.enemies) {
@@ -1093,6 +1252,7 @@ export class EntityManager {
     this.debugMissiles.dispose()
     this.wreckage.dispose()
     this.airDefence.dispose()
+    this.remoteGroundFire.dispose()
     this.wrecks.dispose()
     this.samMissiles.dispose()
   }

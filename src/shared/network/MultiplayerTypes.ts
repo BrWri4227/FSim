@@ -255,6 +255,44 @@ export interface NetMissileState {
   weaponId?: string
 }
 
+/** A surface-to-air missile in flight, fired by the ground unit `shooterId`. */
+export interface NetGroundMissile extends NetMissileState {
+  shooterId: string
+}
+
+/** A radar site that is on a pilot; `engaging` when it has just launched. */
+export interface NetGroundTrack {
+  unitId: string
+  targetId: string
+  engaging: boolean
+}
+
+/** The rounds a gun unit has fired since the last frame, all along one unit direction. */
+export interface NetGunBurst {
+  unitId: string
+  direction: [number, number, number]
+  rounds: number
+}
+
+/**
+ * The simulator's ground fire: the whole set of missiles and tracks each time,
+ * and each gun's new rounds, which are sent once.
+ */
+export interface NetGroundFire {
+  missiles: NetGroundMissile[]
+  tracks: NetGroundTrack[]
+  bursts: NetGunBurst[]
+  /** Magazines that changed since the last frame, for the server; it relays none of them. */
+  ammo?: NetGroundAmmo[]
+}
+
+/** What a ground unit has left. A count that is absent is a full store, or one the unit does not have. */
+export interface NetGroundAmmo {
+  unitId: string
+  sam?: number
+  gun?: number
+}
+
 export interface NetFlareState {
   positionNED: [number, number, number]
   velocityNED: [number, number, number]
@@ -327,7 +365,8 @@ export interface HitEvent {
   targetId: string
   zone: DamageZone
   severity: number
-  weapon: 'GUN' | 'MISSILE'
+  /** AAA and SAM are a ground unit's fire, with the unit's id as `sourceId`. */
+  weapon: 'GUN' | 'MISSILE' | 'AAA' | 'SAM'
 }
 
 export type HitPart = [zone: DamageZone, severity: number, repeats: number]
@@ -336,14 +375,51 @@ export interface AirHit extends Pick<HitEvent, 'sourceId' | 'targetId' | 'weapon
   parts: HitPart[]
 }
 
+/** A claim that the sender's weapons hit one shared ground unit, before armour. */
+export interface GroundHit {
+  targetId: string
+  kind: import('../combat/groundRules').GroundDamageKind
+  raw: number
+  rounds: number
+  /** The match it was fired in; the client adds it as it sends. */
+  startedAtMs?: number
+}
+
 export interface CombatBatch {
   air?: AirHit[]
+  ground?: GroundHit[]
+  /** The handover count, present with hits from an AI; the client adds it as it sends. */
+  epoch?: number
 }
+
+/** One ground unit as the simulator's game placed it. */
+export interface GroundManifestUnit {
+  id: string
+  unitType: string
+  team: Team
+  positionNED: [number, number, number]
+  phaseId: string | null
+}
+
+/** The server's word on one ground unit after a hit. */
+export interface GroundDelta {
+  id: string
+  hp: number
+  destroyed: boolean
+  /** The pilot whose hit destroyed it; null while it stands. */
+  killerId: string | null
+  kind: import('../combat/groundRules').GroundDamageKind
+}
+
+/** One unit below full health, as sent to a player who joins. */
+export type GroundSnapshotUnit = [id: string, hp: number, destroyed: boolean]
 
 /** Scoreboard entry. Maintained by the server so every client agrees. */
 export interface NetScore {
   kills: number
   deaths: number
+  /** Ground units this pilot destroyed. */
+  groundKills: number
 }
 
 export type ClientMessage =
@@ -394,17 +470,28 @@ export type ClientMessage =
   /** Host only. Clears the scores and returns everyone to LOBBY. */
   | { type: 'request-rematch' }
   /**
-   * Host only. The full set of live AI this tick; anything absent has died or
-   * despawned. Sent as a set rather than as deltas so a client that missed a
-   * frame self-corrects on the next one.
+   * Simulator only, like every message with an `epoch`: the server drops it from
+   * anyone else, or from before the latest handover. The full set of live AI
+   * this tick; anything absent has died or despawned. Sent as a set rather than
+   * as deltas so a client that missed a frame self-corrects on the next one.
    */
-  | { type: 'ai-state'; entities: NetAIEntity[] }
+  | { type: 'ai-state'; epoch: number; entities: NetAIEntity[] }
   /**
-   * Host only. An AI came apart, and who to credit. Separate from `death`,
+   * Simulator only. An AI came apart, and who to credit. Separate from `death`,
    * which is a peer reporting its own destruction — an AI cannot report itself,
    * and there is no peer whose death count should rise.
    */
-  | { type: 'ai-death'; aiId: string; killerId: string | null }
+  | { type: 'ai-death'; epoch: number; aiId: string; killerId: string | null }
+  /**
+   * Simulator only, once per live match. The ground units everyone fights over;
+   * the server takes their health and armour from its own table.
+   */
+  | { type: 'ground-manifest'; epoch: number; units: GroundManifestUnit[] }
+  /**
+   * Simulator only. Not part of `ai-state`: ground units are not aircraft. Sent
+   * while anything is active, and once empty when nothing is.
+   */
+  | ({ type: 'ground-fire'; epoch: number } & NetGroundFire)
 
 export type ServerMessage =
   /** Reply to `query`. The socket closes straight after. */
@@ -440,11 +527,19 @@ export type ServerMessage =
       score: NetScore
       /** Whoever the server currently treats as host — the only peer whose rules it takes. */
       hostId: string
+      /** The pilot who runs AI, ground units and air defences; null while nobody flies. */
+      simulatorId: string | null
+      /** Counts the handovers, so that word from before the latest one can be told apart. */
+      simEpoch: number
       config: MatchConfig
       match: MatchState
+      /** The field as it stands, once the match has a unit list. */
+      ground?: { startedAtMs: number; units: GroundSnapshotUnit[] }
     }
   /** Host changed, e.g. because the previous one left. */
   | { type: 'host-changed'; hostId: string }
+  /** The battlefield changed hands. `handover` when one pilot took it straight from another. */
+  | { type: 'sim-changed'; playerId: string | null; epoch: number; handover: boolean; ammo?: NetGroundAmmo[] }
   | { type: 'match-config'; config: MatchConfig }
   /**
    * Authoritative match state. The server owns this so two clients can never
@@ -476,8 +571,18 @@ export type ServerMessage =
     }
   /** Server only. Delivers accepted hits to the peer that applies their damage. */
   | { type: 'combat-hits'; hits: AirHit[] }
-  /** Relayed from the host, unchanged. */
+  /** Server only, to everyone: a ground unit lost health. */
+  | ({
+      type: 'ground-delta'
+      /** The match the change belongs to; unit ids repeat from one to the next. */
+      startedAtMs: number
+      /** The killer's new totals when this hit destroyed the unit. */
+      killerScore: NetScore | null
+    } & GroundDelta)
+  /** Relayed from the simulator; empty on a handover. */
   | { type: 'ai-state'; entities: NetAIEntity[] }
+  /** Relayed from the simulator, to draw and warn of; hits travel as `combat-hits`. */
+  | ({ type: 'ground-fire'; epoch: number } & Omit<NetGroundFire, 'ammo'>)
   /** An AI was destroyed. `killerScore` is the killer's new authoritative total. */
   | {
       type: 'ai-death'

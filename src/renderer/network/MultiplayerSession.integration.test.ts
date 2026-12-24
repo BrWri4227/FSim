@@ -12,8 +12,15 @@
  * Node 18+ exposes a global `WebSocket`, which is what the renderer client uses,
  * so the exact production code path runs here unmodified.
  */
-import { describe, expect, it } from 'vitest'
+import { Scene } from 'three'
+import { afterEach, describe, expect, it } from 'vitest'
+import { coopGame } from '../../test/coopGame'
 import { multiplayerClients, playerState, pushState, waitFor } from '../../test/multiplayerClients'
+import { F16C } from '../data/aircraft/f16c'
+import { EntityManager } from '../entities/EntityManager'
+import { PlayerAircraft } from '../entities/PlayerAircraft'
+import { applyPlayerSpawn, spawnScenario } from '../mission/ScenarioSpawner'
+import { CAP_WITH_WINGMAN } from '../mission/scenarios'
 import { CombatBatcher } from './CombatBatcher'
 import { MultiplayerClient } from './MultiplayerClient'
 import type { NetAIEntity, Team } from './MultiplayerTypes'
@@ -209,7 +216,7 @@ describe('multiplayer session (client ↔ server, end to end)', () => {
     // tallying observed events per client.
     expect(carol.getScore(aliceId).kills).toBe(1)
     expect(carol.getScore(bob.getLocalPlayerId()!).deaths).toBe(1)
-    expect(carol.getScore(carol.getLocalPlayerId()!)).toEqual({ kills: 0, deaths: 0 })
+    expect(carol.getScore(carol.getLocalPlayerId()!)).toEqual({ kills: 0, deaths: 0, groundKills: 0 })
   })
 
   it('drops a departed player from the roster', async () => {
@@ -261,7 +268,7 @@ describe('multiplayer session (client ↔ server, end to end)', () => {
       () => alice.getScore(alice.getLocalPlayerId()!).kills === 1,
       'Alice was never credited on Alpha',
     )
-    expect(carol.getScore(carol.getLocalPlayerId()!)).toEqual({ kills: 0, deaths: 0 })
+    expect(carol.getScore(carol.getLocalPlayerId()!)).toEqual({ kills: 0, deaths: 0, groundKills: 0 })
 
     // And each still identifies itself independently.
     await waitFor(() => carol.getRemoteSnapshots().length === 0, 'Bravo should still be empty')
@@ -343,10 +350,17 @@ describe('multiplayer session (client ↔ server, end to end)', () => {
       return { id, aircraftId: 'mig29', team, label: 'Bandit', state: playerState(pos) }
     }
 
+    /** AI is taken from the player who runs the battlefield, so he has to be flying. */
+    async function takeOff(client: MultiplayerClient) {
+      pushState(client, [0, 0, -5000])
+      await waitFor(() => client.isSimulator(), 'the pilot did not get the battlefield')
+    }
+
     it("an AI's burst reaches the player it hit", async () => {
       const server = await startServer()
       const host = await joinClient(server.port, 'Host', 'f16c', 'BLUE')
       const victim = await joinClient(server.port, 'Victim', 'mig29', 'RED')
+      await takeOff(host)
       host.sendAIState([aiEntity('ai_1', 'BLUE', [0, 0, -5000])])
       pushState(victim, [400, 0, -5000])
       await waitFor(() => victim.getRemoteAI()[0]?.id === 'ai_1' &&
@@ -372,6 +386,7 @@ describe('multiplayer session (client ↔ server, end to end)', () => {
       const host = await joinClient(srv.port, 'Host', 'f16c', 'BLUE')
       const guest = await joinClient(srv.port, 'Guest', 'mig29', 'RED')
       await waitFor(() => host.isHost(), 'the first joiner should own the session')
+      await takeOff(host)
 
       host.sendAIState([aiEntity('ai_1', 'RED', [500, 0, -6000])])
       await waitFor(() => guest.getRemoteAI().length === 1, 'AI never reached the guest')
@@ -384,6 +399,8 @@ describe('multiplayer session (client ↔ server, end to end)', () => {
       expect(host.getRemoteAI()).toHaveLength(0)
 
       // A guest claiming to run AI would be spawning aircraft on every screen.
+      // Stamped with the current handover count, so only the sender is wrong.
+      await waitFor(() => guest.getSimEpoch() === host.getSimEpoch(), 'the guest never heard who runs it')
       guest.sendAIState([aiEntity('ai_evil', 'BLUE', [0, 0, -6000])])
       await new Promise(r => setTimeout(r, 150))
       expect(host.getRemoteAI()).toHaveLength(0)
@@ -393,6 +410,7 @@ describe('multiplayer session (client ↔ server, end to end)', () => {
       const srv = await startServer()
       const host = await joinClient(srv.port, 'Host', 'f16c', 'BLUE')
       const guest = await joinClient(srv.port, 'Guest', 'mig29', 'RED')
+      await takeOff(host)
 
       host.sendAIState([aiEntity('ai_1', 'RED', [0, 0, -6000]), aiEntity('ai_2', 'RED', [0, 100, -6000])])
       await waitFor(() => guest.getRemoteAI().length === 2, 'both AI never arrived')
@@ -407,6 +425,7 @@ describe('multiplayer session (client ↔ server, end to end)', () => {
       const srv = await startServer()
       const host = await joinClient(srv.port, 'Host', 'f16c', 'BLUE')
       const guest = await joinClient(srv.port, 'Guest', 'mig29', 'RED')
+      await takeOff(host)
 
       host.sendAIState([aiEntity('ai_1', 'BLUE', [0, 0, -6000])])
       await waitFor(() => guest.getRemoteAI().length === 1, 'AI never reached the guest')
@@ -424,6 +443,7 @@ describe('multiplayer session (client ↔ server, end to end)', () => {
       const srv = await startServer()
       const host = await joinClient(srv.port, 'Host', 'f16c', 'BLUE')
       const guest = await joinClient(srv.port, 'Guest', 'mig29', 'RED')
+      await takeOff(host)
 
       host.sendAIState([aiEntity('ai_1', 'RED', [0, 0, -6000])])
       await waitFor(() => guest.getRemoteAI().length === 1, 'AI never reached the guest')
@@ -432,6 +452,75 @@ describe('multiplayer session (client ↔ server, end to end)', () => {
       host.disconnect()
       await waitFor(() => guest.getRemoteAI().length === 0, 'orphaned AI was left behind')
       await waitFor(() => guest.isHost(), 'the guest should have been promoted')
+    })
+  })
+
+  describe('co-op opening AI', () => {
+    type Game = Awaited<ReturnType<typeof coopGame>>
+    const games: Game[] = []
+
+    afterEach(() => {
+      for (const game of games.splice(0)) game.dispose()
+    })
+
+    /** Two pilots in a live CAP with Wingman, both flights started. */
+    async function capWithWingman() {
+      const server = await startServer()
+      const host = await joinClient(server.port, 'Host')
+      const guest = await joinClient(server.port, 'Guest')
+      host.setMatchConfig({ ...host.getMatchConfig(), mode: 'TDM', scenarioId: CAP_WITH_WINGMAN.id })
+      await waitFor(() => guest.getMatchConfig().scenarioId === CAP_WITH_WINGMAN.id, 'the mission did not reach the guest')
+      host.startMatch()
+      await waitFor(() => guest.getMatchState().phase === 'LIVE', 'the mission did not start')
+      games.push(await coopGame(host), await coopGame(guest))
+      return games as [Game, Game]
+    }
+
+    const fly = (predicate: () => boolean, message: string) => waitFor(() => {
+      for (const game of games) game.tick()
+      return predicate()
+    }, message)
+
+    it('a co-op mission opens with its AI for everyone', async () => {
+      const [host, guest] = await capWithWingman()
+      // Nobody has been named yet, so nobody has spawned any.
+      expect([host.ai(), guest.ai()]).toEqual([[], []])
+
+      host.tick()
+      await waitFor(() => host.client.isSimulator(), 'the first pilot to fly did not get the battlefield')
+      await fly(() => guest.mirrored().length === 3, 'the guest never saw the AI')
+
+      expect(host.ai()).toHaveLength(3)
+      expect(guest.mirrored()).toEqual(host.ai().map(a => a.entityId).sort())
+      expect(guest.ai()).toEqual([])
+      expect(host.session['missionTracker']!['baseline'].enemies).toBe(2)
+
+      for (let tick = 0; tick < 10; tick++) for (const game of games) game.tick()
+      expect(host.ai()).toHaveLength(3)
+    })
+
+    it('the opening AI stands where it stood before', async () => {
+      // The old order: AI laid out from the scenario start before the pilot moved to his place in the line.
+      const scene = new Scene()
+      const player = new PlayerAircraft(F16C, [], scene, true, false)
+      const manager = new EntityManager(scene, player)
+      applyPlayerSpawn(player, CAP_WITH_WINGMAN)
+      spawnScenario(CAP_WITH_WINGMAN, manager, player, { multiplayer: true })
+      const laidOut = (m: EntityManager) => m.getSimulatedAI().map(a =>
+        ({ type: a.spec.id, side: a.side, position: a.state.positionNED, velocity: a.state.velocityNED }))
+      const before = structuredClone(laidOut(manager))
+      manager.dispose()
+      player.dispose()
+
+      const [, second] = await capWithWingman()
+      second.tick()
+      await waitFor(() => second.client.isSimulator(), 'the pilot did not get the battlefield')
+      second.tick()
+
+      // He is off the scenario start, so only the start itself gives these places.
+      expect(second.player.state.positionNED).not.toEqual(CAP_WITH_WINGMAN.playerSpawn.positionNED)
+      expect(before).toHaveLength(3)
+      expect(laidOut(second.manager)).toEqual(before)
     })
   })
 

@@ -12,7 +12,7 @@ progress:
   total_phases: 14
   completed_phases: 9
   total_plans: 91
-  completed_plans: 76
+  completed_plans: 91
   percent: 64
 ---
 
@@ -27,17 +27,17 @@ See: .planning/PROJECT.md (updated 2026-12-21)
 
 ## Current Position
 
-Phase: 12 (JTAC Callouts & CAS Debrief) — EXECUTING
+Phase: 12 (JTAC Callouts & CAS Debrief) — AWAITING MANUAL CHECKS
 Plan: 17 of 17
-Status: All 17 plans run — ready for verification; phase not marked complete
+Status: All 17 plans run — reviewed, secured and merged with main; the 25 checks in 12-UAT.md are pending
 Last activity: 2026-12-23 — Completed 12-17 (solo sortie, radio queue and Windows package checks)
 
-Progress: [████████░░] 84% of numbered plans (76/91). 9 of 14 phases implemented and merged (64%).
+Progress: [██████████] 100% of numbered plans (91/91; Phase 13.1 is not planned yet). 9 of 14 phases implemented and merged (64%).
 
 **Track positions**
 - Track 1 / Session A (Dogfighting) — Verify packaged radio calls in a sortie.
-- Track 2 / Session B (A-10 + CAS + JTAC) — Phase 10 (6/6) awaits simulator UAT. Phase 11 (9/9) awaits simulator UAT, and Phase 12 (17/17) has run all its plans on `claude/phase-12-jtac-debrief`. Its code review, security and coverage gates are done; simulator UAT (12-UAT.md) and the merge with main are next. Phase 12 planning review passed for all seven requirements and 21 decisions.
-- Shared — Phase 13 is in progress (4/19). The A-10C is available in the lobby. Live-client tests cover lethal hits, protocol v3, respawn, remote stores, grouped hits, and shared Ground War placement. Plan 13-05 tests sustained hit traffic and replicates direct missile damage. Phase 13.1 (visible weapons, co-op CAS) follows Phases 10 to 12 and 13. Release Phases 13 and 13.1 together. Both tracks edit `FlightSession.ts`, so use separate checkouts for concurrent work.
+- Track 2 / Session B (A-10 + CAS + JTAC) — Phase 10 (6/6) awaits simulator UAT. Phase 11 (9/9) awaits simulator UAT, and Phase 12 (17/17) has run all its plans on `claude/phase-12-jtac-debrief`. Its code review, security and coverage gates are done; main (Phase 13) is merged into the branch, and simulator UAT (12-UAT.md) is next. Phase 12 planning review passed for all seven requirements and 21 decisions.
+- Shared — Phase 13 has all plans executed (19/19) and is not yet marked complete: code review and security audit are done, and the 11 manual checks in 13-UAT.md are open. The A-10C is available in the lobby. Live-client tests cover lethal hits, protocol v3, respawn, remote stores, grouped hits, shared Ground War placement, sustained hit traffic and full missile damage. Ground War can be picked in the lobby as a team-only match, and the server has the unit health and armour table. The server holds ground health: every air-to-ground weapon leaves the same wrecks in every game, and the server limits each claim by damage, range and side. Destroyed units and shot-down aircraft score Ground War points, each pilot has a ground-kill count, and the match ends by points, time or a cleared field; and every destroyed unit shows in each kill feed, with a ground-kill column on the held board and end-of-match table. Whoever joins, reconnects or flies again mid-match sees the current wrecks and damage without announcements, and a new match starts with every unit standing and every score at zero. One flying pilot at a time runs the battlefield (AI, ground units, air defences), named by the server apart from the room host; when he drops out or returns to the lobby another takes it over with the wrecks and scores kept, and co-op missions open with the same AI as before. The host keeps the lobby controls while he is out of the air, the old owner's AI goes without credit before a fresh wave, and a handover clears ground fire and holds it for 5 seconds (a new match starts with fresh sites). The new owner's units keep the SAM and gun rounds they had left, which the server counts and which only go down during a match. Both sides' air defences run on that pilot's machine and engage the nearest enemy pilot they can see; AAA and SAM hits reach the pilot they struck, and the server takes them only from that machine, against the other side and within the unit's reach. A jet lost to the ground or a crash scores nothing for the other team, while one an enemy crippled still counts for him. The other pilots see its surface-to-air missiles, with the radar and missile warnings for whoever they are on, and can defeat them with their own flares and chaff; they also see and hear the guns' tracers, which each machine draws for itself and which hurt nobody. One test file plays a Dogfight, a Ground War, a late join and a handover against one server, and the server guide describes the result. Open: rockets and missiles in flight are still lost when their pilot is shot down (bombs are kept). Nothing of this phase has been seen in the running game. Phase 13.1 (visible weapons, co-op CAS) follows Phases 10 to 12 and 13. Release Phases 13 and 13.1 together. Both tracks edit `FlightSession.ts`, so use separate checkouts for concurrent work.
 
 **Simulator acceptance**
 - Phases 2, 3 and 8 passed UAT.
@@ -46,7 +46,7 @@ Progress: [████████░░] 84% of numbered plans (76/91). 9 of 1
 ## Performance Metrics
 
 **Velocity:**
-- Total numbered plans completed: 48 of 91 (excludes single-pass Phases 7 and 9)
+- Total numbered plans completed: 74 of 91 (excludes single-pass Phases 7 and 9)
 - Average duration: -
 - Total execution time: 0.0 hours
 
@@ -103,6 +103,20 @@ Progress: [████████░░] 84% of numbered plans (76/91). 9 of 1
 | Phase 12 P15 | 9 min | 3 tasks | 10 files |
 | Phase 12 P16 | 3min | 2 tasks | 9 files |
 | Phase 12 P17 | 25min | 3 tasks | 6 files |
+| Phase 13 P06 | 5min | 2 tasks | 7 files |
+| Phase 13 P07 | 12min | 3 tasks | 15 files |
+| Phase 13 P08 | 7min | 3 tasks | 14 files |
+| Phase 13 P09 | 6min | 2 tasks | 10 files |
+| Phase 13 P10 | 6min | 2 tasks | 10 files |
+| Phase 13 P11 | 11min | 2 tasks | 16 files |
+| Phase 13 P12 | 12min | 3 tasks | 19 files |
+| Phase 13 P13 | 5min | 3 tasks | 9 files |
+| Phase 13 P14 | 11min | 2 tasks | 5 files |
+| Phase 13 P15 | 11min | 3 tasks | 12 files |
+| Phase 13 P16 | 18min | 3 tasks | 15 files |
+| Phase 13 P17 | 26min | 2 tasks | 15 files |
+| Phase 13 P18 | 8min | 2 tasks | 15 files |
+| Phase 13 P19 | 27min | 3 tasks | 3 files |
 
 ## Accumulated Context
 
@@ -162,7 +176,7 @@ Recent decisions affecting current work:
 - [Phase 12]: 12-06: off heading, below minimum and above maximum are text only until 12-07 voices them
 - [Phase 12]: Releases that damaged a required target are judged for restrictions wherever the jet pointed
 - [Phase 12]: Egress is judged only by the restricted sector; the depot egress heading is shown as advisory only
-- [Phase 12]: 12-08: radio ranks are routine, urgent, abort, checkfire; a call cuts off only a lower rank and independent JTAC calls carry no key
+- [Phase 12]: 12-08: radio ranks are routine, attack, urgent, abort, checkfire (attack added in review); a call cuts off only a lower rank and independent JTAC calls carry no key
 - [Phase 12]: 12-08: JtacCallPolicy makes one mistake call a run; a mistake already warned of does not start the one-second combine window
 - [Phase 12]: 12-09: the abort grace runs from the call's onStart on the latest tick's sim time; Released after abort is debrief-only, never spoken or counted towards escalation
 - [Phase 12]: 12-10: neutral trucks are appended last in each roster (group parked, team RED), so earlier unit ids keep their index
@@ -177,6 +191,29 @@ Recent decisions affecting current work:
 - [Phase 12]: A CAS win writes only the casBests key (grade, then verdict time); old time-only records for CAS missions stay in bests, unread and unchanged
 - [Phase 12]: A debrief row that means more than one vehicle says so, because collateral is charged per vehicle
 - [Phase 12]: JTAC-09/10/11/13/14 and CAS-05/06 stay Pending until the in-game checks pass
+- [Phase 13]: The server forces team mode for Ground War but keeps the limits the host sends
+- [Phase 13]: 13-07: ground-delta carries absolute health per unit; the server confirms every change to a shared unit
+- [Phase 13]: Ground claims are cut to rounds times the weapon's maximum; range and own side are checked on the server
+- [Phase 13]: A session respawn keeps bombs already falling, so a shot-down pilot's bomb still counts
+- [Phase 13]: 13-09: team points and the cleared-field win apply to Ground War only; ships and shelters are worth armour's points
+- [Phase 13]: 13-10: ground kills order the standings only where the scenario has ground scoring; rows are listed in join order
+- [Phase 13]: The client keeps the current match's ground state so a pilot who flies again sees the field without a new request
+- [Phase 13]: Every ground delta and hit carries a strictly increasing match stamp; unstamped hits are refused
+- [Phase 13]: 13-12: one flying pilot runs the battlefield, apart from the room host; every message of his carries an epoch and is refused from anyone else
+- [Phase 13]: 13-12: session flights spawn the opening AI only when named with handover false, so a takeover does not repeat it
+- [Phase 13]: 13-13: return-to-lobby is sent as the flight is torn down, so a debrief does not stall the battlefield
+- [Phase 13]: 13-13: the 5-second air-defence pause follows a handover in a live match only
+- [Phase 13]: 13-14: a site keeps its pilot until another is at 0.8 of his distance or he stays unseen for a track's decay time
+- [Phase 13]: 13-14: a pilot who has ejected or lost the airframe is no target, in single player too
+- [Phase 13]: 13-15: ground fire never replaces the last pilot who damaged a jet, and a jet it destroys reports no killer
+- [Phase 13]: 13-15: the server accepts AAA and SAM hits only from the current simulator, against the other side and within the unit's reach, destroyed units included
+- [Phase 13]: 13-16: replicated ground fire is drawn and announced only; copies are dropped without explosions when the simulator role moves
+- [Phase 13]: 13-16: the ground-fire message raises a host's busiest second to 72 messages, under the server limit of 150
+- [Phase 13]: 13-17: gun fire is replicated as one burst per gun (direction and count); each machine draws its own rounds, which hurt nobody and outlive the one-second silence
+- [Phase 13]: 13-17: with 30 units firing the busiest host second is 71 messages; a combat hit merges into any waiting batch so the queue stays at two
+- [Phase 13]: 13-18: ammunition goes to the server's ledger inside ground-fire and comes back to a new owner in sim-changed; counts only go down during a match
+- [Phase 13]: 13-18: what a new owner restores is applied after syncBattlefield, which may rebuild the field on the same step
+- [Phase 13]: 13-19: whole sessions pass in one test file with no source change; Pi load sentence unchanged because nothing was measured on a Pi
 
 ### Pending Todos
 

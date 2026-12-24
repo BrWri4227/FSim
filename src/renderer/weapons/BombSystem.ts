@@ -196,7 +196,7 @@ export class BombSystem {
             const falloff = 1 - d / b.spec.lethalRadiusM
             const damage = b.spec.damageAtCenter * falloff * 0.85
             const dealt = gt.applyDamage(damage, 'BOMB')
-            this.emitHit(b, gt.entityId, dealt)
+            this.emitHit(b, gt.entityId, dealt, damage)
           }
         }
         this.eventSink?.({
@@ -297,6 +297,8 @@ export class BombSystem {
           weaponId: pc.spec.id,
           weaponClass: 'BOMB',
           damage: dealt,
+          rawDamage: raw,
+          damageKind: 'CLUSTER',
           impactNED: [p[0], p[1], p[2]],
           releaseId: pc.releaseId,
         })
@@ -321,7 +323,7 @@ export class BombSystem {
   }
 
   /** A ground unit damaged by this bomb: one HIT, no zone, at the bomb. */
-  private emitHit(b: BombInstance, targetId: string, damage: number): void {
+  private emitHit(b: BombInstance, targetId: string, damage: number, rawDamage: number): void {
     this.eventSink?.({
       kind: 'HIT',
       shooterId: this.eventShooterId,
@@ -330,6 +332,8 @@ export class BombSystem {
       weaponId: b.spec.id,
       weaponClass: 'BOMB',
       damage,
+      rawDamage,
+      damageKind: 'BOMB',
       impactNED: [b.positionNED[0], b.positionNED[1], b.positionNED[2]],
       releaseId: b.releaseId,
     })
