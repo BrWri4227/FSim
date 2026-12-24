@@ -1,4 +1,5 @@
 import * as THREE from 'three'
+import { cloneUnclipped } from './ClonedMaterial'
 import { getTerrainHeightAtNED } from './Terrain'
 
 /**
@@ -111,8 +112,7 @@ export class JettisonedStores {
         const first = Array.isArray(o.material) ? o.material[0] : o.material
         if (!(first instanceof THREE.MeshStandardMaterial)) { o.visible = false; return }
         const copy = (m: THREE.Material): THREE.Material => {
-          const c = m.clone()
-          c.clippingPlanes = null
+          const c = cloneUnclipped(m)
           if (c instanceof THREE.MeshStandardMaterial) c.emissive.setRGB(0.05, 0.02, 0)
           return c
         }

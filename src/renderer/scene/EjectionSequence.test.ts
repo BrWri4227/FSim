@@ -67,6 +67,24 @@ describe('EjectionSequence', () => {
     seq.dispose()
   })
 
+  it('throws the canopy off with the same clipping-plane count, so no shader compiles mid-ejection', () => {
+    const scene = new THREE.Scene()
+    const mat = new THREE.MeshStandardMaterial()
+    mat.clippingPlanes = Array.from({ length: 6 }, () => new THREE.Plane())
+    const source = new THREE.Mesh(new THREE.BoxGeometry(), mat)
+    source.name = 'TestCanopy'
+    const seq = new EjectionSequence(scene, {
+      ...start(3000, 200),
+      canopy: { source, position: new THREE.Vector3(), quaternion: new THREE.Quaternion(), scale: new THREE.Vector3(1, 1, 1) },
+    })
+    const thrown = scene.getObjectByName('TestCanopy') as THREE.Mesh
+    const copy = thrown.material as THREE.Material
+    expect(copy).not.toBe(mat)
+    expect(copy.clippingPlanes).toHaveLength(6)
+    expect(copy.clippingPlanes!.some(p => mat.clippingPlanes!.includes(p))).toBe(false)
+    seq.dispose()
+  })
+
   it('survives a zero-zero ejection on the runway', () => {
     const seq = new EjectionSequence(new THREE.Scene(), start(1.5, 0))
     let apogee = 0

@@ -131,22 +131,6 @@ export function stepExplosionPool(scene: THREE.Scene, dt: number): void {
   }
 }
 
-/** Pre-compile explosion particle shaders at session start. */
-export function warmupExplosionVisuals(
-  renderer: THREE.WebGLRenderer,
-  scene: THREE.Scene,
-  camera: THREE.Camera,
-): void {
-  const pool = ensureExplosionPool(scene)
-  for (const slot of pool) {
-    slot.particles.visible = true
-    slot.mat.opacity = 1
-    renderer.compile(slot.particles, camera)
-    slot.particles.visible = false
-    slot.mat.opacity = 0
-  }
-}
-
 export class ExplosionManager {
   private scene: THREE.Scene
 

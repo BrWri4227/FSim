@@ -119,9 +119,12 @@ export class AfterburnerEffect {
   private readonly nozzleRadiusM: number
 
   /**
-   * @param withLight one light per aircraft is enough; more forces shader recompiles
+   * @param lightScene give this nozzle a real light, held by the scene itself.
+   *   The number of visible lights is compiled into every lit shader, so a light
+   *   that is hidden, removed or added in flight freezes the game while they all
+   *   recompile. Only the player's jet gets one; it goes dark, never away.
    */
-  constructor(parent: THREE.Object3D, private readonly profile: AfterburnerProfile, phase = 0, withLight = false) {
+  constructor(private readonly parent: THREE.Object3D, private readonly profile: AfterburnerProfile, phase = 0, private readonly lightScene: THREE.Scene | null = null) {
     this.time = phase
     this.nozzleRadiusM = profile.nozzleRadiusM
     const col = (c: [number, number, number]) => new THREE.Color(c[0], c[1], c[2])
@@ -147,8 +150,8 @@ export class AfterburnerEffect {
     }))
     parent.add(this.glow)
 
-    this.light = withLight ? new THREE.PointLight(0xffa060, 0, 30) : null
-    if (this.light) parent.add(this.light)
+    this.light = lightScene ? new THREE.PointLight(0xffa060, 0, 30) : null
+    if (this.light) lightScene!.add(this.light)
   }
 
   /**
@@ -193,13 +196,24 @@ export class AfterburnerEffect {
     this.coreMat.uniforms.uTime!.value = this.time
 
     if (this.light) {
+      this.parent.updateWorldMatrix(true, false)
+      this.light.position.setFromMatrixPosition(this.parent.matrixWorld)
       this.light.color.setRGB(1, 0.6 + 0.3 * ab, 0.35 + 0.5 * ab)
       this.light.intensity = 1.5 * thr + 10 * ab * P.intensity
       this.light.distance = 20 + 30 * ab
     }
   }
 
+  /** The jet is not being drawn: darken its light but keep it in the scene. */
+  lightOff(): void {
+    if (this.light) this.light.intensity = 0
+  }
+
   dispose(): void {
+    if (this.light) {
+      this.lightScene!.remove(this.light)
+      this.light.dispose()
+    }
     this.outer.geometry.dispose()
     this.core.geometry.dispose()
     this.outerMat.dispose()

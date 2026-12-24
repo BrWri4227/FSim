@@ -30,6 +30,29 @@ describe('afterburner flame', () => {
   })
 })
 
+describe('nozzle light', () => {
+  it('stays one visible light in the scene when the jet is hidden, just dark', () => {
+    const scene = new THREE.Scene()
+    const jet = new THREE.Group()
+    const nozzle = new THREE.Object3D()
+    nozzle.position.set(-5, 0, 0)
+    jet.add(nozzle)
+    scene.add(jet)
+    const effect = new AfterburnerEffect(nozzle, getAfterburnerProfile('f16c'), 0, scene)
+    jet.position.set(100, 200, 300)
+    settle(effect, 1, 0.75)
+    const [light] = scene.children.filter((o): o is THREE.PointLight => o instanceof THREE.PointLight)
+    expect(light!.intensity).toBeGreaterThan(0)
+    expect(light!.position.toArray()).toEqual([95, 200, 300])
+    jet.visible = false
+    effect.lightOff()
+    expect(light!.visible).toBe(true)
+    expect(light!.intensity).toBe(0)
+    effect.dispose()
+    expect(scene.children).toEqual([jet])
+  })
+})
+
 describe('throttle bar', () => {
   function draw(throttle: number, abThreshold: number): string[] {
     const texts: string[] = []

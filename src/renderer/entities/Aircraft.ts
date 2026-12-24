@@ -241,8 +241,10 @@ export class Aircraft {
     const nozzles = createNozzlePoints(this.mesh)
     const abProfile = getAfterburnerProfile(spec.id)
     for (let i = 0; i < nozzles.length; i++) {
-      // One light per jet: every extra point light costs every lit material.
-      this.thrusterEffects.push(new AfterburnerEffect(nozzles[i]!, abProfile, i * 1.7, i === 0))
+      // Only the player's jet carries a real light: other jets come, go and swap
+      // to their distant model, and a changing light count recompiles every shader.
+      const lit = i === 0 && this.entityId === 'player'
+      this.thrusterEffects.push(new AfterburnerEffect(nozzles[i]!, abProfile, i * 1.7, lit ? scene : null))
     }
     this.mesh.updateMatrixWorld(true)
     for (const nozzle of nozzles) {
@@ -879,6 +881,7 @@ export class Aircraft {
   protected setExternalMeshesVisible(visible: boolean): void {
     this.mesh.visible = visible
     this.lodMesh.visible = visible
+    if (!visible) for (const t of this.thrusterEffects) t.lightOff()
   }
 
   /** Draw this jet's own airframe around the cockpit in first person. */
@@ -915,8 +918,7 @@ export class Aircraft {
 
   updateMesh(dt = 0.016): void {
     if (this.state.ejected && !this.drawnAfterEjection()) {
-      this.mesh.visible = false
-      this.lodMesh.visible = false
+      this.setExternalMeshesVisible(false)
       this.resetTrailEmitters()
       this.vaporCone.hide()
       return
