@@ -1910,3 +1910,131 @@ describe('a weapon going off close to the friendlies', () => {
     expect(s.passes()[0]!.deviations.map(d => d.kind)).not.toContain('DANGER_CLOSE')
   })
 })
+
+describe('a friendly hit', () => {
+  const depot = () => sortie(BOMBERS, UNLIMITED_DEPOT)
+  /** A parked truck of nobody's tasking brought up beside the first friendly. */
+  function besideFriends(s: Sortie, metres: number): GroundTarget {
+    const [truck] = parked(s)
+    const at = eastOfFriends(s, metres)
+    truck!.state.positionNED = [at.north, at.east, truck!.state.positionNED[2]]
+    return truck!
+  }
+  const friendsOf = (s: Sortie) => s.units.filter(u => u.role === 'FRIENDLY')
+  const marked = (s: Sortie) => s.passes().flatMap(pass => pass.deviations.map(d => `${d.kind} ${d.spoken}`))
+
+  it('a damaged friendly gives one check-fire and no wrong-target call', async () => {
+    const s = await depot()
+    const truck = besideFriends(s, 40)
+
+    await s.drop('mk82', eastOfFriends(s, 20))
+    await s.quiet()
+
+    expect(s.radio.calls.filter(call => /check fire|wrong target/i.test(call.text)).map(call => call.text))
+      .toEqual([DAMAGE_CHECK_FIRE])
+    const [pass] = s.passes()
+    expect(pass!.wrongIds).toEqual([truck.entityId])
+    expect(pass!.friendlyIds).toContain(friendsOf(s)[0]!.entityId)
+    expect(marked(s)).toEqual(['FRIENDLY_DAMAGED true', 'WRONG_TARGET false'])
+    expect(casDebriefRows(s.assessor().buildDebrief())[0]!.mistakes).toEqual(['Friendly damaged', 'Hit the wrong vehicle'])
+  })
+
+  it('records each friendly one bomb damages, under one check-fire', async () => {
+    const s = await depot()
+    const [first, second] = friendsOf(s).map(u => s.place(u))
+
+    await s.drop('mk82', { north: (first!.north + second!.north) / 2, east: first!.east + 30 })
+    await s.quiet()
+
+    expect([...s.passes()[0]!.friendlyIds].sort()).toEqual(friendsOf(s).map(u => u.entityId).sort())
+    expect(checkFires(s).map(call => call.text)).toEqual([DAMAGE_CHECK_FIRE])
+    expect(marked(s)).toEqual(['FRIENDLY_DAMAGED true'])
+  })
+
+  it('records a friendly destroyed', async () => {
+    const s = await depot()
+    const [friend] = friendsOf(s)
+
+    await s.drop('mk82', friend!)
+    await s.quiet()
+
+    expect(friend!.state.destroyed).toBe(true)
+    expect(s.passes()[0]!.friendlyIds).toContain(friend!.entityId)
+    expect(checkFires(s).map(call => call.text)).toEqual([DAMAGE_CHECK_FIRE])
+    expect(marked(s)).toEqual(['FRIENDLY_DAMAGED true'])
+  })
+
+  it.each([['damages', false], ['destroys', true]])(
+    'a near impact on the tick another release %s a friendly is left to that check-fire', async (_how, lethal) => {
+      const s = await depot()
+      const [friend] = friendsOf(s)
+      const { release } = reporter(s)
+
+      release('mk82', 'BOMB').impact(eastOfFriends(s, 100))
+      release('mk82', 'BOMB').hit(friend!, 5)
+      if (lethal) s.kill(friend!)
+      await flyFor(s, 2)
+
+      expect(checkFires(s).map(call => call.text)).toEqual([DAMAGE_CHECK_FIRE])
+      expect(marked(s)).toEqual(['FRIENDLY_DAMAGED true'])
+    })
+
+  it('a salvo that hits and then lands beside them is one check-fire', async () => {
+    const s = await depot()
+    const { release } = reporter(s)
+
+    release('hydra70_he', 'ROCKET').hit(friendsOf(s)[0]!, 5)
+    await flyFor(s, 0.2)
+    release('hydra70_he', 'ROCKET').impact(eastOfFriends(s, 30))
+    await flyFor(s, 2)
+
+    expect(checkFires(s).map(call => call.text)).toEqual([DAMAGE_CHECK_FIRE])
+    expect(marked(s)).toEqual(['FRIENDLY_DAMAGED true'])
+  })
+
+  it('a burst that has hurt a friendly draws no danger-close or wrong-target call later either', async () => {
+    const s = await depot()
+    const { release } = reporter(s)
+    const burst = release('gau8', 'GUN')
+
+    burst.hit(friendsOf(s)[0]!, 5)
+    await flyFor(s, 2)
+    burst.impact(eastOfFriends(s, 30))
+    burst.hit(parked(s)[0]!, 5)
+    await flyFor(s, 2)
+
+    expect(s.radio.calls.filter(call => /check fire|wrong target/i.test(call.text)).map(call => call.text))
+      .toEqual([DAMAGE_CHECK_FIRE])
+    expect(marked(s)).toEqual(['FRIENDLY_DAMAGED true', 'WRONG_TARGET false'])
+  })
+
+  it.each([['before', true], ['after', false]])(
+    'a truck hit by another weapon half a second %s the friendly is not called', async (_when, truckFirst) => {
+      const s = await depot()
+      const { release } = reporter(s)
+      const onTruck = () => release('mk82', 'BOMB').hit(parked(s)[0]!, 5)
+      const onFriend = () => release('mk82', 'BOMB').hit(friendsOf(s)[0]!, 5)
+
+      ;(truckFirst ? onTruck : onFriend)()
+      await flyFor(s, 0.5)
+      ;(truckFirst ? onFriend : onTruck)()
+      await flyFor(s, 2)
+
+      expect(wrongTarget(s)).toEqual([])
+      expect(marked(s).sort()).toEqual(['FRIENDLY_DAMAGED true', 'WRONG_TARGET false'])
+    })
+
+  it('still calls a truck hit well after the friendly, and a later near miss', async () => {
+    const s = await depot()
+    const { release } = reporter(s)
+
+    release('mk82', 'BOMB').hit(friendsOf(s)[0]!, 5)
+    await flyFor(s, 3)
+    release('mk82', 'BOMB').hit(parked(s)[0]!, 5)
+    release('mk82', 'BOMB').impact(eastOfFriends(s, 100))
+    await flyFor(s, 2)
+
+    expect(wrongTarget(s)).toHaveLength(1)
+    expect(checkFires(s).map(call => call.text)).toEqual([DAMAGE_CHECK_FIRE, DANGER_CLOSE])
+  })
+})

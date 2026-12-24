@@ -517,24 +517,37 @@ describe('a friendly vehicle damaged and still standing', () => {
     expect(s.warnings()).toHaveLength(2)
   })
 
-  it('is not warned about when the same tick kills it', async () => {
+  it('killing a friendly is called check-fire and still fails the mission', async () => {
     const s = await damaging()
     s.hit(s.first.entityId, 5)
     s.kill(s.first)
     await s.fly(1)
     await s.wait(2)
-    expect(s.warnings()).toEqual([])
+    expect(s.warnings().map(call => [call.text, call.priority, call.signal!.aborted]))
+      .toEqual([[CHECK_FIRE, 'checkfire', false]])
     expect(s.outcomes()).toEqual(['failure'])
   })
 
-  it('withdraws the warning when a later hit kills it', async () => {
+  it('keeps the warning on the air when a later hit kills it', async () => {
     const s = await damaging()
     s.hit(s.first.entityId, 5)
     await s.fly(1)
+    s.hit(s.first.entityId, 5)
     s.kill(s.first)
     await s.fly(1)
-    expect(s.warnings()).toHaveLength(1)
-    expect(s.warnings()[0]!.signal!.aborted).toBe(true)
+    await s.wait(2)
+    expect(s.warnings().map(call => call.signal!.aborted)).toEqual([false])
+    expect(s.outcomes()).toEqual(['failure'])
+  })
+
+  it('calls a bomb that destroys one, once', async () => {
+    const s = await damaging()
+    s.bomb('mk82', s.place(s.first), 150)
+    await s.flySec(7)
+    await s.wait(2)
+    expect(s.first.state.destroyed).toBe(true)
+    expect(s.warnings().map(call => [call.text, call.signal!.aborted])).toEqual([[CHECK_FIRE, false]])
+    expect(s.outcomes()).toEqual(['failure'])
   })
 
   it.each<[string, (s: Awaited<ReturnType<typeof damaging>>) => unknown]>([
@@ -651,6 +664,21 @@ describe('check-fire on the game\'s radio', () => {
     // The hit's own damage report follows in time; the call it cut off does not.
     await s.run(10)
     expect(s.said().filter(line => line === request.text)).toHaveLength(1)
+  })
+
+  it('check-fire for a friendly destroyed is heard though the mission fails on that tick', async () => {
+    const s = await onRadio({ judged: true })
+    vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] })
+    s.bomb('mk82', s.place(s.friends[0]!), 150)
+    await s.run(7)
+    await vi.advanceTimersByTimeAsync(5000)
+
+    expect(s.said()).toEqual([CHECK_FIRE])
+    expect(s.flight.radioText).toBe(CHECK_FIRE)
+    // The count so far still reaches the pilot, as text.
+    expect(s.hud.showCaption).toHaveBeenCalledWith(
+      'Axe 21: No effect. One shelter, three trucks remaining', 2, expect.any(Number))
+    expect(s.onComplete.mock.calls.map(call => (call[0] as FlightResult).outcome)).toEqual(['failure'])
   })
 
   it('a damage report cut off by check-fire is spoken again in full', async () => {
