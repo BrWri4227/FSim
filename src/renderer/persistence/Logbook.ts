@@ -4,6 +4,8 @@
  * never grow without bound.
  */
 import { readJSON, writeJSON } from './Storage'
+import { isCasGrade } from './CasBest'
+import type { CasGrade } from '../mission/cas/CasScore'
 import type { MissionOutcome } from '../types/mission'
 import { EMPTY_SORTIE_STATS, type SortieStatsResult } from '../mission/SortieStats'
 
@@ -22,6 +24,8 @@ export interface SortieRecord {
   flightTimeSec: number
   landingSinkMS: number | null
   stats: SortieStatsResult
+  /** CAS sorties only. */
+  casGrade?: CasGrade
 }
 
 export interface CareerTotals {
@@ -81,8 +85,16 @@ export function summariseCareer(log: SortieRecord[]): CareerTotals {
 }
 
 export function loadLogbook(): SortieRecord[] {
-  const raw = readJSON<SortieRecord[]>(KEY, [])
-  return Array.isArray(raw) ? raw : []
+  const raw = readJSON<unknown>(KEY, [])
+  if (!Array.isArray(raw)) return []
+  return raw
+    .filter((r): r is SortieRecord => !!r && typeof r === 'object' && !Array.isArray(r))
+    .map(record => {
+      if (record.casGrade === undefined || isCasGrade(record.casGrade)) return record
+      // A bad grade costs only the grade, never the sortie.
+      const { casGrade: _bad, ...rest } = record
+      return rest
+    })
 }
 
 /** Persisted read-append-write. Returns the updated logbook. */

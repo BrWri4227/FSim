@@ -380,6 +380,7 @@ export class App {
       flightTimeSec: result.flightTimeSec,
       landingSinkMS: result.landing?.sinkMS ?? null,
       stats: result.stats ?? EMPTY_SORTIE_STATS,
+      ...(result.cas ? { casGrade: result.cas.score.grade } : {}),
     })
   }
 }
