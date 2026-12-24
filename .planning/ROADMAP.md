@@ -358,7 +358,7 @@ Plans:
   3. The JTAC's corrections come from actual impacts ("From hits, north one hundred").
   4. Radio traffic is queued with priority and debounce. There is one call per deviation per pass, calls escalate on repeats, and abort or check-fire preempts everything else.
   5. The debrief screen shows targets destroyed, deviations, BDA history and weapons used. It scores restriction compliance, ordnance economy and collateral damage.
-**Plans**: 10/17 plans executed across 17 serial waves. Start after Phases 8, 10 and 11 land. The first task verifies their contracts. Plan 12-03 is an isolated Track 1 handoff.
+**Plans**: 11/17 plans executed across 17 serial waves. Start after Phases 8, 10 and 11 land. The first task verifies their contracts. Plan 12-03 is an isolated Track 1 handoff.
 **Wave 1**
 - [x] 12-01-PLAN.md — Wave 1 — Verify prior CAS contracts and show requested weapons on every brief
 
@@ -390,7 +390,7 @@ Plans:
 - [x] 12-10-PLAN.md — Wave 10 — Place neutral trucks without changing required targets
 
 **Wave 11** *(blocked on Wave 10 completion)*
-- [ ] 12-11-PLAN.md — Wave 11 — Warn on a steady wrong lock and direct the pilot back after a hit
+- [x] 12-11-PLAN.md — Wave 11 — Warn on a steady wrong lock and direct the pilot back after a hit
 
 **Wave 12** *(blocked on Wave 11 completion)*
 - [ ] 12-12-PLAN.md — Wave 12 — Interrupt for danger close and friendly damage, then verify all target clips
@@ -529,6 +529,6 @@ Phase 1 first (serial). Then Track 1 (2 → 3 → 4 → 5) and Track 2 (6 → 7 
 | 9. A-10 Gun, Bombs & Rockets | Single pass | Merged, UAT pending (#83 via #82) | 2026-12-20 |
 | 10. Targeting Pod & Precision Weapons | 6/6 | UAT pending | - |
 | 11. CAS Missions | 9/9 | UAT pending | - |
-| 12. JTAC Callouts & CAS Debrief | 10/17 | In Progress | - |
+| 12. JTAC Callouts & CAS Debrief | 11/17 | In Progress | - |
 | 13. Multiplayer Integration | 4/19 | In Progress | - |
 | 13.1. Multiplayer Weapons and Co-op CAS | 0/TBD | Context gathered | - |
