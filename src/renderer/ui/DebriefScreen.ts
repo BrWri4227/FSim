@@ -1,6 +1,6 @@
 import { plan } from '../mission/Excursion'
 import type { FlightResult, MissionOutcome } from '../types/mission'
-import { formatTime, loadLogbook, summariseCareer, type BestResult } from '../persistence'
+import { formatTime, loadLogbook, summariseCareer, type BestResult, type CasBestResult } from '../persistence'
 import { landingReview } from '../mission/Practice'
 import { markText, viewReplay } from './ReplayViewer'
 import { damageBar, inspectAirframe } from '../mission/DamageReport'
@@ -60,6 +60,8 @@ export class DebriefScreen {
       onRetry?: () => void
       onChangeAircraft?: () => void
       personalBest?: BestResult | null
+      /** A CAS mission's best, shown in place of the time-only one. */
+      casBest?: CasBestResult | null
     }
   ) {
     this.el = document.createElement('div')
@@ -95,7 +97,16 @@ export class DebriefScreen {
     this.el.appendChild(this.panel(summaryLines.join('\n')))
 
     const best = options?.personalBest
-    if (best) {
+    const casBest = options?.casBest
+    if (casBest && stats.cas) {
+      const text = (grade: string, sec: number) => `${grade} in ${formatTime(sec)}`
+      const run = text(stats.cas.score.grade, stats.cas.verdictTimeSec)
+      const was = casBest.previous && text(casBest.previous.grade, casBest.previous.seconds)
+      const line = casBest.improved
+        ? was === null ? `First grade: ${run}` : `NEW BEST GRADE ${run} (was ${was})`
+        : `This run ${run}   Personal best ${was ?? run}`
+      this.el.appendChild(this.panel(line, { color: casBest.improved ? '#ffe66d' : '#88bb88' }))
+    } else if (best) {
       const line = best.improved
         ? best.previousSec === null
           ? `First completion: ${formatTime(stats.flightTimeSec)}. Beat it next time.`

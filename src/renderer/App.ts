@@ -11,7 +11,9 @@ import type { AircraftSpec } from './types/aircraft'
 import type { LoadedStore } from './types/weapons'
 import type { FlightResult, ScenarioDescriptor } from './types/mission'
 import { DEFAULT_SCENARIO, FREE_FLIGHT, LEARN, scenarioForAircraft } from './mission/scenarios'
-import { loadSettings, recordBest, recordSortie, type BestResult } from './persistence'
+import {
+  loadSettings, recordBest, recordCasBest, recordSortie, type BestResult, type CasBestResult,
+} from './persistence'
 import { LoadingScreen } from './ui/LoadingScreen'
 import { AIRCRAFT_ROSTER, getAircraftById } from './data/aircraft/catalog'
 import { EMPTY_SORTIE_STATS } from './mission/SortieStats'
@@ -298,8 +300,15 @@ export class App {
     this.state = 'DEBRIEF'
     const solo = !this.inMultiplayer
     let best: BestResult | null = null
+    let casBest: CasBestResult | null = null
     if (solo && result.outcome === 'success' && !result.fromMatchEnd) {
-      best = recordBest(this.selectedScenario.id, result.aircraftName, result.flightTimeSec)
+      const { id } = this.selectedScenario
+      // A graded mission ranks the grade, at the time of its verdict: flying on does not add to it.
+      if (result.cas) {
+        casBest = recordCasBest(id, result.aircraftName, result.cas.score.grade, result.cas.verdictTimeSec)
+      } else {
+        best = recordBest(id, result.aircraftName, result.flightTimeSec)
+      }
     }
     // One click to fly the same setup again, or to pick another jet for it.
     const leave = (record: boolean, next: () => void) => () => {
@@ -317,6 +326,7 @@ export class App {
       this.debriefScreen = new DebriefScreen(this.uiOverlay, result, leave(true, () => this.enterLoadout()), {
         primaryButtonLabel: 'RETURN TO LOADOUT',
         personalBest: best,
+        casBest,
         onRetry: leave(true, () => this.restartFlight()),
         onChangeAircraft: leave(true, () => this.enterLoadout()),
         onContinue: () => {
@@ -353,6 +363,7 @@ export class App {
     }, {
       primaryButtonLabel: backToLobby ? 'RETURN TO LOBBY' : 'RETURN TO LOADOUT',
       personalBest: best,
+      casBest,
       ...(solo ? { onRetry: () => this.restartFlight(), onChangeAircraft: () => this.enterLoadout() } : {}),
     })
   }
