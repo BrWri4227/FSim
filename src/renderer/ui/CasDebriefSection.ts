@@ -1,7 +1,7 @@
 /**
- * The CAS block of the debrief screen: the required targets and weapons of the
- * sortie, then each attack pass with the time of its first release, the weapons
- * it used and the mistakes judged against it.
+ * The CAS block of the debrief screen: the grade and part scores, the required
+ * targets and weapons of the sortie, then each attack pass with the time of its
+ * first release, the weapons it used and the mistakes judged against it.
  */
 import { getMissileSpec } from '../data/weapons/catalog'
 import { BOMB_SPECS } from '../data/weapons/bombs'
@@ -115,6 +115,9 @@ export function casDebriefSection(
     parent.appendChild(el)
   }
   line('CAS DEBRIEF', 'color:#aaffcc;font-size:11px;letter-spacing:2px;margin-bottom:6px')
+  const [grade, ...parts] = casGradeLines(cas.score)
+  line(grade!, 'font-size:18px;font-weight:bold;letter-spacing:2px;color:#00ff88')
+  for (const text of parts) line(text, 'font-size:11px;line-height:1.7;color:#aaffcc')
   for (const text of casSummaryLines(cas)) line(text, 'font-size:11px;line-height:1.7;color:#aaffcc')
   const rows = casDebriefRows(cas, playable?.[0]?.time ?? 0)
   if (rows.length === 0) line('No attack passes', 'font-size:11px;line-height:1.7;color:#88bb88')
