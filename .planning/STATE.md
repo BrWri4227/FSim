@@ -3,16 +3,16 @@ gsd_state_version: "1.0"
 current_phase: 12
 current_phase_name: JTAC Callouts & CAS Debrief
 status: executing
-stopped_at: Completed 12-11-PLAN.md
-last_updated: "2026-12-24T02:11:08.088Z"
+stopped_at: Completed 12-12-PLAN.md
+last_updated: "2026-12-24T02:28:42.575Z"
 last_activity: 2026-12-23
 last_activity_desc: Phase 12 execution started
-state_head: 81e1d87bcccc708722104a9691e3d83396c38723
+state_head: 5acec892c4c140697bf98b4d81058bbf87cfc098
 progress:
   total_phases: 14
   completed_phases: 9
   total_plans: 91
-  completed_plans: 70
+  completed_plans: 71
   percent: 64
 ---
 
@@ -28,15 +28,15 @@ See: .planning/PROJECT.md (updated 2026-12-21)
 ## Current Position
 
 Phase: 12 (JTAC Callouts & CAS Debrief) — EXECUTING
-Plan: 12 of 17
+Plan: 13 of 17
 Status: Ready to execute
-Last activity: 2026-12-23 — Completed 12-11 (wrong-target lock warning and hit call)
+Last activity: 2026-12-23 — Completed 12-12 (check-fire for near misses and friendly damage)
 
-Progress: [████████░░] 77% of numbered plans (70/91). 9 of 14 phases implemented and merged (64%).
+Progress: [████████░░] 78% of numbered plans (71/91). 9 of 14 phases implemented and merged (64%).
 
 **Track positions**
 - Track 1 / Session A (Dogfighting) — Verify packaged radio calls in a sortie.
-- Track 2 / Session B (A-10 + CAS + JTAC) — Phase 10 (6/6) awaits simulator UAT. Phase 11 (9/9) awaits simulator UAT, and Phase 12 (11/17) is executing on `claude/phase-12-jtac-debrief`; next is 12-12. Phase 12 planning review passed for all seven requirements and 21 decisions.
+- Track 2 / Session B (A-10 + CAS + JTAC) — Phase 10 (6/6) awaits simulator UAT. Phase 11 (9/9) awaits simulator UAT, and Phase 12 (12/17) is executing on `claude/phase-12-jtac-debrief`; next is 12-13. Phase 12 planning review passed for all seven requirements and 21 decisions.
 - Shared — Phase 13 is in progress (4/19). The A-10C is available in the lobby. Live-client tests cover lethal hits, protocol v3, respawn, remote stores, grouped hits, and shared Ground War placement. Plan 13-05 tests sustained hit traffic and replicates direct missile damage. Phase 13.1 (visible weapons, co-op CAS) follows Phases 10 to 12 and 13. Release Phases 13 and 13.1 together. Both tracks edit `FlightSession.ts`, so use separate checkouts for concurrent work.
 
 **Simulator acceptance**
@@ -97,6 +97,7 @@ Progress: [████████░░] 77% of numbered plans (70/91). 9 of 1
 | Phase 12 P08 | 12min | 3 tasks | 11 files |
 | Phase 12 P09 | 12min | 2 tasks | 12 files |
 | Phase 12 P11 | 15min | 3 tasks | 29 files |
+| Phase 12 P12 | 11min | 3 tasks | 14 files |
 
 ## Accumulated Context
 
@@ -162,6 +163,8 @@ Recent decisions affecting current work:
 - [Phase 12]: 12-10: neutral trucks are appended last in each roster (group parked, team RED), so earlier unit ids keep their index
 - [Phase 12]: 12-11: a lock warning is never an abort and never counts; only a damaging hit is a wrong-target mistake, and a hit after a warning is always called
 - [Phase 12]: 12-11: GMTI lock warnings cannot occur on the A-10C, which has no radar
+- [Phase 12]: A friendly hit silences the wrong-target and danger-close calls of the same release, and of the same run within one second (12-12)
+- [Phase 12]: Exactly at the danger-close limit draws no call, and no limit is set for air-to-air missiles (12-12)
 
 ### Pending Todos
 
@@ -186,6 +189,6 @@ Items acknowledged and deferred at milestone close, most recent first:
 
 ## Session Continuity
 
-Last session: 2026-12-24T02:11:06.634Z
-Stopped at: Completed 12-11-PLAN.md
+Last session: 2026-12-24T02:28:40.901Z
+Stopped at: Completed 12-12-PLAN.md
 Resume file: None
