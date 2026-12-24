@@ -122,6 +122,8 @@ export interface AttackAssessorDeps {
   takeoff: { stores: readonly CarriedStore[]; gunRounds: number }
   /** The difficulty chosen for the sortie, which sets the margin past a limit. */
   skill?: AISkill
+  /** The mission's ordnance par, which the grade is scored against. */
+  parUnits: number
 }
 
 type Release = Extract<CombatEvent, { kind: 'RELEASE' }>
@@ -349,14 +351,14 @@ export class AttackAssessor {
    * The record and grade of the first verdict, made once and the same from then
    * on. `endSec` times a sortie that was not won.
    */
-  verdict(parUnits: number, outcome: MissionOutcome, endSec: number): CasDebrief {
+  verdict(outcome: MissionOutcome, endSec: number): CasDebrief {
     if (this.graded) return this.graded
     const attacks = this.buildDebrief()
     // A win is timed by the death that won it, however late the debrief opens.
     const deaths = [...this.targets].map(id => this.dead.get(id) ?? endSec)
     this.graded = freezeAll({
       ...attacks,
-      score: scoreSortie(attacks.passes, parUnits, outcome),
+      score: scoreSortie(attacks.passes, this.deps.parUnits, outcome),
       verdictTimeSec: outcome === 'success' && deaths.length > 0 ? Math.max(...deaths) : endSec,
     })
     this.policy.hush()

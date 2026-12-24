@@ -832,6 +832,7 @@ export class FlightSession {
         onText: start => this.presentJtacCall(start),
         takeoff: { stores: this.player.snapshotLoadout(), gunRounds: this.player.gun.getRoundsRemaining() },
         skill: this.aiSkill,
+        parUnits: this.scenario.cas!.parUnits,
       })
       : null
     this.missionTracker = new MissionTracker(this.scenario, spawnCounts)
@@ -2011,7 +2012,7 @@ export class FlightSession {
       replay: this.replay.snapshot(),
       marks: this.replay.marks(),
       damage: damageReport(this.player.damage),
-      cas: this.attackAssessor?.verdict(this.scenario.cas!.parUnits, outcome, elapsed),
+      cas: this.attackAssessor?.verdict(outcome, elapsed),
       canContinue,
     })
 
