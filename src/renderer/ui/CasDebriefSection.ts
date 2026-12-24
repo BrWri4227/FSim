@@ -7,6 +7,7 @@ import { getMissileSpec } from '../data/weapons/catalog'
 import { BOMB_SPECS } from '../data/weapons/bombs'
 import { ROCKET_SPECS } from '../data/weapons/rockets'
 import type { CasDebrief, DeviationKind, PassRecord, PassWeapon } from '../mission/cas/casDebrief'
+import type { CasScore } from '../mission/cas/CasScore'
 import { tallySentence, type TargetTally } from '../mission/cas/CasCalls'
 import type { ReplayFrame, ReplayMark } from '../mission/Replay'
 import { viewReplay } from './ReplayViewer'
@@ -65,6 +66,10 @@ export function casSummaryLines(cas: CasDebrief): string[] {
     `Remaining: ${tallyText(cas.remaining)}`,
     `Weapons used: ${[...used.values()].map(weaponText).join(', ') || 'none'}`,
   ]
+}
+
+export function casGradeLines(_score: CasScore): string[] {
+  return []
 }
 
 /** `taskName` is null where the sortie had only one tasking. */
