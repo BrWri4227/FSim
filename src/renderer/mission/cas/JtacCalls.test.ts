@@ -33,7 +33,7 @@ import { OPEN_FIELD, SCENARIO_CATALOG } from '../scenarios'
 import { JTAC_CALL_MAX_AGE_SEC } from './attackRules'
 import type { SpokenKind } from './casDebrief'
 import {
-  JtacCallPolicy, deviationRequest, directionAndDistance, reachableCalls, wrongTargetCall,
+  JtacCallPolicy, checkFireCall, deviationRequest, directionAndDistance, reachableCalls, wrongTargetCall,
 } from './JtacCalls'
 
 beforeEach(() => stubBrowser())
@@ -77,17 +77,19 @@ const DISTANCES: [number, string][] = [
 const COMPASS = ['north', 'north east', 'east', 'south east', 'south', 'south west', 'west', 'north west']
 const LOCK_LINES = DISTANCES.map(([, said], i) =>
   `Negative, wrong target. From that vehicle, target is ${COMPASS[i % 8]} ${said}.`)
+const CHECK_FIRE_LINES = DISTANCES.map(([, said], i) => `Check fire! Friendlies ${COMPASS[i % 8]}, ${said}.`)
 
 describe('the JTAC attack calls', () => {
   it('every reachable JTAC call has clips that say its text', async () => {
     const shown: RadioStart[] = []
     const r = bundledRadio(start => shown.push(start))
-    // Every combination of the six reasons, said plainly and as an abort, and the lock warning at every distance.
+    // Every combination of the six reasons, said plainly and as an abort; the lock warning and the
+    // near-miss check-fire at every distance.
     const wanted = [
       ...[false, true].flatMap(abort => COMBINATIONS.map(c => `Axe 21: ${saidFor(c, abort)}`)),
-      ...LOCK_LINES.map(line => `Axe 21: ${line}`),
+      ...[...LOCK_LINES, ...CHECK_FIRE_LINES].map(line => `Axe 21: ${line}`),
     ]
-    expect(wanted).toHaveLength(146)
+    expect(wanted).toHaveLength(166)
     expect(reachableCalls('Axe 21').map(call => call.text).sort().join(' | ')).toBe(wanted.sort().join(' | '))
     for (const { brief } of TASKS) {
       const calls = reachableCalls(brief.jtac)
@@ -135,11 +137,13 @@ describe('where the target is from a wrong vehicle', () => {
     const distances = [50, ...Array.from({ length: 99 }, (_, i) => (i + 1) * 100)]
     for (const direction of COMPASS) {
       for (const metres of distances) {
-        const call = wrongTargetCall('Axe 21', { direction, metres })
-        const clips = call.clips.map(id => manifest.clips.find(c => c.id === id))
-        expect(clips.length, call.text).toBeGreaterThan(0)
-        expect(words(clips.map(c => c?.phrase ?? 'missing').join(' ')), call.text)
-          .toBe(words(call.text.slice('Axe 21: '.length)))
+        for (const build of [wrongTargetCall, checkFireCall]) {
+          const call = build('Axe 21', { direction, metres })
+          const clips = call.clips.map(id => manifest.clips.find(c => c.id === id))
+          expect(clips.length, call.text).toBeGreaterThan(0)
+          expect(words(clips.map(c => c?.phrase ?? 'missing').join(' ')), call.text)
+            .toBe(words(call.text.slice('Axe 21: '.length)))
+        }
       }
     }
   })
