@@ -235,7 +235,7 @@ The sortie tests add evidence for JTAC-14 and CAS-06 on the sorties they fly. Al
 - Taking off with no requested weapon draws a call on any pass at the target.
 - Threat use exempts heading, altitude, ordnance, sector and after-abort, not only the D-02 "no penalty".
 - "Belongs to a listed threat" means spent on a defence, or on or within the weapon's footprint of one, or pointed at one.
-- A release with no aim more than 20 degrees off the target bearing is not judged for restrictions, even if it then hits.
+- A release with no aim more than 20 degrees off the target bearing is not judged for restrictions, unless it damaged a briefed target (fixed in 12-07).
 - `unresolvedReleaseIds` holds the open and outstanding gun bursts; `openReleaseId` names the open one.
 
 ### Calls and timing
