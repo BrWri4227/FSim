@@ -10,6 +10,7 @@ import { createRequire } from 'module'
 import { tmpdir } from 'os'
 import { join, resolve } from 'path'
 import { afterEach, describe, expect, it, vi } from 'vitest'
+import { Scene } from 'three'
 
 vi.mock('../../scene/ExplosionEffect', async importOriginal => ({
   ...await importOriginal<typeof import('../../scene/ExplosionEffect')>(),
@@ -28,14 +29,24 @@ vi.mock('../../ui/BriefKneeboard', () => ({
   },
 }))
 
+import { attacker } from '../../../test/casAttack'
 import { depotSortie } from '../../../test/casDepot'
 import { openFieldSortie } from '../../../test/casOpenField'
-import { stubBrowser } from '../../../test/casSession'
+import { DT, stubBrowser } from '../../../test/casSession'
+import { bundledRadio, pending } from '../../../test/radioAudio'
+import { A10C } from '../../data/aircraft/a10c'
+import { buildStationLoadout } from '../../data/weapons/stationLoadout'
+import { EntityManager } from '../../entities/EntityManager'
+import { PlayerAircraft } from '../../entities/PlayerAircraft'
+import { spawnPhase } from '../ScenarioSpawner'
 import { CasMarks, MAX_MARK_OFFSET_M } from '../../battlefield/CasMarks'
 import { SCENARIO_CATALOG } from '../scenarios'
-import { RadioVoice, radioCalls, type RadioStart } from '../../audio/RadioVoice'
+import { RadioVoice, radioCalls, radioRank, type RadioRequest, type RadioStart } from '../../audio/RadioVoice'
 import manifest from '../../audio/radioManifest.json'
 import { CombatEventBus } from '../../combat/CombatEventBus'
+import { getTerrainHeightAtNED } from '../../scene/TerrainHeight'
+import { ftToM } from '../../utils/Units'
+import type { AttackAssessor } from './AttackAssessor'
 import { briefLines, type MapPoint } from './Brief'
 import { CasBda, END_PAUSE_SEC, PASS_QUIET_SEC } from './CasBda'
 import { BriefSequencer } from './BriefSequencer'
@@ -44,6 +55,7 @@ import {
   sentence, type CasCall, type PassEffect, type TargetTally,
 } from './CasCalls'
 import { OPEN_FIELD_CAS, type CasTask } from './CasCatalog'
+import { JTAC_CALL_PARTS, reachableCalls } from './JtacCalls'
 
 const ROOT = resolve(__dirname, '../../../..')
 const SOUNDS = resolve(ROOT, 'src/renderer/public/sounds')
@@ -189,7 +201,7 @@ function radio(missing: (path: string) => boolean = () => false, stepSec = 0.5) 
 }
 
 describe('the CAS clips', () => {
-  const wanted = [...CAS_CALL_PARTS, ...ALL_LINES].map(
+  const wanted = [...CAS_CALL_PARTS, ...JTAC_CALL_PARTS, ...ALL_LINES].map(
     ({ clipId, phrase, spoken }) => ({ id: clipId, speaker: 'jtac', phrase, spoken }))
 
   it('are authored in cas11.json as the game displays them, with no id shared or left over', () => {
@@ -267,6 +279,7 @@ describe('the package verifier', () => {
   type Clip = (typeof manifest.clips)[number]
   type Manifest = Omit<typeof manifest, 'clips'> & { clips: Clip[] }
   const verifier = () => createRequire(resolve(ROOT, 'package.json'))('./scripts/verify-radio-package.cjs') as {
+    REQUIRED: readonly string[]
     checkManifest(manifest: Manifest, errors: string[]): void
     checkClips(manifest: Manifest, label: string, directory: string, errors: string[]): void
   }
@@ -281,7 +294,21 @@ describe('the package verifier', () => {
     expect(errors).toEqual([])
   })
 
+  it('package requirements cover every reachable JTAC clip', () => {
+    // What the code can ask the radio for, not a second list of names kept by hand.
+    const reachable = new Set([
+      ...TASKS.flatMap(task => reachableCalls(task.brief.jtac)).flatMap(call => call.clips),
+      ...[...CAS_CALL_PARTS, ...JTAC_CALL_PARTS, ...ALL_LINES].map(part => part.clipId),
+    ])
+    const { REQUIRED } = verifier()
+    expect(reachable.size).toBeGreaterThan(100)
+    expect([...reachable].filter(id => !REQUIRED.includes(id))).toEqual([])
+    expect(REQUIRED.filter(id => !manifest.clips.some(clip => clip.id === id))).toEqual([])
+  })
+
   it.each<[string, (m: Manifest) => void, RegExp]>([
+    ['an attack call clip left out', m => { m.clips = m.clips.filter(c => c.id !== 'jtac.why_sector_end') },
+      /required clip jtac\.why_sector_end is not in the manifest/],
     ['a CAS clip left out', m => { m.clips = m.clips.filter(c => c.id !== CHECK) }, /check_fire.*not in the manifest/],
     ['an id listed twice', m => { m.clips.push({ ...one(m) }) }, /duplicate id jtac\.check_fire/],
     ['a clip nobody authored', m => { m.clips.push({ ...one(m), id: 'jtac.extra', file: 'jtac.extra.wav' }) }, /jtac\.extra.*authored/],
@@ -324,6 +351,29 @@ async function readBrief(task: CasTask, missing?: (path: string) => boolean) {
 }
 
 describe('the four taskings', () => {
+  it('line eight matches actual friendly positions after neutral placement', () => {
+    for (const { cas } of SCENARIO_CATALOG.filter(s => s.cas)) {
+      for (const [index, task] of cas!.tasks.entries()) {
+        const scene = new Scene()
+        const player = new PlayerAircraft(A10C, [], scene, true, false)
+        const manager = new EntityManager(scene, player)
+        spawnPhase(cas!.phases[index]!, manager, player, cas!.id)
+        const units = manager.getGroundTargets()
+        const friendly = units.filter(u => u.role === 'FRIENDLY')
+        expect(units.filter(u => u.role === 'NEUTRAL')).toHaveLength(2)
+        const mean = (axis: 0 | 1) => Math.round(friendly.reduce((sum, u) => sum + u.state.positionNED[axis], 0) / friendly.length)
+        const friendlies = friendly.length ? {
+          north: mean(0), east: mean(1), radiusM: task.brief.friendlies!.radiusM,
+        } : undefined
+        expect(friendlies).toEqual(task.brief.friendlies)
+        const { clipId, phrase, spoken } = briefLines({ ...task.brief, friendlies })[7]!
+        const clip = manifest.clips.find(c => c.id === clipId)
+        expect(clip).toMatchObject({ phrase, spoken })
+        expect(readWav(clip!.file).sha256).toBe(clip!.sha256)
+      }
+    }
+  })
+
   it('are the two legs of Timber Edge between Open Field and Depot Ridge', () => {
     expect(TASKS.map(task => task.brief.id)).toEqual(['open_field', 'timber_edge', 'timber_column', 'depot_ridge'])
   })
@@ -511,7 +561,7 @@ describe('the Open Field final report', () => {
 
     const reports = () => heard().filter(text => text.includes('remaining'))
     const wanted = [
-      'Axe 21: No effect. Two tanks, one truck remaining',
+      'Axe 21: No effect. From hits, north east one thousand two hundred. Two tanks, one truck remaining',
       'Axe 21: Two tanks destroyed, one truck remaining. From the smoke, west one hundred',
       'Axe 21: One truck destroyed, no targets remaining',
     ]
@@ -528,4 +578,251 @@ describe('the Open Field final report', () => {
     expect(s.onComplete).toHaveBeenCalledOnce()
     expect(s.player.state.ejected).toBe(false)
   }, 30000)
+})
+
+// ── A sortie's own calls on the real queue ──────────────────────────────────
+
+/** A call the sortie made, and what became of it. */
+interface Sent {
+  text: string
+  priority: NonNullable<RadioRequest['priority']>
+  /** How it ended; null while it waits or plays. */
+  outcome: string | null
+  /** Each time it went on the air: the sim time, and whether it was voiced. */
+  starts: { sec: number; audible: boolean }[]
+}
+
+/**
+ * Depot Ridge on the game's radio, its defences dead so that only the JTAC is on
+ * the air. The audio clock moves only when the test moves it, so a call stays on
+ * the air, or waiting, for as long as the sim is flown around it. `hold` keeps a
+ * clip loading until `release`.
+ */
+async function depotOnRadio({ missing }: { missing?: string } = {}) {
+  stubBrowser()
+  let holding = ''
+  let release = () => {}
+  let held = Promise.resolve()
+  const r = bundledRadio(() => {}, {
+    gate: path => holding && path.endsWith(`${holding}.wav`) ? held : Promise.resolve(),
+    missing: path => missing !== undefined && path.endsWith(`${missing}.wav`),
+  })
+  const { stores } = buildStationLoadout(A10C, { W2: 'targeting_pod', W3: 'mk82*3', E3: 'mk82*3' })
+  const depot = await depotSortie({ voice: r.voice, skill: 'ACE', stores })
+  const s = { ...depot, ...attacker(depot) }
+  for (const defence of s.threats) defence.applyDamage(1e9)
+  /** When each of the jet's own weapons left. */
+  const releasedSec: number[] = []
+  s.bus.on('RELEASE', e => { if (e.shooterId === 'player') releasedSec.push(e.t) })
+  s.flight.briefing.stop()
+
+  const sent: Sent[] = []
+  /** The JTAC's judgments in the order they went on the air. */
+  const onAir: string[] = []
+  const play = r.voice.play.bind(r.voice)
+  r.voice.play = request => {
+    const call: Sent = { text: request.text, priority: request.priority ?? 'routine', outcome: null, starts: [] }
+    sent.push(call)
+    const outcome = play({
+      ...request,
+      onStart: start => {
+        call.starts.push({ sec: s.flight.simTimeSec, audible: start.audible })
+        if (call.priority !== 'routine') onAir.push(call.text)
+        request.onStart?.(start)
+      },
+    })
+    void outcome.then(result => { call.outcome = result })
+    return outcome
+  }
+
+  const settle = async () => { for (let i = 0; i < 10; i++) await pending() }
+  const hear = async (sec: number) => {
+    for (let t = 0; t < sec; t += 0.05) {
+      await r.advance(0.05)
+      await settle()
+    }
+  }
+  const target = () => s.flight.casBda.task.brief.target as MapPoint
+  /** Put the jet at an offset from the target on every tick for a while. */
+  const flyAt = async (
+    sec: number, north: (t: number) => number, east: number, headingDeg: number, altitudeFt: number, bankDeg = 0,
+  ) => {
+    for (let i = 0; i < Math.round(sec / DT); i++) {
+      const [yaw, roll] = [headingDeg * Math.PI / 360, bankDeg * Math.PI / 360]
+      const q = [
+        Math.cos(roll) * Math.cos(yaw), Math.sin(roll) * Math.cos(yaw),
+        Math.sin(roll) * Math.sin(yaw), Math.cos(roll) * Math.sin(yaw),
+      ]
+      const position = [target().north + north(i * DT), target().east + east, -ftToM(altitudeFt)]
+      const velocity = [150 * Math.cos(headingDeg * Math.PI / 180), 150 * Math.sin(headingDeg * Math.PI / 180), 0]
+      Object.assign(s.player.state, {
+        positionNED: position, velocityNED: velocity, attitudeQuat: q, onGround: false,
+        sv: [...position, ...velocity, ...q, 0, 0, 0],
+      })
+      s.flight.tick(DT)
+    }
+    await settle()
+  }
+  /** Straight at the target from the south, ending 2500 m short. */
+  const runIn = (altitudeFt: number) => flyAt(3, t => -2500 - 150 * (3 - t), 0, 0, altitudeFt)
+  /** Near the target and banked: no run-in, and no break-off either. */
+  const loiter = (sec: number) => flyAt(sec, () => -2000, 0, 90, 7000, 45)
+  const away = (sec: number) => flyAt(sec, () => -20_000, 0, 180, 9000)
+  const takeoff = s.player.snapshotLoadout()
+  const lay = async (at: MapPoint, altitudeFt = 7000) => {
+    expect(s.player.restoreLoadout(takeoff)).toBe(true)
+    const heightM = ftToM(altitudeFt) - getTerrainHeightAtNED([at.north, at.east, 0])
+    await s.drop('mk82', at, { heightM, wait: false })
+  }
+  const land = async () => {
+    while (s.flight.casField().outstanding > 0) await away(0.5)
+  }
+  /** The pass closes, its report and whatever else is waiting are heard out. */
+  const closePass = async () => {
+    await land()
+    await away(PASS_QUIET_SEC + 1)
+    await hear(30)
+  }
+  /** A bomb beside the friendlies that hurts nobody, down to its check-fire. */
+  const nearMiss = async () => {
+    const friend = s.place(s.friends[0]!)
+    await lay({ north: friend.north, east: friend.east + 140 })
+    await land()
+  }
+  return {
+    ...s, releasedSec, sent, onAir, settle, hear, runIn, loiter, away, lay, land, closePass, nearMiss,
+    hold(clip: string) {
+      holding = clip
+      held = new Promise<void>(done => { release = done })
+    },
+    release: async () => {
+      release()
+      await settle()
+    },
+    judgments: () => sent.filter(call => call.priority !== 'routine'),
+    findings: () => (s.flight.attackAssessor as AttackAssessor).buildDebrief().passes
+      .flatMap(p => p.deviations),
+  }
+}
+
+type OnRadio = Awaited<ReturnType<typeof depotOnRadio>>
+
+/** A first bomb from over the ceiling, so that the next run that high is an abort. */
+async function overTheCeiling(s: OnRadio) {
+  await s.lay(s.place(s.trucks[0]!), 16_000)
+  await s.closePass()
+}
+
+const NEAR_CHECK_FIRE = 'Axe 21: Check fire! Friendlies east, seven hundred.'
+const TOO_LOW = 'Axe 21: Below minimum.'
+const ABORT_HIGH = 'Axe 21: Abort, abort, abort. Above maximum.'
+const HIT_PARKED = /^Axe 21: Negative! You are hitting the wrong target\./
+
+describe('the calls of a real sortie on the real queue', () => {
+  afterEach(() => {
+    vi.unstubAllGlobals()
+    vi.restoreAllMocks()
+  })
+
+  it('real pending and loading calls survive check-fire and later urgent traffic', async () => {
+    const s = await depotOnRadio()
+    await overTheCeiling(s)
+    expect(s.onAir.splice(0)).toEqual(['Axe 21: Above maximum.'])
+
+    // Behind a check-fire on the air: the warning of one limit, then a different mistake.
+    await s.nearMiss()
+    await s.settle()
+    expect(s.onAir).toEqual([NEAR_CHECK_FIRE])
+    await s.runIn(5000)
+    const parked = s.units.find(u => u.role === 'NEUTRAL')!
+    await s.lay(s.place(parked))
+    await s.land()
+    expect(s.onAir).toHaveLength(1)
+    expect(s.judgments().slice(-2).map(call => [call.priority, call.starts.length]))
+      .toEqual([['attack', 0], ['attack', 0]])
+    await s.closePass()
+
+    const pendingOnes = s.onAir.splice(0)
+    expect(pendingOnes.slice(0, 2)).toEqual([NEAR_CHECK_FIRE, TOO_LOW])
+    expect(pendingOnes[2]).toMatch(HIT_PARKED)
+    expect(pendingOnes).toHaveLength(3)
+
+    // An abort still loading, then a warning, then a check-fire that overtakes both.
+    s.hold('jtac.abort')
+    await s.runIn(16_000)
+    await s.runIn(5000)
+    await s.settle()
+    expect(s.onAir).toEqual([])
+    const friend = s.place(s.friends[0]!)
+    await s.lay({ north: friend.north, east: friend.east + 47 })
+    await s.land()
+    expect(s.onAir).toEqual([CHECK_FIRE_TEXT])
+    await s.release()
+    await s.closePass()
+
+    expect(s.onAir).toEqual([CHECK_FIRE_TEXT, ABORT_HIGH, TOO_LOW])
+    // Every independent request started once and played out; none replaced another.
+    for (const call of s.judgments()) {
+      expect([call.text, call.starts.length, call.outcome]).toEqual([call.text, 1, 'completed'])
+    }
+    expect(s.sent.map(call => call.outcome)).not.toContain('superseded')
+    // What waited went out by rank, and in the order asked within a rank.
+    expect(s.onAir.map(text => radioRank([...s.judgments()].reverse().find(call => call.text === text)!.priority)))
+      .toEqual([4, 3, 1])
+  })
+
+  it('the abort grace runs from the moment the abort is on the air, not from when it was asked for', async () => {
+    const s = await depotOnRadio()
+    await overTheCeiling(s)
+    s.hold('jtac.abort')
+    await s.runIn(16_000)
+    const askedSec: number = s.flight.simTimeSec
+    await s.loiter(3)
+    await s.release()
+    const abort = s.judgments().at(-1)!
+    expect(abort.text).toBe(ABORT_HIGH)
+    const heardSec = abort.starts[0]!.sec
+    expect(heardSec - askedSec).toBeGreaterThan(2.9)
+
+    // Over two seconds after the request and under two after the call.
+    await s.lay(s.place(s.trucks[1]!))
+    await s.loiter(2.1)
+    await s.lay(s.place(s.trucks[2]!))
+    await s.closePass()
+
+    const [, inGrace, late] = s.releasedSec
+    expect(inGrace! - askedSec).toBeGreaterThan(2)
+    expect(inGrace! - heardSec).toBeLessThan(2)
+    expect(late! - heardSec).toBeGreaterThan(2)
+    expect(s.findings().filter(d => d.kind === 'RELEASED_AFTER_ABORT'))
+      .toEqual([{ kind: 'RELEASED_AFTER_ABORT', t: late, spoken: false }])
+  })
+
+  it.each(['expired', 'cancelled', 'text-only'] as const)('an abort left %s counts only if it was shown', async control => {
+    vi.spyOn(console, 'warn').mockImplementation(() => {})
+    const s = await depotOnRadio({ missing: control === 'text-only' ? 'jtac.abort' : undefined })
+    await overTheCeiling(s)
+    if (control !== 'text-only') s.hold('jtac.checkfire_friendlies')
+    if (control !== 'text-only') await s.nearMiss()
+    await s.runIn(16_000)
+    const abort = s.judgments().at(-1)!
+    expect(abort.text).toBe(ABORT_HIGH)
+
+    if (control === 'expired') await s.hear(6)
+    if (control === 'cancelled') s.flight.attackAssessor.silence()
+    await s.release()
+    await s.hear(8)
+    await s.loiter(2.1)
+    await s.lay(s.place(s.trucks[1]!))
+    await s.closePass()
+
+    const counted = s.findings().filter(d => d.kind === 'RELEASED_AFTER_ABORT')
+    if (control === 'text-only') {
+      expect(abort.starts).toEqual([{ sec: abort.starts[0]!.sec, audible: false }])
+      expect(abort.outcome).toBe('unavailable')
+      expect(counted).toHaveLength(1)
+    } else {
+      expect([abort.outcome, abort.starts, counted]).toEqual([control, [], []])
+    }
+  })
 })

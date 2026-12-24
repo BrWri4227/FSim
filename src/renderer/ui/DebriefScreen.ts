@@ -1,10 +1,11 @@
 import { plan } from '../mission/Excursion'
 import type { FlightResult, MissionOutcome } from '../types/mission'
-import { formatTime, loadLogbook, summariseCareer, type BestResult } from '../persistence'
+import { formatTime, loadLogbook, summariseCareer, type BestResult, type CasBestResult } from '../persistence'
 import { landingReview } from '../mission/Practice'
 import { markText, viewReplay } from './ReplayViewer'
 import { damageBar, inspectAirframe } from '../mission/DamageReport'
 import { mToFt } from '../utils/Units'
+import { casDebriefSection } from './CasDebriefSection'
 
 function debriefTitle(outcome: MissionOutcome): string {
   switch (outcome) {
@@ -59,6 +60,8 @@ export class DebriefScreen {
       onRetry?: () => void
       onChangeAircraft?: () => void
       personalBest?: BestResult | null
+      /** A CAS mission's best, shown in place of the time-only one. */
+      casBest?: CasBestResult | null
     }
   ) {
     this.el = document.createElement('div')
@@ -67,7 +70,8 @@ export class DebriefScreen {
       background: 'rgba(0,0,0,0.9)',
       color: '#00ff88', fontFamily: 'monospace',
       display: 'flex', flexDirection: 'column',
-      alignItems: 'center', justifyContent: 'center',
+      // 'safe': a long debrief starts at the top, where it can be scrolled to.
+      alignItems: 'center', justifyContent: 'safe center',
       zIndex: '9000', gap: '14px',
       overflowY: 'auto', padding: '32px 16px',
     })
@@ -93,7 +97,16 @@ export class DebriefScreen {
     this.el.appendChild(this.panel(summaryLines.join('\n')))
 
     const best = options?.personalBest
-    if (best) {
+    const casBest = options?.casBest
+    if (casBest && stats.cas) {
+      const text = (grade: string, sec: number) => `${grade} in ${formatTime(sec)}`
+      const run = text(stats.cas.score.grade, stats.cas.verdictTimeSec)
+      const was = casBest.previous && text(casBest.previous.grade, casBest.previous.seconds)
+      const line = casBest.improved
+        ? was === null ? `First grade: ${run}` : `NEW BEST GRADE ${run} (was ${was})`
+        : `This run ${run}   Personal best ${was ?? run}`
+      this.el.appendChild(this.panel(line, { color: casBest.improved ? '#ffe66d' : '#88bb88' }))
+    } else if (best) {
       const line = best.improved
         ? best.previousSec === null
           ? `First completion: ${formatTime(stats.flightTimeSec)}. Beat it next time.`
@@ -105,6 +118,8 @@ export class DebriefScreen {
     if (stats.objectiveLabels.length > 0) {
       this.el.appendChild(this.panel(stats.objectiveLabels.join('\n'), { small: true, color: '#88bb88' }))
     }
+
+    if (stats.cas) this.el.appendChild(casDebriefSection(stats.cas, stats.recording, stats.marks))
 
     const metric = plan.units === 'Metric'
     const s = stats.stats

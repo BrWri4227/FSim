@@ -13,6 +13,7 @@ import { AUTO_LASE_SEC, steerAccel } from './laserGuidance'
 import { defaultRng, type Rng } from '../combat/rng'
 
 interface BombInstance {
+  releaseId: string
   spec: BombSpec
   positionNED: Vec3
   velocityNED: Vec3
@@ -45,7 +46,16 @@ export class BombSystem {
   /** Who dropped these bombs, as the events report it. */
   private eventShooterId = ''
   /** Cluster submunitions on their way down. */
-  private pendingClusters: Array<{ spec: BombSpec; centre: Vec3; points: Vec3[]; landInSec: number; radius: number }> = []
+  private pendingClusters: Array<{
+    releaseId: string
+    spec: BombSpec
+    centre: Vec3
+    points: Vec3[]
+    landInSec: number
+    radius: number
+  }> = []
+  /** Drops so far. Never reset, so a rearm or a fresh jet cannot reuse an identity. */
+  private releaseCount = 0
   /** Random source for bomblet scatter. */
   private rng: Rng = defaultRng
   /** Bombs that hit the ground before their fuze armed. */
@@ -89,7 +99,9 @@ export class BombSystem {
     ]
     const mesh = new THREE.Mesh(this.bombGeo, this.bombMat)
     this.scene.add(mesh)
+    const releaseId = `${this.eventShooterId}:BOMB:${++this.releaseCount}`
     this.bombs.push({
+      releaseId,
       spec,
       positionNED: initPos,
       velocityNED: [...shooterVel] as Vec3,
@@ -105,6 +117,7 @@ export class BombSystem {
       shooterId: this.eventShooterId,
       weaponId: spec.id,
       weaponClass: 'BOMB',
+      releaseId,
       shooterState: {
         positionNED: [shooterPos[0], shooterPos[1], shooterPos[2]],
         velocityNED: [shooterVel[0], shooterVel[1], shooterVel[2]],
@@ -115,6 +128,11 @@ export class BombSystem {
   /** Bombs still falling, and dispensers whose bomblets have yet to land. */
   get outstandingCount(): number {
     return this.bombs.length + this.pendingClusters.length
+  }
+
+  /** The drops that still have an effect to come. */
+  get unresolvedReleaseIds(): readonly string[] {
+    return [...this.bombs, ...this.pendingClusters].map(b => b.releaseId)
   }
 
   /** True while a falling laser bomb is near enough to the ground to need the laser. */
@@ -187,6 +205,7 @@ export class BombSystem {
           weaponId: b.spec.id,
           weaponClass: 'BOMB',
           impactNED: [b.positionNED[0], b.positionNED[1], b.positionNED[2]],
+          releaseId: b.releaseId,
         })
         if (!armed) {
           this.duds++
@@ -246,16 +265,8 @@ export class BombSystem {
       const e = impact.impactNED[1] + (vE / gs) * along + (vN / gs) * across
       points.push([n, e, -getTerrainHeightAtNED([n, e, 0])])
     }
-    this.pendingClusters.push({ spec: b.spec, centre: impact.impactNED, points, landInSec: impact.timeSec, radius })
-    this.eventSink?.({
-      kind: 'RELEASE',
-      shooterId: this.eventShooterId,
-      weaponId: b.spec.id,
-      weaponClass: 'BOMB',
-      shooterState: {
-        positionNED: [b.positionNED[0], b.positionNED[1], b.positionNED[2]],
-        velocityNED: [b.velocityNED[0], b.velocityNED[1], b.velocityNED[2]],
-      },
+    this.pendingClusters.push({
+      releaseId: b.releaseId, spec: b.spec, centre: impact.impactNED, points, landInSec: impact.timeSec, radius,
     })
   }
 
@@ -265,7 +276,6 @@ export class BombSystem {
       const pc = this.pendingClusters[i]!
       pc.landInSec -= dt
       if (pc.landInSec > 0) continue
-      this.pendingClusters.splice(i, 1)
       const c = pc.spec.cluster!
       for (const gt of groundTargets) {
         if (gt.state.destroyed) continue
@@ -290,6 +300,7 @@ export class BombSystem {
           rawDamage: raw,
           damageKind: 'CLUSTER',
           impactNED: [p[0], p[1], p[2]],
+          releaseId: pc.releaseId,
         })
       }
       this.eventSink?.({
@@ -298,7 +309,10 @@ export class BombSystem {
         weaponId: pc.spec.id,
         weaponClass: 'BOMB',
         impactNED: [pc.centre[0], pc.centre[1], pc.centre[2]],
+        releaseId: pc.releaseId,
       })
+      // Unresolved until its effects are out.
+      this.pendingClusters.splice(i, 1)
       // A rippling carpet: a couple of dozen of the bomblet bursts are drawn.
       const step = Math.max(1, Math.floor(pc.points.length / 24))
       for (let k = 0; k < pc.points.length; k += step) {
@@ -321,6 +335,7 @@ export class BombSystem {
       rawDamage,
       damageKind: 'BOMB',
       impactNED: [b.positionNED[0], b.positionNED[1], b.positionNED[2]],
+      releaseId: b.releaseId,
     })
   }
 

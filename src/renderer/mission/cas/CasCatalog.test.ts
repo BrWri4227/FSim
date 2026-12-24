@@ -2,12 +2,19 @@
  * The CAS catalog against the world it spawns: what the 9-line and the map say
  * has to be where the units actually are, from either start.
  */
-import { describe, expect, it } from 'vitest'
+import { existsSync, readFileSync } from 'fs'
+import { resolve } from 'path'
+import { afterEach, describe, expect, it, vi } from 'vitest'
 import { Scene } from 'three'
 import { A10C } from '../../data/aircraft/a10c'
 import { GROUND_TARGET_SPECS } from '../../data/groundTargets/catalog'
 import { Forest } from '../../scene/Forest'
-import { presetsFor } from '../../data/hardpoints/presets'
+import { buildPreset, presetsFor } from '../../data/hardpoints/presets'
+import { getAircraftById } from '../../data/aircraft/catalog'
+import { A10_POD_ID } from '../../data/weapons/groundStores'
+import { BOMB_SPECS } from '../../data/weapons/bombs'
+import { createSeededRng } from '../../combat/rng'
+import { buildStationLoadout } from '../../data/weapons/stationLoadout'
 import { EntityManager } from '../../entities/EntityManager'
 import { PlayerAircraft } from '../../entities/PlayerAircraft'
 import { getTerrainHeightAtNED, sampleTerrainHeightM } from '../../scene/TerrainHeight'
@@ -20,13 +27,22 @@ import { casMapItems } from '../../ui/CasBriefingScreen'
 import type { InstancedMesh, Mesh } from 'three'
 import { Matrix4, Vector3 } from 'three'
 import {
-  CAS_BRIEF_DEV, MULTIPLAYER_SCENARIOS, SCENARIO_CATALOG, STRIKE_PACKAGE, getScenarioById,
+  CAS_BRIEF_DEV, MULTIPLAYER_SCENARIOS, OPEN_FIELD, SCENARIO_CATALOG, STRIKE_PACKAGE, getScenarioById,
 } from '../scenarios'
-import { bearingDeg, briefLines, briefRestrictions, mapGrid, type MapPoint } from './Brief'
+import { launchSortie, stubBrowser } from '../../../test/casSession'
+import { casStartScenario } from '../../ui/CasBriefingScreen'
 import {
-  DEPOT_RIDGE_CAS, DEPOT_RIDGE_DEFINITION, OPEN_FIELD_DEFINITION, TIMBER_EDGE_CAS, buildCasMission,
+  bearingDeg, briefLines, briefRestrictions, mapGrid, restrictedBearings, type CasBrief, type MapPoint,
+} from './Brief'
+import {
+  DEPOT_RIDGE_CAS, DEPOT_RIDGE_DEFINITION, OPEN_FIELD_CAS, OPEN_FIELD_DEFINITION, TIMBER_EDGE_CAS,
+  TIMBER_EDGE_DEFINITION, buildCasMission, requestedWeaponsRemark,
   type CasMissionDefinition, type CasTaskDefinition, type CasUnit,
 } from './CasCatalog'
+import { insideSector, weaponFamily, type WeaponFamily } from './attackRules'
+import { BriefSequencer } from './BriefSequencer'
+import type { RadioRequest } from '../../audio/RadioVoice'
+import manifest from '../../audio/radioManifest.json'
 
 function openField(): ScenarioDescriptor {
   const scenario = getScenarioById('cas_open_field')!
@@ -63,6 +79,93 @@ const centre = (points: readonly MapPoint[]): MapPoint => ({
 })
 
 describe('world coordinates and ground identities', () => {
+  it('parks two neutral trucks 300 to 600 m from every briefed target on all four tasks', () => {
+    const originalRosters: Record<string, string[]> = {
+      armour: ['t90', 't90', 'ural', 'zu232'],
+      treeline: ['t90', 't90', 'zsu234', 'manpads', 'manpads', 'ural', 'ural'],
+      column: ['t90', 'ural', 'ural', 'zu232'],
+      depot: ['shelter', 'ural', 'ural', 'ural', 'sa8', 'zsu234', 'zu232', 'ural', 'ural'],
+    }
+    for (const cas of [OPEN_FIELD_CAS, TIMBER_EDGE_CAS, DEPOT_RIDGE_CAS]) {
+      for (const start of Object.values(cas.starts)) {
+        for (const [index, task] of cas.tasks.entries()) {
+          const { player, manager } = world(start)
+          spawnPhase(cas.phases[index]!, manager, player, cas.id)
+          const units = manager.getGroundTargets()
+          const trucks = units.filter(u => u.role === 'NEUTRAL')
+          const targets = units.filter(u => u.role === 'TARGET')
+          const friends = units.filter(u => u.role === 'FRIENDLY')
+          const threats = units.filter(u => u.role === 'THREAT')
+          expect(trucks).toHaveLength(2)
+          expect(units.slice(-2)).toEqual(trucks)
+          expect(units.slice(0, -2).map(u => u.spec.id)).toEqual(originalRosters[task.id])
+          expect(units.slice(0, -2).map(u => u.entityId)).toEqual(
+            originalRosters[task.id]!.map((_, i) => `gt:${cas.id}:${task.id}:${i}`),
+          )
+          expect(targets.map(u => u.entityId)).toEqual(task.targetIds)
+          expect(units.map(u => u.entityId)).toEqual(task.roster.map(u => u.id))
+          for (const friendly of friends) {
+            for (const target of targets) {
+              expect(distance(pointOf(friendly.state), pointOf(target.state))).toBeGreaterThanOrEqual(300)
+            }
+          }
+          for (const truck of trucks) {
+            expect(truck.spec.id).toBe('ural')
+            expect(truck.team).toBe('RED')
+            expect(units.filter(u => u.groupId === truck.groupId && u.role !== 'NEUTRAL')).toEqual([])
+            for (const friendly of friends) {
+              expect(distance(pointOf(truck.state), pointOf(friendly.state))).toBeGreaterThanOrEqual(300)
+            }
+            for (const threat of threats) {
+              expect(distance(pointOf(truck.state), pointOf(threat.state))).toBeGreaterThanOrEqual(200)
+            }
+            for (const target of targets) {
+              const d = distance(pointOf(truck.state), pointOf(target.state))
+              expect(d).toBeGreaterThanOrEqual(300)
+              expect(d).toBeLessThanOrEqual(600)
+              expect(truck.state.velocityNED).toEqual([0, 0, 0])
+              const binding = task.brief.finalAttackHeadingDeg
+              const initialHeading = binding?.from ?? bearingDeg(task.brief.ip, pointOf(target.state))
+              const headingSpan = binding ? (binding.to - binding.from + 360) % 360 : 0
+              const truckBearing = bearingDeg(pointOf(target.state), pointOf(truck.state))
+              for (let offset = 0; offset <= headingSpan; offset++) {
+                const lineDistance = d * Math.abs(Math.sin((truckBearing - initialHeading - offset) * Math.PI / 180))
+                expect(lineDistance).toBeGreaterThanOrEqual(200)
+              }
+            }
+          }
+        }
+      }
+    }
+  })
+
+  it('a full bomb or cluster pattern on any target leaves both trucks undamaged', () => {
+    // Exercise the game's own damage system, with each spec centred on each
+    // authored target and a seeded scatter for reproducible fixtures.
+    for (const cas of [OPEN_FIELD_CAS, TIMBER_EDGE_CAS, DEPOT_RIDGE_CAS]) {
+      for (const [index] of cas.tasks.entries()) {
+        const { player, manager } = world(cas.starts.air)
+        spawnPhase(cas.phases[index]!, manager, player, cas.id)
+        const units = manager.getGroundTargets()
+        const trucks = units.filter(u => u.role === 'NEUTRAL')
+        const hp = trucks.map(u => u.state.hp)
+        player.bombs.setRng(createSeededRng(7))
+        for (const target of units.filter(u => u.role === 'TARGET')) {
+          for (const spec of Object.values(BOMB_SPECS)) {
+            const [north, east, down] = target.state.positionNED
+            player.bombs.drop(spec, [north, east, down - 900], [0, 0, 0], [1, 0, 0, 0])
+            for (let tick = 0; tick < 600 && player.bombs.outstandingCount > 0; tick++) {
+              player.bombs.update(0.05, [...units])
+            }
+            expect(player.bombs.outstandingCount).toBe(0)
+            expect(player.bombs.duds).toBe(0)
+            expect(trucks.map(u => u.state.hp)).toEqual(hp)
+          }
+        }
+      }
+    }
+  })
+
   it.each(['air', 'runway'] as const)('stands the roster where it is authored from the %s start', start => {
     const { manager } = launched(start)
     const roster = openField().cas!.tasks[0]!.roster
@@ -72,6 +175,8 @@ describe('world coordinates and ground identities', () => {
       'gt:cas_open_field:armour:1 t90 TARGET RED armour 14000 -1050',
       'gt:cas_open_field:armour:2 ural TARGET RED armour 14000 -1100',
       'gt:cas_open_field:armour:3 zu232 THREAT RED aaa 14480 -1000',
+      'gt:cas_open_field:armour:4 ural NEUTRAL RED parked 14000 -600',
+      'gt:cas_open_field:armour:5 ural NEUTRAL RED parked 14000 -1500',
     ])
     const spawned = manager.getGroundTargets()
     expect(spawned.map(u => u.entityId)).toEqual(roster.map(u => u.id))
@@ -267,7 +372,43 @@ describe('the depot restrictions', () => {
   const M_PER_FT = 0.3048
 
   it('are listed for the card', () => {
-    expect(briefRestrictions(brief)).toEqual(['Altitude 6000 to 15000 ft', 'Egress heading 240 to 300'])
+    expect(briefRestrictions(brief)).toEqual([
+      'No overflight 060 to 120 from target, 1500 m', 'Altitude 6000 to 15000 ft',
+      'Egress heading 240 to 300, advisory only',
+    ])
+  })
+
+  it('Depot Ridge has a restricted sector, and every task with one gives the rule what the map draws', () => {
+    expect(brief.restrictedSector).toEqual({ halfAngleDeg: 30, radiusM: 1500 })
+    const closed = [OPEN_FIELD_CAS, TIMBER_EDGE_CAS, DEPOT_RIDGE_CAS].flatMap(cas => cas.tasks)
+      .filter(task => task.brief.restrictedSector)
+    expect(closed.length).toBeGreaterThan(0)
+    for (const { brief: tasked } of closed) {
+      const drawn = briefNavigation(tasked).restricted!
+      const judged = restrictedBearings(tasked)!
+      expect(drawn).toEqual(judged)
+      const at = (bearing: number, rangeM: number): [number, number, number] => [
+        tasked.target.north + rangeM * Math.cos(bearing * Math.PI / 180),
+        tasked.target.east + rangeM * Math.sin(bearing * Math.PI / 180), 0,
+      ]
+      const inside = (bearing: number, rangeM = drawn.radiusM - 1) =>
+        insideSector(at(bearing, rangeM), tasked.target, judged)
+      expect([inside(drawn.fromDeg + 0.1), inside(drawn.toDeg - 0.1)]).toEqual([true, true])
+      expect([inside(drawn.fromDeg - 0.1), inside(drawn.toDeg + 0.1)]).toEqual([false, false])
+      expect(inside(drawn.fromDeg + 0.1, drawn.radiusM + 1)).toBe(false)
+      // The friendlies it is drawn round are in it, and the way out is not.
+      expect(insideSector([tasked.friendlies!.north, tasked.friendlies!.east, 0], tasked.target, judged)).toBe(true)
+      expect(inside(bearingDeg(tasked.target, tasked.egress))).toBe(false)
+    }
+  })
+
+  it('the altitude limits on the card and the task agree', () => {
+    const authored = DEPOT_RIDGE_DEFINITION.tasks[0]!.brief.altitudeLimitsFt!
+    expect(brief.altitudeLimitsFt).toEqual(authored)
+    expect(briefNavigation(brief).altitudeLimitsFt).toEqual(authored)
+    expect(briefRestrictions(brief)).toContain(`Altitude ${authored.floor} to ${authored.ceiling} ft`)
+    const others = [...OPEN_FIELD_CAS.tasks, ...TIMBER_EDGE_CAS.tasks]
+    expect(others.map(task => task.brief.altitudeLimitsFt)).toEqual(others.map(() => undefined))
   })
 
   it('clear the terrain from the air start through the target and out', () => {
@@ -303,7 +444,7 @@ describe('the depot restrictions', () => {
         : key in made ? made[key] : () => {},
     })
     drawBriefMap(ctx as unknown as CanvasRenderingContext2D, taskingView(nav, 400, 420), nav)
-    expect(labels).toEqual(expect.arrayContaining(['FRIENDLY', 'ALT 6000-15000 FT', 'EGRESS 240-300', 'Cobalt']))
+    expect(labels).toEqual(expect.arrayContaining(['FRIENDLY', 'NO OVERFLY', 'ALT 6000-15000 FT', 'EGRESS 240-300', 'Cobalt']))
   })
 
   it('keep the map labels on the canvas and off one another', () => {
@@ -331,6 +472,8 @@ describe('the depot restrictions', () => {
     ['a floor above the ceiling', { altitudeLimitsFt: { floor: 9000, ceiling: 8000 } }, /altitude/i],
     ['a ceiling without end', { altitudeLimitsFt: { floor: 9000, ceiling: Infinity } }, /altitude/i],
     ['an egress heading that is not a number', { egressHeadingDeg: { from: Number.NaN, to: 300 } }, /finite/i],
+    ['a sector with no width', { restrictedSector: { halfAngleDeg: 0, radiusM: 1500 } }, /sector/i],
+    ['a sector with no reach', { restrictedSector: { halfAngleDeg: 30, radiusM: Number.NaN } }, /sector/i],
   ])('refuses %s', (_name, over, reason) => {
     const first = DEPOT_RIDGE_DEFINITION.tasks[0]!
     const definition = { ...DEPOT_RIDGE_DEFINITION, tasks: [{ ...first, brief: { ...first.brief, ...over } }] }
@@ -534,6 +677,183 @@ describe('the three cards', () => {
       const restrictions = briefRestrictions(brief).filter(text => text !== 'No restrictions').length
       return [missiles, roster.filter(u => u.role === 'FRIENDLY').length, restrictions]
     })
-    expect(measured).toEqual([['none', 0, 0], ['shoulder', 2, 1], ['vehicle', 2, 2]])
+    expect(measured).toEqual([['none', 0, 0], ['shoulder', 2, 1], ['vehicle', 2, 3]])
+  })
+})
+
+/** Just enough DOM for the kneeboard card. */
+class CardNode {
+  style = { cssText: '' }
+  hidden = false
+  children: CardNode[] = []
+  private own = ''
+  get textContent(): string { return [this.own, ...this.children.map(c => c.textContent)].join('\n') }
+  set textContent(value: string) { this.own = value; this.children = [] }
+  append(...nodes: CardNode[]): void { this.children.push(...nodes) }
+  replaceChildren(...nodes: CardNode[]): void { this.children = nodes }
+  remove(): void {}
+}
+
+describe('the requested weapons on the card', () => {
+  afterEach(() => vi.unstubAllGlobals())
+
+  /** A page with a real kneeboard on it, keeping the canvas the aircraft needs. */
+  function stubPage(): void {
+    const canvas = document
+    stubBrowser()
+    vi.stubGlobal('document', {
+      ...document,
+      body: new CardNode(),
+      createElement: (tag: string) => tag === 'canvas' ? canvas.createElement(tag) : new CardNode(),
+    })
+  }
+
+  /** Open Field with friendlies, an attack heading and a closed sector added. */
+  function restricted(): ScenarioDescriptor {
+    const authored = OPEN_FIELD_DEFINITION.tasks[0]!
+    const cas = buildCasMission(mission(task({
+      brief: {
+        ...authored.brief, friendlyZoneM: 150,
+        finalAttackHeadingDeg: { from: 330, to: 30 },
+        restrictedSector: { halfAngleDeg: 30, radiusM: 1500 },
+      },
+      units: [
+        ...authored.units,
+        unit({ targetId: 'ural', role: 'FRIENDLY', team: 'BLUE', offsetM: { forward: 14000, right: -100 } }),
+      ],
+    })))
+    return { ...OPEN_FIELD, cas, brief: cas.tasks[0]!.brief, phases: cas.phases }
+  }
+
+  it('Open Field shows Maverick or gun on the card before attack', async () => {
+    for (const scenario of [OPEN_FIELD, restricted()]) {
+      for (const start of ['air', 'runway'] as const) {
+        stubPage()
+        const s = await launchSortie(casStartScenario(scenario, start))
+        const card = (document.body as unknown as CardNode).textContent.replace(/\n+/g, ' | ')
+
+        expect(card).toContain('REMARKS')
+        expect(card).toContain('Maverick or gun')
+        for (const remark of OPEN_FIELD_DEFINITION.tasks[0]!.brief.remarks) expect(card).toContain(remark)
+        expect(card.includes('Final attack heading 330 to 030')).toBe(scenario !== OPEN_FIELD)
+        expect(card.includes('No overflight')).toBe(scenario !== OPEN_FIELD)
+        expect(s.flight.briefing.started).toBe(false)
+        vi.unstubAllGlobals()
+      }
+    }
+  })
+})
+
+describe('requested weapons', () => {
+  const ANY_BOMB: WeaponFamily[] = ['bomb', 'lgb', 'jdam', 'cluster']
+
+  /** The families on the pylons of a mission's recommended load; the gun is left out. */
+  function carried({ recommended }: CasMissionDefinition | typeof OPEN_FIELD_CAS): (WeaponFamily | null)[] {
+    const spec = getAircraftById(recommended.aircraftId)!
+    return buildStationLoadout(spec, buildPreset(spec, recommended.preset)).stores
+      .filter(store => store.weaponId !== A10_POD_ID)
+      .map(store => weaponFamily(store.weaponId))
+  }
+
+  it('each card and recommended preset agree with its requested weapons', () => {
+    const cards = [OPEN_FIELD_CAS, TIMBER_EDGE_CAS, DEPOT_RIDGE_CAS].flatMap(cas => cas.tasks.map(t => {
+      expect(carried(cas)).not.toContain(null)
+      expect(carried(cas).filter(family => family && t.requestedWeapons.includes(family)), t.id).not.toEqual([])
+      expect(t.brief.remarks[0]).toBe(requestedWeaponsRemark(t.requestedWeapons))
+      return [t.id, [...t.requestedWeapons], t.brief.remarks[0]]
+    }))
+    expect(cards).toEqual([
+      ['armour', ['maverick', 'gun'], 'Requested: Maverick or gun'],
+      ['treeline', ['lgb', 'maverick'], 'Requested: laser-guided bomb or Maverick'],
+      ['column', ['gun', ...ANY_BOMB], 'Requested: gun or any bomb'],
+      ['depot', ANY_BOMB, 'Requested: any bomb'],
+    ])
+  })
+
+  it('keeps the authored remarks after the request', () => {
+    const definitions = [OPEN_FIELD_DEFINITION, TIMBER_EDGE_DEFINITION, DEPOT_RIDGE_DEFINITION]
+    for (const [index, cas] of [OPEN_FIELD_CAS, TIMBER_EDGE_CAS, DEPOT_RIDGE_CAS].entries()) {
+      expect(cas.tasks.map(t => t.brief.remarks.slice(1)))
+        .toEqual(definitions[index]!.tasks.map(t => t.brief.remarks))
+    }
+  })
+
+  const asking = (...families: string[]) =>
+    mission(task({ requestedWeapons: families as unknown as CasTaskDefinition['requestedWeapons'] }))
+
+  it.each<[string, CasMissionDefinition, RegExp]>([
+    ['an empty request', asking(), /requested weapons/],
+    ['an unknown family', asking('gun', 'napalm'), /unknown weapon family "napalm"/],
+    ['a load with nothing that was asked for', asking('rocket'), /carries none of the requested weapons/],
+    ['a preset the jet does not have',
+      { ...OPEN_FIELD_DEFINITION, recommended: { aircraftId: 'a10c', preset: 'BVR' } }, /no "BVR" preset/],
+    ['a jet that does not exist',
+      { ...OPEN_FIELD_DEFINITION, recommended: { aircraftId: 'a10z', preset: 'TANK_KILLER' } }, /unknown aircraft "a10z"/],
+  ])('refuses %s before anything is spawned', (_case, definition, message) => {
+    expect(() => buildCasMission(definition)).toThrow(message)
+  })
+})
+
+describe('the spoken brief', () => {
+  const ROOT = resolve(__dirname, '../../../..')
+  /** Both phrase files the generator reads. */
+  const catalog = ['catalog.json', 'cas11.json'].flatMap(file =>
+    (JSON.parse(readFileSync(resolve(ROOT, 'tools/tts', file), 'utf8')) as {
+      clips: { id: string; phrase: string; spoken: string }[]
+    }).clips)
+
+  /** Every call the real sequencer puts on the air for a tasking. */
+  async function readOut(brief: CasBrief): Promise<RadioRequest[]> {
+    const calls: RadioRequest[] = []
+    const sequencer = new BriefSequencer({
+      play: async request => {
+        calls.push(request)
+        return 'completed'
+      },
+      whenIdle: async () => {},
+    })
+    sequencer.start(brief)
+    await new Promise(done => setTimeout(done, 0))
+    return calls
+  }
+
+  it('every spoken task remark resolves against the full catalog', async () => {
+    const tasks = [OPEN_FIELD_CAS, TIMBER_EDGE_CAS, DEPOT_RIDGE_CAS].flatMap(cas => cas.tasks)
+    expect(tasks).toHaveLength(4)
+    for (const { brief } of tasks) {
+      const calls = await readOut(brief)
+      expect(calls).toHaveLength(9)
+      for (const id of calls.flatMap(call => call.clips)) {
+        const authored = catalog.find(clip => clip.id === id)
+        const built = manifest.clips.find(clip => clip.id === id)
+        expect(built, id).toMatchObject({ phrase: authored!.phrase, spoken: authored!.spoken })
+        expect(existsSync(resolve(ROOT, 'src/renderer/public/sounds', manifest.directory + built!.file)), id).toBe(true)
+      }
+      // Remarks are on the card only. One that is ever spoken needs a clip like any line.
+      for (const remark of brief.remarks) expect(calls.filter(call => call.text.includes(remark))).toEqual([])
+    }
+  })
+
+  it('loses no line the phrase files list', () => {
+    expect(manifest.clips.map(clip => clip.id).sort()).toEqual(catalog.map(clip => clip.id).sort())
+    expect(new Set(catalog.map(clip => clip.id)).size).toBe(catalog.length)
+  })
+})
+
+describe('the ordnance par', () => {
+  it('every mission par uses only required targets across its tasks', () => {
+    for (const cas of [OPEN_FIELD_CAS, TIMBER_EDGE_CAS, DEPOT_RIDGE_CAS]) {
+      for (const built of cas.tasks) {
+        const required = built.roster.filter(u => u.role === 'TARGET').length
+        expect(built.parUnits).toBe(Math.ceil(1.5 * required))
+      }
+    }
+    // Timber Edge counts both its taskings.
+    expect([OPEN_FIELD_CAS, TIMBER_EDGE_CAS, DEPOT_RIDGE_CAS].map(cas => cas.parUnits)).toEqual([5, 8, 6])
+    for (const parUnits of [0, -1, NaN, Infinity, undefined as unknown as number]) {
+      expect(() => buildCasMission(mission(task({ parUnits })))).toThrow(/par/)
+    }
+    const huge = task({ parUnits: Number.MAX_VALUE })
+    expect(() => buildCasMission(mission(huge, { ...huge, id: 'again' }))).toThrow(/par/)
   })
 })

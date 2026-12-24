@@ -17,12 +17,24 @@ vi.mock('./scene/AircraftExplosion', async importOriginal => ({
   ...await importOriginal<typeof import('./scene/AircraftExplosion')>(),
   stepAircraftExplosions: vi.fn().mockName('stepAircraftExplosions'),
 }))
+vi.mock('./ui/BriefKneeboard', () => ({
+  BriefKneeboard: class {
+    update = vi.fn()
+    toggle = vi.fn()
+    setSuppressed = vi.fn()
+    dispose = vi.fn()
+  },
+}))
 
+import { createAttackRun } from '../test/casAttackRun'
+import { DT, stubBrowser } from '../test/casSession'
+import { A10C } from './data/aircraft/a10c'
+import { buildStationLoadout } from './data/weapons/stationLoadout'
 import { FlightSession } from './FlightSession'
+import { PASS_QUIET_SEC } from './mission/cas/CasBda'
+import { OPEN_FIELD } from './mission/scenarios'
 import { stepExplosionPool } from './scene/ExplosionEffect'
 import { stepAircraftExplosions } from './scene/AircraftExplosion'
-
-const DT = 1 / 60
 
 function tickHarness() {
   const scene = { name: 'scene' }
@@ -148,6 +160,25 @@ describe('FlightSession tick order', () => {
     }))
   })
 
+  it('says a missile warning that was cut off again, while a missile is still inbound', async () => {
+    const h = tickHarness()
+    const ends: ((outcome: string) => void)[] = []
+    h.radio.mockImplementation(() => new Promise(done => { ends.push(done) }))
+    h.entityManager.getInboundMissiles.mockReturnValue([
+      { id: 'test-missile', positionNED: [0, 0, 0], velocityNED: [0, 0, 0] },
+    ])
+    h.session['tick'](DT)
+    ends[0]!('interrupted')
+    await new Promise<void>(done => setImmediate(done))
+    expect(h.radio).toHaveBeenCalledTimes(2)
+
+    h.entityManager.getInboundMissiles.mockReturnValue([])
+    h.session['tick'](DT)
+    ends[1]!('interrupted')
+    await new Promise<void>(done => setImmediate(done))
+    expect(h.radio).toHaveBeenCalledTimes(2)
+  })
+
   it('defers damage audio until the inbound threat clears and plays it once', () => {
     const h = tickHarness()
     h.session['pendingDamageSound'] = true
@@ -176,5 +207,40 @@ describe('FlightSession tick order', () => {
     h.session['tick'](DT)
     expect(stepExplosionPool).toHaveBeenCalledTimes(3)
     expect(stepAircraftExplosions).toHaveBeenCalledTimes(3)
+  })
+})
+
+describe('FlightSession tick order on a CAS sortie', () => {
+  it('judges the attack before the pass report closes', async () => {
+    stubBrowser()
+    const { stores } = buildStationLoadout(A10C, { W2: 'targeting_pod', W3: 'agm65d*3', E3: 'mk82*3' })
+    const s = await createAttackRun(OPEN_FIELD, { stores })
+    const assessor = s.flight.attackAssessor
+    const bda = s.flight.casBda
+
+    // An unrequested bomb on a tank, and an earlier impact that starts the pass's quiet time.
+    await s.drop('mk82', s.tanksOf()[0]!, { heightM: 700, diveDeg: 30, wait: false })
+    s.impact()
+    await s.flySec(PASS_QUIET_SEC + 0.5)
+    expect(s.player.bombs.outstandingCount).toBe(1)
+    expect(bda.history).toEqual([])
+    expect(assessor.buildDebrief().passes[0].deviations).toEqual([])
+
+    // The bomb is gone with no effect, so one tick both settles it and closes the pass.
+    s.player.bombs.clear()
+    const judged = vi.spyOn(assessor, 'tick')
+    const reported = vi.spyOn(bda, 'update')
+    const heard = vi.fn()
+    Object.assign(s.audioManager, { update: heard })
+    s.flight.tick(DT)
+
+    expect(judged).toHaveBeenCalledBefore(reported)
+    expect(reported).toHaveBeenCalledBefore(heard)
+    expect(bda.history).toHaveLength(1)
+    const [pass] = assessor.buildDebrief().passes
+    expect(pass.report).toBe(bda.history[0])
+    expect(pass.deviations).toMatchObject([{ kind: 'WRONG_ORDNANCE', spoken: true }])
+    expect(s.heard().slice(-2)).toEqual(['Axe 21: Wrong ordnance.', bda.history[0].call.text])
+    vi.unstubAllGlobals()
   })
 })

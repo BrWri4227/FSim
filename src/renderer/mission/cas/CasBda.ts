@@ -9,9 +9,12 @@
  * time, so pause holds them. A weapon still out when a tasking opens belongs to
  * the one before it, and opens no pass on this one.
  *
- * It also warns the pilot off the friendlies: a hit of theirs that damages one
- * and leaves it standing draws a check-fire call. A death is the mission
- * tracker's to judge.
+ * A pass that destroyed no target may be told where to move the next weapon,
+ * from where its own went off; that stands in for the wreck reference.
+ *
+ * It also warns the pilot off the friendlies: a hit of theirs that damages or
+ * destroys one draws a check-fire call. The verdict on a death is the mission
+ * tracker's, and the failure it brings does not take that call off the air.
  */
 import { TEXT_HOLD_SEC, type RadioStart } from '../../audio/RadioVoice'
 import type { CombatEventBus } from '../../combat/CombatEventBus'
@@ -24,6 +27,7 @@ import {
   type CallSentence, type CasCall, type PassEffect, type TargetTally,
 } from './CasCalls'
 import type { CasTask } from './CasCatalog'
+import { fromHitsSentence, type DirectionAndDistance } from './JtacCalls'
 
 /** Sim seconds without an impact that end a pass. */
 export const PASS_QUIET_SEC = 5
@@ -47,6 +51,8 @@ export interface CasFieldState {
 
 export interface CasReport {
   readonly taskId: string
+  /** The pass it closed, 1 upwards over the sortie; null for a summary. */
+  readonly passId: number | null
   /** 1 upwards, over the sortie. */
   readonly number: number
   /** A summary is a count with no pass behind it. */
@@ -71,9 +77,16 @@ export interface CasBdaDeps {
   onText: (start: RadioStart, lost: boolean) => void
   /** Sim seconds per real second, for time acceleration. */
   simRate?: () => number
+  /** A pass has closed into this report. */
+  onPassClosed?: (passId: number, taskId: string, closedSec: number, report: CasReport) => void
+  /** The check-fire for damaged friendlies is on the air. */
+  onCheckFire?: () => void
+  /** Where a pass's own weapons say to move the next one; asked only of a pass that destroyed no target. */
+  correctionFor?: (passId: number) => DirectionAndDistance | null
 }
 
 interface Pass {
+  id: number
   /** When a weapon of the player's was last in the air. */
   airborneAtSec: number
   impactAtSec: number | null
@@ -104,6 +117,7 @@ export class CasBda {
   /** The newest report on the current tasking. */
   private latest: CasReport | null = null
   private pass: Pass | null = null
+  private passCount = 0
   /** Required targets confirmed destroyed, and when. */
   private readonly dead = new Map<string, number>()
   private readonly reported = new Set<string>()
@@ -143,8 +157,14 @@ export class CasBda {
   /** Every report made, oldest first. */
   get history(): readonly CasReport[] { return [...this.reports] }
 
+  /** The number of the pass now open; null between passes. */
+  get openPassId(): number | null { return this.pass?.id ?? null }
+
   /** Counts up with each tasking, so a later step can tell which one it waited on. */
   get generation(): number { return this.generationCount }
+
+  /** A check-fire for damaged friendlies has still to be heard to its end. */
+  get checkFireOnAir(): boolean { return this.warning !== null }
 
   /** Every target is destroyed, reported or not. */
   get allTargetsDown(): boolean { return this.allDownAtSec !== null }
@@ -205,11 +225,14 @@ export class CasBda {
     }
   }
 
-  /** The pilot is lost or the mission failed: get the final count out, once, as text. */
-  lose(): void {
+  /**
+   * The pilot is lost or the mission failed: get the final count out, once, as
+   * text. `keepCheckFire`: the pilot is still there to hear it.
+   */
+  lose(keepCheckFire = false): void {
     if (!this.task || this.lost) return
     const unheard = this.pending.size > 0
-    this.silence()
+    this.silence(keepCheckFire)
     this.lost = true
     let report = unheard ? this.latest : null
     if (!this.closing) {
@@ -220,11 +243,13 @@ export class CasBda {
     if (report) this.showText(report, true)
   }
 
-  /** Nothing more to be said on the radio. */
-  silence(): void {
+  /** Nothing more to be said on the radio, but for a check-fire if asked. */
+  silence(keepCheckFire = false): void {
     this.hurt.clear()
-    this.warning?.abort()
-    this.warning = null
+    if (!keepCheckFire) {
+      this.warning?.abort()
+      this.warning = null
+    }
     for (const playback of [...this.pending]) {
       this.finish(playback)
       playback.controller.abort()
@@ -241,7 +266,9 @@ export class CasBda {
   /** The pass a weapon event of the player's belongs to; null for anyone else's, or too late. */
   private attack(e: WeaponEvent): Pass | null {
     if (!this.task || this.closing || this.lost || this.leftover || e.shooterId !== this.deps.shooterId) return null
-    return this.pass ??= { airborneAtSec: e.t, impactAtSec: null, damaged: new Set(), otherHit: false }
+    return this.pass ??= {
+      id: ++this.passCount, airborneAtSec: e.t, impactAtSec: null, damaged: new Set(), otherHit: false,
+    }
   }
 
   private impact(e: WeaponEvent): Pass | null {
@@ -272,22 +299,22 @@ export class CasBda {
     }
   }
 
-  /**
-   * One call for all of a tick's damage, and none while the last is still to be
-   * heard. A unit the same tick killed is no longer standing, and gets none.
-   */
+  /** One call for all of a tick's damage, and none while the last is still to be heard. */
   private checkFire(): void {
-    const standing = this.field.live.some(u => this.hurt.has(u.entityId) && !u.state.destroyed)
+    const hurt = this.hurt.size > 0
     this.hurt.clear()
-    if (standing && !this.warning) void this.warn()
+    if (hurt && !this.warning) void this.warn()
   }
 
   private async warn(): Promise<void> {
     const controller = this.warning = new AbortController()
     const call = jtacCall(this.task!.brief.jtac, sentence(CHECK_FIRE))
     await this.deps.radio.play({
-      speaker: 'jtac', text: call.text, clips: call.clips, priority: 'urgent', signal: controller.signal,
-      onStart: start => this.deps.onText(start, false),
+      speaker: 'jtac', text: call.text, clips: call.clips, priority: 'checkfire', signal: controller.signal,
+      onStart: start => {
+        this.deps.onText(start, false)
+        this.deps.onCheckFire?.()
+      },
     })
     if (this.warning === controller) this.warning = null
   }
@@ -309,9 +336,13 @@ export class CasBda {
     }
     const destroyed = this.tally(gone)
     const remaining = this.tally(left)
-    const reference = kind === 'pass' && !this.lost ? this.smokeReference(left) : null
+    const moveTo = kind === 'pass' && !gone.length && !this.lost ? this.deps.correctionFor?.(pass!.id) : null
+    const correction = moveTo ? fromHitsSentence(moveTo) : null
+    // A report gives one reference: the correction stands in for the wreck's (D-10).
+    const reference = kind === 'pass' && !this.lost && !correction ? this.smokeReference(left) : null
     const report: CasReport = Object.freeze({
       taskId: task.id,
+      passId: kind === 'pass' ? pass!.id : null,
       number: this.reports.length + 1,
       kind,
       effect,
@@ -319,11 +350,12 @@ export class CasBda {
       remaining,
       final: left.length === 0 || this.lost,
       atSec: this.nowSec,
-      call: jtacCall(task.brief.jtac, ...reportSentences(effect, destroyed, remaining), reference),
+      call: jtacCall(task.brief.jtac, ...reportSentences(effect, destroyed, remaining, correction), reference),
     })
     this.reports.push(report)
     this.latest = report
     if (left.length === 0) this.closing = report
+    if (report.passId !== null) this.deps.onPassClosed?.(report.passId, task.id, this.nowSec, report)
     return report
   }
 
@@ -378,7 +410,7 @@ export class CasBda {
       })
       if (playback.done) return
       if (outcome === 'completed' || outcome === 'unavailable' || outcome === 'cancelled') break
-      // Only an urgent call interrupts, so that cannot repeat without a new one.
+      // Only a higher-ranked call interrupts, so that cannot repeat without a new one.
       if (outcome !== 'interrupted' && ++refusals >= MAX_REFUSALS) break
       playback.remainingSec = PLAYBACK_START_SEC
       await this.deps.radio.whenIdle()

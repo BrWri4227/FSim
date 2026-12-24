@@ -23,6 +23,7 @@ import { rocketLaunchVelocity, stepRocket } from './RocketBallistics'
  * Bodies are drawn through a pooled renderer.
  */
 interface Rocket {
+  releaseId: string
   spec: RocketSpec
   p: Vec3
   v: Vec3
@@ -46,6 +47,8 @@ export class RocketSystem {
   private readonly renderer: RoundRenderer
   private eventSink: CombatEventSink | null = null
   private shooterId = ''
+  /** Rockets fired so far. Never reset, so a rearm or a fresh jet cannot reuse an identity. */
+  private releaseCount = 0
   private rng: Rng = defaultRng
 
   constructor(private readonly scene: THREE.Scene) {
@@ -83,7 +86,9 @@ export class RocketSystem {
     const d: Vec3 = [noseDir[0] + u[0] * eu + w[0] * ew, noseDir[1] + u[1] * eu + w[1] * ew, noseDir[2] + u[2] * eu + w[2] * ew]
     const dl = Math.hypot(d[0], d[1], d[2])
     const dir: Vec3 = [d[0] / dl, d[1] / dl, d[2] / dl]
+    const releaseId = `${this.shooterId}:ROCKET:${++this.releaseCount}`
     this.rockets.push({
+      releaseId,
       spec,
       p: [launchNED[0], launchNED[1], launchNED[2]],
       v: rocketLaunchVelocity(aircraftVel, dir),
@@ -95,6 +100,7 @@ export class RocketSystem {
       shooterId: this.shooterId,
       weaponId: spec.id,
       weaponClass: 'ROCKET',
+      releaseId,
       shooterState: {
         positionNED: [launchNED[0], launchNED[1], launchNED[2]],
         velocityNED: [aircraftVel[0], aircraftVel[1], aircraftVel[2]],
@@ -102,8 +108,13 @@ export class RocketSystem {
     })
   }
 
-  getRockets(): ReadonlyArray<{ p: Vec3; v: Vec3; spec: RocketSpec; ageSec: number }> {
+  getRockets(): ReadonlyArray<{ releaseId: string; p: Vec3; v: Vec3; spec: RocketSpec; ageSec: number }> {
     return this.rockets
+  }
+
+  /** The rockets that still have an effect to come; a WP mark's smoke is not one. */
+  get unresolvedReleaseIds(): readonly string[] {
+    return this.rockets.map(r => r.releaseId)
   }
 
   getMarks(): ReadonlyArray<{ p: Vec3; ageSec: number }> {
@@ -125,8 +136,10 @@ export class RocketSystem {
       const ground = getTerrainHeightAtNED(r.p)
       const onGround = -r.p[2] <= ground
       if (!onGround && r.ageSec < 25) continue
-      this.rockets.splice(i, 1)
-      if (!onGround) continue
+      if (!onGround) {
+        this.rockets.splice(i, 1)
+        continue
+      }
       const at: Vec3 = [r.p[0], r.p[1], -ground]
       if (r.ageSec >= r.spec.armingSec) {
         for (const { target, distanceM } of blastTargets(at, r.spec.lethalRadiusM, hittables, { horizontal: true })) {
@@ -145,10 +158,20 @@ export class RocketSystem {
             rawDamage: raw,
             damageKind: 'ROCKET',
             impactNED: at,
+            releaseId: r.releaseId,
           })
         }
       }
-      this.eventSink?.({ kind: 'IMPACT', shooterId: this.shooterId, weaponId: r.spec.id, weaponClass: 'ROCKET', impactNED: at })
+      this.eventSink?.({
+        kind: 'IMPACT',
+        shooterId: this.shooterId,
+        weaponId: r.spec.id,
+        weaponClass: 'ROCKET',
+        impactNED: at,
+        releaseId: r.releaseId,
+      })
+      // Unresolved until its effects are out.
+      this.rockets.splice(i, 1)
       const pos = nedToThree(at)
       if (r.spec.marking) this.marks.push({ p: at, ageSec: 0, owed: 0 })
       else this.explosions.spawn(pos, 'missile', impactSurface(at[0], at[1]))

@@ -196,6 +196,8 @@ export interface FlightResult {
   marks?: import('../mission/Replay').ReplayMark[]
   /** The airframe's condition at the end, for the post-flight inspection. */
   damage?: import('../mission/DamageReport').DamageReport
+  /** A solo CAS sortie's attack passes. */
+  cas?: import('../mission/cas/casDebrief').CasDebrief
   /**
    * The sortie ended because the *match* did, and the pilot has already seen the
    * end-of-match board. The sortie is still logged, but showing a personal

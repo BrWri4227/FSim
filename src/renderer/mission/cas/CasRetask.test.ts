@@ -139,10 +139,10 @@ describe('the pause after a report', () => {
 
   it('is what releases a CAS mission\'s next leg, not the clock', () => {
     const scenario = getScenarioById('cas_timber_edge')!
-    const tracker = new MissionTracker(scenario, { enemies: 0, groundTargets: 7 })
+    const tracker = new MissionTracker(scenario, { enemies: 0, groundTargets: 9 })
     for (const id of FIRST().targetIds) tracker.recordGroundDestroyed(id)
     const state = (over: Partial<MissionTickState>): MissionTickState => ({
-      elapsedSec: 0, enemyKills: 0, groundKills: 2, enemiesRemaining: 0, groundRemaining: 5,
+      elapsedSec: 0, enemyKills: 0, groundKills: 2, enemiesRemaining: 0, groundRemaining: 7,
       playerEjected: false, playerKilled: false, ...over,
     })
     expect(tracker.evaluate(state({})).phaseToStart).toBeNull()
@@ -163,6 +163,19 @@ describe('the first brief', () => {
 })
 
 describe('the second tasking', () => {
+  it('continues with the same required column after its non-briefed trucks are lost', async () => {
+    const s = await retasked()
+    const neutral = s.spawned().filter(u => u.role === 'NEUTRAL')
+    const required = s.spawned().filter(u => u.role === 'TARGET')
+    expect(neutral).toHaveLength(2)
+    s.impact()
+    s.kill(...neutral)
+    await s.quiet()
+    expect(s.results()).toEqual([])
+    expect(s.spawned().filter(u => u.role === 'TARGET')).toEqual(required)
+    expect(s.spawned().filter(u => u.role === 'NEUTRAL')).toEqual([])
+  })
+
   it('is about three kilometres off, with its own units, IP and a white WP mark', () => {
     const [first, second] = [FIRST(), SECOND()]
     const apart = distanceM(first.brief.target, second.brief.target)
@@ -172,6 +185,9 @@ describe('the second tasking', () => {
     expect(second.brief.mark).toBe('white WP')
     expect(briefLines(second.brief)[6]!.phrase).toBe('Line 7. Mark is white WP')
     expect(second.targetIds).toHaveLength(3)
+    expect(second.roster.slice(-2).map(u => [u.id, u.role])).toEqual([
+      ['gt:cas_timber_edge:column:4', 'NEUTRAL'], ['gt:cas_timber_edge:column:5', 'NEUTRAL'],
+    ])
     expect(second.roster.filter(u => u.role === 'FRIENDLY')).toEqual([])
     expect(second.targetIds.filter(id => first.targetIds.includes(id))).toEqual([])
   })

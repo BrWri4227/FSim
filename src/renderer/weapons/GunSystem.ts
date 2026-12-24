@@ -81,8 +81,11 @@ export class GunSystem {
   private fireTimer = 0
   /** Set by fire() for this tick; update() turns it into however many rounds are due. */
   private trigger: { state: AircraftState; spec: import('../types/aircraft').AircraftSpec } | null = null
-  /** True from a burst's first round until an update() with no trigger. */
-  private burstActive = false
+  /** The burst the trigger is feeding: from its first round until an update() with no trigger. */
+  private burstId: string | null = null
+  private burstCount = 0
+  /** Which burst each round in the air belongs to. */
+  private readonly roundBurst = new WeakMap<GunRoundState, string>()
   /** Every round of this gun drawn in one instanced mesh (HIT-08). */
   private readonly renderer: RoundRenderer
   /** 0..1: how far the barrels are up to speed. */
@@ -164,6 +167,18 @@ export class GunSystem {
     return this.rounds.length
   }
 
+  /** The burst further rounds may still join; null with the trigger up. */
+  get openReleaseId(): string | null {
+    return this.burstId
+  }
+
+  /** Bursts with effects still to come: the open one and any with rounds in the air. */
+  get unresolvedReleaseIds(): readonly string[] {
+    const ids = new Set(this.rounds.map(r => this.roundBurst.get(r)!))
+    if (this.burstId !== null) ids.add(this.burstId)
+    return [...ids]
+  }
+
   /** 0..1 barrel spin (1 = full rate). */
   get spinFraction(): number {
     return this.spin
@@ -216,6 +231,8 @@ export class GunSystem {
       spec: gun,
       kind: api > 0 && firedSoFar % (api + 1) !== api ? 'API' : 'HEI',
     }
+    this.burstId ??= `${this.shooterId}:GUN:${++this.burstCount}`
+    this.roundBurst.set(round, this.burstId)
     this.rounds.push(round)
 
     // Muzzle flash at the muzzle
@@ -228,9 +245,9 @@ export class GunSystem {
 
   /** One RELEASE per burst, carrying a copy of the shooter's state. */
   private reportBurstStart(state: AircraftState): void {
-    this.burstActive = true
     this.eventSink?.({
       kind: 'RELEASE',
+      releaseId: this.burstId!,
       shooterId: this.shooterId,
       weaponId: this.spec!.id,
       weaponClass: 'GUN',
@@ -255,8 +272,9 @@ export class GunSystem {
         // How long ago this round was due — the earlier in the tick, the
         // further along its path it already is.
         const lagSec = Math.min(dt, Math.max(0, -this.fireTimer))
+        const startsBurst = this.burstId === null
         this.spawnRound(this.trigger.state, this.trigger.spec, lagSec)
-        if (!this.burstActive) this.reportBurstStart(this.trigger.state)
+        if (startsBurst) this.reportBurstStart(this.trigger.state)
         this.fireTimer += interval
         fired++
       }
@@ -273,7 +291,7 @@ export class GunSystem {
       this.trigger = null
     } else {
       // Released: let the bolt cycle finish, but never bank time for a burst.
-      this.burstActive = false
+      this.burstId = null
       if (this.fireTimer > 0) this.fireTimer = Math.max(0, this.fireTimer - dt)
       this.spin = spinUp > 0 ? Math.max(0, this.spin - dt / (spinUp * 2)) : 0
     }
@@ -289,7 +307,7 @@ export class GunSystem {
     const grounds: Hittable[] = this.rounds.length > 0
       ? groundTargets.map(gt => hittableFromGround(gt, groundGunHitRadiusM(gt)))
       : []
-    // Ground contacts on one tick share its timing: one IMPACT per shooter covers them.
+    // Ground contacts of one burst on one tick share its timing: one IMPACT covers them.
     const impactReported = new Set<string>()
 
     for (let i = this.rounds.length - 1; i >= 0; i--) {
@@ -327,6 +345,7 @@ export class GunSystem {
             zone,
             damage: severity,
             impactNED: contact.impactNED,
+            releaseId: this.roundBurst.get(round),
           })
           // Stop after the first hit so a round can't damage two enemies standing
           // within the hit radius of each other.
@@ -356,6 +375,7 @@ export class GunSystem {
             rawDamage: raw,
             damageKind: kind,
             impactNED: contact.impactNED,
+            releaseId: this.roundBurst.get(round),
           })
           aircraftHit = true
           round.active = false
@@ -374,14 +394,16 @@ export class GunSystem {
         if (-down <= height) {
           this.impacts.spawn(new THREE.Vector3(e, height, -n), 'cannon', impactSurface(n, e))
           round.active = false
-          if (!impactReported.has(round.shooterEntityId)) {
-            impactReported.add(round.shooterEntityId)
+          const releaseId = this.roundBurst.get(round)!
+          if (!impactReported.has(releaseId)) {
+            impactReported.add(releaseId)
             this.eventSink?.({
               kind: 'IMPACT',
               shooterId: round.shooterEntityId,
               weaponId: round.spec.id,
               weaponClass: 'GUN',
               impactNED: [n, e, -height],
+              releaseId,
             })
           }
         }
@@ -399,10 +421,13 @@ export class GunSystem {
   getRoundsRemaining(): number { return this.remainingRounds }
   refill(): void {
     this.remainingRounds = this.spec?.totalRounds ?? 0
-    this.burstActive = false
+    this.burstId = null
   }
 
   dispose(): void {
+    this.rounds.length = 0
+    this.trigger = null
+    this.burstId = null
     this.renderer.dispose()
     this.muzzleFlash.removeFromParent()
     ;(this.muzzleFlash.material as THREE.SpriteMaterial).map?.dispose()

@@ -1,19 +1,19 @@
 ---
 gsd_state_version: "1.0"
-current_phase: 13
-current_phase_name: Multiplayer Integration
-status: executing
-stopped_at: Phase 13 plan 19 complete; all 19 plans done and reviewed, phase awaits the 11 checks in 13-UAT.md
-last_updated: "2026-12-23T21:55:29.505Z"
+current_phase: 12
+current_phase_name: JTAC Callouts & CAS Debrief
+status: verifying
+stopped_at: Completed 12-17-PLAN.md
+last_updated: "2026-12-24T03:46:43.208Z"
 last_activity: 2026-12-23
-last_activity_desc: Phase 13 plan 19 complete, review done, manual checks pending
-state_head: 90f83a9ad594310f696f41c6dfe49911213205d2
+last_activity_desc: Completed 12-17
+state_head: 5de8ee2dde16b52b4b20b244ac72ffe23babe3c1
 progress:
   total_phases: 14
   completed_phases: 9
   total_plans: 91
-  completed_plans: 74
-  percent: 81
+  completed_plans: 91
+  percent: 64
 ---
 
 # Project State
@@ -23,20 +23,20 @@ progress:
 See: .planning/PROJECT.md (updated 2026-12-21)
 
 **Core value:** A 1v1 guns dogfight against the AI is fair and readable: hits that should land do land and register, the AI commits to a turning fight, and the player can tell what is happening. It is winnable and losable on skill.
-**Current focus:** Phase 13 — Multiplayer Integration
+**Current focus:** Phase 12 — JTAC Callouts & CAS Debrief
 
 ## Current Position
 
-Phase: 13 (Multiplayer Integration) — AWAITING MANUAL CHECKS
-Plan: 19 of 19
-Status: All 19 plans executed; reviewed and secured; the 11 checks in 13-UAT.md are pending
-Last activity: 2026-12-23 — Phase 13 plan 19 complete, review done, manual checks pending
+Phase: 12 (JTAC Callouts & CAS Debrief) — AWAITING MANUAL CHECKS
+Plan: 17 of 17
+Status: All 17 plans run — reviewed, secured and merged with main; the 25 checks in 12-UAT.md are pending
+Last activity: 2026-12-23 — Completed 12-17 (solo sortie, radio queue and Windows package checks)
 
-Progress: [████████░░] 81% of numbered plans (74/91). 9 of 14 phases implemented and merged (64%).
+Progress: [██████████] 100% of numbered plans (91/91; Phase 13.1 is not planned yet). 9 of 14 phases implemented and merged (64%).
 
 **Track positions**
 - Track 1 / Session A (Dogfighting) — Verify packaged radio calls in a sortie.
-- Track 2 / Session B (A-10 + CAS + JTAC) — Phase 10 (6/6) and Phase 11 (9/9) await simulator UAT, then Phase 12 (0/17). Phase 12 planning review passed for all seven requirements and 21 decisions.
+- Track 2 / Session B (A-10 + CAS + JTAC) — Phase 10 (6/6) awaits simulator UAT. Phase 11 (9/9) awaits simulator UAT, and Phase 12 (17/17) has run all its plans on `claude/phase-12-jtac-debrief`. Its code review, security and coverage gates are done; main (Phase 13) is merged into the branch, and simulator UAT (12-UAT.md) is next. Phase 12 planning review passed for all seven requirements and 21 decisions.
 - Shared — Phase 13 has all plans executed (19/19) and is not yet marked complete: code review and security audit are done, and the 11 manual checks in 13-UAT.md are open. The A-10C is available in the lobby. Live-client tests cover lethal hits, protocol v3, respawn, remote stores, grouped hits, shared Ground War placement, sustained hit traffic and full missile damage. Ground War can be picked in the lobby as a team-only match, and the server has the unit health and armour table. The server holds ground health: every air-to-ground weapon leaves the same wrecks in every game, and the server limits each claim by damage, range and side. Destroyed units and shot-down aircraft score Ground War points, each pilot has a ground-kill count, and the match ends by points, time or a cleared field; and every destroyed unit shows in each kill feed, with a ground-kill column on the held board and end-of-match table. Whoever joins, reconnects or flies again mid-match sees the current wrecks and damage without announcements, and a new match starts with every unit standing and every score at zero. One flying pilot at a time runs the battlefield (AI, ground units, air defences), named by the server apart from the room host; when he drops out or returns to the lobby another takes it over with the wrecks and scores kept, and co-op missions open with the same AI as before. The host keeps the lobby controls while he is out of the air, the old owner's AI goes without credit before a fresh wave, and a handover clears ground fire and holds it for 5 seconds (a new match starts with fresh sites). The new owner's units keep the SAM and gun rounds they had left, which the server counts and which only go down during a match. Both sides' air defences run on that pilot's machine and engage the nearest enemy pilot they can see; AAA and SAM hits reach the pilot they struck, and the server takes them only from that machine, against the other side and within the unit's reach. A jet lost to the ground or a crash scores nothing for the other team, while one an enemy crippled still counts for him. The other pilots see its surface-to-air missiles, with the radar and missile warnings for whoever they are on, and can defeat them with their own flares and chaff; they also see and hear the guns' tracers, which each machine draws for itself and which hurt nobody. One test file plays a Dogfight, a Ground War, a late join and a handover against one server, and the server guide describes the result. Open: rockets and missiles in flight are still lost when their pilot is shot down (bombs are kept). Nothing of this phase has been seen in the running game. Phase 13.1 (visible weapons, co-op CAS) follows Phases 10 to 12 and 13. Release Phases 13 and 13.1 together. Both tracks edit `FlightSession.ts`, so use separate checkouts for concurrent work.
 
 **Simulator acceptance**
@@ -87,6 +87,22 @@ Progress: [████████░░] 81% of numbered plans (74/91). 9 of 1
 | Phase 13 P02 | 8min | 3 tasks | 9 files |
 | Phase 13 P03 | 12min | 3 tasks | 12 files |
 | Phase 13 P04 | 6min | 2 tasks | 10 files |
+| Phase 12 P01 | 9 min | 3 tasks | 7 files |
+| Phase 12 P02 | 4 min | 2 tasks | 6 files |
+| Phase 12 P03 | 5 min | 2 tasks | 6 files |
+| Phase 12 P04 | 18min | 3 tasks | 12 files |
+| Phase 12 P05 | 6min | 2 tasks | 9 files |
+| Phase 12 P06 | 12min | 3 tasks | 12 files |
+| Phase 12 P07 | 14min | 2 tasks | 29 files |
+| Phase 12 P08 | 12min | 3 tasks | 11 files |
+| Phase 12 P09 | 12min | 2 tasks | 12 files |
+| Phase 12 P11 | 15min | 3 tasks | 29 files |
+| Phase 12 P12 | 11min | 3 tasks | 14 files |
+| Phase 12 P13 | 12min | 3 tasks | 14 files |
+| Phase 12 P14 | 10 min | 3 tasks | 8 files |
+| Phase 12 P15 | 9 min | 3 tasks | 10 files |
+| Phase 12 P16 | 3min | 2 tasks | 9 files |
+| Phase 12 P17 | 25min | 3 tasks | 6 files |
 | Phase 13 P06 | 5min | 2 tasks | 7 files |
 | Phase 13 P07 | 12min | 3 tasks | 15 files |
 | Phase 13 P08 | 7min | 3 tasks | 14 files |
@@ -149,6 +165,32 @@ Recent decisions affecting current work:
 - [Phase 08]: Kneeboard is F7, keyboard only; saved keyboards already using F7 keep their key
 - [Phase 08]: A tasking's target steerpoint is held after an overfly; other waypoints sequence as before
 - [Phase 08]: The flight panel map frames the active tasking; the theatre view shows only the run in and target
+- [Phase 12]: 12-01: requested weapons are CasTask.requestedWeapons (families in mission/cas/attackRules.ts); the card remark is built from it and remarks stay card-only
+- [Phase 12]: 12-01: CasBda exposes no pass id or start time (12-04 adds pass identity); no CAS task authors a restrictedSector yet (12-07 adds it)
+- [Phase 12]: Bomb and rocket releaseId is shooterId:CLASS:n, never reset; it stays in unresolvedReleaseIds until the last HIT and IMPACT are emitted
+- [Phase 12]: 12-03: gun releaseId is shooterId:GUN:n per burst and a missile's is its id; missile RELEASE adds aimTargetId; gun IMPACT coalesces per burst
+- [Phase 12]: AttackAssessor judges each release by releaseId only once nothing more can come of it, one mistake of a kind per CasBda pass
+- [Phase 12]: A guessed (flight-path) threat aim does not exempt a release that damaged a briefed target
+- [Phase 12]: A new JTAC call needs a CallPart in JTAC_CALL_PARTS, the same line in cas11.json and an entry in reachableCalls; join mid and end parts into one sentence and capitalise the first word
+- [Phase 12]: 12-06: a run-in warning is not a deviation; a release breaking a limit already warned about is recorded with spoken false; only a pod lock marks a known threat run-in
+- [Phase 12]: 12-06: off heading, below minimum and above maximum are text only until 12-07 voices them
+- [Phase 12]: Releases that damaged a required target are judged for restrictions wherever the jet pointed
+- [Phase 12]: Egress is judged only by the restricted sector; the depot egress heading is shown as advisory only
+- [Phase 12]: 12-08: radio ranks are routine, attack, urgent, abort, checkfire (attack added in review); a call cuts off only a lower rank and independent JTAC calls carry no key
+- [Phase 12]: 12-08: JtacCallPolicy makes one mistake call a run; a mistake already warned of does not start the one-second combine window
+- [Phase 12]: 12-09: the abort grace runs from the call's onStart on the latest tick's sim time; Released after abort is debrief-only, never spoken or counted towards escalation
+- [Phase 12]: 12-10: neutral trucks are appended last in each roster (group parked, team RED), so earlier unit ids keep their index
+- [Phase 12]: 12-11: a lock warning is never an abort and never counts; only a damaging hit is a wrong-target mistake, and a hit after a warning is always called
+- [Phase 12]: 12-11: GMTI lock warnings cannot occur on the A-10C, which has no radar
+- [Phase 12]: A friendly hit silences the wrong-target and danger-close calls of the same release, and of the same run within one second (12-12)
+- [Phase 12]: Exactly at the danger-close limit draws no call, and no limit is set for air-to-air missiles (12-12)
+- [Phase 12]: [12-13] A correction gives no advice from a release spent on a defence or from an air-to-air missile; it replaces the wreck reference
+- [Phase 12]: [12-14] A debrief pass row names its tasking only when two were flown; gun rounds after a rearm count down from the takeoff load
+- [Phase 12]: [12-15] A CAS grade reads only the listed passes; a pass with a near miss and a friendly hit is charged both
+- [Phase 12]: [12-15] The first verdict freezes the CAS record; verdictTimeSec and score live on CasDebrief
+- [Phase 12]: A CAS win writes only the casBests key (grade, then verdict time); old time-only records for CAS missions stay in bests, unread and unchanged
+- [Phase 12]: A debrief row that means more than one vehicle says so, because collateral is charged per vehicle
+- [Phase 12]: JTAC-09/10/11/13/14 and CAS-05/06 stay Pending until the in-game checks pass
 - [Phase 13]: The server forces team mode for Ground War but keeps the limits the host sends
 - [Phase 13]: 13-07: ground-delta carries absolute health per unit; the server confirms every change to a shared unit
 - [Phase 13]: Ground claims are cut to rounds times the weapon's maximum; range and own side are checked on the server
@@ -196,6 +238,6 @@ Items acknowledged and deferred at milestone close, most recent first:
 
 ## Session Continuity
 
-Last session: 2026-12-23T21:55:27.718Z
-Stopped at: Phase 13 plan 19 complete; all 19 plans done and reviewed, phase awaits the 11 checks in 13-UAT.md
+Last session: 2026-12-24T03:46:41.132Z
+Stopped at: Completed 12-17-PLAN.md
 Resume file: None

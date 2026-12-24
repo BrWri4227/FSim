@@ -221,6 +221,13 @@ describe('Open Field from its card', () => {
     expect(mapTexts()).not.toContain('FRIENDLY')
   })
 
+  it('names the requested weapons before the loadout is chosen', () => {
+    chooseOpenField()
+
+    expect(reads('Maverick or gun')).toBe(true)
+    expect(find('Vehicles are parked')).toBeDefined()
+  })
+
   it('reaches an editable A-10 with the Tank killer load and launches at the air start', async () => {
     chooseOpenField()
     click('CONTINUE TO LOADOUT')

@@ -1090,6 +1090,316 @@
       "file": "jtac.brief_timber_column_line9.wav",
       "durationSec": 3.13,
       "sha256": "6a057a1267a55fd211034a7db4cd6cbb4b0ab4da7f3aea4d2e4a26e7646892e8"
+    },
+    {
+      "id": "jtac.why_target_mid",
+      "speaker": "jtac",
+      "voice": "am_michael",
+      "phrase": "wrong target",
+      "spoken": "wrong target,",
+      "file": "jtac.why_target_mid.wav",
+      "durationSec": 0.971,
+      "sha256": "187af654f5bf7c21435a1e16143e5e34d9a8b7ee10dd489c9d6a41028b5ed999"
+    },
+    {
+      "id": "jtac.why_target_end",
+      "speaker": "jtac",
+      "voice": "am_michael",
+      "phrase": "Wrong target.",
+      "spoken": "Wrong target.",
+      "file": "jtac.why_target_end.wav",
+      "durationSec": 0.996,
+      "sha256": "13418359a16570dc4d27168adf99bb6d05044885fc226ef0de9effb45393c6ea"
+    },
+    {
+      "id": "jtac.wrong_lock",
+      "speaker": "jtac",
+      "voice": "am_michael",
+      "phrase": "Negative, wrong target",
+      "spoken": "Negative, wrong target.",
+      "file": "jtac.wrong_lock.wav",
+      "durationSec": 1.524,
+      "sha256": "238fd4a710d5d1361e9fedcfa1b85006cc43e64f04bdca7f24d5deac0f578b86"
+    },
+    {
+      "id": "jtac.wrong_hit",
+      "speaker": "jtac",
+      "voice": "am_michael",
+      "phrase": "Negative! You are hitting the wrong target",
+      "spoken": "Negative! You are hitting the wrong target.",
+      "file": "jtac.wrong_hit.wav",
+      "durationSec": 2.448,
+      "sha256": "91596bb8fd35b74e938b65d72a5fa6da02288010e37fef0d373c4e9ab8785090"
+    },
+    {
+      "id": "jtac.from_vehicle",
+      "speaker": "jtac",
+      "voice": "am_michael",
+      "phrase": "From that vehicle, target is",
+      "spoken": "From that vehicle, target is",
+      "file": "jtac.from_vehicle.wav",
+      "durationSec": 1.765,
+      "sha256": "dedce302c23e6d472edb4d61b245318aa98e29cd1d4f14043ee2cbdcf6321e03"
+    },
+    {
+      "id": "jtac.from_hits",
+      "speaker": "jtac",
+      "voice": "am_michael",
+      "phrase": "From hits,",
+      "spoken": "From hits,",
+      "file": "jtac.from_hits.wav",
+      "durationSec": 0.858,
+      "sha256": "3bc313ce333e505df5628359eb1aa1f4ad1072beefbc3b83c42bae54d2bb6e0b"
+    },
+    {
+      "id": "jtac.checkfire_friendlies",
+      "speaker": "jtac",
+      "voice": "am_michael",
+      "phrase": "Check fire! Friendlies",
+      "spoken": "Check fire! Friendlies",
+      "file": "jtac.checkfire_friendlies.wav",
+      "durationSec": 1.402,
+      "sha256": "d8f48b238f90150aeec7e1de49fff0e2d2d1ba6b21d664380177d14ad65e51e1"
+    },
+    {
+      "id": "jtac.m_600",
+      "speaker": "jtac",
+      "voice": "am_michael",
+      "phrase": "six hundred",
+      "spoken": "six hundred.",
+      "file": "jtac.m_600.wav",
+      "durationSec": 0.99,
+      "sha256": "c8a97b10f3991dbf0751fd44992aeeb27e00e050520c095e3a2a7ef81946f6e2"
+    },
+    {
+      "id": "jtac.m_700",
+      "speaker": "jtac",
+      "voice": "am_michael",
+      "phrase": "seven hundred",
+      "spoken": "seven hundred.",
+      "file": "jtac.m_700.wav",
+      "durationSec": 1.038,
+      "sha256": "a4997b818f7934a0cd857381c5a77fa5ab429b2a8c6343bc0fabc38d2013e5d9"
+    },
+    {
+      "id": "jtac.m_800",
+      "speaker": "jtac",
+      "voice": "am_michael",
+      "phrase": "eight hundred",
+      "spoken": "eight hundred.",
+      "file": "jtac.m_800.wav",
+      "durationSec": 0.925,
+      "sha256": "a4fd049e21a14a379e358d1dd7741ce7af6e06bd85c5d03954848b6d8db35b25"
+    },
+    {
+      "id": "jtac.m_900",
+      "speaker": "jtac",
+      "voice": "am_michael",
+      "phrase": "nine hundred",
+      "spoken": "niner hundred.",
+      "file": "jtac.m_900.wav",
+      "durationSec": 1.068,
+      "sha256": "8a0560ed591bfc41576312b96d9fc6919d56d66a3d3b0900a804c9a22ec7e3c1"
+    },
+    {
+      "id": "jtac.m_1000",
+      "speaker": "jtac",
+      "voice": "am_michael",
+      "phrase": "one thousand",
+      "spoken": "one thousand",
+      "file": "jtac.m_1000.wav",
+      "durationSec": 1.002,
+      "sha256": "dd2188834058cc2e8b773c909e54df1e2ea3bfa74681d5bf7f89594cbe21aa9a"
+    },
+    {
+      "id": "jtac.m_2000",
+      "speaker": "jtac",
+      "voice": "am_michael",
+      "phrase": "two thousand",
+      "spoken": "two thousand",
+      "file": "jtac.m_2000.wav",
+      "durationSec": 0.943,
+      "sha256": "f1a9ffe3f2047fa16773ffa26e989f993b3a8505cf65923f84320664292e2d3e"
+    },
+    {
+      "id": "jtac.m_3000",
+      "speaker": "jtac",
+      "voice": "am_michael",
+      "phrase": "three thousand",
+      "spoken": "three thousand",
+      "file": "jtac.m_3000.wav",
+      "durationSec": 1.069,
+      "sha256": "ef60aaf0cf5e099fbd20c93d600493e4713259ec0a9aaa2c14ba3eff86c72b16"
+    },
+    {
+      "id": "jtac.m_4000",
+      "speaker": "jtac",
+      "voice": "am_michael",
+      "phrase": "four thousand",
+      "spoken": "four thousand",
+      "file": "jtac.m_4000.wav",
+      "durationSec": 1.104,
+      "sha256": "5439578559b32a0d3d621dafc21a5d81b5499bdd508cc12bb408ad4e716fa466"
+    },
+    {
+      "id": "jtac.m_5000",
+      "speaker": "jtac",
+      "voice": "am_michael",
+      "phrase": "five thousand",
+      "spoken": "fife thousand",
+      "file": "jtac.m_5000.wav",
+      "durationSec": 1.029,
+      "sha256": "5b0df3ac3669404d9de89d75a777002a56bab22e8c54bbeb6f3030f178fb4c4c"
+    },
+    {
+      "id": "jtac.m_6000",
+      "speaker": "jtac",
+      "voice": "am_michael",
+      "phrase": "six thousand",
+      "spoken": "six thousand",
+      "file": "jtac.m_6000.wav",
+      "durationSec": 1.008,
+      "sha256": "40d9db0a43e1145d68862809d9ac096e61b7edf44deccad6a25035f98064ede2"
+    },
+    {
+      "id": "jtac.m_7000",
+      "speaker": "jtac",
+      "voice": "am_michael",
+      "phrase": "seven thousand",
+      "spoken": "seven thousand",
+      "file": "jtac.m_7000.wav",
+      "durationSec": 1.105,
+      "sha256": "307b34752d2036da814b3e6b4c5aeb435f9efc45081bfaeacf14be1c4cc954fe"
+    },
+    {
+      "id": "jtac.m_8000",
+      "speaker": "jtac",
+      "voice": "am_michael",
+      "phrase": "eight thousand",
+      "spoken": "eight thousand",
+      "file": "jtac.m_8000.wav",
+      "durationSec": 1.006,
+      "sha256": "7a2e3eec483c167acca39691f7b0a656354afca2413260a4d07b486697fed098"
+    },
+    {
+      "id": "jtac.m_9000",
+      "speaker": "jtac",
+      "voice": "am_michael",
+      "phrase": "nine thousand",
+      "spoken": "niner thousand",
+      "file": "jtac.m_9000.wav",
+      "durationSec": 1.113,
+      "sha256": "157653d03a17a7e93c3b977d104f567d13a2d7f8108559c786865ce392cdafbd"
+    },
+    {
+      "id": "jtac.abort",
+      "speaker": "jtac",
+      "voice": "am_michael",
+      "phrase": "Abort, abort, abort",
+      "spoken": "Abort, abort, abort.",
+      "file": "jtac.abort.wav",
+      "durationSec": 1.624,
+      "sha256": "932a6d3d6626c66ff67ab19d722627ef377822e062fca89743b2ed66f5342112"
+    },
+    {
+      "id": "jtac.why_ordnance_mid",
+      "speaker": "jtac",
+      "voice": "am_michael",
+      "phrase": "wrong ordnance",
+      "spoken": "wrong ordnance,",
+      "file": "jtac.why_ordnance_mid.wav",
+      "durationSec": 1.101,
+      "sha256": "e0245d6e13c39e1592bbea4850628cba515b83da5be73d894769ea39f106fb5d"
+    },
+    {
+      "id": "jtac.why_ordnance_end",
+      "speaker": "jtac",
+      "voice": "am_michael",
+      "phrase": "Wrong ordnance.",
+      "spoken": "Wrong ordnance.",
+      "file": "jtac.why_ordnance_end.wav",
+      "durationSec": 1.148,
+      "sha256": "7e46df7d57b5b2b32de8f0cf5b5fdc39c1c6f089bbf97101d642d4ce2c54bae8"
+    },
+    {
+      "id": "jtac.why_heading_mid",
+      "speaker": "jtac",
+      "voice": "am_michael",
+      "phrase": "off heading",
+      "spoken": "off heading,",
+      "file": "jtac.why_heading_mid.wav",
+      "durationSec": 0.825,
+      "sha256": "20f33b5bdf2a66a46b2974995076e5ee2457771fed2a89f21635085c25e3b7c9"
+    },
+    {
+      "id": "jtac.why_heading_end",
+      "speaker": "jtac",
+      "voice": "am_michael",
+      "phrase": "Off heading.",
+      "spoken": "Off heading.",
+      "file": "jtac.why_heading_end.wav",
+      "durationSec": 0.818,
+      "sha256": "768feb7a2231e3642a4dd5befcd03f715747a0dbe6706c39021ab332f460fb64"
+    },
+    {
+      "id": "jtac.why_min_mid",
+      "speaker": "jtac",
+      "voice": "am_michael",
+      "phrase": "below minimum",
+      "spoken": "below minimum,",
+      "file": "jtac.why_min_mid.wav",
+      "durationSec": 1.024,
+      "sha256": "28d8362efacc7dcd1cb89c5599c35cc3f9c9e9f9c7d7285402da9d70d58dea73"
+    },
+    {
+      "id": "jtac.why_min_end",
+      "speaker": "jtac",
+      "voice": "am_michael",
+      "phrase": "Below minimum.",
+      "spoken": "Below minimum.",
+      "file": "jtac.why_min_end.wav",
+      "durationSec": 1.045,
+      "sha256": "dee098e3d1644e2789e9041c61c0c5aba0dece2d9c9d45a8b58b94d9a9090033"
+    },
+    {
+      "id": "jtac.why_max_mid",
+      "speaker": "jtac",
+      "voice": "am_michael",
+      "phrase": "above maximum",
+      "spoken": "above maximum,",
+      "file": "jtac.why_max_mid.wav",
+      "durationSec": 1.076,
+      "sha256": "550b9f49c2951e0ce363f8a9490caa6aa6ff81d4b1228abbfdcb1f61f7f8600d"
+    },
+    {
+      "id": "jtac.why_max_end",
+      "speaker": "jtac",
+      "voice": "am_michael",
+      "phrase": "Above maximum.",
+      "spoken": "Above maximum.",
+      "file": "jtac.why_max_end.wav",
+      "durationSec": 1.083,
+      "sha256": "8e134b650025b1f7ab32444d9b1745d75417d4ef4da2974a2f511f9694c16788"
+    },
+    {
+      "id": "jtac.why_sector_mid",
+      "speaker": "jtac",
+      "voice": "am_michael",
+      "phrase": "restricted area",
+      "spoken": "restricted area,",
+      "file": "jtac.why_sector_mid.wav",
+      "durationSec": 1.192,
+      "sha256": "01764d60b64e6eddda83b477fa5ea47ba4a733605808c9ce4b33f5615c5b8d04"
+    },
+    {
+      "id": "jtac.why_sector_end",
+      "speaker": "jtac",
+      "voice": "am_michael",
+      "phrase": "Restricted area.",
+      "spoken": "Restricted area.",
+      "file": "jtac.why_sector_end.wav",
+      "durationSec": 1.241,
+      "sha256": "de536cea19959af75239e3a19c79e7ed34b1d97b896547194f5e6d5352779910"
     }
   ]
 }

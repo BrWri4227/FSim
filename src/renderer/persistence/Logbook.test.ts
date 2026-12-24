@@ -1,5 +1,5 @@
 import { describe, expect, it, beforeEach } from 'vitest'
-import { setStorageBackend, createMemoryBackend } from './Storage'
+import { setStorageBackend, createMemoryBackend, type KVBackend } from './Storage'
 import { appendSortie, summariseCareer, loadLogbook, recordSortie, type SortieRecord } from './Logbook'
 import { EMPTY_SORTIE_STATS } from '../mission/SortieStats'
 
@@ -20,7 +20,11 @@ function rec(patch: Partial<SortieRecord> = {}): SortieRecord {
 }
 
 describe('Logbook', () => {
-  beforeEach(() => setStorageBackend(createMemoryBackend()))
+  let backend: KVBackend
+  beforeEach(() => {
+    backend = createMemoryBackend()
+    setStorageBackend(backend)
+  })
 
   it('appendSortie caps the history at 200 records', () => {
     let log: SortieRecord[] = []
@@ -59,6 +63,48 @@ describe('Logbook', () => {
     const reloaded = loadLogbook()
     expect(reloaded).toHaveLength(1)
     expect(reloaded[0]!.kills).toBe(5)
+  })
+
+  it('old logbook records without a grade still total', () => {
+    const old = JSON.stringify([
+      rec({ kills: 2, deaths: 1, flightTimeSec: 1800, stats: { ...EMPTY_SORTIE_STATS, minAglM: 30 } }),
+      rec({ outcome: 'killed', groundKills: 3, flightTimeSec: 1800, landingSinkMS: 2.5, stats: undefined }),
+    ])
+    backend.setItem('fsim.v1.logbook', old)
+    expect(loadLogbook()).toEqual(JSON.parse(old))
+
+    recordSortie(rec({ casGrade: 'B', flightTimeSec: 3600, stats: { ...EMPTY_SORTIE_STATS, minAglM: 30 } }))
+
+    // Appending leaves every earlier record as it was written.
+    expect(backend.getItem('fsim.v1.logbook')!.startsWith(`${old.slice(0, -1)},`)).toBe(true)
+    expect(loadLogbook().map(r => r.casGrade)).toEqual([undefined, undefined, 'B'])
+    expect(summariseCareer(loadLogbook())).toMatchObject({
+      sorties: 3, wins: 2, kills: 4, groundKills: 3, deaths: 1, flightHours: 2, bestLandingSinkMS: 2.5,
+    })
+  })
+
+  it('invalid optional CAS grades do not alter career totals', () => {
+    const legacy = rec({ kills: 4, stats: { ...EMPTY_SORTIE_STATS, minAglM: 30 } })
+    const stored = [
+      ...['S', 'toString', 1, null, {}].map(casGrade => ({ ...legacy, casGrade })),
+      { ...legacy, casGrade: 'F' },
+    ]
+    backend.setItem('fsim.v1.logbook', JSON.stringify(stored))
+
+    const loaded = loadLogbook()
+
+    // Only the real grade is left; every record stays.
+    expect(loaded.filter(r => 'casGrade' in r).length).toBe(1)
+    expect(loaded).toEqual([legacy, legacy, legacy, legacy, legacy, { ...legacy, casGrade: 'F' }])
+    expect(summariseCareer(loaded)).toMatchObject({ sorties: 6, wins: 6, kills: 24 })
+  })
+
+  it('skips entries that are not records and keeps the rest', () => {
+    const kept = rec({ kills: 3, stats: { ...EMPTY_SORTIE_STATS, minAglM: 30 } })
+    backend.setItem('fsim.v1.logbook', JSON.stringify([null, 1, 'x', [], kept]))
+
+    expect(loadLogbook()).toEqual([kept])
+    expect(summariseCareer(loadLogbook())).toMatchObject({ sorties: 1, kills: 3 })
   })
 
   it('degrades to an empty logbook with no backend', () => {

@@ -45,6 +45,12 @@ export interface ReleaseSnapshot {
 /** Damage one detonation does beyond its primary zone. */
 export type ExtraHit = readonly [zone: DamageZone, severity: number]
 
+/**
+ * `releaseId` names one store, or one gun burst, from the moment it leaves the
+ * jet to its last effect, so a listener can tell overlapping releases apart. It
+ * is local to this session: it is not replicated, and a reporter that does not
+ * allocate one leaves it out.
+ */
 export type CombatEvent =
   | {
     kind: 'RELEASE'
@@ -53,6 +59,9 @@ export type CombatEvent =
     weaponId: string
     weaponClass: WeaponClass
     shooterState: ReleaseSnapshot
+    releaseId?: string
+    /** The unit a guided missile was launched at, kept after the missile is gone. */
+    aimTargetId?: string
   }
   | {
     kind: 'HIT'
@@ -74,6 +83,7 @@ export type CombatEvent =
      */
     extraHits?: readonly ExtraHit[]
     impactNED: Vec3
+    releaseId?: string
   }
   | {
     kind: 'IMPACT'
@@ -82,6 +92,7 @@ export type CombatEvent =
     weaponId: string
     weaponClass: WeaponClass
     impactNED: Vec3
+    releaseId?: string
   }
   | {
     kind: 'DESTROYED'

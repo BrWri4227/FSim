@@ -358,57 +358,57 @@ Plans:
   3. The JTAC's corrections come from actual impacts ("From hits, north one hundred").
   4. Radio traffic is queued with priority and debounce. There is one call per deviation per pass, calls escalate on repeats, and abort or check-fire preempts everything else.
   5. The debrief screen shows targets destroyed, deviations, BDA history and weapons used. It scores restriction compliance, ordnance economy and collateral damage.
-**Plans**: 0/17 plans executed across 17 serial waves. Start after Phases 8, 10 and 11 land. The first task verifies their contracts. Plan 12-03 is an isolated Track 1 handoff.
+**Plans**: 17/17 plans executed across 17 serial waves. Start after Phases 8, 10 and 11 land. The first task verifies their contracts. Plan 12-03 is an isolated Track 1 handoff.
 **Wave 1**
-- [ ] 12-01-PLAN.md — Wave 1 — Verify prior CAS contracts and show requested weapons on every brief
+- [x] 12-01-PLAN.md — Wave 1 — Verify prior CAS contracts and show requested weapons on every brief
 
 **Wave 2** *(blocked on Wave 1 completion)*
-- [ ] 12-02-PLAN.md — Wave 2 — Track bombs, cluster patterns and rockets by release ID
+- [x] 12-02-PLAN.md — Wave 2 — Track bombs, cluster patterns and rockets by release ID
 
 **Wave 3** *(blocked on Wave 2 completion)*
-- [ ] 12-03-PLAN.md — Wave 3 — Carry release IDs through gun bursts and guided missile impacts with Track 1
+- [x] 12-03-PLAN.md — Wave 3 — Carry release IDs through gun bursts and guided missile impacts with Track 1
 
 **Wave 4** *(blocked on Wave 3 completion)*
-- [ ] 12-04-PLAN.md — Wave 4 — Settle wrong-ordnance findings before radio and debrief
+- [x] 12-04-PLAN.md — Wave 4 — Settle wrong-ordnance findings before radio and debrief
 
 **Wave 5** *(blocked on Wave 4 completion)*
-- [ ] 12-05-PLAN.md — Wave 5 — Voice the ordnance call and verify session timing
+- [x] 12-05-PLAN.md — Wave 5 — Voice the ordnance call and verify session timing
 
 **Wave 6** *(blocked on Wave 5 completion)*
-- [ ] 12-06-PLAN.md — Wave 6 — Warn on run-in limits and score confirmed releases
+- [x] 12-06-PLAN.md — Wave 6 — Warn on run-in limits and score confirmed releases
 
 **Wave 7** *(blocked on Wave 6 completion)*
-- [ ] 12-07-PLAN.md — Wave 7 — Judge mapped egress and voice the four restriction calls
+- [x] 12-07-PLAN.md — Wave 7 — Judge mapped egress and voice the four restriction calls
 
 **Wave 8** *(blocked on Wave 7 completion)*
-- [ ] 12-08-PLAN.md — Wave 8 — Rank check-fire, preserve independent calls and escalate confirmed mistakes
+- [x] 12-08-PLAN.md — Wave 8 — Rank check-fire, preserve independent calls and escalate confirmed mistakes
 
 **Wave 9** *(blocked on Wave 8 completion)*
-- [ ] 12-09-PLAN.md — Wave 9 — Record releases after heard aborts and voice combined calls
+- [x] 12-09-PLAN.md — Wave 9 — Record releases after heard aborts and voice combined calls
 
 **Wave 10** *(blocked on Wave 9 completion)*
-- [ ] 12-10-PLAN.md — Wave 10 — Place neutral trucks without changing required targets
+- [x] 12-10-PLAN.md — Wave 10 — Place neutral trucks without changing required targets
 
 **Wave 11** *(blocked on Wave 10 completion)*
-- [ ] 12-11-PLAN.md — Wave 11 — Warn on a steady wrong lock and direct the pilot back after a hit
+- [x] 12-11-PLAN.md — Wave 11 — Warn on a steady wrong lock and direct the pilot back after a hit
 
 **Wave 12** *(blocked on Wave 11 completion)*
-- [ ] 12-12-PLAN.md — Wave 12 — Interrupt for danger close and friendly damage, then verify all target clips
+- [x] 12-12-PLAN.md — Wave 12 — Interrupt for danger close and friendly damage, then verify all target clips
 
 **Wave 13** *(blocked on Wave 12 completion)*
-- [ ] 12-13-PLAN.md — Wave 13 — Correct misses from real impacts in the single damage report
+- [x] 12-13-PLAN.md — Wave 13 — Correct misses from real impacts in the single damage report
 
 **Wave 14** *(blocked on Wave 13 completion)*
-- [ ] 12-14-PLAN.md — Wave 14 — Count required vehicles and replay every debrief pass
+- [x] 12-14-PLAN.md — Wave 14 — Count required vehicles and replay every debrief pass
 
 **Wave 15** *(blocked on Wave 14 completion)*
-- [ ] 12-15-PLAN.md — Wave 15 — Grade one frozen sortie from compliance, economy and collateral
+- [x] 12-15-PLAN.md — Wave 15 — Grade one frozen sortie from compliance, economy and collateral
 
 **Wave 16** *(blocked on Wave 15 completion)*
-- [ ] 12-16-PLAN.md — Wave 16 — Keep best CAS grade and preserve saved times
+- [x] 12-16-PLAN.md — Wave 16 — Keep best CAS grade and preserve saved times
 
 **Wave 17** *(blocked on Wave 16 completion)*
-- [ ] 12-17-PLAN.md — Wave 17 — Verify three solo missions, independent radio calls and the Windows package
+- [x] 12-17-PLAN.md — Wave 17 — Verify three solo missions, independent radio calls and the Windows package
 **UI hint**: yes
 
 ### Phase 13: Multiplayer Integration
@@ -490,7 +490,56 @@ Plans:
   2. A team can fly each CAS mission with a shared JTAC 9-line, mark, team callouts and BDA. Mistake calls stay private to the pilot at fault.
   3. The mission ends for everyone at once with one team grade and each pilot's own part. A lost pilot respawns in the air near the IP.
   4. If an in-game host quits, the others still get a debrief, marked incomplete.
-**Plans**: TBD
+**Plans**: 17 plans in 15 waves. Three plans run side by side in wave 1, the rest are serial because they share `FlightSession.ts`, `GameServer.ts` and the message types.
+
+Plans:
+
+**Wave 1**
+- [ ] 13.1-01-PLAN.md — Wave 1 — See other pilots' gun fire (tracer slice)
+- [ ] 13.1-02-PLAN.md — Wave 1 — Stand CAS units where briefed, marked, and report own kills only
+- [ ] 13.1-03-PLAN.md — Wave 1 — Tell the guests on every normal host exit
+
+**Wave 2** *(blocked on Wave 1 completion)*
+- [ ] 13.1-04-PLAN.md — Wave 2 — Choose a CAS mission in the lobby and fly it with everyone on BLUE
+
+**Wave 3** *(blocked on Wave 2 completion)*
+- [ ] 13.1-05-PLAN.md — Wave 3 — See other pilots' bombs and rockets fall and burst
+
+**Wave 4** *(blocked on Wave 3 completion)*
+- [ ] 13.1-06-PLAN.md — Wave 4 — See guided, cluster and smoke weapons and Mavericks, within the message limit
+
+**Wave 5** *(blocked on Wave 4 completion)*
+- [ ] 13.1-07-PLAN.md — Wave 5 — End the mission for everyone at once by the server's verdict
+
+**Wave 6** *(blocked on Wave 5 completion)*
+- [ ] 13.1-08-PLAN.md — Wave 6 — Share both tasks, join late and keep progress through a handover
+
+**Wave 7** *(blocked on Wave 6 completion)*
+- [ ] 13.1-09-PLAN.md — Wave 7 — Share one mark
+
+**Wave 8** *(blocked on Wave 7 completion)*
+- [ ] 13.1-10-PLAN.md — Wave 8 — Hear every pilot's damage report and one check-fire
+
+**Wave 9** *(blocked on Wave 8 completion)*
+- [ ] 13.1-11-PLAN.md — Wave 9 — Keep mistake calls private to the pilot at fault
+
+**Wave 10** *(blocked on Wave 9 completion)*
+- [ ] 13.1-12-PLAN.md — Wave 10 — Respawn near the IP, out of reach of the air defences
+
+**Wave 11** *(blocked on Wave 10 completion)*
+- [ ] 13.1-13-PLAN.md — Wave 11 — Choose an air or runway start
+
+**Wave 12** *(blocked on Wave 11 completion)*
+- [ ] 13.1-14-PLAN.md — Wave 12 — Show one team grade and the own passes
+
+**Wave 13** *(blocked on Wave 12 completion)*
+- [ ] 13.1-15-PLAN.md — Wave 13 — Count lost jets, keep departed pilots' work and personal records apart
+
+**Wave 14** *(blocked on Wave 13 completion)*
+- [ ] 13.1-16-PLAN.md — Wave 14 — Give an incomplete debrief when the host quits
+
+**Wave 15** *(blocked on Wave 14 completion)*
+- [ ] 13.1-17-PLAN.md — Wave 15 — Verify a full session, update the server guide and run the final checks
 
 ## Research Flags
 
@@ -529,6 +578,6 @@ Phase 1 first (serial). Then Track 1 (2 → 3 → 4 → 5) and Track 2 (6 → 7 
 | 9. A-10 Gun, Bombs & Rockets | Single pass | Merged, UAT pending (#83 via #82) | 2026-12-20 |
 | 10. Targeting Pod & Precision Weapons | 6/6 | UAT pending | - |
 | 11. CAS Missions | 9/9 | UAT pending | - |
-| 12. JTAC Callouts & CAS Debrief | 0/17 | Planned | - |
+| 12. JTAC Callouts & CAS Debrief | 17/17 | In Progress | - |
 | 13. Multiplayer Integration | 19/19 | In Progress | - |
 | 13.1. Multiplayer Weapons and Co-op CAS | 0/TBD | Context gathered | - |
