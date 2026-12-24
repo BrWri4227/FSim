@@ -32,7 +32,7 @@ import type { WeaponClass } from '../../combat/CombatEvents'
 import type { GroundTarget } from '../../entities/GroundTarget'
 import { getTerrainHeightAtNED } from '../../scene/TerrainHeight'
 import type { ControlInputs } from '../../types/aircraft'
-import type { AISkill, ScenarioDescriptor } from '../../types/mission'
+import type { AISkill, FlightResult, ScenarioDescriptor } from '../../types/mission'
 import { casDebriefRows } from '../../ui/CasDebriefSection'
 import { ftToM } from '../../utils/Units'
 import { DEPOT_RIDGE, OPEN_FIELD, getScenarioById } from '../scenarios'
@@ -2036,5 +2036,65 @@ describe('a friendly hit', () => {
 
     expect(wrongTarget(s)).toHaveLength(1)
     expect(checkFires(s).map(call => call.text)).toEqual([DAMAGE_CHECK_FIRE, DANGER_CLOSE])
+  })
+})
+
+describe('the required targets and their lookalikes', () => {
+  const INITIAL = { destroyed: [], remaining: [{ targetId: 't90', count: 2 }, { targetId: 'ural', count: 1 }] }
+  const TRUCK_DOWN = { destroyed: [{ targetId: 'ural', count: 1 }], remaining: [{ targetId: 't90', count: 2 }] }
+
+  async function field(options: SortieOptions = {}) {
+    const s = await sortie(MIXED, OPEN_FIELD, options)
+    const truck = s.units.find(u => u.spec.id === 'ural' && u.role === 'TARGET')!
+    const parked = s.units.filter(u => u.role === 'NEUTRAL')
+    const totals = () => {
+      const { destroyed, remaining } = s.assessor().buildDebrief()
+      return { destroyed, remaining }
+    }
+    const inWorld = (unit: GroundTarget) => s.em.getGroundTargets().includes(unit)
+    return { ...s, truck, parked, totals, inWorld }
+  }
+
+  it('Open Field counts the required ural and excludes both neutral urals', async () => {
+    const s = await field()
+    expect(s.parked.map(u => u.spec.id)).toEqual(['ural', 'ural'])
+    expect(s.totals()).toEqual(INITIAL)
+
+    for (const unit of s.parked) await s.maverick('agm65d', unit)
+    await s.quiet()
+
+    expect(s.parked.every(u => u.state.destroyed)).toBe(true)
+    expect(s.totals()).toEqual(INITIAL)
+    // The hits are accounted for as collateral instead.
+    expect(s.passes().flatMap(p => p.wrongIds).sort()).toEqual(s.parked.map(u => u.entityId).sort())
+
+    await s.maverick('agm65d', s.truck)
+    await s.quiet()
+
+    expect(s.totals()).toEqual(TRUCK_DOWN)
+  })
+
+  it('neutral truck destruction leaves required totals unchanged even after despawn', async () => {
+    vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] })
+    const s = await field({ judged: true })
+
+    // The required truck first this time.
+    s.kill(s.truck)
+    await s.fly(2)
+    expect(s.totals()).toEqual(TRUCK_DOWN)
+
+    s.kill(...s.parked)
+    await s.flySec(30)
+
+    expect([s.truck, ...s.parked].filter(s.inWorld)).toEqual([])
+    expect(s.totals()).toEqual(TRUCK_DOWN)
+
+    // Cut short with the tanks standing.
+    s.flight.missionAbortRequested = true
+    await s.fly(1)
+    await vi.advanceTimersByTimeAsync(1000)
+    const { cas } = s.onComplete.mock.calls.at(-1)![0] as FlightResult
+    expect({ destroyed: cas!.destroyed, remaining: cas!.remaining }).toEqual(TRUCK_DOWN)
+    vi.useRealTimers()
   })
 })

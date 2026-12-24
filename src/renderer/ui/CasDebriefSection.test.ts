@@ -93,8 +93,8 @@ describe('the CAS passes on the debrief', () => {
     const at = (text: string) => screen.indexOf(text)
     expect(screen.filter(text => text === rows[0]!.heading)).toHaveLength(1)
     expect(screen.filter(text => text === 'Wrong ordnance')).toHaveLength(1)
-    expect(at('CAS PASSES')).toBeGreaterThan(-1)
-    expect(at('CAS PASSES')).toBeLessThan(at('COMBAT'))
+    expect(at('CAS DEBRIEF')).toBeGreaterThan(-1)
+    expect(at('CAS DEBRIEF')).toBeLessThan(at('COMBAT'))
   })
 
   it('lists released after abort first, ahead of the mistake that drew the abort', async () => {
@@ -161,6 +161,35 @@ describe('the CAS passes on the debrief', () => {
     const result = s.onComplete.mock.calls.at(-1)![0] as FlightResult
 
     expect(result.cas).toBeUndefined()
-    expect(render(result)).not.toContain('CAS PASSES')
+    expect(render(result)).not.toContain('CAS DEBRIEF')
+  })
+
+  it('Open Field counts the required ural and excludes both neutral urals', async () => {
+    const untouched = await sortie()
+    const before = render(await untouched.leave())
+    expect(before).toContain('Destroyed: none')
+    expect(before).toContain('Remaining: two tanks, one truck')
+    expect(before).toContain('Weapons used: none')
+
+    const s = await sortie()
+    const truck = s.units.find(u => u.spec.id === 'ural' && u.role === 'TARGET')!
+    for (const parked of s.units.filter(u => u.role === 'NEUTRAL')) await s.maverick('agm65d', parked)
+    await s.maverick('agm65d', truck)
+    await s.quiet()
+    const after = render(await s.leave())
+
+    expect(after).toContain('Destroyed: one truck')
+    expect(after).toContain('Remaining: two tanks')
+    expect(after).toContain('Weapons used: AGM-65D x3')
+  })
+
+  it('marks what was spent on a listed threat', async () => {
+    const s = await sortie()
+    await s.maverick('agm65d', s.units.find(u => u.spec.id === 'zu232')!)
+    await s.quiet()
+    const screen = render(await s.leave())
+
+    expect(screen).toContain('Weapons used: AGM-65D x1 (1 on air defences)')
+    expect(screen).toContain('Pass 1   0:00   AGM-65D x1 (1 on air defences)')
   })
 })
