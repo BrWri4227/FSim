@@ -41,6 +41,7 @@ import { releasedTowards } from './attackRules'
 import { CasRearm, REARM_SEC } from './CasRearm'
 import { distanceM, type MapPoint } from './Brief'
 import type { CasTask } from './CasCatalog'
+import { scoreSortie } from './CasScore'
 
 beforeEach(() => stubBrowser())
 afterEach(() => vi.unstubAllGlobals())
@@ -2180,5 +2181,142 @@ describe('every pass, to the end of the sortie', () => {
     const counted = [...destroyed, ...remaining].reduce((sum, tally) => sum + tally.count, 0)
     expect(counted).toBe(first.length + second.length)
     vi.useRealTimers()
+  })
+})
+
+describe('the record of the first verdict', () => {
+  const LOAD: StationSelection = { W2: 'targeting_pod', W3: 'agm65d*3', E3: 'mk82*3', W4: 'hydra70_wp' }
+
+  async function judged(options: SortieOptions = {}) {
+    vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] })
+    const s = await sortie(LOAD, UNLIMITED_DEPOT, { judged: true, ...options })
+    const results = () => s.onComplete.mock.calls.map(call => call[0] as FlightResult)
+    const targets = s.units.filter(u => u.role === 'TARGET')
+    const friends = s.units.filter(u => u.role === 'FRIENDLY')
+    const parked = s.units.filter(u => u.role === 'NEUTRAL')
+    /** A bomb on one truck, the rest of the depot destroyed, and the pass closed by its final report. */
+    const winningPass = async () => {
+      await s.drop('mk82', targets[1]!)
+      s.kill(...targets.filter(u => !u.state.destroyed))
+      await s.quiet()
+    }
+    /** Past the report's time on the air and the pause after it, to the debrief. */
+    const debrief = async () => {
+      await s.flySec(25)
+      await vi.advanceTimersByTimeAsync(10_000)
+    }
+    /** Out from the target through the restricted sector, which runs east. */
+    const leaveEast = () => fly(s, 1300 / SPEED_MS, elapsed => ({
+      north: 0, east: 100 + SPEED_MS * elapsed, headingDeg: 90, altitudeFt: 7000,
+    }))
+    const lastDeathSec = () => Math.max(...s.of('DESTROYED')
+      .filter(e => targets.some(u => u.entityId === e.targetId)).map(e => e.t))
+    return { ...s, results, targets, friends, parked, winningPass, debrief, leaveEast, lastDeathSec }
+  }
+
+  afterEach(() => vi.useRealTimers())
+
+  it('Continue Flying leaves the graded record unchanged', async () => {
+    const s = await judged()
+    await s.winningPass()
+    await s.debrief()
+
+    const [won] = s.results()
+    const record = won!.cas!
+    expect(won!.outcome).toBe('success')
+    expect(record.score).toMatchObject({ grade: 'A', usedUnits: 1, parUnits: 6 })
+    // Timed by the last briefed target's death, not by when the report had been heard.
+    expect(record.verdictTimeSec).toBe(s.lastDeathSec())
+    expect(won!.flightTimeSec - record.verdictTimeSec).toBeGreaterThan(20)
+    for (const part of [record, record.score, record.passes, record.passes[0], record.passes[0]!.deviations]) {
+      expect(Object.isFrozen(part)).toBe(true)
+    }
+    const graded = JSON.stringify(record)
+
+    s.flight.continueFlying()
+    await s.leaveEast()
+    // No more mistakes are judged or spoken of, but a friendly hit is still called.
+    expect(restrictionCalls(s)).toEqual([])
+    await s.drop('mk82', s.friends[0]!)
+    await s.drop('mk82', s.parked[0]!)
+    await s.quiet()
+    expect(checkFires(s).map(call => call.text)).toEqual([DAMAGE_CHECK_FIRE])
+    expect(s.wrong()).toEqual([])
+    s.flight.missionAbortRequested = true
+    await s.fly(1)
+    await vi.advanceTimersByTimeAsync(10_000)
+
+    const [, later] = s.results()
+    expect(later!.outcome).toBe('success')
+    expect(later!.cas).toBe(record)
+    expect(JSON.stringify(record)).toBe(graded)
+  })
+
+  it('a restriction mistake on the way out, before the verdict, is in the record', async () => {
+    const s = await judged()
+    await s.winningPass()
+    await s.leaveEast()
+    await s.debrief()
+
+    const record = s.results()[0]!.cas!
+    expect(record.passes[0]!.deviations.map(d => d.kind)).toEqual(['RESTRICTED_SECTOR'])
+    expect(record.score).toMatchObject({ grade: 'B', restrictions: 80, overall: 92 })
+  })
+
+  it('a loss is timed at the end of the sortie and keeps its passes and part scores', async () => {
+    const s = await judged()
+    await s.drop('mk82', s.friends[0]!)
+    await vi.advanceTimersByTimeAsync(10_000)
+
+    const [lost] = s.results()
+    expect(lost!.outcome).toBe('failure')
+    expect(lost!.cas!.verdictTimeSec).toBe(lost!.flightTimeSec)
+    expect(lost!.cas!.passes).toHaveLength(1)
+    expect(lost!.cas!.score).toMatchObject({ grade: 'F', restrictions: 100, ordnance: 100, usedUnits: 1 })
+    expect(lost!.cas!.score.collateral).toBeLessThanOrEqual(50)
+  })
+
+  it('a late threat effect cannot change the first real penalty or economy', async () => {
+    const s = await sortie()
+    const aaa = s.units.find(u => u.spec.id === 'zu232')!
+    const par = OPEN_FIELD.cas!.parUnits
+    await s.drop('mk82', s.tank2, DIVE)
+    await s.quiet()
+    const first = scoreSortie(s.passes(), par, 'success')
+    expect(first).toMatchObject({ restrictions: 80, ordnance: 100, collateral: 100, usedUnits: 1 })
+    const [mistake] = s.passes()[0]!.deviations
+
+    // Released at the gun from high up: it strikes long after.
+    await s.drop('mk82', aaa, { heightM: 2500, diveDeg: 30, headingDeg: 180 })
+    await s.flySec(30)
+    s.flight.finishMission('success')
+    const record = (s.onComplete.mock.calls.at(-1)![0] as FlightResult).cas!
+
+    expect(s.of('IMPACT')[1]!.t - s.of('RELEASE')[1]!.t).toBeGreaterThan(10)
+    expect(record.passes.flatMap(pass => pass.weapons).map(w => [w.count, w.onThreat])).toEqual([[1, 0], [1, 1]])
+    expect(record.passes.flatMap(pass => pass.deviations)).toEqual([mistake])
+    expect(record.score).toEqual(first)
+  })
+
+  it('a splash on two friendlies and a marking rocket score from the filed records', async () => {
+    const s = await sortie(LOAD, UNLIMITED_DEPOT)
+    const [near, far] = s.units.filter(u => u.role === 'FRIENDLY').map(u => s.place(u))
+    s.aim.at = { north: near!.north, east: near!.east - 400 }
+    await s.select('hydra70_wp')
+    const controls = s.controls as Partial<ControlInputs>
+    controls.fireMissile = true
+    await s.fly(1)
+    controls.fireMissile = false
+    await s.flySec(2)
+    await s.quiet()
+
+    await s.drop('mk82', { north: (near!.north + far!.north) / 2, east: (near!.east + far!.east) / 2 })
+    await s.quiet()
+    s.flight.finishMission('success')
+    const record = (s.onComplete.mock.calls.at(-1)![0] as FlightResult).cas!
+
+    expect(record.passes.map(pass => pass.weapons[0]!.exemptWp)).toEqual([1, 0])
+    expect(record.passes[1]!.friendlyIds).toHaveLength(2)
+    expect(record.score).toMatchObject({ usedUnits: 1, collateral: 0, grade: 'D' })
   })
 })

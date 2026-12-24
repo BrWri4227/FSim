@@ -839,3 +839,21 @@ describe('the spoken brief', () => {
     expect(new Set(catalog.map(clip => clip.id)).size).toBe(catalog.length)
   })
 })
+
+describe('the ordnance par', () => {
+  it('every mission par uses only required targets across its tasks', () => {
+    for (const cas of [OPEN_FIELD_CAS, TIMBER_EDGE_CAS, DEPOT_RIDGE_CAS]) {
+      for (const built of cas.tasks) {
+        const required = built.roster.filter(u => u.role === 'TARGET').length
+        expect(built.parUnits).toBe(Math.ceil(1.5 * required))
+      }
+    }
+    // Timber Edge counts both its taskings.
+    expect([OPEN_FIELD_CAS, TIMBER_EDGE_CAS, DEPOT_RIDGE_CAS].map(cas => cas.parUnits)).toEqual([5, 8, 6])
+    for (const parUnits of [0, -1, NaN, Infinity, undefined as unknown as number]) {
+      expect(() => buildCasMission(mission(task({ parUnits })))).toThrow(/par/)
+    }
+    const huge = task({ parUnits: Number.MAX_VALUE })
+    expect(() => buildCasMission(mission(huge, { ...huge, id: 'again' }))).toThrow(/par/)
+  })
+})
