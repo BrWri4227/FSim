@@ -1,6 +1,7 @@
 import { ProceduralAirframe, type AirframeLivery } from '../core/AirframeKit'
+import type { JetVariant } from '../core/jetVariant'
 
-export interface FlankerExteriorOptions { landingGearDown?: boolean; canopyOpen?: boolean }
+export interface FlankerExteriorOptions { landingGearDown?: boolean; canopyOpen?: boolean; variant?: JetVariant }
 
 /**
  * Su-27 / Su-35S Flanker. Lifting-body centre section, drooped nose, ogival
@@ -33,21 +34,29 @@ abstract class FlankerExterior extends ProceduralAirframe {
       { name: 'Fuselage', toZ: 99 },
     ])
     b.hull('TailSting', su35 ? [
-      { z: 8.6, y: 0.05, w: 0.42, top: 0.3, bot: 0.26 },
+      { z: 8.3, y: 0.05, w: 0.5, top: 0.32, bot: 0.27 },
+      { z: 9.0, y: 0.05, w: 0.44, top: 0.31, bot: 0.26 },
       { z: 9.9, y: 0.05, w: 0.34, top: 0.26, bot: 0.24 },
       { z: 10.25, y: 0.05, w: 0.08, top: 0.08, bot: 0.08 },
     ] : [
-      { z: 8.6, y: 0.05, w: 0.4, top: 0.3, bot: 0.25 },
+      { z: 8.3, y: 0.05, w: 0.5, top: 0.32, bot: 0.27 },
+      { z: 9.0, y: 0.05, w: 0.43, top: 0.31, bot: 0.26 },
       { z: 10.3, y: 0.05, w: 0.24, top: 0.2, bot: 0.18 },
       { z: 10.65, y: 0.05, w: 0.05, top: 0.05, bot: 0.05 },
     ], { mat: m.accent, radial: 20 })
     b.hull('Spine', [
-      { z: -4.6, y: 0.35, w: 0.52, top: 0.52, bot: 0.2 },
+      // Rises from just behind each cockpit opening.
+      { z: su35 ? -4.6 : -4.76, y: 0.35, w: 0.3, top: 0.28, bot: 0.2 },
+      { z: -4.2, y: 0.35, w: 0.53, top: 0.52, bot: 0.2 },
       { z: -1.0, y: 0.4, w: 0.6, top: 0.46, bot: 0.2 },
       { z: 3.5, y: 0.35, w: 0.48, top: 0.36, bot: 0.15 },
       { z: 7.0, y: 0.25, w: 0.3, top: 0.2, bot: 0.12 },
     ])
-    if (!su35) b.box('SpineAirbrake', [0.85, 0.04, 1.9], [0, 0.86, -3.3], m.accent, [-0.05, 0, 0])
+    // Closed airbrake: a panel standing just proud of the spine and following its curve.
+    if (!su35) b.hull('SpineAirbrake', [
+      { z: -4.1, y: 0.36, w: 0.48, top: 0.53, bot: 0.05 },
+      { z: -2.3, y: 0.38, w: 0.52, top: 0.505, bot: 0.05 },
+    ], { sub: 1, radial: 28 })
 
     // Wedge intakes (lower lip forward) running back into the engine nacelles.
     b.intake('Nacelle', [
@@ -82,8 +91,8 @@ abstract class FlankerExterior extends ProceduralAirframe {
       { z: -3.8, y: 0.7, w: 0.28, top: 0.3, bot: 0.05 },
       { z: -3.4, y: 0.74, w: 0.08, top: 0.06, bot: 0.04 },
     ], [-7.1])
-    b.sphere('IRSTBall', su35 ? 0.17 : 0.14, [0.22, 0.72, su35 ? -8.25 : -8.0], m.glass)
-    b.sphere('IRSTBase', su35 ? 0.18 : 0.15, [0.22, 0.66, su35 ? -8.25 : -8.0], m.dark, [1, 0.5, 1])
+    b.sphere('IRSTBall', su35 ? 0.125 : 0.105, [0.22, 0.7, su35 ? -8.25 : -8.0], m.dark)
+    b.sphere('IRSTBase', su35 ? 0.15 : 0.13, [0.22, 0.645, su35 ? -8.25 : -8.0], m.dark, [1, 0.5, 1])
 
     b.surface('LEX', [
       { s: 0.65, le: -6.8, c: 7.2, t: 0.1 },
@@ -92,7 +101,7 @@ abstract class FlankerExterior extends ProceduralAirframe {
     ], { pos: [0, 0.12, 0] })
     b.surface('Wing', [
       { s: 2.2, le: -1.45, c: 5.7, t: 0.3 },
-      { s: 7.05, le: 2.95, c: 1.45, t: 0.07 },
+      { s: 7.13, le: 3.02, c: 1.4, t: 0.07 },
     ], { pos: [0, 0.12, 0], angle: -0.035, controls: [
       { role: 'lef', from: 0, to: 0.15 },
       { role: 'flaperon', s0: 2.3, s1: 6.4, from: 0.78, to: 1 },
@@ -152,7 +161,7 @@ const SU35_LIVERY: AirframeLivery = {
 /** Su-27 Flanker-B — 21.94 m long, 14.7 m span, 5.93 m tall. */
 export class Su27Exterior extends FlankerExterior {
   constructor(options: FlankerExteriorOptions = {}) {
-    super('Su-27 Flanker Exterior', SU27_LIVERY)
+    super('Su-27 Flanker Exterior', SU27_LIVERY, 'su27', options.variant)
     this.buildFlanker(false, options)
   }
 }
@@ -160,7 +169,7 @@ export class Su27Exterior extends FlankerExterior {
 /** Su-35S Flanker-E — 21.9 m long, 15.3 m span, 5.9 m tall. */
 export class Su35SExterior extends FlankerExterior {
   constructor(options: FlankerExteriorOptions = {}) {
-    super('Su-35S Flanker-E Exterior', SU35_LIVERY)
+    super('Su-35S Flanker-E Exterior', SU35_LIVERY, 'su35', options.variant)
     this.buildFlanker(true, options)
   }
 }

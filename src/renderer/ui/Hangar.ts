@@ -1,5 +1,6 @@
 import * as THREE from 'three'
 import { OrbitControls } from 'three/examples/jsm/controls/OrbitControls.js'
+import { bakedTexturesReady } from '../aircraftmodels/core/JetAssets'
 import { AIRCRAFT_ROSTER } from '../data/aircraft/catalog'
 import { createPlaceholderAircraftMesh, getGroundClearance, setGearAnimT } from '../scene/PlaceholderMeshes'
 import { MESH_BIAS_QUAT } from '../utils/MathUtils'
@@ -86,6 +87,8 @@ export function hangar(): void {
     camera.position.set(17, 5, -20)
     controls.update()
     draw()
+    // The first look at a jet starts its paint loading; draw again when it is in.
+    void bakedTexturesReady().then(() => { if (root.isConnected) draw() })
   }
   function resize(): void {
     renderer.setSize(innerWidth, innerHeight)

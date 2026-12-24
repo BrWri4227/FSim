@@ -149,7 +149,8 @@ export class PlayerAircraft extends Aircraft {
   /** Where the empty jet hit the ground, waiting for the session to blow it up. */
   private pendingImpactNED: [number, number, number] | null = null
   /** The canopy taken off the airframe at ejection; restored on respawn. */
-  private jettisonedCanopy: THREE.Object3D | null = null
+  /** Canopy, and the pilot and seat, once they have left the jet. */
+  private ejectedParts: THREE.Object3D[] = []
   /** Throttle the jet was left at when the pilot went out. */
   private pilotlessThrottle = 0
   private onMissileRadarStateChange: ((missileId: string, mode: MissileState['guidanceMode']) => void) | null = null
@@ -825,8 +826,9 @@ export class PlayerAircraft extends Aircraft {
     const quaternion = new THREE.Quaternion()
     const scale = new THREE.Vector3()
     world.decompose(position, quaternion, scale)
-    canopy.visible = false
-    this.jettisonedCanopy = canopy
+    const occupant = this.mesh.getObjectByName('CockpitOccupant')
+    this.ejectedParts = occupant ? [canopy, occupant] : [canopy]
+    for (const o of this.ejectedParts) o.visible = false
     return { source: canopy, position, quaternion, scale }
   }
 
@@ -995,8 +997,8 @@ export class PlayerAircraft extends Aircraft {
     this.pendingImpactNED = null
     this.autoTrimEnabled = true
     // Back on the airframe, hidden again if we are sitting under it in first person.
-    if (this.jettisonedCanopy) this.jettisonedCanopy.visible = !(this.firstPersonAirframe?.isActive() ?? false)
-    this.jettisonedCanopy = null
+    for (const o of this.ejectedParts) o.visible = !(this.firstPersonAirframe?.isActive() ?? false)
+    this.ejectedParts = []
     this.state.fuelKg = this.startFuelKg
     this.state.fuelDumping = false
     this.state.gLimiterOff = false
@@ -1045,7 +1047,7 @@ export class PlayerAircraft extends Aircraft {
   updateMesh(dt = 0.016): void {
     super.updateMesh(dt)
     // Leaving first person shows the canopy again; once it is gone, it stays gone.
-    if (this.jettisonedCanopy) this.jettisonedCanopy.visible = false
+    for (const o of this.ejectedParts) o.visible = false
   }
 
   /** The empty jet stays in the world until it crashes. */

@@ -11,13 +11,14 @@ function build() {
   const hullMat = new THREE.MeshStandardMaterial()
   root.add(new THREE.Mesh(new THREE.BoxGeometry(), hullMat))
   const canopy = new THREE.Group(); canopy.name = 'Canopy'
-  root.add(canopy)
+  const occupant = new THREE.Group(); occupant.name = 'CockpitOccupant'
+  root.add(canopy, occupant)
   const storeMat = new THREE.MeshStandardMaterial()
   const store = new THREE.Group(); store.add(new THREE.Mesh(new THREE.BoxGeometry(), storeMat))
   root.add(store)
   // Eye 4 m forward of the origin, 1.2 m up (NED body: fwd, right, down).
   const fp = new FirstPersonAirframe(root, [4, 0, -1.2], o => o === store)
-  return { fp, hullMat, storeMat, canopy }
+  return { fp, hullMat, storeMat, canopy, occupant }
 }
 
 describe('FirstPersonAirframe', () => {
@@ -36,12 +37,14 @@ describe('FirstPersonAirframe', () => {
     expect(clipped(hullMat, toWorld(0, 0.6, 1))).toBe(false)        // spine behind the seat
   })
 
-  it('clips nothing and shows the canopy when inactive', () => {
-    const { fp, hullMat, canopy } = build()
+  it('clips nothing and shows the canopy and pilot when inactive', () => {
+    const { fp, hullMat, canopy, occupant } = build()
     fp.setActive(true)
     expect(canopy.visible).toBe(false)
+    expect(occupant.visible).toBe(false)
     fp.setActive(false)
     expect(canopy.visible).toBe(true)
+    expect(occupant.visible).toBe(true)
     expect(clipped(hullMat, new THREE.Vector3(0, 1.2, -4))).toBe(false)
   })
 

@@ -1,5 +1,8 @@
 import * as THREE from 'three'
 import { mergeGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils.js'
+import { detailJet } from './JetDetails'
+import type { DetailedJetId } from './JetSpecs'
+import type { JetVariant } from './jetVariant'
 
 /**
  * Procedural airframe toolkit used by every roster exterior.
@@ -577,7 +580,18 @@ export type GearRig =
   | { kind: 'axle'; angle: number }
   | { kind: 'door'; axis: 'x' | 'z'; angle: number }
 
+/** What the exterior was built from; the detailed paint draws its panel lines on these. */
+export type AirframeShape =
+  | { kind: 'hull'; name: string; stations: HullStation[]; /** Centreline body, which carries the frames. */ main: boolean; /** z of the joints between named pieces. */ joints: number[] }
+  | { kind: 'surface'; name: string; stations: SurfaceStation[]; pos: Vec3; angle: number; vertical: boolean; controls: ControlSurfaceSpec[] }
+
+/** An engine nozzle as the Blender bake needs it. */
+export interface NozzleShape { name: string; flat: boolean; rIn: number; rOut: number; len: number; w?: number; hIn?: number; hOut?: number }
+
 export class AirframeBuilder {
+  readonly shapes: AirframeShape[] = []
+  readonly nozzles: NozzleShape[] = []
+
   constructor(readonly root: THREE.Group, readonly m: AirframeMaterials) {}
 
   add(name: string, geo: THREE.BufferGeometry, mat: THREE.Material, pos?: Vec3, rot?: Vec3, parent: THREE.Object3D = this.root): THREE.Mesh {
@@ -596,6 +610,7 @@ export class AirframeBuilder {
   hull(name: string, stations: HullStation[], o: HullOptions = {}): THREE.Mesh {
     const radial = o.radial ?? 28
     const st = smoothStations(stations, o.sub ?? 4)
+    if (!o.pos) this.shapes.push({ kind: 'hull', name, stations, main: /^(Fuselage|CentreBody)$/.test(name), joints: [] })
     const geo = ringLoftGeometry(st.map(s => hullRing(s, radial)), o.capStart ?? true, o.capEnd ?? true)
     return this.add(name, geo, o.mat ?? this.m.skin, o.pos)
   }
@@ -605,6 +620,7 @@ export class AirframeBuilder {
     const radial = o.radial ?? 28
     const st = smoothStations(stations, o.sub ?? 4)
     const meshes: THREE.Mesh[] = []
+    this.shapes.push({ kind: 'hull', name: parts[parts.length - 1]!.name, stations, main: true, joints: parts.slice(0, -1).map(p => p.toZ) })
     let i = 0
     let carry: Required<HullStation> | null = null
     for (const part of parts) {
@@ -630,6 +646,7 @@ export class AirframeBuilder {
 
   /** Lifting surface, built starboard and mirrored to port. Names: `Right${name}` / `Left${name}`. */
   surface(name: string, stations: SurfaceStation[], o: SurfaceOptions = {}): THREE.Object3D[] {
+    this.shapes.push({ kind: 'surface', name, stations, pos: o.pos ?? [0, 0, 0], angle: o.angle ?? 0, vertical: o.vertical ?? false, controls: o.controls ?? [] })
     if (o.controls?.length) return this.controlledSurface(name, stations, o, o.controls)
     const K = o.chordPts ?? 14
     const lower = o.lower ?? 1
@@ -732,7 +749,8 @@ export class AirframeBuilder {
         // hinge frame (on the hinge line, +X along it) → pivot (rotation.x =
         // deflection) → skin, which undoes the hinge frame so the geometry
         // stays in the surface frame and neutral bounds match the fixed part.
-        const roleName = c.role.charAt(0).toUpperCase() + c.role.slice(1)
+        const nth = specs.filter(o => o.role === c.role).indexOf(c)
+        const roleName = c.role.charAt(0).toUpperCase() + c.role.slice(1) + (nth > 0 ? nth + 1 : '')
         const hinge = new THREE.Group()
         hinge.name = `${label}${name}${roleName}Hinge`
         hinge.position.copy(p0)
@@ -765,6 +783,7 @@ export class AirframeBuilder {
    */
   nozzle(name: string, exit: Vec3, o: { rIn: number; rOut: number; len: number; petals?: number; tilt?: number }): Vec3 {
     const seg = o.petals ?? 18
+    this.nozzles.push({ name, flat: false, rIn: o.rIn, rOut: o.rOut, len: o.len })
     const pts = [
       new THREE.Vector2(o.rIn, -o.len),
       new THREE.Vector2((o.rIn + o.rOut) / 2 + 0.02, -o.len * 0.45),
@@ -783,6 +802,7 @@ export class AirframeBuilder {
 
   /** Rectangular 2-D nozzle (F-22). Origin on the exit plane. */
   nozzle2D(name: string, exit: Vec3, o: { w: number; hIn: number; hOut: number; len: number; wIn?: number }): Vec3 {
+    this.nozzles.push({ name, flat: true, rIn: o.hIn, rOut: o.hOut, len: o.len, w: o.w, hIn: o.hIn, hOut: o.hOut })
     const st: HullStation[] = [
       { z: -o.len, w: o.wIn ?? o.w, top: o.hIn, bot: o.hIn, n: 6 },
       { z: 0, w: o.w, top: o.hOut, bot: o.hOut, n: 8 },
@@ -801,6 +821,7 @@ export class AirframeBuilder {
   intake(name: string, stations: HullStation[], o: { mirror?: boolean; radial?: number; mat?: THREE.Material } = {}): void {
     const radial = o.radial ?? 24
     const st = smoothStations(stations, 2)
+    this.shapes.push({ kind: 'hull', name: `${name}Intake`, stations, main: false, joints: [] })
     const outer = ringLoftGeometry(st.map(s => hullRing(s, radial)), false, true)
     const innerSt = st.slice(0, Math.max(2, Math.ceil(st.length / 2))).map(s => ({ ...s, w: s.w * 0.86, top: s.top * 0.82, bot: s.bot * 0.82 }))
     const inner = ringLoftGeometry(innerSt.map(s => hullRing(s, radial)), false, true)
@@ -844,7 +865,13 @@ export class AirframeBuilder {
         { ...s, z: z - 0.045, w: grow(s.w), top: grow(s.top) },
         { ...s, z: z + 0.045, w: grow(s.w), top: grow(s.top) },
       ]
-      const geo = ringLoftGeometry(frame.map(f => hullRing(f, radial)), false, false)
+      // An arch, not a hoop: the lower half would cross the open cockpit.
+      const arch = (f: Required<HullStation>) => hullRing(f, radial).slice(0, radial / 2 + 1)
+      const geo = ringLoftGeometry(frame.map(arch), false, false)
+      // ringLoft closes each ring; drop the strip that joins the arch's two feet.
+      const strips = Array.from(geo.index!.array)
+      geo.setIndex(strips.slice(0, strips.length - 6))
+      geo.computeVertexNormals()
       geo.translate(-hinge.x, -hinge.y, -hinge.z)
       this.add(`CanopyBow${b}`, geo, this.m.frame, undefined, undefined, grp)
     }
@@ -1084,13 +1111,17 @@ export abstract class ProceduralAirframe extends THREE.Group {
   readonly nozzleAnchors: Vec3[] = []
   /** Height of the origin above the ground with gear down (tyre contact). */
   gearDownClearance = 1.5
-  protected readonly b: AirframeBuilder
-  protected readonly mats: AirframeMaterials
+  readonly b: AirframeBuilder
+  readonly mats: AirframeMaterials
+  /** Paint, cockpit and baked parts to add, or null for the plain model. */
+  protected readonly detail: { id: DetailedJetId; variant: 'code' | 'blender' } | null
 
-  constructor(name: string, livery: AirframeLivery) {
+  constructor(name: string, livery: AirframeLivery, id?: DetailedJetId, variant: JetVariant = 'current') {
     super()
     this.name = name
-    this.mats = createAirframeMaterials(livery)
+    this.detail = id && variant !== 'current' ? { id, variant } : null
+    // The painted atlas replaces the tiled camouflage.
+    this.mats = createAirframeMaterials(this.detail ? { ...livery, camo: undefined } : livery)
     this.b = new AirframeBuilder(this, this.mats)
   }
 
@@ -1104,5 +1135,6 @@ export abstract class ProceduralAirframe extends THREE.Group {
     const canopy = this.getObjectByName('Canopy')
     if (opts.canopyOpen && canopy) canopy.rotation.x = -0.5
     this.b.finish()
+    if (this.detail) detailJet(this, this.detail.id, this.detail.variant === 'blender')
   }
 }
