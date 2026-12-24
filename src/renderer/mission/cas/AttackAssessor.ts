@@ -282,7 +282,9 @@ export class AttackAssessor {
     this.liveUnits = snapshot.liveUnits
     for (const release of this.releases.splice(0)) this.record(release, snapshot)
     // One gun fires one burst at a time, so the rounds gone this tick are the latest burst's.
-    if (this.burst) this.burst.count += Math.max(0, this.gunRounds - snapshot.gunRounds)
+    // A rearm puts the takeoff load back between two ticks, so a rise is counted down from that.
+    const before = snapshot.gunRounds > this.gunRounds ? this.deps.takeoff.gunRounds : this.gunRounds
+    if (this.burst) this.burst.count += Math.max(0, before - snapshot.gunRounds)
     this.gunRounds = snapshot.gunRounds
     const struck = this.drain()
     if (snapshot.pilotLost) this.silence()

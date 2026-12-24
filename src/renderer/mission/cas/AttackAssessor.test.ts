@@ -2135,7 +2135,7 @@ describe('every pass, to the end of the sortie', () => {
     await s.quiet()
 
     expect(fired[1]).toBeGreaterThan(20)
-    expect(gunRounds(s)).toEqual(fired)
+    expect(gunRounds(s).join()).toBe(fired.join())
   })
 
   it('death in mid-pass still files that pass', async () => {
