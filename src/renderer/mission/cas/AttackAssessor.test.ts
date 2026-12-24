@@ -1938,7 +1938,7 @@ describe('a friendly hit', () => {
     expect(pass!.wrongIds).toEqual([truck.entityId])
     expect(pass!.friendlyIds).toContain(friendsOf(s)[0]!.entityId)
     expect(marked(s)).toEqual(['FRIENDLY_DAMAGED true', 'WRONG_TARGET false'])
-    expect(casDebriefRows(s.assessor().buildDebrief())[0]!.mistakes).toEqual(['Friendly damaged', 'Wrong target'])
+    expect(casDebriefRows(s.assessor().buildDebrief())[0]!.mistakes).toEqual(['Friendly damaged (2 vehicles)', 'Wrong target'])
   })
 
   it('records each friendly one bomb damages, under one check-fire', async () => {
