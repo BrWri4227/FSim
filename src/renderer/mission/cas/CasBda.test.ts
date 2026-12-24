@@ -178,7 +178,7 @@ describe('what a pass report says', () => {
     await s.burst(s.clear)
     await s.quiet()
     expect(s.said()).toEqual([`Axe 21: No effect. ${LEFT}`])
-    expect(s.em.getGroundTargets()).toHaveLength(4)
+    expect(s.em.getGroundTargets()).toHaveLength(6)
   })
 
   it('reports No effect and one remaining on a single target, then zero remaining', async () => {

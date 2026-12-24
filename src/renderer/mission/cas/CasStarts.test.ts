@@ -217,7 +217,7 @@ it('places the same units under the same sky for both starts', async () => {
   const air = await start('air')
   const runway = await start('runway')
 
-  expect(where(air)).toHaveLength(4)
+  expect(where(air)).toHaveLength(6)
   expect(where(runway)).toEqual(where(air))
   expect(runway.flight.scenario.weather).toBe(air.flight.scenario.weather)
   expect(runway.flight.scenario.timeOfDay).toBe(air.flight.scenario.timeOfDay)
@@ -248,7 +248,7 @@ describe('Depot Ridge from either start', () => {
   it('places the same units, with the steerpoints up and Line 6 on the depot', async () => {
     const air = await launchSortie(casStartScenario(DEPOT_RIDGE, 'air'))
     const runway = await launchSortie(casStartScenario(DEPOT_RIDGE, 'runway'))
-    expect(where(air)).toHaveLength(9)
+    expect(where(air)).toHaveLength(11)
     expect(where(runway)).toEqual(where(air))
 
     const targets = air.em.getGroundTargets().filter(u => u.role === 'TARGET')

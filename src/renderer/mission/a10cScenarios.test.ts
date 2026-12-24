@@ -410,6 +410,7 @@ describe('Open Field', () => {
     const units = scenario.phases![0]!.groundTargets!
     expect(units.map(u => [u.targetId, u.role])).toEqual([
       ['t90', 'TARGET'], ['t90', 'TARGET'], ['ural', 'TARGET'], ['zu232', 'THREAT'],
+      ['ural', 'NEUTRAL'], ['ural', 'NEUTRAL'],
     ])
     expect(units.every(u => (u.team ?? 'RED') === 'RED')).toBe(true)
 
@@ -438,21 +439,23 @@ describe('Open Field', () => {
     s.tick()
     expect(s.scheduleMissionEnd).not.toHaveBeenCalled()
 
-    s.tick(...s.of('ural'))
+    s.tick(...s.of('ural').filter(u => u.role === 'TARGET'))
+    expect(s.units().filter(u => u.role === 'NEUTRAL')).toHaveLength(2)
     expect(s.scheduleMissionEnd).toHaveBeenCalledWith('success', 2)
   })
 
   it('wins with the AAA still standing', async () => {
     const s = await sortie(openField())
-    s.tick(...s.of('t90'), ...s.of('ural'))
+    s.tick(...s.units().filter(u => u.role === 'TARGET'))
     expect(s.of('zu232')).toHaveLength(1)
+    expect(s.units().filter(u => u.role === 'NEUTRAL')).toHaveLength(2)
     expect(s.scheduleMissionEnd).toHaveBeenCalledWith('success', 2)
   })
 
   it('loses when the pilot dies on the tick of the last kill', async () => {
     const s = await sortie(openField())
     s.player.state.ejected = true
-    s.tick(...s.of('t90'), ...s.of('ural'))
+    s.tick(...s.units().filter(u => u.role === 'TARGET'))
     expect(s.scheduleMissionEnd.mock.calls.map(c => c[0])).toEqual(['killed'])
   })
 

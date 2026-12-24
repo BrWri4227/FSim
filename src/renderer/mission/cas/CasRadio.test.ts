@@ -10,6 +10,7 @@ import { createRequire } from 'module'
 import { tmpdir } from 'os'
 import { join, resolve } from 'path'
 import { afterEach, describe, expect, it, vi } from 'vitest'
+import { Scene } from 'three'
 
 vi.mock('../../scene/ExplosionEffect', async importOriginal => ({
   ...await importOriginal<typeof import('../../scene/ExplosionEffect')>(),
@@ -31,6 +32,10 @@ vi.mock('../../ui/BriefKneeboard', () => ({
 import { depotSortie } from '../../../test/casDepot'
 import { openFieldSortie } from '../../../test/casOpenField'
 import { stubBrowser } from '../../../test/casSession'
+import { A10C } from '../../data/aircraft/a10c'
+import { EntityManager } from '../../entities/EntityManager'
+import { PlayerAircraft } from '../../entities/PlayerAircraft'
+import { spawnPhase } from '../ScenarioSpawner'
 import { CasMarks, MAX_MARK_OFFSET_M } from '../../battlefield/CasMarks'
 import { SCENARIO_CATALOG } from '../scenarios'
 import { RadioVoice, radioCalls, type RadioStart } from '../../audio/RadioVoice'
@@ -325,6 +330,29 @@ async function readBrief(task: CasTask, missing?: (path: string) => boolean) {
 }
 
 describe('the four taskings', () => {
+  it('line eight matches actual friendly positions after neutral placement', () => {
+    for (const { cas } of SCENARIO_CATALOG.filter(s => s.cas)) {
+      for (const [index, task] of cas!.tasks.entries()) {
+        const scene = new Scene()
+        const player = new PlayerAircraft(A10C, [], scene, true, false)
+        const manager = new EntityManager(scene, player)
+        spawnPhase(cas!.phases[index]!, manager, player, cas!.id)
+        const units = manager.getGroundTargets()
+        const friendly = units.filter(u => u.role === 'FRIENDLY')
+        expect(units.filter(u => u.role === 'NEUTRAL')).toHaveLength(2)
+        const mean = (axis: 0 | 1) => Math.round(friendly.reduce((sum, u) => sum + u.state.positionNED[axis], 0) / friendly.length)
+        const friendlies = friendly.length ? {
+          north: mean(0), east: mean(1), radiusM: task.brief.friendlies!.radiusM,
+        } : undefined
+        expect(friendlies).toEqual(task.brief.friendlies)
+        const { clipId, phrase, spoken } = briefLines({ ...task.brief, friendlies })[7]!
+        const clip = manifest.clips.find(c => c.id === clipId)
+        expect(clip).toMatchObject({ phrase, spoken })
+        expect(readWav(clip!.file).sha256).toBe(clip!.sha256)
+      }
+    }
+  })
+
   it('are the two legs of Timber Edge between Open Field and Depot Ridge', () => {
     expect(TASKS.map(task => task.brief.id)).toEqual(['open_field', 'timber_edge', 'timber_column', 'depot_ridge'])
   })

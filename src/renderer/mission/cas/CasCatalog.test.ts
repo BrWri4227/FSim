@@ -12,6 +12,8 @@ import { Forest } from '../../scene/Forest'
 import { buildPreset, presetsFor } from '../../data/hardpoints/presets'
 import { getAircraftById } from '../../data/aircraft/catalog'
 import { A10_POD_ID } from '../../data/weapons/groundStores'
+import { BOMB_SPECS } from '../../data/weapons/bombs'
+import { createSeededRng } from '../../combat/rng'
 import { buildStationLoadout } from '../../data/weapons/stationLoadout'
 import { EntityManager } from '../../entities/EntityManager'
 import { PlayerAircraft } from '../../entities/PlayerAircraft'
@@ -77,6 +79,93 @@ const centre = (points: readonly MapPoint[]): MapPoint => ({
 })
 
 describe('world coordinates and ground identities', () => {
+  it('parks two neutral trucks 300 to 600 m from every briefed target on all four tasks', () => {
+    const originalRosters: Record<string, string[]> = {
+      armour: ['t90', 't90', 'ural', 'zu232'],
+      treeline: ['t90', 't90', 'zsu234', 'manpads', 'manpads', 'ural', 'ural'],
+      column: ['t90', 'ural', 'ural', 'zu232'],
+      depot: ['shelter', 'ural', 'ural', 'ural', 'sa8', 'zsu234', 'zu232', 'ural', 'ural'],
+    }
+    for (const cas of [OPEN_FIELD_CAS, TIMBER_EDGE_CAS, DEPOT_RIDGE_CAS]) {
+      for (const start of Object.values(cas.starts)) {
+        for (const [index, task] of cas.tasks.entries()) {
+          const { player, manager } = world(start)
+          spawnPhase(cas.phases[index]!, manager, player, cas.id)
+          const units = manager.getGroundTargets()
+          const trucks = units.filter(u => u.role === 'NEUTRAL')
+          const targets = units.filter(u => u.role === 'TARGET')
+          const friends = units.filter(u => u.role === 'FRIENDLY')
+          const threats = units.filter(u => u.role === 'THREAT')
+          expect(trucks).toHaveLength(2)
+          expect(units.slice(-2)).toEqual(trucks)
+          expect(units.slice(0, -2).map(u => u.spec.id)).toEqual(originalRosters[task.id])
+          expect(units.slice(0, -2).map(u => u.entityId)).toEqual(
+            originalRosters[task.id]!.map((_, i) => `gt:${cas.id}:${task.id}:${i}`),
+          )
+          expect(targets.map(u => u.entityId)).toEqual(task.targetIds)
+          expect(units.map(u => u.entityId)).toEqual(task.roster.map(u => u.id))
+          for (const friendly of friends) {
+            for (const target of targets) {
+              expect(distance(pointOf(friendly.state), pointOf(target.state))).toBeGreaterThanOrEqual(300)
+            }
+          }
+          for (const truck of trucks) {
+            expect(truck.spec.id).toBe('ural')
+            expect(truck.team).toBe('RED')
+            expect(units.filter(u => u.groupId === truck.groupId && u.role !== 'NEUTRAL')).toEqual([])
+            for (const friendly of friends) {
+              expect(distance(pointOf(truck.state), pointOf(friendly.state))).toBeGreaterThanOrEqual(300)
+            }
+            for (const threat of threats) {
+              expect(distance(pointOf(truck.state), pointOf(threat.state))).toBeGreaterThanOrEqual(200)
+            }
+            for (const target of targets) {
+              const d = distance(pointOf(truck.state), pointOf(target.state))
+              expect(d).toBeGreaterThanOrEqual(300)
+              expect(d).toBeLessThanOrEqual(600)
+              expect(truck.state.velocityNED).toEqual([0, 0, 0])
+              const binding = task.brief.finalAttackHeadingDeg
+              const initialHeading = binding?.from ?? bearingDeg(task.brief.ip, pointOf(target.state))
+              const headingSpan = binding ? (binding.to - binding.from + 360) % 360 : 0
+              const truckBearing = bearingDeg(pointOf(target.state), pointOf(truck.state))
+              for (let offset = 0; offset <= headingSpan; offset++) {
+                const lineDistance = d * Math.abs(Math.sin((truckBearing - initialHeading - offset) * Math.PI / 180))
+                expect(lineDistance).toBeGreaterThanOrEqual(200)
+              }
+            }
+          }
+        }
+      }
+    }
+  })
+
+  it('a full bomb or cluster pattern on any target leaves both trucks undamaged', () => {
+    // Exercise the game's own damage system, with each spec centred on each
+    // authored target and a seeded scatter for reproducible fixtures.
+    for (const cas of [OPEN_FIELD_CAS, TIMBER_EDGE_CAS, DEPOT_RIDGE_CAS]) {
+      for (const [index] of cas.tasks.entries()) {
+        const { player, manager } = world(cas.starts.air)
+        spawnPhase(cas.phases[index]!, manager, player, cas.id)
+        const units = manager.getGroundTargets()
+        const trucks = units.filter(u => u.role === 'NEUTRAL')
+        const hp = trucks.map(u => u.state.hp)
+        player.bombs.setRng(createSeededRng(7))
+        for (const target of units.filter(u => u.role === 'TARGET')) {
+          for (const spec of Object.values(BOMB_SPECS)) {
+            const [north, east, down] = target.state.positionNED
+            player.bombs.drop(spec, [north, east, down - 900], [0, 0, 0], [1, 0, 0, 0])
+            for (let tick = 0; tick < 600 && player.bombs.outstandingCount > 0; tick++) {
+              player.bombs.update(0.05, [...units])
+            }
+            expect(player.bombs.outstandingCount).toBe(0)
+            expect(player.bombs.duds).toBe(0)
+            expect(trucks.map(u => u.state.hp)).toEqual(hp)
+          }
+        }
+      }
+    }
+  })
+
   it.each(['air', 'runway'] as const)('stands the roster where it is authored from the %s start', start => {
     const { manager } = launched(start)
     const roster = openField().cas!.tasks[0]!.roster
@@ -86,6 +175,8 @@ describe('world coordinates and ground identities', () => {
       'gt:cas_open_field:armour:1 t90 TARGET RED armour 14000 -1050',
       'gt:cas_open_field:armour:2 ural TARGET RED armour 14000 -1100',
       'gt:cas_open_field:armour:3 zu232 THREAT RED aaa 14480 -1000',
+      'gt:cas_open_field:armour:4 ural NEUTRAL RED parked 14000 -600',
+      'gt:cas_open_field:armour:5 ural NEUTRAL RED parked 14000 -1500',
     ])
     const spawned = manager.getGroundTargets()
     expect(spawned.map(u => u.entityId)).toEqual(roster.map(u => u.id))

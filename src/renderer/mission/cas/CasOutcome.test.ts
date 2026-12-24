@@ -80,6 +80,26 @@ afterEach(() => {
 })
 
 describe('winning', () => {
+  it('destroying both trucks changes no objective, verdict or remaining count', async () => {
+    const s = await sortie()
+    const neutral = s.units.filter(u => u.role === 'NEUTRAL')
+    expect(neutral).toHaveLength(2)
+    s.impact()
+    s.kill(...neutral)
+    await s.quiet()
+    await s.wait(0)
+
+    expect(s.outcomes()).toEqual([])
+    expect(s.flight.missionTracker.activeObjectives.every((obj: { id: string }) =>
+      !s.flight.missionTracker.isLatched(obj.id))).toBe(true)
+    expect(s.flight.missionTracker.friendlyLost).toBe(false)
+    expect(s.em.getGroundTargets()).toContain(s.truck)
+    expect(s.em.getGroundTargets().filter(u => u.role === 'NEUTRAL')).toEqual([])
+    const report = s.flight.casBda.history[0]!
+    expect(report.destroyed).toEqual([])
+    expect(report.remaining.reduce((sum: number, row: { count: number }) => sum + row.count, 0)).toBe(3)
+  })
+
   it('holds the debrief until the last report has been heard, once', async () => {
     const s = await sortie()
     await s.winningPass()
@@ -289,7 +309,7 @@ describe('Depot Ridge', () => {
     await s.flySec(END_PAUSE_SEC + 0.1)
     await s.wait(0)
     expect(s.outcomes()).toEqual(['success'])
-    expect(s.em.getGroundTargets()).toHaveLength(5)
+    expect(s.em.getGroundTargets()).toHaveLength(7)
   })
 
   it('is lost when a bomb destroys a friendly vehicle, with no credit or celebration', async () => {
@@ -560,7 +580,7 @@ describe('a friendly vehicle damaged and still standing', () => {
     const bda = new CasBda({ bus, shooterId: 'player', radio, onText: () => {} })
     const roster = mission.tasks[0]!.roster
     const friend = roster.find(u => u.role === 'FRIENDLY')!
-    const passerBy = roster.find(u => u.role === 'NEUTRAL')!
+    const passerBy = roster.find(u => u.role === 'NEUTRAL' && u.group === 'n')!
     const live = [friend, passerBy].map(u => ({ entityId: u.id, state: { positionNED: u.positionNED, destroyed: false } }))
     const hurt = (targetId: string) => {
       bus.emit({ kind: 'HIT', shooterId: 'player', weaponId: 'gau8', weaponClass: 'GUN', targetId,
