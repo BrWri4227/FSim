@@ -10,6 +10,7 @@ import { HeightFog, densityForVisibility } from './HeightFog'
 import { RENDER_QUALITY, type PostFXQuality } from '../postfx/PostFXManager'
 import { setTerrainSunDirection } from './TerrainShading'
 import { Forest } from './Forest'
+import { setSkyReflection } from '../aircraftmodels/core/SkyReflection'
 
 /**
  * How cloud cover changes the light. Haze reaches higher under a deck, the sun
@@ -140,6 +141,7 @@ export class SceneManager {
     this.renderer.toneMappingExposure = cfg.exposure
 
     this.sky.applyTimeOfDay(cfg)
+    setSkyReflection(cfg.sky)
     this.scenery.setTimeOfDay(preset)
     this.weatherVisuals.setCloudTint(cloudTint(cfg))
     this.applyWeatherFog()
