@@ -8,9 +8,10 @@
 import manifest from './radioManifest.json'
 
 export type RadioSpeaker = 'jtac' | 'wingman' | 'awacs' | 'player'
-export type RadioPriority = 'routine' | 'urgent' | 'abort' | 'checkfire'
+/** 'attack': what the JTAC says of an attack, short of an abort. A warning of a missile comes first. */
+export type RadioPriority = 'routine' | 'attack' | 'urgent' | 'abort' | 'checkfire'
 
-const RANKS: Record<RadioPriority, number> = { routine: 0, urgent: 1, abort: 2, checkfire: 3 }
+const RANKS: Record<RadioPriority, number> = { routine: 0, attack: 1, urgent: 2, abort: 3, checkfire: 4 }
 
 /** A call cuts off, and goes ahead of, one of a lower rank only. */
 export const radioRank = (priority: RadioPriority = 'routine'): number => RANKS[priority]

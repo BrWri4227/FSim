@@ -197,7 +197,7 @@ async function sortie(scenario: ScenarioDescriptor, { skill = 'ROOKIE', load, as
 
   /** The JTAC's judgments: everything of his that is not the brief, a mark or a report. */
   const judgments = () => s.radio.calls.filter(call =>
-    call.speaker === 'jtac' && ['urgent', 'abort', 'checkfire'].includes(call.priority!))
+    call.speaker === 'jtac' && ['attack', 'abort', 'checkfire'].includes(call.priority!))
   /** The judgments made while `step` was flown. */
   const heard = async (step: () => Promise<void>) => {
     const from = judgments().length
@@ -670,7 +670,7 @@ it('reversed delayed splash never leaks a threat penalty into speech, escalation
   const said = (run: typeof control) => run.judgments().map(call => `${call.priority} ${call.text}`)
   const onAir = (run: typeof control) => run.started.filter(c => c.priority !== 'routine').map(c => `${c.priority} ${c.text}`)
   expect(said(control)).toEqual([
-    'urgent Axe 21: Below minimum.', 'abort Axe 21: Abort, abort, abort. Below minimum.',
+    'attack Axe 21: Below minimum.', 'abort Axe 21: Abort, abort, abort. Below minimum.',
   ])
   vi.useRealTimers()
 

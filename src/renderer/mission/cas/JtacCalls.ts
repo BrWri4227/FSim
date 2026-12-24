@@ -147,7 +147,7 @@ export function checkFireCall(jtac: string, where: DirectionAndDistance): RadioR
 export function wrongTargetCall(jtac: string, where: DirectionAndDistance): RadioRequest {
   return {
     speaker: 'jtac', ...jtacCall(jtac, sentence(WRONG_LOCK), fromVehicle(where)),
-    priority: 'urgent', maxAgeSec: JTAC_CALL_MAX_AGE_SEC,
+    priority: 'attack', maxAgeSec: JTAC_CALL_MAX_AGE_SEC,
   }
 }
 
@@ -193,7 +193,7 @@ export function deviationRequest(
     where ? { ...reasons, phrase: reasons.phrase.replace(/\.$/, '') } : reasons,
     where ? fromVehicle(where) : null,
   )
-  return { speaker: 'jtac', ...said, priority: abort ? 'abort' : 'urgent', maxAgeSec: JTAC_CALL_MAX_AGE_SEC }
+  return { speaker: 'jtac', ...said, priority: abort ? 'abort' : 'attack', maxAgeSec: JTAC_CALL_MAX_AGE_SEC }
 }
 
 /** Every distance with a clip, and one made of two, each in one direction or another. */

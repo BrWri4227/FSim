@@ -160,6 +160,25 @@ describe('FlightSession tick order', () => {
     }))
   })
 
+  it('says a missile warning that was cut off again, while a missile is still inbound', async () => {
+    const h = tickHarness()
+    const ends: ((outcome: string) => void)[] = []
+    h.radio.mockImplementation(() => new Promise(done => { ends.push(done) }))
+    h.entityManager.getInboundMissiles.mockReturnValue([
+      { id: 'test-missile', positionNED: [0, 0, 0], velocityNED: [0, 0, 0] },
+    ])
+    h.session['tick'](DT)
+    ends[0]!('interrupted')
+    await new Promise<void>(done => setImmediate(done))
+    expect(h.radio).toHaveBeenCalledTimes(2)
+
+    h.entityManager.getInboundMissiles.mockReturnValue([])
+    h.session['tick'](DT)
+    ends[1]!('interrupted')
+    await new Promise<void>(done => setImmediate(done))
+    expect(h.radio).toHaveBeenCalledTimes(2)
+  })
+
   it('defers damage audio until the inbound threat clears and plays it once', () => {
     const h = tickHarness()
     h.session['pendingDamageSound'] = true

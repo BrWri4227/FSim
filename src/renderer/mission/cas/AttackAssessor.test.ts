@@ -82,7 +82,7 @@ describe('a wrong weapon on a briefed target', () => {
 
     expect(s.wrong().map(call => call.text).join('|')).toBe(WRONG_ORDNANCE)
     expect(s.wrong()[0]).toMatchObject({
-      speaker: 'jtac', clips: ['jtac.why_ordnance_end'], priority: 'urgent', maxAgeSec: 5,
+      speaker: 'jtac', clips: ['jtac.why_ordnance_end'], priority: 'attack', maxAgeSec: 5,
     })
     expect(s.wrong()[0]!.key).toBeUndefined()
     expect(s.flight.radioText).toBe(WRONG_ORDNANCE)
@@ -470,7 +470,7 @@ describe('the final attack heading on Timber Edge', () => {
 
     await runIn(s, 90, { rangeM: 2200 })
     expect(saidOf(s).join('|')).toBe(OFF_HEADING)
-    expect(restrictionCalls(s)[0]).toMatchObject({ speaker: 'jtac', priority: 'urgent', maxAgeSec: 5 })
+    expect(restrictionCalls(s)[0]).toMatchObject({ speaker: 'jtac', priority: 'attack', maxAgeSec: 5 })
     expect(s.flight.radioText).toBe(OFF_HEADING)
 
     await runIn(s, 0)
@@ -522,6 +522,36 @@ describe('the final attack heading on Timber Edge', () => {
     expect(releasedTowards(s.of('RELEASE')[0]!.shooterState, s.place(s.tank))).toBe(true)
     expect(saidOf(s)).toEqual([])
     expect(kindsOf(s)).toEqual([[]])
+  })
+
+  it('a laser bomb released with the pod on a defence is judged by the briefed target it damaged', async () => {
+    const attack = async (target: 'tank' | 'gun') => {
+      const s = await timber()
+      const gun = s.units.find(u => u.spec.id === 'zsu234')!
+      // With a lock the jet times the release for it; here the lock is taken as the bomb leaves.
+      s.bus.on('RELEASE', e => {
+        if (e.weaponId !== 'gbu12') return
+        s.player.targetingPod.toggle()
+        expect(s.player.targetingPod.lockEntity(gun.entityId, s.em.getGroundTargets())).toBe(true)
+      })
+      await s.drop('gbu12', target === 'tank' ? s.tank : gun, { headingDeg: 90, wait: false })
+      const release = s.of('RELEASE')[0]!
+      s.bus.emit({
+        kind: 'HIT', shooterId: 'player', weaponId: 'gbu12', weaponClass: 'BOMB', releaseId: release.releaseId!,
+        targetId: (target === 'tank' ? s.tank : gun).entityId, targetKind: 'GROUND', damage: 5,
+        impactNED: [...(target === 'tank' ? s.tank : gun).state.positionNED],
+      })
+      s.player.bombs.clear()
+      await s.flySec(20)
+      return s.passes()[0]!
+    }
+
+    const onTank = await attack('tank')
+    expect(onTank.deviations.map(d => d.kind)).toEqual(['ATTACK_HEADING'])
+    expect(onTank.weapons[0]).toMatchObject({ weaponId: 'gbu12', onThreat: 0 })
+    const onGun = await attack('gun')
+    expect(onGun.deviations).toEqual([])
+    expect(onGun.weapons[0]).toMatchObject({ weaponId: 'gbu12', onThreat: 1 })
   })
 
   it('keeps inside and outside apart for a window across north', async () => {
@@ -598,7 +628,7 @@ describe('the altitude limits', () => {
       expect(`${skill} ${saidOf(s).join('|')}`).toBe(`${skill} `)
       await runIn(s, 0, { ...low, rangeM: 2500 })
       expect(`${skill} ${saidOf(s).join('|')}`).toBe(`${skill} ${BELOW}`)
-      expect(restrictionCalls(s)[0]).toMatchObject({ clips: ['jtac.why_min_end'], priority: 'urgent', maxAgeSec: 5 })
+      expect(restrictionCalls(s)[0]).toMatchObject({ clips: ['jtac.why_min_end'], priority: 'attack', maxAgeSec: 5 })
 
       // At the margin itself nothing is said, above or below.
       await breakOff(s, 0)
@@ -777,7 +807,7 @@ describe('the restricted sector', () => {
     await radial(s, EAST)
 
     expect(saidOf(s).join('|')).toBe(RESTRICTED)
-    expect(restrictionCalls(s)[0]).toMatchObject({ clips: ['jtac.why_sector_end'], priority: 'urgent', maxAgeSec: 5 })
+    expect(restrictionCalls(s)[0]).toMatchObject({ clips: ['jtac.why_sector_end'], priority: 'attack', maxAgeSec: 5 })
     expect(kindsOf(s)).toEqual([['RESTRICTED_SECTOR']])
     expect(s.passes()[0]!.deviations[0]!.spoken).toBe(true)
   })
@@ -987,7 +1017,7 @@ describe('one call a run, and an abort when it is repeated', () => {
 
     expect(s.said().join(' | ')).toBe(OFF_AND_LOW)
     expect(s.radio.calls.find(call => call.text === OFF_AND_LOW)).toMatchObject({
-      clips: ['jtac.why_heading_mid', 'jtac.why_min_end'], priority: 'urgent', maxAgeSec: 5,
+      clips: ['jtac.why_heading_mid', 'jtac.why_min_end'], priority: 'attack', maxAgeSec: 5,
     })
     expect(marked(s)).toEqual([['ATTACK_HEADING true', 'MIN_ALTITUDE true', 'WRONG_ORDNANCE false']])
   })
@@ -1212,14 +1242,16 @@ describe('one call a run, and an abort when it is repeated', () => {
     /** A busy channel: an abort waits until the test puts it on the air. */
     function holdAborts(s: Combined) {
       const held: RadioRequest[] = []
+      const ends: ((outcome: RadioOutcome) => void)[] = []
       const play = s.radio.play
       s.radio.play = request => {
         if (request.priority !== 'abort') return play(request)
         held.push(request)
-        return new Promise<RadioOutcome>(() => {})
+        return new Promise<RadioOutcome>(done => { ends.push(done) })
       }
       return {
         held,
+        end: (outcome: RadioOutcome) => { for (const done of ends) done(outcome) },
         /** Put it on the air and give the sim time of that. */
         hear(): number {
           for (const { speaker, text, onStart } of held) onStart?.({ speaker, text, audible: true, durationSec: 3 })
@@ -1271,6 +1303,42 @@ describe('one call a run, and an abort when it is repeated', () => {
       expect(s.of('IMPACT').filter(e => e.shooterId === 'player').at(-1)!.t - heardSec).toBeGreaterThan(5)
       expect(marked(s)[1]).toEqual(['ATTACK_HEADING false'])
     })
+
+    it('the grace is two real seconds under time acceleration', async () => {
+      const s = await combined()
+      const abort = holdAborts(s)
+      await warnedOff(s)
+      s.desk.rate = 4
+      const heardSec = abort.hear()
+
+      // Seven sim seconds are under two real ones; nine are over.
+      await loiter(s, 7 * 60)
+      await s.dropAt(1, 7000, 90)
+      await loiter(s, 2 * 60)
+      await s.dropAt(2, 7000, 90)
+      await s.away(LANDED)
+
+      const [, early, late] = releaseSecs(s)
+      expect(early! - heardSec).toBeLessThan(8)
+      expect(late! - heardSec).toBeGreaterThan(8)
+      expect(s.passes()[1]!.deviations.filter(d => d.kind === 'RELEASED_AFTER_ABORT').map(d => d.t)).toEqual([late])
+    })
+
+    it.each([[0.5, []], [2.5, ['RELEASED_AFTER_ABORT false']]] as const)(
+      'an abort cut off after %s s counts only if its grace was up', async (heardForSec, charged) => {
+        const s = await combined()
+        const abort = holdAborts(s)
+        await warnedOff(s)
+        abort.hear()
+        await loiter(s, heardForSec * 60)
+        abort.end('interrupted')
+        await settle()
+        await loiter(s, 3 * 60)
+        await s.dropAt(1, 7000, 90)
+        await s.away(LANDED)
+
+        expect(marked(s)[1]).toEqual(['ATTACK_HEADING false', ...charged])
+      })
 
     it('an abort nobody heard counts for nothing', async () => {
       const { s, starts, drain, outcomeOfAbort, checkFire } = await onRadio()
@@ -1397,7 +1465,7 @@ describe('a hit on a vehicle nobody briefed', () => {
     expect(rounds - s.player.gun.getRoundsRemaining()).toBeGreaterThanOrEqual(60)
     expect(truck!.state.destroyed).toBe(true)
     expect(wrongTarget(s).map(call => call.text).join('|')).toBe(WRONG_HIT + way)
-    expect(wrongTarget(s)[0]).toMatchObject({ speaker: 'jtac', priority: 'urgent', maxAgeSec: 5 })
+    expect(wrongTarget(s)[0]).toMatchObject({ speaker: 'jtac', priority: 'attack', maxAgeSec: 5 })
     expect(wrongTarget(s)[0]!.key).toBeUndefined()
     expect(s.flight.radioText).not.toBe('')
     const pass = s.passes().at(-1)!
@@ -1541,7 +1609,7 @@ describe('a steady lock on a vehicle nobody briefed', () => {
       await flyFor(s, 0.1)
 
       expect(wrongTarget(s).map(call => call.text)).toEqual([`${LOCK_LEAD}west four hundred.`])
-      expect(wrongTarget(s)[0]).toMatchObject({ speaker: 'jtac', priority: 'urgent', maxAgeSec: 5 })
+      expect(wrongTarget(s)[0]).toMatchObject({ speaker: 'jtac', priority: 'attack', maxAgeSec: 5 })
       expect(wrongTarget(s)[0]!.key).toBeUndefined()
       // Held on, it is said once.
       await flyFor(s, 8)
@@ -1711,7 +1779,7 @@ describe('a hit after the lock warning', () => {
     // The warning on the next pass is no abort; the hit is, with its direction.
     await lockOn(s, 'pod', other!)
     await flyFor(s, 3.2)
-    expect(wrongTarget(s).at(-1)).toMatchObject({ text: `${LOCK_LEAD}east four hundred.`, priority: 'urgent' })
+    expect(wrongTarget(s).at(-1)).toMatchObject({ text: `${LOCK_LEAD}east four hundred.`, priority: 'attack' })
     s.player.targetingPod.toggle()
     await strafeUnit(s, other!)
 
@@ -1797,6 +1865,18 @@ describe('a weapon going off close to the friendlies', () => {
       .toEqual([{ kind: 'DANGER_CLOSE', t: s.of('RELEASE')[0]!.t, spoken: true }])
     expect(casDebriefRows(s.assessor().buildDebrief())[0]!.mistakes).toEqual(['Danger close'])
     expect(s.flight.missionTracker?.friendlyLost ?? false).toBe(false)
+  })
+
+  it('damage to a friendly takes the near miss call off the air, so its own check-fire is heard', async () => {
+    const s = await depot()
+    await s.drop('mk82', eastOfFriends(s, 140))
+    const [near] = checkFires(s)
+    expect(near!.signal!.aborted).toBe(false)
+
+    await s.drop('mk82', eastOfFriends(s, 0))
+
+    expect(s.of('HIT').some(hit => hit.damage > 0)).toBe(true)
+    expect(near!.signal!.aborted).toBe(true)
   })
 
   it('a bomb just outside 150 m draws nothing', async () => {

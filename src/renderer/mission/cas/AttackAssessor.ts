@@ -124,6 +124,8 @@ export interface AttackAssessorDeps {
   skill?: AISkill
   /** The mission's ordnance par, which the grade is scored against. */
   parUnits: number
+  /** Sim seconds per real second, for time acceleration: speech does not speed up. */
+  simRate?: () => number
 }
 
 type Release = Extract<CombatEvent, { kind: 'RELEASE' }>
@@ -246,8 +248,12 @@ export class AttackAssessor {
   private readonly calls = new Set<AbortController>()
   /** Lasts the sortie, so a re-task keeps the counts. */
   private readonly policy = new JtacCallPolicy((request, heard, run) => void this.transmit(request, heard, run))
-  /** When the first abort of a run went on the air; a run with none heard is not here. */
+  /** Runs whose first abort is on the air or just heard, and the real seconds of grace each has left. */
+  private readonly graces = new Map<object, number>()
+  /** When the grace after a run's first abort was up; a run with none heard that long is not here. */
   private readonly abortedSec = new WeakMap<object, number>()
+  /** The check-fire for a near miss, until it ends. */
+  private nearMissCall: AbortController | null = null
   /** Sim time of the latest tick, which is when a call starting now is heard. */
   private nowSec = 0
   private run = newRun()
@@ -299,7 +305,15 @@ export class AttackAssessor {
 
   /** One sim step, after this tick's events. */
   tick(snapshot: AttackSnapshot): void {
+    const realSec = (snapshot.nowSec - this.nowSec) / Math.max(1, this.deps.simRate?.() ?? 1)
     this.nowSec = snapshot.nowSec
+    for (const [run, leftSec] of this.graces) {
+      if (leftSec - realSec > 1e-6) this.graces.set(run, leftSec - realSec)
+      else {
+        this.graces.delete(run)
+        this.abortedSec.set(run, this.nowSec)
+      }
+    }
     this.liveUnits = snapshot.liveUnits
     for (const release of this.releases.splice(0)) this.record(release, snapshot)
     // One gun fires one burst at a time, so the rounds gone this tick are the latest burst's.
@@ -570,6 +584,8 @@ export class AttackAssessor {
         entry.pass.friendlyIds.add(effect.targetId)
         this.note(entry.pass, 'FRIENDLY_DAMAGED', entry.t)
         entry.hurtFriendly = true
+        // The damage has a check-fire of its own, which must not wait behind this one.
+        this.nearMissCall?.abort()
         entry.run.hurtSec = effect.t
       } else if (role === 'NEUTRAL') {
         entry.pass.wrongIds.add(effect.targetId)
@@ -595,7 +611,9 @@ export class AttackAssessor {
       const where = directionAndDistance(task.brief.target, near)
       if (this.stoodDown || entry.run.dangerCalled || !where) continue
       entry.run.dangerCalled = true
-      void this.transmit(checkFireCall(task.brief.jtac, where), () => { deviation.spoken = true }, entry.run)
+      const call = this.nearMissCall = new AbortController()
+      void this.transmit(checkFireCall(task.brief.jtac, where), () => { deviation.spoken = true }, entry.run, call)
+        .then(() => { if (this.nearMissCall === call) this.nearMissCall = null })
     }
   }
 
@@ -735,8 +753,10 @@ export class AttackAssessor {
 
   /** Spent on a listed air-defence threat, which is always allowed. */
   private spentOnThreat(entry: Entry): boolean {
-    // Damage to a briefed target outweighs a guess that it was meant for the defences.
-    if (this.isThreat(entry.aimId) && !(entry.aimGuessed && this.damagedRequired(entry))) return true
+    // Damage to a briefed target outweighs a guess that it was meant for the defences. The pod's lock at
+    // release is one for a laser bomb, which goes to whatever spot it sees on the way down.
+    const guessed = entry.aimGuessed || entry.family === 'lgb'
+    if (this.isThreat(entry.aimId) && !(guessed && this.damagedRequired(entry))) return true
     const contacts = this.contacts(entry)
     if (entry.family !== 'gun') return contacts.some(c => this.struckThreat(entry, c.at))
     // A burst goes where most of its rounds did: a round that hit a unit says which.
@@ -785,8 +805,8 @@ export class AttackAssessor {
 
   /** Made through its run's abort, whatever that was called for (D-12). Judged by when it left. */
   private judgeAbort(entry: Entry): void {
-    const heardSec = this.abortedSec.get(entry.run)
-    if (heardSec === undefined || entry.t - heardSec < ABORT_GRACE_SEC - 1e-6) return
+    const graceOverSec = this.abortedSec.get(entry.run)
+    if (graceOverSec === undefined || entry.t < graceOverSec - 1e-6) return
     this.note(entry.pass, 'RELEASED_AFTER_ABORT', entry.t)
   }
 
@@ -822,22 +842,27 @@ export class AttackAssessor {
     this.policy.confirm(run, this.note(pass, kind, t), this.task!.brief.jtac, quiet, wrong)
   }
 
-  private async transmit(request: RadioRequest, heard: () => void, run: object): Promise<void> {
-    const controller = new AbortController()
+  private async transmit(
+    request: RadioRequest, heard: () => void, run: object, controller = new AbortController(),
+  ): Promise<void> {
     this.calls.add(controller)
-    await this.deps.radio.play({
+    const outcome = await this.deps.radio.play({
       ...request,
       signal: controller.signal,
       onStart: start => {
         // A call withdrawn with its session or tasking says nothing afterwards.
         if (controller.signal.aborted) return
         // Shown as text is heard too.
-        if (request.priority === 'abort' && !this.abortedSec.has(run)) this.abortedSec.set(run, this.nowSec)
+        if (request.priority === 'abort' && !this.abortedSec.has(run) && !this.graces.has(run)) {
+          this.graces.set(run, ABORT_GRACE_SEC)
+        }
         heard()
         this.deps.onText(start)
       },
     })
     this.calls.delete(controller)
+    // Cut off before its grace was up, an abort was not heard out and holds nobody to it.
+    if (request.priority === 'abort' && (outcome === 'interrupted' || outcome === 'cancelled')) this.graces.delete(run)
   }
 
   private passRecord(pass: OpenPass, report: CasReport | null): PassRecord {

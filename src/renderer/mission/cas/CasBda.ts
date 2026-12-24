@@ -163,6 +163,9 @@ export class CasBda {
   /** Counts up with each tasking, so a later step can tell which one it waited on. */
   get generation(): number { return this.generationCount }
 
+  /** A check-fire for damaged friendlies has still to be heard to its end. */
+  get checkFireOnAir(): boolean { return this.warning !== null }
+
   /** Every target is destroyed, reported or not. */
   get allTargetsDown(): boolean { return this.allDownAtSec !== null }
 

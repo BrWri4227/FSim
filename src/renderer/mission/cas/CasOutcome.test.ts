@@ -321,6 +321,7 @@ describe('Depot Ridge', () => {
 
     s.bomb('mk82', s.place(friend), 150)
     await s.flySec(7)
+    s.radio.end(s.radio.calls.at(-1)!)
     await s.wait(2)
 
     expect(s.outcomes()).toEqual(['failure'])
@@ -526,6 +527,7 @@ describe('a friendly vehicle damaged and still standing', () => {
     expect(s.flight.completionScheduled).toBe(true)
     expect(s.warnings().map(call => [call.text, call.priority, call.signal!.aborted]))
       .toEqual([[CHECK_FIRE, 'checkfire', false]])
+    s.radio.end(s.warnings()[0]!)
     await s.wait(2)
     expect(s.outcomes()).toEqual(['failure'])
   })
@@ -539,6 +541,7 @@ describe('a friendly vehicle damaged and still standing', () => {
     await s.fly(1)
     expect(s.flight.completionScheduled).toBe(true)
     expect(s.warnings().map(call => call.signal!.aborted)).toEqual([false])
+    s.radio.end(s.warnings()[0]!)
     await s.wait(2)
     expect(s.outcomes()).toEqual(['failure'])
   })
@@ -549,7 +552,19 @@ describe('a friendly vehicle damaged and still standing', () => {
     await s.flySec(7)
     expect(s.first.state.destroyed).toBe(true)
     expect(s.warnings().map(call => [call.text, call.signal!.aborted])).toEqual([[CHECK_FIRE, false]])
+    s.radio.end(s.warnings()[0]!)
     await s.wait(2)
+    expect(s.outcomes()).toEqual(['failure'])
+  })
+
+  it('does not hold the failure debrief for ever for a warning that never ends', async () => {
+    const s = await damaging()
+    s.hit(s.first.entityId, 5)
+    s.kill(s.first)
+    await s.fly(1)
+    await s.wait(4.5)
+    expect(s.outcomes()).toEqual([])
+    await s.wait(1)
     expect(s.outcomes()).toEqual(['failure'])
   })
 
@@ -682,6 +697,22 @@ describe('check-fire on the game\'s radio', () => {
     expect(s.hud.showCaption).toHaveBeenCalledWith(
       'Axe 21: No effect. One shelter, three trucks remaining', 2, expect.any(Number))
     expect(s.onComplete.mock.calls.map(call => (call[0] as FlightResult).outcome)).toEqual(['failure'])
+  })
+
+  it('the failure debrief waits for the check-fire to be heard to its end', async () => {
+    const s = await onRadio({ judged: true })
+    vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] })
+    s.bomb('mk82', s.place(s.friends[0]!), 150)
+    while (!s.flight.completionScheduled) { await s.fly(1); await s.onAir() }
+    // Two seconds of a clip a little longer than that.
+    await s.advance(2)
+    await vi.advanceTimersByTimeAsync(2000)
+    expect(s.said()).toEqual([CHECK_FIRE])
+    expect(s.onComplete).not.toHaveBeenCalled()
+
+    await s.advance(0.25)
+    await vi.advanceTimersByTimeAsync(250)
+    expect(s.onComplete).toHaveBeenCalledOnce()
   })
 
   it('a damage report cut off by check-fire is spoken again in full', async () => {

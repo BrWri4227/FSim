@@ -437,6 +437,23 @@ describe('independent JTAC calls on the real queue', () => {
     expect(low.spoken).toBe(true)
   })
 
+  it('a missile warning cuts off a mistake call and not an abort', async () => {
+    const p = policyOnRadio()
+    p.mistake({}, 'MIN_ALTITUDE')
+    await p.settle()
+    p.play(radioCalls.awacsIncomingMissile())
+    await p.settle()
+    expect(p.starts).toEqual([MINIMUM, AWACS])
+
+    const q = policyOnRadio()
+    repeatOffender(q)
+    q.mistake({}, 'ATTACK_HEADING')
+    await q.settle()
+    q.play(radioCalls.awacsIncomingMissile())
+    await q.settle()
+    expect(q.starts).toEqual([ABORT_HEADING])
+  })
+
   it('a queued or loading abort survives a later urgent call', async () => {
     const queued = policyOnRadio()
     const withdraw = queued.checkFire()
@@ -448,7 +465,7 @@ describe('independent JTAC calls on the real queue', () => {
     withdraw()
     await queued.run(8)
 
-    expect(queued.starts).toEqual([CHECK_FIRE_LINE, ABORT_HEADING, MINIMUM, AWACS])
+    expect(queued.starts).toEqual([CHECK_FIRE_LINE, ABORT_HEADING, AWACS, MINIMUM])
     expect(queued.ended.join()).not.toContain('superseded')
     expect(off.spoken).toBe(true)
 

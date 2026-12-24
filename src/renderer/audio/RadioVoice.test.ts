@@ -346,10 +346,10 @@ describe('RadioVoice queue', () => {
 
 describe('RadioVoice ranks', () => {
   const ranked = (priority: RadioPriority, line: string = priority) => ({ ...text(line), priority })
-  const PRIORITIES: RadioPriority[] = ['routine', 'urgent', 'abort', 'checkfire']
+  const PRIORITIES: RadioPriority[] = ['routine', 'attack', 'urgent', 'abort', 'checkfire']
 
-  it('ranks check-fire over abort over urgent over routine', async () => {
-    expect(PRIORITIES.map(p => radioRank(p))).toEqual([0, 1, 2, 3])
+  it('ranks check-fire over abort over urgent over an attack call over routine', async () => {
+    expect(PRIORITIES.map(p => radioRank(p))).toEqual([0, 1, 2, 3, 4])
     expect(radioRank()).toBe(0)
 
     // Behind a blocker nothing can cut off, submitted lowest rank first.
@@ -357,9 +357,9 @@ describe('RadioVoice ranks', () => {
     void radio.play(ranked('checkfire', 'blocker'))
     await settle()
     for (const priority of PRIORITIES) void radio.play(ranked(priority))
-    await drain(context, 5)
+    await drain(context, 6)
 
-    expect(shown.map(s => s.text)).toEqual(['blocker', 'checkfire', 'abort', 'urgent', 'routine'])
+    expect(shown.map(s => s.text)).toEqual(['blocker', 'checkfire', 'abort', 'urgent', 'attack', 'routine'])
   })
 
   it.each(PRIORITIES.slice(1).map((priority, i) => [priority, PRIORITIES[i]!]))(

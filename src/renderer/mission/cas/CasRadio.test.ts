@@ -739,7 +739,7 @@ describe('the calls of a real sortie on the real queue', () => {
     await s.land()
     expect(s.onAir).toHaveLength(1)
     expect(s.judgments().slice(-2).map(call => [call.priority, call.starts.length]))
-      .toEqual([['urgent', 0], ['urgent', 0]])
+      .toEqual([['attack', 0], ['attack', 0]])
     await s.closePass()
 
     const pendingOnes = s.onAir.splice(0)
@@ -768,7 +768,7 @@ describe('the calls of a real sortie on the real queue', () => {
     expect(s.sent.map(call => call.outcome)).not.toContain('superseded')
     // What waited went out by rank, and in the order asked within a rank.
     expect(s.onAir.map(text => radioRank([...s.judgments()].reverse().find(call => call.text === text)!.priority)))
-      .toEqual([3, 2, 1])
+      .toEqual([4, 3, 1])
   })
 
   it('the abort grace runs from the moment the abort is on the air, not from when it was asked for', async () => {

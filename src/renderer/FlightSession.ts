@@ -1,4 +1,4 @@
-import { TEXT_HOLD_SEC, radioCalls, type RadioRequest, type RadioStart, type RadioVoice } from './audio/RadioVoice'
+import { TEXT_HOLD_SEC, radioCalls, type RadioOutcome, type RadioRequest, type RadioStart, type RadioVoice } from './audio/RadioVoice'
 import { BriefSequencer, type BriefApproach } from './mission/cas/BriefSequencer'
 import type { AISkill } from './types/mission'
 import { viewReplay } from './ui/ReplayViewer'
@@ -196,6 +196,8 @@ export class FlightSession {
    */
   private missionAccomplished = false
   private completionTimer: ReturnType<typeof setTimeout> | null = null
+  /** As of the latest tick. */
+  private missileInbound = false
   private respawning = false
   // ── Ejection ───────────────────────────────────────────────────────────────
   /** Canopy, seat and parachute after a pull of the handle; null otherwise. */
@@ -208,6 +210,8 @@ export class FlightSession {
   private static readonly KILLED_END_DELAY_SEC = 1.5
   /** After the seat lands (or hits the ground), before the debrief. */
   private static readonly EJECTION_END_DELAY_SEC = 0.8
+  /** Longest a failure debrief waits for a check-fire that is still on the air. */
+  private static readonly CHECK_FIRE_HOLD_SEC = 3
   private respawnTimer: ReturnType<typeof setTimeout> | null = null
   private respawnOverlay: RespawnOverlay | null = null
   /** Up once the server declares the match over; blocks a second board. */
@@ -833,6 +837,7 @@ export class FlightSession {
         takeoff: { stores: this.player.snapshotLoadout(), gunRounds: this.player.gun.getRoundsRemaining() },
         skill: this.aiSkill,
         parUnits: this.scenario.cas!.parUnits,
+        simRate: () => this.desk.rate,
       })
       : null
     this.missionTracker = new MissionTracker(this.scenario, spawnCounts)
@@ -866,14 +871,21 @@ export class FlightSession {
   }
 
   /** Put a combat call on the shared radio. Its text follows from presentRadio. */
-  private transmit(call: RadioRequest): void {
+  private transmit(call: RadioRequest): Promise<RadioOutcome> {
     if (this.awayTimer) {
       // Audio is suspended while a multiplayer pilot is away but the fight goes on.
       // Queued calls would all play, long stale, on their return.
       this.presentRadio({ speaker: call.speaker, text: call.text, audible: false, durationSec: TEXT_HOLD_SEC })
-      return
+      return Promise.resolve('unavailable')
     }
-    void this.radioVoice.play(call)
+    return this.radioVoice.play(call)
+  }
+
+  /** An abort or a check-fire cuts this off, so it is said again while there is still a missile to warn of. */
+  private async warnOfMissile(): Promise<void> {
+    while (await this.transmit(radioCalls.awacsIncomingMissile()) === 'interrupted') {
+      if (this.disposed || !this.missileInbound) return
+    }
   }
 
   /** Show a call's comms text as it goes on the air, for at least as long as it is spoken. */
@@ -1338,6 +1350,7 @@ export class FlightSession {
     const targetIds = this.localNetworkId ? ['player', this.localNetworkId] : ['player']
     const inboundMissiles = this.entityManager.getInboundMissiles(targetIds)
     this.hud.setInboundPicture(inboundMissiles)
+    this.missileInbound = inboundMissiles.length > 0
     if (this.pendingDamageSound && !inboundMissiles.length) {
       this.audioManager.play('HIT')
       this.pendingDamageSound = false
@@ -1355,7 +1368,7 @@ export class FlightSession {
       this.player.state.positionNED,
     )
     if (inboundMissiles.some(m => !this.seenInboundMissileIds.has(m.id))) {
-      this.transmit(radioCalls.awacsIncomingMissile())
+      void this.warnOfMissile()
     }
     for (const m of inboundMissiles) {
       if (!this.seenInboundMissileIds.has(m.id)) {
@@ -1931,10 +1944,18 @@ export class FlightSession {
   private scheduleMissionEnd(outcome: MissionOutcome, delaySec: number): void {
     if (this.completionScheduled) return
     this.completionScheduled = true
-    this.completionTimer = setTimeout(() => {
+    let heldSec = 0
+    const end = () => {
       if (this.disposed) return
+      // The debrief takes the radio, so a failure lets the check-fire that explains it finish first.
+      if (outcome === 'failure' && this.casBda?.checkFireOnAir && heldSec < FlightSession.CHECK_FIRE_HOLD_SEC) {
+        heldSec += 0.1
+        this.completionTimer = setTimeout(end, 100)
+        return
+      }
       this.finishMission(outcome)
-    }, delaySec * 1000)
+    }
+    this.completionTimer = setTimeout(end, delaySec * 1000)
   }
 
   private finishMission(outcome: MissionOutcome, fromMatchEnd = false): void {
