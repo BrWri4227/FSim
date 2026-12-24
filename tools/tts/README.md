@@ -50,6 +50,7 @@ noise) is at the top of `generate.py`.
 | JTAC 9-line, Timber Edge second tasking | `Axe 21: Line <n>. ...` | `jtac.brief_timber_column_line1` to `line9` | routine |
 | JTAC 9-line, Depot Ridge | `Axe 21: Line <n>. ...` | `jtac.brief_depot_ridge_line1` to `line9` | routine |
 | JTAC check fire | `Axe 21: Check fire, check fire, friendlies` | `jtac.check_fire` | checkfire |
+| JTAC near miss of the friendlies | `Axe 21: Check fire! Friendlies <direction>, <distance>.`, where they are from the briefed target | `jtac.checkfire_friendlies`, the directions, the distances of the wrong-target call | checkfire |
 | JTAC mark on its way | `Axe 21: Mark on the way` | `jtac.mark_on_the_way` | routine |
 | JTAC mark down | `Axe 21: Mark on top. From mark, <direction> <distance>` | `jtac.mark_on_top`, `jtac.from_mark`, `jtac.dir_north` to `dir_north_west` (8), `jtac.m_50` to `m_500` in steps of 50 | routine |
 | JTAC attack mistakes | `Axe 21: [Abort, abort, abort.] <reasons>.`, the reasons in the order off heading, below minimum, above maximum, restricted area, wrong ordnance, wrong target | `jtac.abort`; `jtac.why_heading`, `why_min`, `why_max`, `why_sector`, `why_ordnance` and `why_target`, each as `_mid` for a reason with another after it and `_end` for the last | urgent; abort when a mistake is repeated |

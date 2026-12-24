@@ -145,7 +145,7 @@ export function wrongTargetCall(jtac: string, where: DirectionAndDistance): Radi
 export const JTAC_CALL_PARTS: readonly CallPart[] = [
   ABORT, WHY_ORDNANCE_MID, WHY_ORDNANCE_END, WHY_HEADING_MID, WHY_HEADING_END, WHY_MIN_MID, WHY_MIN_END,
   WHY_MAX_MID, WHY_MAX_END, WHY_SECTOR_MID, WHY_SECTOR_END, WHY_TARGET_MID, WHY_TARGET_END,
-  WRONG_LOCK, WRONG_HIT, FROM_VEHICLE, ...Object.values(FAR_DISTANCES),
+  WRONG_LOCK, WRONG_HIT, FROM_VEHICLE, CHECKFIRE_FRIENDLIES, ...Object.values(FAR_DISTANCES),
 ]
 
 /** `order`: where the reason comes in a combined call. */
@@ -201,7 +201,8 @@ export function reachableCalls(jtac: string): readonly RadioRequest[] {
     kinds.filter((_, bit) => (i + 1) & (1 << bit)))
   const mistakes = [false, true].flatMap(abort => sets.map(set =>
     deviationRequest(set, jtac, abort, set.includes('WRONG_TARGET') ? SAMPLE_WHERE : undefined)))
-  return [...mistakes, ...SAMPLE_REFERENCES.map(where => wrongTargetCall(jtac, where))]
+  return [...mistakes, ...SAMPLE_REFERENCES.flatMap(where =>
+    [wrongTargetCall(jtac, where), checkFireCall(jtac, where)])]
 }
 
 type SpokenDeviation = PassDeviation & { kind: SpokenKind }
