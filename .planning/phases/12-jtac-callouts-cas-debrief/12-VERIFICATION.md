@@ -3,7 +3,7 @@ phase: 12-jtac-callouts-cas-debrief
 verified: "2026-12-24T14:46:32Z"
 status: human_needed
 score: "7/7 automated requirement paths"
-covered_digest: "v4:sha256:dd98f1e72094b8a3b042f83bb8c696f8e78bb534ae41f4204d503c32a9f214b7"
+covered_digest: "v4:sha256:bcb06db16e1b153520b976c7251fbea75669543d148d5deb0f8581e1f8689297"
 covered_files:
   - .planning/phases/12-jtac-callouts-cas-debrief/12-01-PLAN.md
   - .planning/phases/12-jtac-callouts-cas-debrief/12-01-SUMMARY.md
