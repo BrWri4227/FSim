@@ -1,7 +1,7 @@
 /**
- * What a CAS sortie's attacks did, pass by pass, as the debrief reads it. Plain
- * data: AttackAssessor builds it, and a mistake is in it only once every effect
- * of the release behind it is known.
+ * What a CAS sortie's attacks did, pass by pass, and the grade they earned, as
+ * the debrief reads them. Plain data: AttackAssessor builds it, and a mistake is
+ * in it only once every effect of the release behind it is known.
  */
 import type { RestrictionKind, WeaponFamily } from './attackRules'
 import type { CasReport } from './CasBda'
@@ -47,13 +47,19 @@ export interface PassRecord {
   report: CasReport | null
 }
 
-export interface CasDebrief {
+/** The attacks of a sortie, as they stand. */
+export interface CasAttacks {
   /** The taskings flown, in order. */
   tasks: readonly { id: string; name: string }[]
   passes: readonly PassRecord[]
   /** Required targets of every tasking flown, by type. */
   destroyed: readonly TargetTally[]
   remaining: readonly TargetTally[]
-  /** The grade and part scores of these passes. */
-  score?: CasScore
+}
+
+/** The sortie as its first verdict left it, frozen. */
+export interface CasDebrief extends CasAttacks {
+  score: CasScore
+  /** Sim time: on a win, when the last briefed target died; otherwise the end of the sortie. */
+  verdictTimeSec: number
 }

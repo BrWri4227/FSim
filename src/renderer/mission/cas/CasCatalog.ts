@@ -201,6 +201,9 @@ function buildTask(missionId: string, task: CasTaskDefinition, carried: Readonly
     friendlies = { ...centreOf(friends), radiusM: friendlyZoneM }
   }
   checkRequested(where, task.requestedWeapons, carried)
+  if (!(task.parUnits > 0 && Number.isFinite(task.parUnits))) {
+    throw new Error(`${where}: the ordnance par must be a positive number`)
+  }
   const requestedWeapons = Object.freeze([...task.requestedWeapons])
   const brief: CasBrief = {
     ...authored,
@@ -240,6 +243,7 @@ export function buildCasMission(definition: CasMissionDefinition): CasMission {
     }
   })
   const parUnits = built.reduce((total, task) => total + task.parUnits, 0)
+  if (!Number.isFinite(parUnits)) throw new Error(`${id}: the mission's ordnance par must be a positive number`)
   return Object.freeze({ ...definition, tasks: built, phases, parUnits })
 }
 

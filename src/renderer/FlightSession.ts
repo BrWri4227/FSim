@@ -2011,7 +2011,7 @@ export class FlightSession {
       replay: this.replay.snapshot(),
       marks: this.replay.marks(),
       damage: damageReport(this.player.damage),
-      cas: this.attackAssessor?.buildDebrief(),
+      cas: this.attackAssessor?.verdict(this.scenario.cas!.parUnits, outcome, elapsed),
       canContinue,
     })
 

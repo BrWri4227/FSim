@@ -6,7 +6,7 @@
 import { getMissileSpec } from '../data/weapons/catalog'
 import { BOMB_SPECS } from '../data/weapons/bombs'
 import { ROCKET_SPECS } from '../data/weapons/rockets'
-import type { CasDebrief, DeviationKind, PassRecord, PassWeapon } from '../mission/cas/casDebrief'
+import type { CasAttacks, CasDebrief, DeviationKind, PassRecord, PassWeapon } from '../mission/cas/casDebrief'
 import type { CasScore } from '../mission/cas/CasScore'
 import { tallySentence, type TargetTally } from '../mission/cas/CasCalls'
 import type { ReplayFrame, ReplayMark } from '../mission/Replay'
@@ -53,7 +53,7 @@ const tallyText = (tallies: readonly TargetTally[]): string =>
   tallies.map(tally => tallySentence(tally).phrase).join(', ') || 'none'
 
 /** Required targets destroyed and left, and everything used on the passes. */
-export function casSummaryLines(cas: CasDebrief): string[] {
+export function casSummaryLines(cas: CasAttacks): string[] {
   const used = new Map<string, PassWeapon>()
   for (const weapon of cas.passes.flatMap(pass => pass.weapons)) {
     const total = used.get(weapon.weaponId)
@@ -87,7 +87,7 @@ export function passTitle(pass: PassRecord, number: number, taskName: string | n
 }
 
 /** One row per pass, in the order flown, timed from the start of the recording. */
-export function casDebriefRows(cas: CasDebrief, recordingStartSec = 0): CasDebriefRow[] {
+export function casDebriefRows(cas: CasAttacks, recordingStartSec = 0): CasDebriefRow[] {
   const taskName = (id: string): string | null =>
     cas.tasks.length > 1 ? cas.tasks.find(task => task.id === id)?.name ?? null : null
   return cas.passes.map((pass, index) => ({

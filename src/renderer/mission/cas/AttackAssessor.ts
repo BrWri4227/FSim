@@ -21,6 +21,9 @@
  * until the jet is clear, and a mistake there joins the pass that released, even
  * one already filed.
  *
+ * The first verdict freezes the sortie's record and its grade (CAS-05). Flying on
+ * after it adds no mistake and draws no call for one; check-fire is still given.
+ *
  * It keeps its own copy of the tasking, so it does not depend on the brief being
  * on screen.
  */
@@ -29,7 +32,7 @@ import type { CombatEventBus } from '../../combat/CombatEventBus'
 import type { CombatEvent } from '../../combat/CombatEvents'
 import type { PlayerAircraft } from '../../entities/PlayerAircraft'
 import type { Vec3 } from '../../types/common'
-import type { AISkill } from '../../types/mission'
+import type { AISkill, MissionOutcome } from '../../types/mission'
 import type { LoadedStore } from '../../types/weapons'
 import {
   ABORT_GRACE_SEC, AIM_CONE_DEG, COMBINE_WINDOW_SEC, LOCK_HOLD_SEC, RUN_IN, SECTOR_RULES, brokenRestrictions, dangerCloseLimitM,
@@ -41,10 +44,13 @@ import type { BriefRadio } from './BriefSequencer'
 import type { CasReport } from './CasBda'
 import type { TargetTally } from './CasCalls'
 import type { CasRosterUnit, CasTask } from './CasCatalog'
-import type { CasDebrief, DeviationKind, PassDeviation, PassRecord, PassWeapon, SpokenKind } from './casDebrief'
+import type {
+  CasAttacks, CasDebrief, DeviationKind, PassDeviation, PassRecord, PassWeapon, SpokenKind,
+} from './casDebrief'
 import {
   JtacCallPolicy, checkFireCall, directionAndDistance, wrongTargetCall, type DirectionAndDistance, type WrongVehicle,
 } from './JtacCalls'
+import { scoreSortie } from './CasScore'
 
 type CarriedStore = Pick<LoadedStore, 'hardpointId' | 'weaponId' | 'remainingRounds'>
 
@@ -189,6 +195,15 @@ interface OpenPass {
   friendlyIds: Set<string>
 }
 
+/** Frozen at every level, so that nothing later can reach into the record. */
+function freezeAll<T>(value: T): T {
+  if (typeof value === 'object' && value !== null) {
+    for (const child of Object.values(value)) freezeAll(child)
+    Object.freeze(value)
+  }
+  return value
+}
+
 const keyOf = (e: Release | Effect): string => `${e.shooterId}|${e.weaponClass}|${e.releaseId}`
 
 const horizontalM = (a: Readonly<Vec3>, b: Readonly<Vec3>): number => Math.hypot(a[0] - b[0], a[1] - b[1])
@@ -205,14 +220,14 @@ function offFlightPathDeg(from: Release['shooterState'], to: Readonly<Vec3>): nu
 
 export class AttackAssessor {
   private task: CasTask | null = null
-  private readonly tasks: CasDebrief['tasks'][number][] = []
+  private readonly tasks: CasAttacks['tasks'][number][] = []
   /** Units of every tasking so far, so one despawned this tick is still known. */
   private readonly roster = new Map<string, CasRosterUnit>()
   private releases: Release[] = []
   private effects: Effect[] = []
-  /** Required targets of every tasking so far, and every ground unit confirmed destroyed. */
+  /** Required targets of every tasking so far, and when each destroyed ground unit died. */
   private readonly targets = new Set<string>()
-  private readonly dead = new Set<string>()
+  private readonly dead = new Map<string, number>()
   /** The ground units as of the latest tick. */
   private liveUnits: readonly LiveUnit[] = []
   /** Vehicles under a lock, whichever source holds it, since when. */
@@ -240,6 +255,8 @@ export class AttackAssessor {
   private rangeM = Infinity
   /** Silenced: there are no more run-ins to warn of until the next tasking. */
   private stoodDown = false
+  /** The first verdict's record; once it is made there are no more mistakes to find. */
+  private graded: CasDebrief | null = null
   private readonly off: (() => void)[]
 
   constructor(private readonly deps: AttackAssessorDeps) {
@@ -255,7 +272,7 @@ export class AttackAssessor {
       bus.on('HIT', effect),
       bus.on('IMPACT', effect),
       bus.on('DESTROYED', e => {
-        if (e.targetKind === 'GROUND') this.dead.add(e.targetId)
+        if (e.targetKind === 'GROUND') this.dead.set(e.targetId, e.t)
       }),
     ]
   }
@@ -328,8 +345,26 @@ export class AttackAssessor {
     this.run = newRun()
   }
 
+  /**
+   * The record and grade of the first verdict, made once and the same from then
+   * on. `endSec` times a sortie that was not won.
+   */
+  verdict(parUnits: number, outcome: MissionOutcome, endSec: number): CasDebrief {
+    if (this.graded) return this.graded
+    const attacks = this.buildDebrief()
+    // A win is timed by the death that won it, however late the debrief opens.
+    const deaths = [...this.targets].map(id => this.dead.get(id) ?? endSec)
+    this.graded = freezeAll({
+      ...attacks,
+      score: scoreSortie(attacks.passes, parUnits, outcome),
+      verdictTimeSec: outcome === 'success' && deaths.length > 0 ? Math.max(...deaths) : endSec,
+    })
+    this.policy.hush()
+    return this.graded
+  }
+
   /** The sortie so far. Takes nothing away, so the pilot can fly on. */
-  buildDebrief(): CasDebrief {
+  buildDebrief(): CasAttacks {
     this.drain()
     const passes = [
       // A filed pass can still gain a mistake on the way out.
@@ -781,6 +816,7 @@ export class AttackAssessor {
   private mistake(
     run: Run, pass: OpenPass, kind: SpokenKind, t: number, quiet: boolean, wrong?: WrongVehicle,
   ): void {
+    if (this.graded) return
     this.policy.confirm(run, this.note(pass, kind, t), this.task!.brief.jtac, quiet, wrong)
   }
 
