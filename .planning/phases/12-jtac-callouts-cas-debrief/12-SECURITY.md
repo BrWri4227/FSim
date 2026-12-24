@@ -63,3 +63,5 @@ None.
 | 2026-12-23 | 19 | 19 | 0 | gsd-security-auditor |
 
 The auditor ran 864 related tests (all passed) and the package verifier (exit 0, 139 clips).
+
+The review fixes in `d6d4285` came after this audit, so line numbers above are those of `50b7f06`. They touch the areas of T-12-04, T-12-15, T-12-16 and T-12-17 (radio ranks, abort grace, near-miss call) and remove no mitigation; the full test suite passed after them, except the known `LethalHits` failure.
