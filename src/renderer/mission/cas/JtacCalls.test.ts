@@ -32,7 +32,9 @@ import { buildStationLoadout } from '../../data/weapons/stationLoadout'
 import { OPEN_FIELD, SCENARIO_CATALOG } from '../scenarios'
 import { JTAC_CALL_MAX_AGE_SEC } from './attackRules'
 import type { SpokenKind } from './casDebrief'
-import { JtacCallPolicy, deviationRequest, reachableCalls } from './JtacCalls'
+import {
+  JtacCallPolicy, deviationRequest, directionAndDistance, reachableCalls, wrongTargetCall,
+} from './JtacCalls'
 
 beforeEach(() => stubBrowser())
 afterEach(() => vi.unstubAllGlobals())
@@ -42,11 +44,11 @@ const TASKS = SCENARIO_CATALOG.flatMap(scenario => scenario.cas?.tasks ?? [])
 /** What is left of a line once case and punctuation are gone. */
 const words = (text: string) => text.replace(/[.,!?]/g, ' ').replace(/\s+/g, ' ').trim().toLowerCase()
 
-/** The five reasons, in the order a combined call gives them. */
+/** The six reasons, in the order a combined call gives them. */
 const KINDS: SpokenKind[] = [
-  'ATTACK_HEADING', 'MIN_ALTITUDE', 'MAX_ALTITUDE', 'RESTRICTED_SECTOR', 'WRONG_ORDNANCE',
+  'ATTACK_HEADING', 'MIN_ALTITUDE', 'MAX_ALTITUDE', 'RESTRICTED_SECTOR', 'WRONG_ORDNANCE', 'WRONG_TARGET',
 ]
-const REASONS = ['off heading', 'below minimum', 'above maximum', 'restricted area', 'wrong ordnance']
+const REASONS = ['off heading', 'below minimum', 'above maximum', 'restricted area', 'wrong ordnance', 'wrong target']
 /** Every set of them but the empty one, with the sentence it should make. */
 const COMBINATIONS = Array.from({ length: (1 << KINDS.length) - 1 }, (_, i) => {
   const picked = (_value: unknown, bit: number) => Boolean((i + 1) & (1 << bit))
@@ -54,14 +56,38 @@ const COMBINATIONS = Array.from({ length: (1 << KINDS.length) - 1 }, (_, i) => {
   return { kinds: KINDS.filter(picked), sentence: `${said[0]!.toUpperCase()}${said.slice(1)}.` }
 })
 const ABORT_LEAD = 'Abort, abort, abort. '
+/** A wrong vehicle's direction comes with its reason. */
+const WHERE = { direction: 'north', metres: 300 }
+const FROM_VEHICLE = ' From that vehicle, target is north three hundred.'
+const WRONG_HIT = 'Negative! You are hitting the wrong target.'
+const whereFor = (kinds: readonly SpokenKind[]) => kinds.includes('WRONG_TARGET') ? WHERE : undefined
+/** What is said for a set of reasons; a wrong vehicle on its own, and not as an abort, has its own words. */
+function saidFor({ kinds, sentence }: (typeof COMBINATIONS)[number], abort: boolean): string {
+  const reasons = kinds.join() === 'WRONG_TARGET' && !abort ? WRONG_HIT : sentence
+  return `${abort ? ABORT_LEAD : ''}${reasons}${whereFor(kinds) ? FROM_VEHICLE : ''}`
+}
+/** The distances that have a clip, each in one direction or another. */
+const DISTANCES: [number, string][] = [
+  [50, 'fifty'], [100, 'one hundred'], [200, 'two hundred'], [300, 'three hundred'], [400, 'four hundred'],
+  [500, 'five hundred'], [600, 'six hundred'], [700, 'seven hundred'], [800, 'eight hundred'],
+  [900, 'nine hundred'], [1000, 'one thousand'], [1500, 'one thousand five hundred'], [2000, 'two thousand'],
+  [3000, 'three thousand'], [4000, 'four thousand'], [5000, 'five thousand'], [6000, 'six thousand'],
+  [7000, 'seven thousand'], [8000, 'eight thousand'], [9000, 'nine thousand'],
+]
+const COMPASS = ['north', 'north east', 'east', 'south east', 'south', 'south west', 'west', 'north west']
+const LOCK_LINES = DISTANCES.map(([, said], i) =>
+  `Negative, wrong target. From that vehicle, target is ${COMPASS[i % 8]} ${said}.`)
 
 describe('the JTAC attack calls', () => {
   it('every reachable JTAC call has clips that say its text', async () => {
     const shown: RadioStart[] = []
     const r = bundledRadio(start => shown.push(start))
-    // Every combination of the five reasons, said plainly and as an abort.
-    const wanted = ['', ABORT_LEAD].flatMap(lead => COMBINATIONS.map(c => `Axe 21: ${lead}${c.sentence}`))
-    expect(wanted).toHaveLength(62)
+    // Every combination of the six reasons, said plainly and as an abort, and the lock warning at every distance.
+    const wanted = [
+      ...[false, true].flatMap(abort => COMBINATIONS.map(c => `Axe 21: ${saidFor(c, abort)}`)),
+      ...LOCK_LINES.map(line => `Axe 21: ${line}`),
+    ]
+    expect(wanted).toHaveLength(146)
     expect(reachableCalls('Axe 21').map(call => call.text).sort().join(' | ')).toBe(wanted.sort().join(' | '))
     for (const { brief } of TASKS) {
       const calls = reachableCalls(brief.jtac)
@@ -79,6 +105,41 @@ describe('the JTAC attack calls', () => {
         expect(shown.slice(before), call.text).toMatchObject([{ text: call.text, audible: true }])
         await r.advance(30)
         await expect(outcome).resolves.toBe('completed')
+      }
+    }
+  })
+})
+
+describe('where the target is from a wrong vehicle', () => {
+  it('points from the truck to the target and not back', () => {
+    const truck = { north: 100, east: 500 }
+    const target = { north: 410, east: 540 }
+    const reference = directionAndDistance(truck, target)!
+
+    expect(reference).toEqual({ direction: 'north', metres: 300 })
+    expect(directionAndDistance(target, truck)).toEqual({ direction: 'south', metres: 300 })
+    expect(deviationRequest(['WRONG_TARGET'], 'Axe 21', false, reference).text)
+      .toBe(`Axe 21: ${WRONG_HIT}${FROM_VEHICLE}`)
+    expect(wrongTargetCall('Axe 21', reference).text)
+      .toBe(`Axe 21: Negative, wrong target.${FROM_VEHICLE}`)
+  })
+
+  it('rounds to a hundred metres, or to fifty under seventy-five', () => {
+    const from = { north: 0, east: 0 }
+    const metres = [1, 74, 75, 149, 150, 449, 450].map(m => directionAndDistance(from, { north: 0, east: m })!.metres)
+    expect(metres).toEqual([50, 50, 100, 100, 200, 400, 500])
+    expect(directionAndDistance(from, { north: Number.NaN, east: 0 })).toBeNull()
+  })
+
+  it('has clips for every direction and every distance it can give', () => {
+    const distances = [50, ...Array.from({ length: 99 }, (_, i) => (i + 1) * 100)]
+    for (const direction of COMPASS) {
+      for (const metres of distances) {
+        const call = wrongTargetCall('Axe 21', { direction, metres })
+        const clips = call.clips.map(id => manifest.clips.find(c => c.id === id))
+        expect(clips.length, call.text).toBeGreaterThan(0)
+        expect(words(clips.map(c => c?.phrase ?? 'missing').join(' ')), call.text)
+          .toBe(words(call.text.slice('Axe 21: '.length)))
       }
     }
   })
@@ -184,7 +245,8 @@ describe('the JTAC call policy', () => {
   const settled = () => Infinity
 
   it('arrival order does not change the wording', () => {
-    for (const kinds of [KINDS, [...KINDS].reverse(), [KINDS[4]!, KINDS[2]!, KINDS[0]!, KINDS[3]!, KINDS[1]!]]) {
+    const five = KINDS.slice(0, 5)
+    for (const kinds of [five, [...five].reverse(), [five[4]!, five[2]!, five[0]!, five[3]!, five[1]!]]) {
       const p = made()
       const run = {}
       kinds.forEach((kind, i) => p.mistake(run, kind, 10 + i / 10))
@@ -197,15 +259,17 @@ describe('the JTAC call policy', () => {
   })
 
   it('says every combination of reasons as one sentence on the clips for it', () => {
-    for (const { kinds, sentence } of COMBINATIONS) {
-      const call = deviationRequest(kinds, 'Axe 21')
-      const abort = deviationRequest(kinds, 'Axe 21', true)
+    for (const combination of COMBINATIONS) {
+      const { kinds } = combination
+      const call = deviationRequest(kinds, 'Axe 21', false, whereFor(kinds))
+      const abort = deviationRequest(kinds, 'Axe 21', true, whereFor(kinds))
 
-      expect(call.text).toBe(`Axe 21: ${sentence}`)
-      expect(abort.text).toBe(`Axe 21: ${ABORT_LEAD}${sentence}`)
-      expect(abort.clips).toEqual(['jtac.abort', ...call.clips])
-      const clips = call.clips.map(id => manifest.clips.find(c => c.id === id))
-      expect(words(clips.map(c => c!.phrase).join(' ')), call.text).toBe(words(sentence))
+      expect(call.text).toBe(`Axe 21: ${saidFor(combination, false)}`)
+      expect(abort.text).toBe(`Axe 21: ${saidFor(combination, true)}`)
+      // The wrong vehicle's own words give way to the reason once an abort leads.
+      if (kinds.join() !== 'WRONG_TARGET') expect(abort.clips).toEqual(['jtac.abort', ...call.clips])
+      const clips = abort.clips.map(id => manifest.clips.find(c => c.id === id))
+      expect(words(clips.map(c => c!.phrase).join(' ')), abort.text).toBe(words(saidFor(combination, true)))
     }
   })
 

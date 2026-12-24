@@ -28,12 +28,13 @@ import { bundledRadio, pending } from '../../../test/radioAudio'
 import type { RadioOutcome, RadioRequest, RadioStart } from '../../audio/RadioVoice'
 import { A10C } from '../../data/aircraft/a10c'
 import { buildStationLoadout, type StationSelection } from '../../data/weapons/stationLoadout'
+import type { GroundTarget } from '../../entities/GroundTarget'
 import { getTerrainHeightAtNED } from '../../scene/TerrainHeight'
 import type { ControlInputs } from '../../types/aircraft'
 import type { AISkill, ScenarioDescriptor } from '../../types/mission'
 import { ftToM } from '../../utils/Units'
 import { DEPOT_RIDGE, OPEN_FIELD, getScenarioById } from '../scenarios'
-import type { AttackAssessor } from './AttackAssessor'
+import { attackSnapshot, type AttackAssessor } from './AttackAssessor'
 import { releasedTowards } from './attackRules'
 import { distanceM, type MapPoint } from './Brief'
 import type { CasTask } from './CasCatalog'
@@ -1353,5 +1354,123 @@ describe('one call a run, and an abort when it is repeated', () => {
       expect(s.of('IMPACT').filter(e => e.shooterId === 'player').at(-1)!.t - releaseSecs(s)[1]!).toBeGreaterThan(5)
       expect(s.passes()[1]).toMatchObject({ weapons: [{ weaponId: 'mk82', onThreat: 1 }], deviations: [] })
     })
+  })
+})
+
+const WRONG_HIT = 'Axe 21: Negative! You are hitting the wrong target. From that vehicle, target is '
+const wrongTarget = (s: Sortie) => s.radio.calls.filter(call => /wrong target/i.test(call.text))
+/** The parked trucks of the tasking being flown, as the spawner left them. */
+function parked(s: Sortie) {
+  const { roster } = (s.flight.casBda as unknown as { task: CasTask }).task
+  const ids = roster.filter(u => u.role === 'NEUTRAL').map(u => u.id)
+  return s.em.getGroundTargets().filter(u => ids.includes(u.entityId))
+}
+/** Trigger held on a unit for sixty rounds and more, then long enough for the pass to close. */
+async function strafeUnit(s: Sortie, unit: GroundTarget) {
+  await s.burst(s.place(unit), 75)
+  await s.quiet()
+}
+
+describe('a hit on a vehicle nobody briefed', () => {
+  // Where each tasking's first parked truck stands, and where its nearest target is from there.
+  it.each([
+    ['Open Field', OPEN_FIELD, 0, { north: 14000, east: -600 }, 'west four hundred.'],
+    ['the Timber Edge tree line', TIMBER_EDGE, 0, { north: 11470, east: 7070 }, 'west four hundred.'],
+    ['the Timber Edge column', TIMBER_EDGE, 1, { north: 11500, east: 9100 }, 'east four hundred.'],
+    ['Depot Ridge', DEPOT_RIDGE, 0, { north: 15380, east: -6450 }, 'east four hundred.'],
+  ])('sixty rounds into a parked truck give one wrong-target call on %s', async (_name, scenario, leg, at, way) => {
+    const s = await sortie(TIMBER_LOAD, scenario)
+    if (leg) s.flight.beginPhase(leg)
+    const [truck] = parked(s)
+    expect(s.place(truck!)).toEqual(at)
+    const objectives = () => (s.flight.casBda as unknown as { task: CasTask }).task.targetIds
+      .map(id => s.em.getGroundTargets().find(u => u.entityId === id)?.state.hp)
+    const before = objectives()
+    const rounds = s.player.gun.getRoundsRemaining()
+
+    await strafeUnit(s, truck!)
+
+    expect(rounds - s.player.gun.getRoundsRemaining()).toBeGreaterThanOrEqual(60)
+    expect(truck!.state.destroyed).toBe(true)
+    expect(wrongTarget(s).map(call => call.text).join('|')).toBe(WRONG_HIT + way)
+    expect(wrongTarget(s)[0]).toMatchObject({ speaker: 'jtac', priority: 'urgent', maxAgeSec: 5 })
+    expect(wrongTarget(s)[0]!.key).toBeUndefined()
+    expect(s.flight.radioText).not.toBe('')
+    const pass = s.passes().at(-1)!
+    expect(pass.deviations.map(d => [d.kind, d.spoken])).toEqual([['WRONG_TARGET', true]])
+    expect(pass.wrongIds).toEqual([truck!.entityId])
+    expect(objectives()).toEqual(before)
+    expect(pass.report!.destroyed).toEqual([])
+    expect(s.flight.casBda.allTargetsDown).toBe(false)
+  })
+
+  it('points from the truck to the nearest target still standing', async () => {
+    const s = await sortie()
+    const [truck] = parked(s)
+    s.kill(s.tank)
+    await s.fly(2)
+
+    await strafeUnit(s, truck!)
+
+    expect(wrongTarget(s).map(call => call.text)).toEqual([`${WRONG_HIT}west five hundred.`])
+  })
+
+  it('makes no call with no target left, and still records the hit', async () => {
+    const s = await sortie()
+    const [truck] = parked(s)
+    s.kill(...s.units.filter(u => u.role === 'TARGET'))
+    await s.fly(2)
+    // The last target down closes the tasking, so the pass is opened by hand.
+    const snapshot = attackSnapshot(100, s.player, s.em.getGroundTargets(), 1)
+    s.bus.emit({
+      kind: 'RELEASE', shooterId: 'player', weaponId: 'mk82', weaponClass: 'BOMB', releaseId: 'late',
+      shooterState: { positionNED: [0, 0, -1000], velocityNED: [150, 0, 0] },
+    })
+    s.bus.emit({
+      kind: 'HIT', shooterId: 'player', weaponId: 'mk82', weaponClass: 'BOMB', releaseId: 'late', damage: 50,
+      targetId: truck!.entityId, targetKind: 'GROUND', impactNED: [...truck!.state.positionNED],
+    })
+    s.assessor().tick(snapshot)
+    s.assessor().tick({ ...snapshot, nowSec: 110 })
+
+    expect(wrongTarget(s)).toEqual([])
+    expect(s.passes().at(-1)!.deviations.map(d => d.kind)).toContain('WRONG_TARGET')
+  })
+
+  it('takes a threat, a friendly and an unknown vehicle for no wrong target', async () => {
+    const s = await sortie(TIMBER_LOAD, DEPOT_RIDGE)
+    const friend = s.units.find(u => u.role === 'FRIENDLY')!
+    const threat = s.units.find(u => u.spec.id === 'zu232')!
+    await strafeUnit(s, friend)
+    await strafeUnit(s, threat)
+    const pass = s.passes().length + 1
+    const snapshot = attackSnapshot(1000, s.player, s.em.getGroundTargets(), pass)
+    s.bus.emit({
+      kind: 'RELEASE', shooterId: 'player', weaponId: 'mk82', weaponClass: 'BOMB', releaseId: 'stray',
+      shooterState: { positionNED: [0, 0, -3000], velocityNED: [150, 0, 0] },
+    })
+    s.bus.emit({
+      kind: 'HIT', shooterId: 'player', weaponId: 'mk82', weaponClass: 'BOMB', releaseId: 'stray', damage: 50,
+      targetId: 'another_mission_3', targetKind: 'GROUND', impactNED: [0, 0, 0],
+    })
+    s.assessor().tick(snapshot)
+
+    expect(s.of('HIT').some(hit => hit.targetId === friend.entityId && hit.damage > 0)).toBe(true)
+    expect(s.of('HIT').some(hit => hit.targetId === threat.entityId && hit.damage > 0)).toBe(true)
+    expect(wrongTarget(s)).toEqual([])
+    expect(s.passes().flatMap(p => p.deviations).map(d => d.kind)).not.toContain('WRONG_TARGET')
+    expect(s.passes().flatMap(p => p.wrongIds)).toEqual([])
+  })
+
+  it('leaves a target of the tasking before alone', async () => {
+    const s = await sortie(TIMBER_LOAD, TIMBER_EDGE)
+    const earlier = s.tank
+    s.flight.beginPhase(1)
+
+    await strafeUnit(s, earlier)
+
+    expect(s.of('HIT').some(hit => hit.targetId === earlier.entityId && hit.damage > 0)).toBe(true)
+    expect(wrongTarget(s)).toEqual([])
+    expect(s.passes().flatMap(p => p.wrongIds)).toEqual([])
   })
 })
