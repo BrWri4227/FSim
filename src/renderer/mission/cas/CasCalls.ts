@@ -34,12 +34,12 @@ export const CHECK_FIRE = part('check_fire', 'Check fire, check fire, friendlies
 /** What an offset is measured from. */
 export const FROM_MARK = part('from_mark', 'From mark', 'From mark,')
 
-const direction = (name: string): CallPart => part(`dir_${name.replace(' ', '_')}`, name, `${name},`)
+export const direction = (name: string): CallPart => part(`dir_${name.replace(' ', '_')}`, name, `${name},`)
 
 /** Offsets are called to the nearest step; less than half a step has no direction. */
 export const DISTANCE_STEP_M = 50
 /** The distances that have a clip. Add to this as a longer call needs one. */
-const DISTANCES: Record<number, CallPart> = Object.fromEntries(
+export const DISTANCES: Record<number, CallPart> = Object.fromEntries(
   ([
     [50, 'fifty'], [100, 'one hundred'], [150, 'one hundred fifty'], [200, 'two hundred'],
     [250, 'two hundred fifty'], [300, 'three hundred'], [350, 'three hundred fifty'], [400, 'four hundred'],

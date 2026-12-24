@@ -38,7 +38,7 @@ import type { CasReport } from './CasBda'
 import type { TargetTally } from './CasCalls'
 import type { CasRosterUnit, CasTask } from './CasCatalog'
 import type { CasDebrief, DeviationKind, PassDeviation, PassRecord, PassWeapon, SpokenKind } from './casDebrief'
-import { JtacCallPolicy } from './JtacCalls'
+import { JtacCallPolicy, directionAndDistance, type DirectionAndDistance, type WrongVehicle } from './JtacCalls'
 
 type CarriedStore = Pick<LoadedStore, 'hardpointId' | 'weaponId' | 'remainingRounds'>
 
@@ -197,6 +197,8 @@ export class AttackAssessor {
   /** Required targets of every tasking so far, and every ground unit confirmed destroyed. */
   private readonly targets = new Set<string>()
   private readonly dead = new Set<string>()
+  /** The ground units as of the latest tick. */
+  private liveUnits: readonly LiveUnit[] = []
   /** The gun burst that rounds now being fired belong to. */
   private burst: Entry | null = null
   private gunRounds: number
@@ -256,6 +258,7 @@ export class AttackAssessor {
   /** One sim step, after this tick's events. */
   tick(snapshot: AttackSnapshot): void {
     this.nowSec = snapshot.nowSec
+    this.liveUnits = snapshot.liveUnits
     for (const release of this.releases.splice(0)) this.record(release, snapshot)
     // One gun fires one burst at a time, so the rounds gone this tick are the latest burst's.
     if (this.burst) this.burst.count += Math.max(0, this.gunRounds - snapshot.gunRounds)
@@ -443,10 +446,38 @@ export class AttackAssessor {
       entry.effects.push(effect)
       // Damage done is a fact whatever the release is judged to be.
       if (effect.kind !== 'HIT' || !(effect.damage > 0)) continue
+      // The roster knows a unit this tick has already despawned; a wreck takes no damage.
       const role = this.roster.get(effect.targetId)?.role
       if (role === 'FRIENDLY') entry.pass.friendlyIds.add(effect.targetId)
-      else if (role === 'NEUTRAL') entry.pass.wrongIds.add(effect.targetId)
+      else if (role === 'NEUTRAL') {
+        entry.pass.wrongIds.add(effect.targetId)
+        this.hitWrong(entry, effect.targetId)
+      }
     }
+  }
+
+  /** A damaged vehicle nobody briefed: a mistake as soon as it is hit, whatever else the release did. */
+  private hitWrong(entry: Entry, id: string): void {
+    const task = this.task!
+    this.mistake(entry.run, entry.pass, 'WRONG_TARGET', entry.t, this.stoodDown,
+      { where: () => this.fromVehicle(task, id) })
+  }
+
+  /** Where the tasking's nearest target still standing is from a unit; null with none standing. */
+  private fromVehicle(task: CasTask, id: string): DirectionAndDistance | null {
+    const standing = (unitId: string) =>
+      this.liveUnits.find(unit => unit.entityId === unitId && !unit.state.destroyed)?.state.positionNED
+    const [north, east] = standing(id) ?? this.roster.get(id)!.positionNED
+    const from = { north, east }
+    let nearest: MapPoint | null = null
+    // Roster order, so that a tie goes to the first.
+    for (const targetId of task.targetIds) {
+      const at = this.dead.has(targetId) ? undefined : standing(targetId)
+      if (!at) continue
+      const point = { north: at[0], east: at[1] }
+      if (!nearest || distanceM(from, point) < distanceM(from, nearest)) nearest = point
+    }
+    return nearest && directionAndDistance(from, nearest)
   }
 
   private file(pass: OpenPass, report: CasReport | null): void {
@@ -608,8 +639,10 @@ export class AttackAssessor {
   }
 
   /** A mistake the JTAC may speak of; `quiet` records and counts it without a call. */
-  private mistake(run: Run, pass: OpenPass, kind: SpokenKind, t: number, quiet: boolean): void {
-    this.policy.confirm(run, this.note(pass, kind, t), this.task!.brief.jtac, quiet)
+  private mistake(
+    run: Run, pass: OpenPass, kind: SpokenKind, t: number, quiet: boolean, wrong?: WrongVehicle,
+  ): void {
+    this.policy.confirm(run, this.note(pass, kind, t), this.task!.brief.jtac, quiet, wrong)
   }
 
   private async transmit(request: RadioRequest, heard: () => void, run: object): Promise<void> {

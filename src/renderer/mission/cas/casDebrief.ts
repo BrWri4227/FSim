@@ -8,7 +8,7 @@ import type { CasReport } from './CasBda'
 import type { TargetTally } from './CasCalls'
 
 /** A mistake the JTAC has words for. */
-export type SpokenKind = 'WRONG_ORDNANCE' | RestrictionKind
+export type SpokenKind = 'WRONG_ORDNANCE' | 'WRONG_TARGET' | RestrictionKind
 /** A release through an abort is for the debrief alone. */
 export type DeviationKind = SpokenKind | 'RELEASED_AFTER_ABORT'
 

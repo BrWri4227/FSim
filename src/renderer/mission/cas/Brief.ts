@@ -154,7 +154,7 @@ function sayDigits(value: string): string {
 }
 
 /** A whole number of hundreds, as said on the radio. */
-function sayHundreds(value: number): string {
+export function sayHundreds(value: number): string {
   if (!(value >= 100) || value % 100) throw new Error(`Cannot say ${value} in hundreds`)
   const thousands = Math.floor(value / 1000)
   const hundreds = (value % 1000) / 100

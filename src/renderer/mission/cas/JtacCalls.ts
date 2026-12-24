@@ -8,10 +8,13 @@
  * mistake within COMBINE_WINDOW_SEC of the first (D-13). A kind that was a
  * mistake on another run of the sortie is an abort (D-11). Only a confirmed
  * mistake counts: a warning the pilot heeds does not.
+ *
+ * A call about a wrong vehicle ends with where the target is from it (D-04).
  */
 import type { RadioRequest } from '../../audio/RadioVoice'
 import { COMBINE_WINDOW_SEC, JTAC_CALL_MAX_AGE_SEC } from './attackRules'
-import { jtacCall, sentence, type CallPart, type CallSentence } from './CasCalls'
+import { bearingDeg, compass, COMPASS, distanceM, sayHundreds, type MapPoint } from './Brief'
+import { DISTANCES, direction, jtacCall, sentence, type CallPart, type CallSentence } from './CasCalls'
 import type { PassDeviation, SpokenKind } from './casDebrief'
 
 /** Absorbs rounding in the summed sim steps. */
@@ -56,10 +59,79 @@ export const WHY_SECTOR_END: CallPart = {
   clipId: 'jtac.why_sector_end', phrase: 'Restricted area.', spoken: 'Restricted area.',
 }
 
+export const WHY_TARGET_MID: CallPart = {
+  clipId: 'jtac.why_target_mid', phrase: 'wrong target', spoken: 'wrong target,',
+}
+export const WHY_TARGET_END: CallPart = {
+  clipId: 'jtac.why_target_end', phrase: 'Wrong target.', spoken: 'Wrong target.',
+}
+/** A vehicle only locked, and one a weapon has damaged (D-01). */
+const WRONG_LOCK: CallPart = {
+  clipId: 'jtac.wrong_lock', phrase: 'Negative, wrong target', spoken: 'Negative, wrong target.',
+}
+const WRONG_HIT: CallPart = {
+  clipId: 'jtac.wrong_hit', phrase: 'Negative! You are hitting the wrong target',
+  spoken: 'Negative! You are hitting the wrong target.',
+}
+const FROM_VEHICLE: CallPart = {
+  clipId: 'jtac.from_vehicle', phrase: 'From that vehicle, target is', spoken: 'From that vehicle, target is',
+}
+
+/** A round distance in words, as the comms line shows it and, at the end, as it is said. */
+const distanceWords = (metres: number): string => sayHundreds(metres).replace(/fife/g, 'five').replace(/niner/g, 'nine')
+
+/** Past the distances of CAS_CALL_PARTS: the hundreds to nine hundred, then the thousands. */
+const FAR_DISTANCES: Record<number, CallPart> = Object.fromEntries(
+  [600, 700, 800, 900, ...Array.from({ length: 9 }, (_, i) => (i + 1) * 1000)].map(metres => [metres, {
+    clipId: `jtac.m_${metres}`, phrase: distanceWords(metres),
+    spoken: metres < 1000 ? `${sayHundreds(metres)}.` : sayHundreds(metres),
+  }]),
+)
+
+/** Where the target is from a wrong vehicle. */
+export interface DirectionAndDistance {
+  /** One of the eight compass points. */
+  direction: string
+  metres: number
+}
+
+/** To the nearest 100 m, or 50 m under 75 m; null for a position that is not one. */
+export function directionAndDistance(from: MapPoint, to: MapPoint): DirectionAndDistance | null {
+  const far = distanceM(from, to)
+  if (!Number.isFinite(far)) return null
+  return { direction: compass(bearingDeg(from, to)), metres: far < 75 ? 50 : Math.round(far / 100) * 100 }
+}
+
+/** The clips for a distance; null past the longest, which leaves the call as text. */
+function distanceParts(metres: number): CallPart[] | null {
+  const rest = metres < 1000 ? metres : metres % 1000
+  const thousands = metres - rest
+  const parts = [thousands ? FAR_DISTANCES[thousands] : null, rest ? DISTANCES[rest] ?? FAR_DISTANCES[rest] : null]
+    .filter(part => part !== null)
+  return parts.every(part => part !== undefined) ? parts : null
+}
+
+function fromVehicle({ direction: way, metres }: DirectionAndDistance): CallSentence {
+  const far = distanceParts(metres)
+  return {
+    phrase: `${FROM_VEHICLE.phrase} ${way} ${metres === 50 ? DISTANCES[50]!.phrase : distanceWords(metres)}.`,
+    parts: far && [FROM_VEHICLE, direction(way), ...far],
+  }
+}
+
+/** The warning for a lock held on a wrong vehicle. It never escalates: only a hit counts. */
+export function wrongTargetCall(jtac: string, where: DirectionAndDistance): RadioRequest {
+  return {
+    speaker: 'jtac', ...jtacCall(jtac, sentence(WRONG_LOCK), fromVehicle(where)),
+    priority: 'urgent', maxAgeSec: JTAC_CALL_MAX_AGE_SEC,
+  }
+}
+
 /** Every part these calls are made of; tools/tts/cas11.json holds the same, as for CAS_CALL_PARTS. */
 export const JTAC_CALL_PARTS: readonly CallPart[] = [
   ABORT, WHY_ORDNANCE_MID, WHY_ORDNANCE_END, WHY_HEADING_MID, WHY_HEADING_END, WHY_MIN_MID, WHY_MIN_END,
-  WHY_MAX_MID, WHY_MAX_END, WHY_SECTOR_MID, WHY_SECTOR_END,
+  WHY_MAX_MID, WHY_MAX_END, WHY_SECTOR_MID, WHY_SECTOR_END, WHY_TARGET_MID, WHY_TARGET_END,
+  WRONG_LOCK, WRONG_HIT, FROM_VEHICLE, ...Object.values(FAR_DISTANCES),
 ]
 
 /** `order`: where the reason comes in a combined call. */
@@ -69,6 +141,8 @@ const REASONS: Record<SpokenKind, { order: number; mid: CallPart; end: CallPart 
   MIN_ALTITUDE: { order: 1, mid: WHY_MIN_MID, end: WHY_MIN_END },
   MAX_ALTITUDE: { order: 2, mid: WHY_MAX_MID, end: WHY_MAX_END },
   RESTRICTED_SECTOR: { order: 3, mid: WHY_SECTOR_MID, end: WHY_SECTOR_END },
+  // Last, so that the direction follows its reason.
+  WRONG_TARGET: { order: 5, mid: WHY_TARGET_MID, end: WHY_TARGET_END },
 }
 
 /** "Off heading, below minimum.": the reasons as one sentence, in their own order. */
@@ -80,15 +154,30 @@ function reasonSentence(kinds: readonly SpokenKind[]): CallSentence {
 }
 
 /**
- * The call for one or more mistakes, or for the early warning of one. No key:
- * a newer call must not replace one nobody has heard.
+ * The call for one or more mistakes, or for the early warning of one. `where` is
+ * given with a wrong vehicle. No key: a newer call must not replace one nobody
+ * has heard.
  */
-export function deviationRequest(kinds: readonly SpokenKind[], jtac: string, abort = false): RadioRequest {
-  return {
-    speaker: 'jtac', ...jtacCall(jtac, abort ? sentence(ABORT) : null, reasonSentence(kinds)),
-    priority: abort ? 'abort' : 'urgent', maxAgeSec: JTAC_CALL_MAX_AGE_SEC,
-  }
+export function deviationRequest(
+  kinds: readonly SpokenKind[], jtac: string, abort = false, where?: DirectionAndDistance,
+): RadioRequest {
+  // A wrong vehicle on its own has fuller words; after an abort it is a reason like any other.
+  const reasons = !abort && kinds.join() === 'WRONG_TARGET' ? sentence(WRONG_HIT) : reasonSentence(kinds)
+  const said = jtacCall(
+    jtac, abort ? sentence(ABORT) : null,
+    // The calls join their sentences with a full stop of their own.
+    where ? { ...reasons, phrase: reasons.phrase.replace(/\.$/, '') } : reasons,
+    where ? fromVehicle(where) : null,
+  )
+  return { speaker: 'jtac', ...said, priority: abort ? 'abort' : 'urgent', maxAgeSec: JTAC_CALL_MAX_AGE_SEC }
 }
+
+/** Every distance with a clip, and one made of two, each in one direction or another. */
+const SAMPLE_REFERENCES: readonly DirectionAndDistance[] = [
+  50, 100, 200, 300, 400, 500, 600, 700, 800, 900, 1000, 1500, 2000, 3000, 4000, 5000, 6000, 7000, 8000, 9000,
+].map((metres, i) => ({ direction: COMPASS[i % COMPASS.length]!, metres }))
+/** The reference a set of reasons with a wrong vehicle is listed with. */
+const SAMPLE_WHERE: DirectionAndDistance = { direction: 'north', metres: 300 }
 
 /** Every call this module can put on the air. A new call is added here, so its clips are checked. */
 export function reachableCalls(jtac: string): readonly RadioRequest[] {
@@ -96,7 +185,9 @@ export function reachableCalls(jtac: string): readonly RadioRequest[] {
   /** Every set of reasons but the empty one, a bit of `mask` for each. */
   const sets = Array.from({ length: (1 << kinds.length) - 1 }, (_, i) =>
     kinds.filter((_, bit) => (i + 1) & (1 << bit)))
-  return [false, true].flatMap(abort => sets.map(set => deviationRequest(set, jtac, abort)))
+  const mistakes = [false, true].flatMap(abort => sets.map(set =>
+    deviationRequest(set, jtac, abort, set.includes('WRONG_TARGET') ? SAMPLE_WHERE : undefined)))
+  return [...mistakes, ...SAMPLE_REFERENCES.map(where => wrongTargetCall(jtac, where))]
 }
 
 type SpokenDeviation = PassDeviation & { kind: SpokenKind }
@@ -105,6 +196,13 @@ type SpokenDeviation = PassDeviation & { kind: SpokenKind }
 interface Due {
   deviation: SpokenDeviation
   jtac: string
+  wrong?: WrongVehicle
+}
+
+/** The vehicle a wrong-target mistake is about, asked when its call is made. */
+export interface WrongVehicle {
+  /** Where the target is from it now; null with none left, and then nothing is said of it. */
+  where: () => DirectionAndDistance | null
 }
 
 interface RunCalls {
@@ -133,11 +231,11 @@ export class JtacCallPolicy {
   }
 
   /** A mistake that can no longer be taken back. `quiet` counts it and never says it. */
-  confirm(run: object, deviation: SpokenDeviation, jtac: string, quiet: boolean): void {
+  confirm(run: object, deviation: SpokenDeviation, jtac: string, quiet: boolean, wrong?: WrongVehicle): void {
     const { kind } = deviation
     this.mistakes.set(kind, (this.mistakes.get(kind) ?? new Set()).add(run))
     const calls = this.of(run)
-    if (!quiet && !calls.called && !calls.told.has(kind)) calls.due.push({ deviation, jtac })
+    if (!quiet && !calls.called && !calls.told.has(kind)) calls.due.push({ deviation, jtac, wrong })
     calls.told.add(kind)
   }
 
@@ -169,11 +267,22 @@ export class JtacCallPolicy {
     if (due.length === 0) return
     const endSec = windowEndSec(due)
     // Later mistakes are for the debrief.
-    const said = due.filter(({ deviation }) => deviation.t <= endSec)
+    this.call(run, due.filter(({ deviation }) => deviation.t <= endSec))
+  }
+
+  /** One call for these mistakes of a run. */
+  private call(run: object, due: readonly Due[]): void {
+    let where: DirectionAndDistance | undefined
+    const said = due.filter(({ wrong }) => {
+      if (!wrong) return true
+      where = wrong.where() ?? undefined
+      return where !== undefined
+    })
+    if (said.length === 0) return
     const kinds = said.map(({ deviation }) => deviation.kind)
-    calls.called = true
+    this.of(run).called = true
     this.say(
-      deviationRequest(kinds, said[0]!.jtac, kinds.some(kind => this.repeated(kind, run))),
+      deviationRequest(kinds, said[0]!.jtac, kinds.some(kind => this.repeated(kind, run)), where),
       () => { for (const { deviation } of said) deviation.spoken = true },
       run,
     )
