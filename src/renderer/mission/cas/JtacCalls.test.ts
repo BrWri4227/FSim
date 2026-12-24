@@ -301,6 +301,31 @@ describe('the JTAC call policy', () => {
     expect(p.texts()).toEqual(['Axe 21: Below minimum.'])
   })
 
+  it('gives a warned vehicle hit late in a run a call of its own', () => {
+    for (const warned of [true, false]) {
+      const p = made()
+      const run = {}
+      p.mistake(run, 'ATTACK_HEADING', 10)
+      p.policy.confirm(run, { kind: 'WRONG_TARGET', t: 15, spoken: false }, 'Axe 21', false,
+        { where: () => WHERE, warned })
+      p.policy.tick(20, settled)
+
+      expect(p.texts()).toEqual(['Axe 21: Off heading.',
+        ...(warned ? [`Axe 21: ${WRONG_HIT}${FROM_VEHICLE}`] : [])])
+    }
+  })
+
+  it('says nothing of a wrong vehicle with no target left, and the rest as usual', () => {
+    const gone = { where: () => null, warned: false }
+    const p = made()
+    const run = {}
+    p.mistake(run, 'ATTACK_HEADING', 10)
+    p.policy.confirm(run, { kind: 'WRONG_TARGET', t: 10, spoken: false }, 'Axe 21', false, gone)
+    p.policy.tick(20, settled)
+
+    expect(p.texts()).toEqual(['Axe 21: Off heading.'])
+  })
+
   it('a hushed mistake is never said and still counts towards an abort', () => {
     const p = made()
     p.mistake({}, 'MIN_ALTITUDE', 10)
@@ -496,4 +521,52 @@ describe('independent JTAC calls on the real queue', () => {
     expect(p.ended).toContain(`${MINIMUM} cancelled`)
     expect(low.spoken).toBe(false)
   })
+})
+
+it('wrong-target abort keeps the direction after a queued lock warning', async () => {
+  const s = await sortieOnRadio()
+  const [truck, other] = s.units.filter(u => u.role === 'NEUTRAL')
+  const heard: string[] = []
+  const present = s.flight.presentRadio.bind(s.flight)
+  s.flight.presentRadio = (start: RadioStart) => {
+    heard.push(start.text)
+    present(start)
+  }
+  const flyOn = async (sec: number) => {
+    await s.flySec(sec)
+    await s.onAir()
+  }
+  /** Let everything on the air and waiting play out. */
+  const drain = async () => {
+    for (let i = 0; i < 40; i++) {
+      await s.advance(1)
+      await s.onAir()
+    }
+  }
+  s.aim.at = s.place(truck!)
+  await s.burst(s.place(truck!), 75)
+  await s.quiet()
+  await s.onAir()
+  await drain()
+  expect(heard.filter(text => /wrong target/i.test(text))).toHaveLength(1)
+
+  // The next pass, under a check-fire: the lock warning waits, and then the hit.
+  const from = heard.length
+  void s.voice.play({
+    speaker: 'jtac', text: CHECK_FIRE_LINE, clips: ['jtac.check_fire'], priority: 'checkfire',
+  })
+  await s.onAir()
+  s.aim.at = s.place(other!)
+  s.player.targetingPod.toggle()
+  expect(s.player.targetingPod.lockEntity(other!.entityId, s.em.getGroundTargets())).toBe(true)
+  await flyOn(3.5)
+  await s.burst(s.place(other!), 75)
+  await flyOn(2)
+  expect(heard.slice(from)).toEqual([CHECK_FIRE_LINE])
+  await drain()
+
+  expect(heard.slice(from, from + 2)).toEqual([
+    CHECK_FIRE_LINE,
+    'Axe 21: Abort, abort, abort. Wrong target. From that vehicle, target is east four hundred.',
+  ])
 })

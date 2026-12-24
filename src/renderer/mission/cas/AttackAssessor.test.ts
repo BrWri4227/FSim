@@ -1664,3 +1664,52 @@ describe('a steady lock on a vehicle nobody briefed', () => {
     expect(wrongTarget(s).at(-1)!.text.startsWith(WRONG_HIT)).toBe(true)
   })
 })
+
+describe('a hit after the lock warning', () => {
+  const kinds = (s: Sortie) => s.passes().map(pass => pass.deviations.map(d => d.kind))
+
+  it('a hit after the lock warning is called again and counted once', async () => {
+    const s = await sortie()
+    const [truck, other] = parked(s)
+    await lockOn(s, 'pod', truck!)
+    await flyFor(s, 3.2)
+    s.player.targetingPod.toggle()
+    await s.drop('mk82', s.tank, DIVE)
+    expect(s.wrong()).toHaveLength(1)
+
+    // The run has had its call, and the truck it was warned of is now hit.
+    await strafeUnit(s, truck!)
+
+    expect(wrongTarget(s).map(call => call.text)).toEqual([
+      `${LOCK_LEAD}west four hundred.`, `${WRONG_HIT}west four hundred.`,
+    ])
+    expect(kinds(s)).toEqual([['WRONG_ORDNANCE', 'WRONG_TARGET']])
+
+    // The warning on the next pass is no abort; the hit is, with its direction.
+    await lockOn(s, 'pod', other!)
+    await flyFor(s, 3.2)
+    expect(wrongTarget(s).at(-1)).toMatchObject({ text: `${LOCK_LEAD}east four hundred.`, priority: 'urgent' })
+    s.player.targetingPod.toggle()
+    await strafeUnit(s, other!)
+
+    expect(wrongTarget(s).at(-1)).toMatchObject({
+      text: 'Axe 21: Abort, abort, abort. Wrong target. From that vehicle, target is east four hundred.',
+      priority: 'abort',
+    })
+    expect(wrongTarget(s)).toHaveLength(4)
+    expect(kinds(s)).toEqual([['WRONG_ORDNANCE', 'WRONG_TARGET'], ['WRONG_TARGET']])
+  })
+
+  it('leaves a hit with no lock warning, after the run has had its call, to the debrief', async () => {
+    const s = await sortie()
+    const [truck] = parked(s)
+    await s.drop('mk82', s.tank, DIVE)
+
+    await strafeUnit(s, truck!)
+
+    expect(wrongTarget(s)).toEqual([])
+    expect(s.passes()[0]!.deviations.map(d => [d.kind, d.spoken])).toEqual([
+      ['WRONG_ORDNANCE', true], ['WRONG_TARGET', false],
+    ])
+  })
+})
