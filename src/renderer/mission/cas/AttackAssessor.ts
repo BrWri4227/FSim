@@ -205,6 +205,7 @@ function offFlightPathDeg(from: Release['shooterState'], to: Readonly<Vec3>): nu
 
 export class AttackAssessor {
   private task: CasTask | null = null
+  private readonly tasks: CasDebrief['tasks'][number][] = []
   /** Units of every tasking so far, so one despawned this tick is still known. */
   private readonly roster = new Map<string, CasRosterUnit>()
   private releases: Release[] = []
@@ -270,6 +271,7 @@ export class AttackAssessor {
     this.onLineSec = null
     this.rangeM = Infinity
     this.stoodDown = false
+    this.tasks.push({ id: task.id, name: task.name })
     this.holds.clear()
     this.warned.clear()
     for (const unit of task.roster) this.roster.set(unit.id, unit)
@@ -336,6 +338,7 @@ export class AttackAssessor {
     ]
     const ids = [...this.targets]
     return {
+      tasks: [...this.tasks],
       passes: passes.sort((a, b) => a.passId - b.passId),
       destroyed: this.tally(ids.filter(id => this.dead.has(id))),
       remaining: this.tally(ids.filter(id => !this.dead.has(id))),

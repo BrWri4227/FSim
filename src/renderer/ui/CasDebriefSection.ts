@@ -6,8 +6,10 @@
 import { getMissileSpec } from '../data/weapons/catalog'
 import { BOMB_SPECS } from '../data/weapons/bombs'
 import { ROCKET_SPECS } from '../data/weapons/rockets'
-import type { CasDebrief, DeviationKind, PassWeapon } from '../mission/cas/casDebrief'
+import type { CasDebrief, DeviationKind, PassRecord, PassWeapon } from '../mission/cas/casDebrief'
 import { tallySentence, type TargetTally } from '../mission/cas/CasCalls'
+import type { ReplayFrame, ReplayMark } from '../mission/Replay'
+import { viewReplay } from './ReplayViewer'
 
 export interface CasDebriefRow {
   passId: number
@@ -15,15 +17,17 @@ export interface CasDebriefRow {
   timeSec: number
   heading: string
   mistakes: string[]
+  /** The damage report as it was worded for the radio. */
+  report: string
 }
 
-const MISTAKES: Record<DeviationKind, string> = {
+export const DEVIATION_LABELS: Record<DeviationKind, string> = {
   WRONG_ORDNANCE: 'Wrong ordnance',
-  WRONG_TARGET: 'Hit the wrong vehicle',
+  WRONG_TARGET: 'Wrong target',
   ATTACK_HEADING: 'Off heading',
-  MIN_ALTITUDE: 'Below minimum altitude',
-  MAX_ALTITUDE: 'Above maximum altitude',
-  RESTRICTED_SECTOR: 'Flew through the restricted area',
+  MIN_ALTITUDE: 'Below minimum',
+  MAX_ALTITUDE: 'Above maximum',
+  RESTRICTED_SECTOR: 'Restricted area',
   RELEASED_AFTER_ABORT: 'Released after abort',
   DANGER_CLOSE: 'Danger close',
   FRIENDLY_DAMAGED: 'Friendly damaged',
@@ -40,7 +44,7 @@ function weaponText({ weaponId, family, count, onThreat }: PassWeapon): string {
 }
 
 function clockText(sec: number): string {
-  const whole = Math.floor(sec)
+  const whole = Math.max(0, Math.floor(sec))
   return `${Math.floor(whole / 60)}:${String(whole % 60).padStart(2, '0')}`
 }
 
@@ -63,34 +67,63 @@ export function casSummaryLines(cas: CasDebrief): string[] {
   ]
 }
 
-export function casDebriefRows(cas: CasDebrief): CasDebriefRow[] {
+/** `taskName` is null where the sortie had only one tasking. */
+export function passTitle(pass: PassRecord, number: number, taskName: string | null, recordingStartSec: number): string {
+  return [
+    `Pass ${number}`, ...(taskName === null ? [] : [taskName]), clockText(pass.startSec - recordingStartSec),
+    pass.weapons.map(weaponText).join(', '),
+  ].join('   ')
+}
+
+/** One row per pass, in the order flown, timed from the start of the recording. */
+export function casDebriefRows(cas: CasDebrief, recordingStartSec = 0): CasDebriefRow[] {
+  const taskName = (id: string): string | null =>
+    cas.tasks.length > 1 ? cas.tasks.find(task => task.id === id)?.name ?? null : null
   return cas.passes.map((pass, index) => ({
     passId: pass.passId,
     timeSec: pass.startSec,
-    heading: `Pass ${index + 1}   ${clockText(pass.startSec)}   ${pass.weapons.map(weaponText).join(', ')}`,
+    heading: passTitle(pass, index + 1, taskName(pass.taskId), recordingStartSec),
     mistakes: [...pass.deviations].sort((a, b) => weight(b.kind) - weight(a.kind))
-      .map(deviation => MISTAKES[deviation.kind]),
+      .map(deviation => DEVIATION_LABELS[deviation.kind]),
+    report: pass.report?.call.text ?? 'No report',
   }))
 }
 
-export function casDebriefSection(cas: CasDebrief): HTMLDivElement {
+/** With a recording, each pass gets a button that opens it at the first release. */
+export function casDebriefSection(
+  cas: CasDebrief, recording?: ReplayFrame[], marks: readonly ReplayMark[] = [],
+): HTMLDivElement {
+  const playable = recording && recording.length > 1 ? recording : null
   const wrap = document.createElement('div')
-  wrap.style.cssText = 'border:1px solid #226644;padding:12px 16px;min-width:min(420px,90vw)'
-  const line = (text: string, css: string): void => {
+  wrap.style.cssText =
+    'border:1px solid #226644;padding:12px 16px;box-sizing:border-box;width:min(620px,90vw);overflow-wrap:anywhere'
+  const line = (text: string, css: string, parent = wrap): void => {
     const el = document.createElement('div')
     el.textContent = text
     el.style.cssText = css
-    wrap.appendChild(el)
+    parent.appendChild(el)
   }
   line('CAS DEBRIEF', 'color:#aaffcc;font-size:11px;letter-spacing:2px;margin-bottom:6px')
   for (const text of casSummaryLines(cas)) line(text, 'font-size:11px;line-height:1.7;color:#aaffcc')
-  const rows = casDebriefRows(cas)
+  const rows = casDebriefRows(cas, playable?.[0]?.time ?? 0)
   if (rows.length === 0) line('No attack passes', 'font-size:11px;line-height:1.7;color:#88bb88')
   for (const row of rows) {
-    line(row.heading, 'font-size:11px;line-height:1.7;white-space:pre-wrap;color:#00ff88')
+    const header = document.createElement('div')
+    header.style.cssText = 'display:flex;align-items:flex-start;gap:10px;margin-top:8px'
+    wrap.appendChild(header)
+    line(row.heading, 'flex:1;min-width:0;font-size:11px;line-height:1.7;white-space:pre-wrap;color:#00ff88', header)
+    if (playable) {
+      const view = document.createElement('button')
+      view.textContent = 'VIEW'
+      view.title = 'Open the replay at the first release of this pass'
+      view.style.cssText = 'font:bold 10px monospace;padding:2px 8px;background:#0a2a0a;color:#00ff88;border:1px solid #00ff88;cursor:pointer'
+      view.onclick = () => viewReplay(playable, undefined, { marks, startTime: row.timeSec })
+      header.appendChild(view)
+    }
     const indent = 'font-size:11px;line-height:1.7;padding-left:16px;'
     if (row.mistakes.length === 0) line('No mistakes', `${indent}color:#88bb88`)
     for (const mistake of row.mistakes) line(mistake, `${indent}color:#ffaa44`)
+    line(row.report, `${indent}color:#88bb88`)
   }
   return wrap
 }

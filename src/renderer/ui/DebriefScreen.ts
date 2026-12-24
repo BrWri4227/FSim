@@ -68,7 +68,8 @@ export class DebriefScreen {
       background: 'rgba(0,0,0,0.9)',
       color: '#00ff88', fontFamily: 'monospace',
       display: 'flex', flexDirection: 'column',
-      alignItems: 'center', justifyContent: 'center',
+      // 'safe': a long debrief starts at the top, where it can be scrolled to.
+      alignItems: 'center', justifyContent: 'safe center',
       zIndex: '9000', gap: '14px',
       overflowY: 'auto', padding: '32px 16px',
     })
@@ -107,7 +108,7 @@ export class DebriefScreen {
       this.el.appendChild(this.panel(stats.objectiveLabels.join('\n'), { small: true, color: '#88bb88' }))
     }
 
-    if (stats.cas) this.el.appendChild(casDebriefSection(stats.cas))
+    if (stats.cas) this.el.appendChild(casDebriefSection(stats.cas, stats.recording, stats.marks))
 
     const metric = plan.units === 'Metric'
     const s = stats.stats

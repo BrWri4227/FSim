@@ -74,6 +74,8 @@ export interface CasRosterUnit {
 export interface CasTask {
   /** The mission phase that flies this task. */
   readonly id: string
+  /** As that phase is announced. */
+  readonly name: string
   readonly brief: CasBrief
   readonly roster: readonly CasRosterUnit[]
   /** The units that must be destroyed: the TARGET ones. */
@@ -204,7 +206,7 @@ function buildTask(missionId: string, task: CasTaskDefinition, carried: Readonly
   briefLines(brief) // Throws here, not in flight, for a point off the grid or a value with no words.
 
   return Object.freeze({
-    id: task.id, brief, roster, targetIds: Object.freeze(targets.map(u => u.id)), requestedWeapons,
+    id: task.id, name: task.name, brief, roster, targetIds: Object.freeze(targets.map(u => u.id)), requestedWeapons,
   })
 }
 

@@ -47,6 +47,8 @@ export interface PassRecord {
 }
 
 export interface CasDebrief {
+  /** The taskings flown, in order. */
+  tasks: readonly { id: string; name: string }[]
   passes: readonly PassRecord[]
   /** Required targets of every tasking flown, by type. */
   destroyed: readonly TargetTally[]

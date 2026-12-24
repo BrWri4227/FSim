@@ -33,7 +33,7 @@ import { buildStationLoadout } from '../data/weapons/stationLoadout'
 import { CasRearm, REARM_SEC } from '../mission/cas/CasRearm'
 import { Navigator } from '../mission/Excursion'
 import { LandingRecord } from '../mission/Practice'
-import type { ReplayFrame } from '../mission/Replay'
+import { Replay, type ReplayFrame } from '../mission/Replay'
 import { OPEN_FIELD, getScenarioById } from '../mission/scenarios'
 import type { FlightResult } from '../types/mission'
 import { DEVIATION_LABELS, casDebriefRows } from './CasDebriefSection'
@@ -100,7 +100,10 @@ async function twoTaskSortie() {
   const s = await createAttackRun(getScenarioById('cas_timber_edge')!, { stores, judged: true })
   vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] })
   delete s.flight.updatePractice
-  Object.assign(s.flight, { landingRecord: new LandingRecord(), nav: new Navigator(), towerCalls: new Set<string>() })
+  Object.assign(s.flight, {
+    replay: new Replay('a10c', 'DAY'), landingRecord: new LandingRecord(), nav: new Navigator(),
+    towerCalls: new Set<string>(),
+  })
   const first = s.units.filter(u => u.role === 'TARGET')
   const [tank, tank2] = s.tanksOf()
   const dive = { heightM: 700, diveDeg: 30 }
@@ -174,7 +177,8 @@ describe('the CAS passes on the debrief', () => {
       expect(vi.mocked(viewReplay)).toHaveBeenLastCalledWith(
         result.recording, undefined, { marks: result.marks, startTime: releases[i] })
     })
-    // The releases are on the recording's clock.
+    // The releases are on the recording's clock, which does not start at zero.
+    expect(result.recording![0]!.time).toBeGreaterThan(0)
     for (const t of releases) {
       expect(Math.min(...result.recording!.map(frame => Math.abs(frame.time - t)))).toBeLessThan(0.1)
     }
