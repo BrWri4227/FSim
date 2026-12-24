@@ -1,4 +1,5 @@
 import * as THREE from 'three'
+import { cloneUnclipped } from './ClonedMaterial'
 import { getTerrainHeightAtNED } from './Terrain'
 import { getTrailFields, layMissileSmoke, PathEmitter, type TrailFields } from './TrailSmoke'
 import { getWeather } from '../physics/WeatherState'
@@ -354,8 +355,7 @@ export class EjectionSequence {
         if (!(o instanceof THREE.Mesh)) return
         const mats = Array.isArray(o.material) ? o.material : [o.material]
         const copies = mats.map(m => {
-          const c = m.clone()
-          c.clippingPlanes = null
+          const c = cloneUnclipped(m)
           this.owned.materials.push(c)
           return c
         })

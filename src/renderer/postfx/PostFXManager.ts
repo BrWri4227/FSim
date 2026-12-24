@@ -32,7 +32,9 @@ export const RENDER_QUALITY: Record<PostFXQuality, {
   treeRadiusM: number
   treeShadows: boolean
 }> = {
-  HIGH:   { shadows: true,  shadowMapSize: 4096, shadowExtentM: 1800, softShadows: true,  maxPixelRatio: 2,   treeRadiusM: 6000, treeShadows: true },
+  // 4096 needs 128 MB of video memory for this one map. On a card already nearly
+  // full it rendered about ten times slower than 3072 (90 ms against 8).
+  HIGH:   { shadows: true,  shadowMapSize: 3072, shadowExtentM: 1500, softShadows: true,  maxPixelRatio: 2,   treeRadiusM: 6000, treeShadows: true },
   MEDIUM: { shadows: true,  shadowMapSize: 2048, shadowExtentM: 1400, softShadows: false, maxPixelRatio: 1.5, treeRadiusM: 4000, treeShadows: true },
   LOW:    { shadows: false, shadowMapSize: 512,  shadowExtentM: 1000, softShadows: false, maxPixelRatio: 1,   treeRadiusM: 2500, treeShadows: false },
 }

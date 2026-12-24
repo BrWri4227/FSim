@@ -71,9 +71,10 @@ import { ChaffEffect } from './scene/ChaffEffect'
 import { stepTrailFields, disposeTrailFields } from './scene/TrailSmoke'
 import { EjectionSequence } from './scene/EjectionSequence'
 import { setLODCamera } from './entities/Aircraft'
-import { warmupMissileVisuals } from './weapons/MissileSystem'
-import { warmupExplosionVisuals, stepExplosionPool, setExplosionAudioHook } from './scene/ExplosionEffect'
-import { stepAircraftExplosions, disposeAircraftExplosions } from './scene/AircraftExplosion'
+import { missileWarmupModels } from './weapons/MissileSystem'
+import { stepExplosionPool, setExplosionAudioHook } from './scene/ExplosionEffect'
+import { getAircraftExplosions, stepAircraftExplosions, disposeAircraftExplosions } from './scene/AircraftExplosion'
+import { unclippedCopy, warmupSceneShaders } from './scene/ShaderWarmup'
 import { CockpitController } from './cockpit/CockpitController'
 import { PodCamera } from './scene/PodCamera'
 import { PauseMenu } from './ui/PauseMenu'
@@ -585,19 +586,6 @@ export class FlightSession {
     )
     this.player.maverickNight = options.timeOfDay === 'NIGHT'
     this.player.aimingPicture.mode = loadSettings().sightMode
-    const [bodyMat, finMat] = this.player.missiles.getWarmupMaterials()
-    warmupMissileVisuals(
-      this.sceneManager.renderer,
-      this.sceneManager.scene,
-      this.sceneManager.camera,
-      bodyMat,
-      finMat,
-    )
-    warmupExplosionVisuals(
-      this.sceneManager.renderer,
-      this.sceneManager.scene,
-      this.sceneManager.camera,
-    )
     // Every weapon in the session (the player's, the AI's, the SAM sites')
     // reports releases, hits, impacts and kills on this bus. The presentation
     // consumers (combatFeedback and the local credit subscriber) are attached
@@ -1302,11 +1290,22 @@ export class FlightSession {
 
   /** Every visible render path can produce the first frame, including pause and blur. */
   private drawFrame(): void {
+    if (!this.firstFrameDrawn) this.warmupShaders()
     this.render()
     if (!this.firstFrameDrawn && !this.disposed) {
       this.firstFrameDrawn = true
       this.onFirstFrame?.()
     }
+  }
+
+  /** Compile what the fight will need while the loading screen still covers it. */
+  private warmupShaders(): void {
+    const { renderer, scene, camera } = this.sceneManager
+    warmupSceneShaders(renderer, scene, camera, [
+      missileWarmupModels(...this.player.missiles.getWarmupMaterials()),
+      unclippedCopy(this.player.mesh),
+      ...getAircraftExplosions(scene).warmupMeshes(),
+    ])
   }
 
   private advance(timestamp: number): void {

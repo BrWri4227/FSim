@@ -63,12 +63,6 @@ export function disposeTrailFields(scene: THREE.Scene): void {
   fieldsByScene.delete(scene)
 }
 
-/** The drawables, for shader warm-up. */
-export function trailObjects(scene: THREE.Scene): THREE.Object3D[] {
-  const f = getTrailFields(scene)
-  return [f.contrail.object, f.smoke.object, f.fire.object]
-}
-
 /**
  * Light smoke for the time of day: white smoke under a night sky must not glow.
  * `light` is roughly 1 at noon and 0.2 at night; `color` is the sun's colour.

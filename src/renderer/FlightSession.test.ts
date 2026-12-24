@@ -27,17 +27,20 @@ describe('first frame', () => {
   it('finishes loading exactly once even if the first frame is paused', () => {
     vi.stubGlobal('requestAnimationFrame', vi.fn(() => 1))
     const render = vi.fn()
+    const warmupShaders = vi.fn()
     const onFirstFrame = vi.fn()
     const session: FlightSession = Object.assign(Object.create(FlightSession.prototype), {
       awayTimer: null, paused: true, inputManager: { beginFrame: vi.fn(), getFrameActions: () => ({}) },
-      render, onFirstFrame, advance: vi.fn(),
+      render, warmupShaders, onFirstFrame, advance: vi.fn(),
     })
     try {
       session['loop'](0)
+      expect(warmupShaders).toHaveBeenCalledBefore(render)
       expect(render).toHaveBeenCalledBefore(onFirstFrame)
       session['paused'] = false
       session['loop'](16)
       expect(onFirstFrame).toHaveBeenCalledTimes(1)
+      expect(warmupShaders).toHaveBeenCalledTimes(1)
     } finally {
       vi.unstubAllGlobals()
     }
@@ -51,7 +54,7 @@ describe('first frame', () => {
     const session: FlightSession = Object.assign(Object.create(FlightSession.prototype), {
       awayTimer: null, multiplayerConfig: { mode: 'join' },
       inputManager: { releaseAllKeys: vi.fn() }, audioManager: { setPaused: vi.fn() },
-      render: vi.fn(), onFirstFrame, advance: vi.fn(),
+      render: vi.fn(), warmupShaders: vi.fn(), onFirstFrame, advance: vi.fn(),
     })
     try {
       session['onVisibility']()

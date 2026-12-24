@@ -17,7 +17,7 @@ import { SAM_MISSILE_SPECS } from '../data/weapons/samMissiles'
 import { missileGroundDamageKind } from '../combat/DamageTable'
 import { ExplosionManager, impactSurface } from '../scene/ExplosionEffect'
 import { ThrusterEffect } from '../scene/ThrusterEffect'
-import { getTrailFields, layDetonationCloud, layMissileSmoke, PathEmitter, trailObjects, type TrailFields } from '../scene/TrailSmoke'
+import { getTrailFields, layDetonationCloud, layMissileSmoke, PathEmitter, type TrailFields } from '../scene/TrailSmoke'
 import { missileDragAccel, LAUNCH_IMPULSE_MS, MIN_CONTROL_SPEED_MS, INDUCED_DRAG_FRACTION } from './MissileKinematics'
 import { getTerrainHeightAtNED } from '../scene/Terrain'
 import { reportNearMiss } from './NearMiss'
@@ -79,23 +79,13 @@ export function attachMissileThruster(mesh: THREE.Group): ThrusterEffect {
   return new ThrusterEffect(rearMount, 1.4)
 }
 
-/** Pre-compile missile visual shaders at session start to avoid launch hitches. */
-export function warmupMissileVisuals(
-  renderer: THREE.WebGLRenderer,
-  scene: THREE.Scene,
-  camera: THREE.Camera,
-  paintMat: THREE.Material,
-  glassMat: THREE.Material,
-): void {
+/** Every missile model with its thruster, for the shader warm-up at session start. */
+export function missileWarmupModels(paintMat: THREE.Material, glassMat: THREE.Material): THREE.Object3D {
   const root = new THREE.Group()
-  root.position.set(0, -99999, 0)
   // Building every model here also front-loads its geometry, not just the shaders.
   for (const id of missileModelIds()) root.add(buildMissileMesh(paintMat, glassMat, id))
   attachMissileThruster(root.children[0] as THREE.Group)
-  scene.add(root)
-  renderer.compile(root, camera)
-  for (const obj of trailObjects(scene)) renderer.compile(obj, camera)
-  scene.remove(root)
+  return root
 }
 
 let sharedMissileMats: [THREE.MeshStandardMaterial, THREE.MeshStandardMaterial] | undefined
@@ -143,7 +133,7 @@ export class MissileSystem {
     ;[this.bodyMat, this.finMat] = getSharedMissileMaterials()
   }
 
-  /** Materials used by missile meshes — pass to warmupMissileVisuals at session start. */
+  /** Materials used by missile meshes — pass to missileWarmupModels at session start. */
   getWarmupMaterials(): [THREE.Material, THREE.Material] {
     return [this.bodyMat, this.finMat]
   }

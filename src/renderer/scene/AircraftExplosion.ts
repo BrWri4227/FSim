@@ -109,6 +109,14 @@ export class AircraftExplosions {
     ]
   }
 
+  /** One mesh per material a blast can put in the scene, for shader warm-up. */
+  warmupMeshes(): THREE.Object3D[] {
+    return [
+      ...this.debrisMats.map(m => new THREE.Mesh(this.debrisGeos[0], m)),
+      new THREE.Mesh(this.scorchGeo, this.scorchMat),
+    ]
+  }
+
   get activeCount(): number { return this.blasts.length }
 
   spawn(at: THREE.Vector3, opts: AircraftExplosionOptions = {}): void {

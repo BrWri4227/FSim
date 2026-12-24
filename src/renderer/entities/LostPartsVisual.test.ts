@@ -57,6 +57,32 @@ describe('lost parts on the model', () => {
     expect(debris.position.y).toBeLessThan(y0)
   })
 
+  it('debris reuses the jet\'s shaders: same clipping-plane count, but nothing clipped', () => {
+    const scene = new THREE.Scene()
+    const a = jet(scene)
+    a.updateMesh(DT)
+    const wing = named(a.mesh, 'LeftWing')[0]!
+    a.applyIncomingHit('WING_LEFT', 1)
+    a.updateMesh(DT)
+    const debris = scene.children[scene.children.length - 1]!
+    const mats = (root: THREE.Object3D): THREE.Material[] => {
+      const out: THREE.Material[] = []
+      root.traverse(o => { if (o instanceof THREE.Mesh && o.material instanceof THREE.MeshStandardMaterial) out.push(o.material) })
+      return out
+    }
+    const from = mats(wing), to = mats(debris)
+    expect(from.length).toBeGreaterThan(0)
+    expect(from.some(m => (m.clippingPlanes?.length ?? 0) > 0)).toBe(true)
+    to.forEach((m, i) => {
+      expect(m.clippingPlanes?.length ?? 0).toBe(from[i]!.clippingPlanes?.length ?? 0)
+      expect(m.clipIntersection).toBe(from[i]!.clipIntersection)
+      for (const [k, p] of (m.clippingPlanes ?? []).entries()) {
+        expect(p).not.toBe(from[i]!.clippingPlanes![k])
+        expect(p.distanceToPoint(new THREE.Vector3(-2e5, -2e5, -2e5))).toBeGreaterThan(0)
+      }
+    })
+  })
+
   it('a respawn puts the wing back', () => {
     const a = jet()
     a.applyIncomingHit('WING_RIGHT', 1)
