@@ -1474,3 +1474,192 @@ describe('a hit on a vehicle nobody briefed', () => {
     expect(s.passes().flatMap(p => p.wrongIds)).toEqual([])
   })
 })
+
+const LOCK_LEAD = 'Axe 21: Negative, wrong target. From that vehicle, target is '
+const lockCalls = (s: Sortie) => wrongTarget(s).filter(call => call.text.startsWith(LOCK_LEAD))
+const flyFor = (s: Sortie, sec: number) => s.fly(Math.round(sec / DT))
+
+type LockSource = 'pod' | 'GMTI' | 'Maverick'
+
+/** The pod on a vehicle, switching it on if need be. */
+function podOn(s: Sortie, unit: GroundTarget) {
+  if (!s.player.targetingPod.state.active) s.player.targetingPod.toggle()
+  expect(s.player.targetingPod.lockEntity(unit.entityId, s.em.getGroundTargets())).toBe(true)
+}
+
+/**
+ * Bring one of the jet's own locks onto a unit, so that it holds from the next
+ * tick on. The nose is put on it; a bomb is selected where no seeker is wanted.
+ */
+async function lockOn(s: Sortie, source: LockSource, unit: GroundTarget) {
+  await s.select(source === 'Maverick' ? 'agm65d' : 'mk82')
+  s.aim.at = s.place(unit)
+  if (source === 'pod') podOn(s, unit)
+  if (source !== 'GMTI') return
+  // The A-10 carries no radar, so the radar the other jets use is scanned by hand.
+  const { radar } = s.player
+  radar.toggleAirGround()
+  radar.update(DT, s.player.state, [], true, s.em.getGroundTargets())
+  for (let i = 0; i < 20 && radar.state.selectedTrackId !== unit.entityId; i++) radar.selectNextTrack()
+  radar.lockSelectedTarget()
+  expect(radar.state.sttTargetId).toBe(unit.entityId)
+}
+
+describe('a steady lock on a vehicle nobody briefed', () => {
+  it.each(['pod', 'GMTI', 'Maverick'] as const)(
+    'warns at three seconds of steady lock and not before, on the %s', async source => {
+      const s = await sortie()
+      const [truck] = parked(s)
+      await lockOn(s, source, truck!)
+      expect(wrongTarget(s)).toEqual([])
+      await s.fly(1)
+
+      await flyFor(s, 2.9)
+      expect(wrongTarget(s)).toEqual([])
+      await flyFor(s, 0.1)
+
+      expect(wrongTarget(s).map(call => call.text)).toEqual([`${LOCK_LEAD}west four hundred.`])
+      expect(wrongTarget(s)[0]).toMatchObject({ speaker: 'jtac', priority: 'urgent', maxAgeSec: 5 })
+      expect(wrongTarget(s)[0]!.key).toBeUndefined()
+      // Held on, it is said once.
+      await flyFor(s, 8)
+      expect(wrongTarget(s)).toHaveLength(1)
+      expect(s.passes()).toEqual([])
+    })
+
+  it('carries the hold from one source to the next, and starts again on another vehicle', async () => {
+    const s = await sortie()
+    const [truck, other] = parked(s)
+    await lockOn(s, 'pod', truck!)
+    await flyFor(s, 2)
+    s.player.targetingPod.toggle()
+    await lockOn(s, 'Maverick', truck!)
+    await flyFor(s, 1.2)
+    expect(lockCalls(s)).toHaveLength(1)
+
+    await lockOn(s, 'pod', truck!)
+    await flyFor(s, 2)
+    // Lost and gained on one tick.
+    podOn(s, other!)
+    s.aim.at = s.place(other!)
+    await flyFor(s, 2.9)
+    expect(lockCalls(s)).toHaveLength(1)
+    await flyFor(s, 0.2)
+
+    expect(lockCalls(s).map(call => call.text)).toEqual([
+      `${LOCK_LEAD}west four hundred.`, `${LOCK_LEAD}east four hundred.`,
+    ])
+  })
+
+  it('stepping the pod past a friendly is silent', async () => {
+    const s = await sortie(MIXED, DEPOT_RIDGE)
+    const friend = s.units.find(u => u.role === 'FRIENDLY')!
+    await s.select('mk82')
+    s.aim.at = s.place(friend)
+    podOn(s, friend)
+    await flyFor(s, 1)
+    s.player.targetingPod.unlock()
+    await flyFor(s, 5)
+    expect(wrongTarget(s)).toEqual([])
+
+    // Held, the friendly is a vehicle nobody briefed like any other.
+    podOn(s, friend)
+    await flyFor(s, 3.2)
+    expect(lockCalls(s).map(call => call.text)).toEqual([`${LOCK_LEAD}west six hundred.`])
+  })
+
+  it('starts the hold again after the pod is masked', async () => {
+    const s = await sortie()
+    const [truck] = parked(s)
+    await lockOn(s, 'pod', truck!)
+    await flyFor(s, 1.5)
+    const hidden = vi.spyOn(s.player.targetingPod as unknown as { blockedBy: () => string | null }, 'blockedBy')
+      .mockReturnValue('TERRAIN')
+    await flyFor(s, 0.5)
+    expect(s.player.targetingPod.state).toMatchObject({ masked: true, lockedEntityId: truck!.entityId })
+    hidden.mockRestore()
+
+    await flyFor(s, 2.5)
+    expect(wrongTarget(s)).toEqual([])
+    await flyFor(s, 0.8)
+
+    expect(lockCalls(s)).toHaveLength(1)
+  })
+
+  it('a lock warning alone never reaches the pass record', async () => {
+    const s = await sortie()
+    const [truck] = parked(s)
+    await lockOn(s, 'pod', truck!)
+    await flyFor(s, 4)
+    expect(lockCalls(s)).toHaveLength(1)
+    expect(s.passes()).toEqual([])
+
+    s.player.targetingPod.toggle()
+    await s.maverick('agm65d', s.tank)
+    await s.quiet()
+
+    expect(s.passes()).toMatchObject([{ deviations: [], wrongIds: [] }])
+  })
+
+  it('threats, wrecks and briefed targets never draw a wrong-target call', async () => {
+    const s = await sortie()
+    const [truck] = parked(s)
+    const threat = s.units.find(u => u.role === 'THREAT')!
+    for (const unit of [threat, s.tank]) {
+      await lockOn(s, 'pod', unit)
+      await flyFor(s, 4)
+    }
+    // The radar keeps its ground lock on a truck that has since burned.
+    s.player.targetingPod.toggle()
+    await lockOn(s, 'GMTI', truck!)
+    s.kill(truck!)
+    await flyFor(s, 4)
+
+    expect(s.player.radar.state.sttTargetId).toBe(truck!.entityId)
+    expect(wrongTarget(s)).toEqual([])
+  })
+
+  it('leaves a target of the tasking before alone and warns of its trucks', async () => {
+    const s = await sortie(MIXED, TIMBER_EDGE)
+    const [earlier] = parked(s)
+    s.flight.beginPhase(1)
+    await s.select('mk82')
+    s.aim.at = s.place(s.tank)
+    podOn(s, s.tank)
+    await flyFor(s, 4)
+    expect(wrongTarget(s)).toEqual([])
+
+    await lockOn(s, 'pod', earlier!)
+    await flyFor(s, 3.2)
+
+    expect(lockCalls(s).map(call => call.text)).toEqual([`${LOCK_LEAD}east two thousand four hundred.`])
+  })
+
+  it('a lock warning before the run-in leaves the run its call', async () => {
+    const s = await sortie(TIMBER_LOAD, TIMBER_EDGE)
+    const [truck, other] = parked(s)
+    /** Six kilometres out to the south, not yet running in. */
+    const holding = () => fly(s, 3.5, () => ({ north: -6000, east: 0, headingDeg: 0 }))
+
+    podOn(s, truck!)
+    await holding()
+    expect(lockCalls(s)).toHaveLength(1)
+    s.player.targetingPod.unlock()
+
+    // The run-in still draws its own warning, and one of the lock.
+    await runIn(s, 90)
+    expect(saidOf(s)).toEqual([OFF_HEADING])
+    podOn(s, truck!)
+    await runIn(s, 90, { rangeM: 1800, sec: 3.5 })
+    expect(lockCalls(s)).toHaveLength(2)
+    // Only one in a run.
+    podOn(s, other!)
+    await runIn(s, 90, { rangeM: 1200, sec: 3.5 })
+    expect(lockCalls(s)).toHaveLength(2)
+
+    s.player.targetingPod.toggle()
+    await strafeUnit(s, truck!)
+
+    expect(wrongTarget(s).at(-1)!.text.startsWith(WRONG_HIT)).toBe(true)
+  })
+})
