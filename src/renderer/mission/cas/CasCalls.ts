@@ -87,7 +87,7 @@ export const CAS_CALL_PARTS: readonly CallPart[] = [
 ]
 
 /** "two tanks"; a count or a type with no words is shown by number and catalog name. */
-function tallySentence({ targetId, count }: TargetTally): CallSentence {
+export function tallySentence({ targetId, count }: TargetTally): CallSentence {
   const number = COUNTS[count - 1]
   const unit = UNIT_TYPES[targetId]?.[count === 1 ? 0 : 1]
   return {

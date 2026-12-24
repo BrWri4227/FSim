@@ -1,11 +1,13 @@
 /**
- * The CAS attack passes on the debrief screen: each with the time of its first
- * release, the weapons it used and the mistakes judged against it.
+ * The CAS block of the debrief screen: the required targets and weapons of the
+ * sortie, then each attack pass with the time of its first release, the weapons
+ * it used and the mistakes judged against it.
  */
 import { getMissileSpec } from '../data/weapons/catalog'
 import { BOMB_SPECS } from '../data/weapons/bombs'
 import { ROCKET_SPECS } from '../data/weapons/rockets'
 import type { CasDebrief, DeviationKind, PassWeapon } from '../mission/cas/casDebrief'
+import { tallySentence, type TargetTally } from '../mission/cas/CasCalls'
 
 export interface CasDebriefRow {
   passId: number
@@ -30,15 +32,35 @@ const MISTAKES: Record<DeviationKind, string> = {
 /** The heavier mistake is listed first. */
 const weight = (kind: DeviationKind): number => kind === 'RELEASED_AFTER_ABORT' ? 1 : 0
 
-function weaponText({ weaponId, family, count }: PassWeapon): string {
-  if (family === 'gun') return `Gun ${count} rounds`
+function weaponText({ weaponId, family, count, onThreat }: PassWeapon): string {
+  const threat = onThreat > 0 ? ` (${onThreat} on air defences)` : ''
+  if (family === 'gun') return `Gun ${count} rounds${threat}`
   const spec = BOMB_SPECS[weaponId] ?? ROCKET_SPECS[weaponId] ?? getMissileSpec(weaponId)
-  return `${spec?.displayName ?? weaponId} x${count}`
+  return `${spec?.displayName ?? weaponId} x${count}${threat}`
 }
 
 function clockText(sec: number): string {
   const whole = Math.floor(sec)
   return `${Math.floor(whole / 60)}:${String(whole % 60).padStart(2, '0')}`
+}
+
+const tallyText = (tallies: readonly TargetTally[]): string =>
+  tallies.map(tally => tallySentence(tally).phrase).join(', ') || 'none'
+
+/** Required targets destroyed and left, and everything used on the passes. */
+export function casSummaryLines(cas: CasDebrief): string[] {
+  const used = new Map<string, PassWeapon>()
+  for (const weapon of cas.passes.flatMap(pass => pass.weapons)) {
+    const total = used.get(weapon.weaponId)
+    used.set(weapon.weaponId, total
+      ? { ...total, count: total.count + weapon.count, onThreat: total.onThreat + weapon.onThreat }
+      : weapon)
+  }
+  return [
+    `Destroyed: ${tallyText(cas.destroyed)}`,
+    `Remaining: ${tallyText(cas.remaining)}`,
+    `Weapons used: ${[...used.values()].map(weaponText).join(', ') || 'none'}`,
+  ]
 }
 
 export function casDebriefRows(cas: CasDebrief): CasDebriefRow[] {
@@ -60,7 +82,8 @@ export function casDebriefSection(cas: CasDebrief): HTMLDivElement {
     el.style.cssText = css
     wrap.appendChild(el)
   }
-  line('CAS PASSES', 'color:#aaffcc;font-size:11px;letter-spacing:2px;margin-bottom:6px')
+  line('CAS DEBRIEF', 'color:#aaffcc;font-size:11px;letter-spacing:2px;margin-bottom:6px')
+  for (const text of casSummaryLines(cas)) line(text, 'font-size:11px;line-height:1.7;color:#aaffcc')
   const rows = casDebriefRows(cas)
   if (rows.length === 0) line('No attack passes', 'font-size:11px;line-height:1.7;color:#88bb88')
   for (const row of rows) {

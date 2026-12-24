@@ -165,22 +165,23 @@ describe('the CAS passes on the debrief', () => {
   })
 
   it('Open Field counts the required ural and excludes both neutral urals', async () => {
-    const untouched = await sortie()
-    const before = render(await untouched.leave())
-    expect(before).toContain('Destroyed: none')
-    expect(before).toContain('Remaining: two tanks, one truck')
-    expect(before).toContain('Weapons used: none')
-
+    const untouched = await (await sortie()).leave()
     const s = await sortie()
     const truck = s.units.find(u => u.spec.id === 'ural' && u.role === 'TARGET')!
     for (const parked of s.units.filter(u => u.role === 'NEUTRAL')) await s.maverick('agm65d', parked)
     await s.maverick('agm65d', truck)
     await s.quiet()
-    const after = render(await s.leave())
+    const result = await s.leave()
+    // Rendering swaps the document out, so it waits until both sorties are flown.
+    const before = render(untouched)
+    expect(before).toContain('Destroyed: none')
+    expect(before).toContain('Remaining: two tanks, one truck')
+    expect(before).toContain('Weapons used: none')
+    const after = render(result)
 
     expect(after).toContain('Destroyed: one truck')
     expect(after).toContain('Remaining: two tanks')
-    expect(after).toContain('Weapons used: AGM-65D x3')
+    expect(after).toContain('Weapons used: AGM-65D Maverick x3')
   })
 
   it('marks what was spent on a listed threat', async () => {
@@ -189,7 +190,7 @@ describe('the CAS passes on the debrief', () => {
     await s.quiet()
     const screen = render(await s.leave())
 
-    expect(screen).toContain('Weapons used: AGM-65D x1 (1 on air defences)')
-    expect(screen).toContain('Pass 1   0:00   AGM-65D x1 (1 on air defences)')
+    expect(screen).toContain('Weapons used: AGM-65D Maverick x1 (1 on air defences)')
+    expect(screen).toContain('Pass 1   0:00   AGM-65D Maverick x1 (1 on air defences)')
   })
 })
