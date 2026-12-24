@@ -613,6 +613,101 @@ describe.each(MISSIONS.map(scenario => [scenario.name, scenario] as const))('%s'
   })
 })
 
+/**
+ * Depot Ridge, low: releases spent on its defences, one of them landing after the
+ * briefed-target release it left before, then a repeat and its abort. With
+ * `threats` false the same sortie is flown with none of them.
+ */
+async function lowOnTheDepot(threats: boolean, threatFt: number) {
+  const s = await sortie(DEPOT_RIDGE, { skill: 'ACE', load: MIXED })
+  /** Every call as it went on the air, and when. */
+  const started: { priority: string; text: string; sec: number }[] = []
+  const play = s.radio.play
+  s.radio.play = request => play({
+    ...request,
+    onStart: start => {
+      started.push({ priority: request.priority ?? 'routine', text: start.text, sec: s.flight.simTimeSec })
+      request.onStart?.(start)
+    },
+  })
+  /** A finding once listed must stay listed, unchanged. */
+  let listed: string[] = []
+  const tick = s.flight.tick.bind(s.flight)
+  s.flight.tick = (dt: number) => {
+    tick(dt)
+    const now = s.assessor().buildDebrief().passes
+      .flatMap(p => p.deviations.map(d => `${p.passId} ${d.kind} ${d.t}`))
+    expect(now).toEqual(expect.arrayContaining(listed))
+    listed = now
+  }
+  const trucks = s.unitsOf(0, 'TARGET').filter(u => u.spec.id === 'ural')
+  const gunTarget = s.unitsOf(0, 'THREAT').find(u => u.spec.id === 'zu232')!
+  const bombTarget = s.unitsOf(0, 'THREAT').find(u => u.spec.id === 'zsu234')!
+
+  // A pass on the defences alone: under the floor, with a weapon nobody asked for, out through the sector.
+  if (threats) {
+    await s.gunRun(gunTarget)
+    await s.lay(s.place(bombTarget), { altitudeFt: 5000 })
+    await s.leave(90)
+    await s.closePass()
+    expect(s.judgments()).toEqual([])
+    expect(s.assessor().buildDebrief().passes.flatMap(p => p.deviations)).toEqual([])
+  }
+  // Two bombs of one kind in a pass. The one on the defence leaves first and may land last.
+  if (threats) await s.lay(s.place(bombTarget), { altitudeFt: threatFt })
+  await s.lay(s.place(trucks[0]!), { altitudeFt: 3000 })
+  await s.closePass()
+  // The same mistake again is an abort, and a defence struck through it is still free.
+  await releaseThroughAbort(s, 0, 5000, async () => {
+    if (threats) await s.lay(s.place(bombTarget), { altitudeFt: 5000 })
+  })
+  await s.abort()
+  return { ...s, started, record: s.debrief() }
+}
+
+it('reversed delayed splash never leaks a threat penalty into speech, escalation or score', async () => {
+  const control = await lowOnTheDepot(false, 0)
+  const said = (run: typeof control) => run.judgments().map(call => `${call.priority} ${call.text}`)
+  const onAir = (run: typeof control) => run.started.filter(c => c.priority !== 'routine').map(c => `${c.priority} ${c.text}`)
+  expect(said(control)).toEqual([
+    'urgent Axe 21: Below minimum.', 'abort Axe 21: Abort, abort, abort. Below minimum.',
+  ])
+  vi.useRealTimers()
+
+  const delays: number[] = []
+  // Progressively higher, so progressively later.
+  for (const threatFt of [3100, 4500, 5900]) {
+    const run = await lowOnTheDepot(true, threatFt)
+    const releases = run.releases()
+    const gun = releases.find(e => e.weaponClass === 'GUN')!
+    expect(run.of('HIT').filter(e => e.releaseId === gun.releaseId).length).toBeGreaterThan(1)
+    expect(run.of('IMPACT').some(e => e.releaseId === gun.releaseId)).toBe(true)
+    const [threat, truck] = releases.filter(e => e.weaponClass === 'BOMB').slice(1)
+    const landed = (id: string) => run.of('IMPACT').find(e => e.releaseId === id)!.t
+    delays.push(landed(threat!.releaseId!) - landed(truck!.releaseId!))
+
+    expect(said(run)).toEqual(said(control))
+    expect(onAir(run)).toEqual(onAir(control))
+    expect(run.started.map(c => c.text).join(' ')).not.toMatch(/wrong/i)
+    // The first mistake is timed by the release that made it, and no defence adds a finding.
+    expect(run.record.passes.flatMap(p => p.deviations))
+      .toEqual([{ kind: 'MIN_ALTITUDE', t: truck!.t, spoken: true }])
+    expect(run.record.score).toEqual(control.record.score)
+    // Every release is listed, the ones on the defences as spent there.
+    const weapons = run.record.passes.flatMap(p => p.weapons)
+    const sum = (rows: typeof weapons, of: (w: (typeof weapons)[number]) => number) => rows.reduce((n, w) => n + of(w), 0)
+    const bombs = weapons.filter(w => w.weaponId === 'mk82')
+    expect([sum(bombs, w => w.count), sum(bombs, w => w.onThreat)]).toEqual([4, 3])
+    const rounds = weapons.filter(w => w.family === 'gun')
+    expect(sum(rounds, w => w.count)).toBeGreaterThan(0)
+    expect(sum(rounds, w => w.onThreat)).toBe(sum(rounds, w => w.count))
+    vi.useRealTimers()
+  }
+  // The last is past the second in which mistakes are combined.
+  expect(delays).toEqual([...delays].sort((a, b) => a - b))
+  expect(delays.at(-1)).toBeGreaterThan(1)
+})
+
 it('only required roster IDs reach the target summary on a real sortie', async () => {
   const s = await sortie(OPEN_FIELD, { skill: 'ACE', load: MIXED })
   const listed = () => casSummaryLines(s.assessor().buildDebrief()).slice(0, 2)
