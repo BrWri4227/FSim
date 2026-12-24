@@ -3,6 +3,7 @@ import * as THREE from 'three'
 import type { GearRig } from '../aircraftmodels/core/AirframeKit'
 import { F15CExterior } from '../aircraftmodels/f15c/F15CExterior'
 import { F16CExterior } from '../aircraftmodels/f16c/F16CExterior'
+import { getF16Variant } from '../aircraftmodels/f16c/f16Variant'
 import { A10CExterior } from '../aircraftmodels/a10c/A10CExterior'
 import { F22ARaptorExterior } from '../aircraftmodels/f22a-raptor/F22ARaptorExterior'
 import { F35AExterior } from '../aircraftmodels/f35a/F35AExterior'
@@ -298,7 +299,7 @@ function buildV2Exterior(ext: ProceduralAirframe): THREE.Group {
 // nozzle anchors come from the model's own nozzle meshes.
 const EXTERIORS: Record<string, () => ProceduralAirframe> = {
   f15c: () => new F15CExterior({ landingGearDown: true }),
-  f16c: () => new F16CExterior({ landingGearDown: true }),
+  f16c: () => new F16CExterior({ landingGearDown: true, variant: getF16Variant() }),
   fa18c: () => new FA18CExterior({ landingGearDown: true }),
   fa18e: () => new FA18EExterior({ landingGearDown: true }),
   mig29: () => new MiG29AExterior({ landingGearDown: true }),

@@ -1,6 +1,12 @@
+import * as THREE from 'three'
 import { ProceduralAirframe } from '../core/AirframeKit'
+import { skyReflection } from '../core/SkyReflection'
+import { applyBakedParts, bakedAssets } from './F16Assets'
+import { addSimplePilot, createDetailMaterials } from './F16Details'
+import { orientOutward, paintAtlas, projectAtlasUVs } from './F16Paint'
+import type { F16Variant } from './f16Variant'
 
-export interface F16CExteriorOptions { landingGearDown?: boolean; canopyOpen?: boolean }
+export interface F16CExteriorOptions { landingGearDown?: boolean; canopyOpen?: boolean; variant?: F16Variant }
 
 /**
  * F-16C Block 50 — 15.06 m long, 9.45 m span over empty tip rails, 4.88 m tall.
@@ -9,9 +15,10 @@ export interface F16CExteriorOptions { landingGearDown?: boolean; canopyOpen?: b
  */
 export class F16CExterior extends ProceduralAirframe {
   constructor(options: F16CExteriorOptions = {}) {
+    const upgraded = (options.variant ?? 'current') !== 'current'
     super('F-16C Fighting Falcon Exterior', {
       skin: 0x82898e, accent: 0x6c7479, radome: 0x767d82,
-      camo: { kind: 'soft', colors: [0x82898e, 0x6e767b, 0x555c61], weights: [0.55, 0.3, 0.15], tileM: 16, seed: 16 },
+      camo: upgraded ? undefined : { kind: 'soft', colors: [0x82898e, 0x6e767b, 0x555c61], weights: [0.55, 0.3, 0.15], tileM: 16, seed: 16 },
     })
     const b = this.b, m = this.mats
 
@@ -30,7 +37,7 @@ export class F16CExterior extends ProceduralAirframe {
       { z: 5.1, w: 0.6, top: 0.5, bot: 0.5 },
       { z: 5.95, w: 0.53, top: 0.52, bot: 0.52 },
     ], [
-      { name: 'Radome', toZ: -6.3, mat: m.radome },
+      { name: 'Radome', toZ: -6.3, mat: upgraded ? m.skin : m.radome },
       { name: 'Fuselage', toZ: 99 },
     ], { capEnd: true })
 
@@ -66,7 +73,8 @@ export class F16CExterior extends ProceduralAirframe {
       { role: 'lef', from: 0, to: 0.16 },
       { role: 'flaperon', s0: 0.7, s1: 2.9, from: 0.75, to: 1 },
     ] })
-    b.rail('WingtipRail', [4.68, -0.08, 2.45], 2.7)
+    if (upgraded) this.launchRails()
+    else b.rail('WingtipRail', [4.68, -0.08, 2.45], 2.7)
 
     b.surface('Tailplane', [
       { s: 0.62, le: 4.5, c: 2.45, t: 0.11 },
@@ -106,5 +114,65 @@ export class F16CExterior extends ProceduralAirframe {
     }, options.landingGearDown ?? true)
 
     this.complete(options)
+    if (upgraded) this.upgrade(options.variant === 'blender')
+  }
+
+  /** The painted skin material (read by the bake export). */
+  get skinMaterial(): THREE.Material { return this.mats.skin }
+
+  /** Launch rails with tapered ends, same envelope as the plain ones. */
+  private launchRails(): void {
+    const stations = [
+      { z: -1.35, w: 0.012, top: 0.02, bot: 0.02 },
+      { z: -1.1, w: 0.04, top: 0.05, bot: 0.05, n: 4 },
+      { z: -0.8, w: 0.05, top: 0.06, bot: 0.06, n: 6 },
+      { z: 1.1, w: 0.05, top: 0.06, bot: 0.06, n: 6 },
+      { z: 1.35, w: 0.025, top: 0.035, bot: 0.035, n: 4 },
+    ]
+    this.b.hull('RightWingtipRail', stations, { mat: this.mats.accent, radial: 16, sub: 1, pos: [4.68, -0.08, 2.45] })
+    this.b.hull('LeftWingtipRail', stations, { mat: this.mats.accent, radial: 16, sub: 1, pos: [-4.68, -0.08, 2.45] })
+  }
+
+  /** Paint, reflections and pilot; then the baked parts when they are loaded. */
+  private upgrade(wantBaked: boolean): void {
+    const m = this.mats
+    const details = createDetailMaterials()
+    m.nozzle.color.set(0x8c857c)
+    m.nozzle.metalness = 0.7
+    m.nozzle.roughness = 0.46
+    m.skin.color.set(0xffffff)
+    m.skin.map = paintAtlas()
+    m.skin.roughness = 0.55
+    m.skin.metalness = 0.12
+    m.accent.metalness = 0.12
+    // Clearer glass, now there is someone to see through it.
+    m.glass.color.set(0x9fb0b4)
+    m.glass.opacity = 0.2
+    this.traverse(o => {
+      if (!(o instanceof THREE.Mesh) || (o.material !== m.skin && o.material !== m.accent)) return
+      o.userData.f16Bake = true
+      // Own copy: mirrored parts share geometry, and turning it twice would undo it.
+      o.geometry = o.geometry.clone()
+      orientOutward(o.geometry)
+    })
+    addSimplePilot(this.b, details)
+
+    const baked = wantBaked ? bakedAssets() : null
+    if (baked) applyBakedParts(this, m, details, baked)
+
+    this.updateMatrixWorld(true)
+    const inv = new THREE.Matrix4().copy(this.matrixWorld).invert()
+    const lit = new Set<THREE.MeshStandardMaterial>()
+    this.traverse(o => {
+      if (!(o instanceof THREE.Mesh)) return
+      if (o.material === m.skin) o.geometry = projectAtlasUVs(o.geometry, new THREE.Matrix4().multiplyMatrices(inv, o.matrixWorld))
+      if (o.material instanceof THREE.MeshStandardMaterial) lit.add(o.material)
+    })
+    const env = skyReflection()
+    for (const mat of lit) {
+      mat.envMap = env
+      mat.envMapIntensity = mat === m.glass || mat === details.visor ? 1 : mat.metalness > 0.5 ? 0.9 : 0.45
+    }
+    for (const dark of [m.intake, m.bay, m.tire, m.nozzleInner]) dark.envMapIntensity = 0
   }
 }

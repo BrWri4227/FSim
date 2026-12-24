@@ -45,3 +45,4 @@ desktop.ini
 tools/tts/.venv/
 tools/tts/models/
 tools/tts/__pycache__/
+__pycache__/
