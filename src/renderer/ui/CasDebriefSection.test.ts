@@ -69,6 +69,8 @@ function screenElements(result: FlightResult): FakeElement[] {
 }
 
 const render = (result: FlightResult): string[] => screenElements(result).map(el => el.textContent).filter(Boolean)
+/** The lines straight under the CAS heading. */
+const leading = (screen: string[], count: number) => screen.slice(screen.indexOf('CAS DEBRIEF') + 1).slice(0, count)
 /** The CAS rows' own buttons; the damage inspection has some too. */
 const viewButtons = (result: FlightResult): FakeElement[] =>
   screenElements(result).filter(el => el.title === 'Open the replay at the first release of this pass')
@@ -323,5 +325,51 @@ describe('the CAS passes on the debrief', () => {
 
     expect(screen).toContain('Weapons used: AGM-65D Maverick x1 (1 on air defences)')
     expect(screen).toContain('Pass 1   0:00   AGM-65D Maverick x1 (1 on air defences)')
+  })
+})
+
+describe('the grade on the debrief', () => {
+  it('failed grades retain parts, target totals and every pass', async () => {
+    const { result } = await twoTaskSortie()
+
+    expect(result.outcome).toBe('killed')
+    const screen = render(result)
+    expect(leading(screen, 7).join(' | ')).toBe([
+      'GRADE F',
+      'Restrictions: 60/100',
+      'Ordnance: 100/100 (4 used / 8 par)',
+      'Collateral: 100/100',
+      'Destroyed: two tanks',
+      'Remaining: one tank, two trucks',
+      'Weapons used: Mk-82 (500 lb) x3, AGM-65D Maverick x2 (1 on air defences)',
+    ].join(' | '))
+    for (const row of casDebriefRows(result.cas!, result.recording![0]!.time)) {
+      expect(screen).toContain(row.heading)
+      expect(screen).toContain(row.report)
+    }
+    expect(viewButtons(result)).toHaveLength(FLOWN.length)
+  })
+
+  it('leads the block with the grade and parts of the frozen record, whatever the letter', async () => {
+    const s = await sortie()
+    const result = await s.leave()
+
+    for (const grade of ['A', 'B', 'C', 'D', 'F'] as const) {
+      const score = { ...result.cas!.score, grade, restrictions: 80, ordnance: 45, collateral: 25, usedUnits: 7.75 }
+      expect(leading(render({ ...result, cas: { ...result.cas!, score } }), 4)).toEqual([
+        `GRADE ${grade}`, 'Restrictions: 80/100', 'Ordnance: 45/100 (7.75 used / 5 par)', 'Collateral: 25/100',
+      ])
+    }
+  })
+
+  it('grades a sortie left without an attack F, with its parts untouched', async () => {
+    const s = await sortie()
+
+    const screen = render(await s.leave())
+
+    expect(leading(screen, 4)).toEqual([
+      'GRADE F', 'Restrictions: 100/100', 'Ordnance: 100/100 (0 used / 5 par)', 'Collateral: 100/100',
+    ])
+    expect(screen).toContain('No attack passes')
   })
 })
