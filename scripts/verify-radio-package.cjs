@@ -12,8 +12,29 @@ const manifestPath = path.join(root, 'src/renderer/audio/radioManifest.json')
 const SPEAKERS = ['jtac', 'wingman', 'awacs', 'player']
 /** What the clips were generated from: the game's words, CAS missions included. */
 const CATALOGS = ['tools/tts/catalog.json', 'tools/tts/cas11.json']
-/** The clips the combat calls, the voice check and the development 9-line depend on. */
+const DIRECTIONS = ['north', 'north_east', 'east', 'south_east', 'south', 'south_west', 'west', 'north_west']
+/** Every step from `from` to `to`, both ends in. */
+const steps = (from, to, by) => Array.from({ length: (to - from) / by + 1 }, (_, i) => from + i * by)
+/** The CAS JTAC: the 9-lines, the marks and damage reports, and the attack calls. */
+const CAS = [
+  ...['open_field', 'timber_edge', 'timber_column', 'depot_ridge']
+    .flatMap(task => steps(1, 9, 1).map(line => `brief_${task}_line${line}`)),
+  'check_fire', 'mark_on_the_way', 'mark_on_top', 'from_mark', 'from_smoke',
+  'no_effect', 'damage_only', 'no_targets_destroyed', 'no_targets_remaining', 'destroyed', 'remaining',
+  ...['tank', 'truck', 'shelter'].flatMap(unit => [`unit_${unit}`, `unit_${unit}s`]),
+  ...steps(1, 6, 1).map(count => `count_${count}`),
+  ...DIRECTIONS.map(direction => `dir_${direction}`),
+  ...[...steps(50, 500, 50), ...steps(600, 900, 100), ...steps(1000, 9000, 1000)].map(metres => `m_${metres}`),
+  'abort', 'wrong_lock', 'wrong_hit', 'from_vehicle', 'from_hits', 'checkfire_friendlies',
+  ...['ordnance', 'heading', 'min', 'max', 'sector', 'target'].flatMap(why => [`why_${why}_mid`, `why_${why}_end`]),
+].map(id => `jtac.${id}`)
+/**
+ * Every clip the game can ask for, with the voice check and the development
+ * 9-line. Named here, apart from the manifest and catalogs, so that a clip
+ * dropped from both is still missed.
+ */
 const REQUIRED = [
+  ...CAS,
   'jtac.sample',
   'player.splash_one',
   ...['fox2', 'guns', 'splash_one', 'hit_ejecting', 'going_down'].map(c => `wingman.${c}`),
