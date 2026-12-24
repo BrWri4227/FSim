@@ -79,17 +79,28 @@ const LOCK_LINES = DISTANCES.map(([, said], i) =>
   `Negative, wrong target. From that vehicle, target is ${COMPASS[i % 8]} ${said}.`)
 const CHECK_FIRE_LINES = DISTANCES.map(([, said], i) => `Check fire! Friendlies ${COMPASS[i % 8]}, ${said}.`)
 
+/** A correction's distance as said: fifty, or thousands and hundreds. */
+const COUNT_WORDS = ['one', 'two', 'three', 'four', 'five', 'six', 'seven', 'eight', 'nine']
+const correctionWords = (metres: number): string => metres === 50 ? 'fifty' : [
+  metres >= 1000 ? `${COUNT_WORDS[Math.floor(metres / 1000) - 1]} thousand` : '',
+  metres % 1000 ? `${COUNT_WORDS[(metres % 1000) / 100 - 1]} hundred` : '',
+].filter(Boolean).join(' ')
+/** A damage report with a correction: every distance to 9,900 m, the effects and directions in turn. */
+const CORRECTED_REPORTS = [50, ...Array.from({ length: 99 }, (_, i) => (i + 1) * 100)].map((metres, i) =>
+  `${['Damage only', 'No targets destroyed', 'No effect'][i % 3]}. From hits, ${COMPASS[i % 8]} ` +
+  `${correctionWords(metres)}. Two tanks remaining`)
+
 describe('the JTAC attack calls', () => {
   it('every reachable JTAC call has clips that say its text', async () => {
     const shown: RadioStart[] = []
     const r = bundledRadio(start => shown.push(start))
     // Every combination of the six reasons, said plainly and as an abort; the lock warning and the
-    // near-miss check-fire at every distance.
+    // near-miss check-fire at every distance, and the damage report with every correction.
     const wanted = [
       ...[false, true].flatMap(abort => COMBINATIONS.map(c => `Axe 21: ${saidFor(c, abort)}`)),
-      ...[...LOCK_LINES, ...CHECK_FIRE_LINES].map(line => `Axe 21: ${line}`),
+      ...[...LOCK_LINES, ...CHECK_FIRE_LINES, ...CORRECTED_REPORTS].map(line => `Axe 21: ${line}`),
     ]
-    expect(wanted).toHaveLength(166)
+    expect(wanted).toHaveLength(266)
     expect(reachableCalls('Axe 21').map(call => call.text).sort().join(' | ')).toBe(wanted.sort().join(' | '))
     for (const { brief } of TASKS) {
       const calls = reachableCalls(brief.jtac)

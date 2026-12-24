@@ -540,7 +540,7 @@ describe('the Open Field final report', () => {
 
     const reports = () => heard().filter(text => text.includes('remaining'))
     const wanted = [
-      'Axe 21: No effect. Two tanks, one truck remaining',
+      'Axe 21: No effect. From hits, north east one thousand two hundred. Two tanks, one truck remaining',
       'Axe 21: Two tanks destroyed, one truck remaining. From the smoke, west one hundred',
       'Axe 21: One truck destroyed, no targets remaining',
     ]

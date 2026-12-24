@@ -238,7 +238,27 @@ describe('which impacts a correction comes from', () => {
   })
 })
 
-describe('a corrected report cut off', () => {
+describe('a corrected report on the radio', () => {
+  it('is heard from the bundled clips, saying what was filed', async () => {
+    const presented: RadioStart[] = []
+    const r = bundledRadio(start => presented.push(start))
+    const s = await openFieldSortie({ voice: r.voice })
+    s.flight.briefing.stop()
+    const tank = s.place(s.tanks[1]!)
+
+    s.bomb('mk82', { north: tank.north - 1200, east: tank.east }, 400)
+    for (let t = 0; t < 30; t += 0.25) {
+      await s.flySec(0.25)
+      await r.advance(0.25)
+    }
+
+    const [filed] = s.flight.casBda.history
+    expect(filed.call.text).toBe(`Axe 21: No effect. From hits, north one thousand two hundred. ${LEFT}`)
+    expect(filed.call.clips.slice(0, 5)).toEqual(
+      ['jtac.no_effect', 'jtac.from_hits', 'jtac.dir_north', 'jtac.m_1000', 'jtac.m_200'])
+    expect(presented.filter(start => start.text === filed.call.text).map(start => start.audible)).toEqual([true])
+  })
+
   it('interrupted reports replay the identical correction once', async () => {
     const presented: RadioStart[] = []
     const r = bundledRadio(start => presented.push(start))
@@ -269,6 +289,7 @@ describe('a corrected report cut off', () => {
     await interrupt
 
     expect(heard()).toEqual([NORTH_100, 'Axe 21: Check fire', NORTH_100])
+    expect(presented.every(start => start.audible)).toBe(true)
     expect(s.flight.casBda.history.map((h: { call: { text: string } }) => h.call.text)).toEqual([NORTH_100])
     expect(correction).toHaveBeenCalledOnce()
   })
