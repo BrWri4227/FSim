@@ -522,9 +522,11 @@ describe('a friendly vehicle damaged and still standing', () => {
     s.hit(s.first.entityId, 5)
     s.kill(s.first)
     await s.fly(1)
-    await s.wait(2)
+    // The verdict is in, and the call stays on the air until the debrief takes the radio.
+    expect(s.flight.completionScheduled).toBe(true)
     expect(s.warnings().map(call => [call.text, call.priority, call.signal!.aborted]))
       .toEqual([[CHECK_FIRE, 'checkfire', false]])
+    await s.wait(2)
     expect(s.outcomes()).toEqual(['failure'])
   })
 
@@ -535,8 +537,9 @@ describe('a friendly vehicle damaged and still standing', () => {
     s.hit(s.first.entityId, 5)
     s.kill(s.first)
     await s.fly(1)
-    await s.wait(2)
+    expect(s.flight.completionScheduled).toBe(true)
     expect(s.warnings().map(call => call.signal!.aborted)).toEqual([false])
+    await s.wait(2)
     expect(s.outcomes()).toEqual(['failure'])
   })
 
@@ -544,9 +547,9 @@ describe('a friendly vehicle damaged and still standing', () => {
     const s = await damaging()
     s.bomb('mk82', s.place(s.first), 150)
     await s.flySec(7)
-    await s.wait(2)
     expect(s.first.state.destroyed).toBe(true)
     expect(s.warnings().map(call => [call.text, call.signal!.aborted])).toEqual([[CHECK_FIRE, false]])
+    await s.wait(2)
     expect(s.outcomes()).toEqual(['failure'])
   })
 

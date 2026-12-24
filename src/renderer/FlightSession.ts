@@ -966,6 +966,7 @@ export class FlightSession {
         },
         simRate: () => this.desk.rate,
         onPassClosed: (...closed) => this.attackAssessor?.onPassClosed(...closed),
+        onCheckFire: () => this.attackAssessor?.onCheckFire(),
       })
       this.casBda.startTask(task)
       this.attackAssessor?.startTask(task)
@@ -1487,7 +1488,7 @@ export class FlightSession {
         return
       }
       if (evaluation.outcome === 'failure' && !sessionOwnsEnd) {
-        this.casBda?.lose()
+        this.casBda?.lose(true)
         this.scheduleMissionEnd('failure', 2)
         return
       }

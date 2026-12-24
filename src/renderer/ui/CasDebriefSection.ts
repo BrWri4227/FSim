@@ -24,6 +24,7 @@ const MISTAKES: Record<DeviationKind, string> = {
   RESTRICTED_SECTOR: 'Flew through the restricted area',
   RELEASED_AFTER_ABORT: 'Released after abort',
   DANGER_CLOSE: 'Danger close',
+  FRIENDLY_DAMAGED: 'Friendly damaged',
 }
 
 /** The heavier mistake is listed first. */

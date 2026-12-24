@@ -9,9 +9,9 @@
  * time, so pause holds them. A weapon still out when a tasking opens belongs to
  * the one before it, and opens no pass on this one.
  *
- * It also warns the pilot off the friendlies: a hit of theirs that damages one
- * and leaves it standing draws a check-fire call. A death is the mission
- * tracker's to judge.
+ * It also warns the pilot off the friendlies: a hit of theirs that damages or
+ * destroys one draws a check-fire call. The verdict on a death is the mission
+ * tracker's, and the failure it brings does not take that call off the air.
  */
 import { TEXT_HOLD_SEC, type RadioStart } from '../../audio/RadioVoice'
 import type { CombatEventBus } from '../../combat/CombatEventBus'
@@ -75,6 +75,8 @@ export interface CasBdaDeps {
   simRate?: () => number
   /** A pass has closed into this report. */
   onPassClosed?: (passId: number, taskId: string, closedSec: number, report: CasReport) => void
+  /** The check-fire for damaged friendlies is on the air. */
+  onCheckFire?: () => void
 }
 
 interface Pass {
@@ -214,11 +216,14 @@ export class CasBda {
     }
   }
 
-  /** The pilot is lost or the mission failed: get the final count out, once, as text. */
-  lose(): void {
+  /**
+   * The pilot is lost or the mission failed: get the final count out, once, as
+   * text. `keepCheckFire`: the pilot is still there to hear it.
+   */
+  lose(keepCheckFire = false): void {
     if (!this.task || this.lost) return
     const unheard = this.pending.size > 0
-    this.silence()
+    this.silence(keepCheckFire)
     this.lost = true
     let report = unheard ? this.latest : null
     if (!this.closing) {
@@ -229,11 +234,13 @@ export class CasBda {
     if (report) this.showText(report, true)
   }
 
-  /** Nothing more to be said on the radio. */
-  silence(): void {
+  /** Nothing more to be said on the radio, but for a check-fire if asked. */
+  silence(keepCheckFire = false): void {
     this.hurt.clear()
-    this.warning?.abort()
-    this.warning = null
+    if (!keepCheckFire) {
+      this.warning?.abort()
+      this.warning = null
+    }
     for (const playback of [...this.pending]) {
       this.finish(playback)
       playback.controller.abort()
@@ -283,14 +290,11 @@ export class CasBda {
     }
   }
 
-  /**
-   * One call for all of a tick's damage, and none while the last is still to be
-   * heard. A unit the same tick killed is no longer standing, and gets none.
-   */
+  /** One call for all of a tick's damage, and none while the last is still to be heard. */
   private checkFire(): void {
-    const standing = this.field.live.some(u => this.hurt.has(u.entityId) && !u.state.destroyed)
+    const hurt = this.hurt.size > 0
     this.hurt.clear()
-    if (standing && !this.warning) void this.warn()
+    if (hurt && !this.warning) void this.warn()
   }
 
   private async warn(): Promise<void> {
@@ -298,7 +302,10 @@ export class CasBda {
     const call = jtacCall(this.task!.brief.jtac, sentence(CHECK_FIRE))
     await this.deps.radio.play({
       speaker: 'jtac', text: call.text, clips: call.clips, priority: 'checkfire', signal: controller.signal,
-      onStart: start => this.deps.onText(start, false),
+      onStart: start => {
+        this.deps.onText(start, false)
+        this.deps.onCheckFire?.()
+      },
     })
     if (this.warning === controller) this.warning = null
   }

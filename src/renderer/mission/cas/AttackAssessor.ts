@@ -4,7 +4,8 @@
  * On the run-in `tick` also warns of a limit the pilot is outside, while he can
  * still correct, and at any time of a lock held on a vehicle nobody briefed. A
  * warning is not a mistake: only a release or a hit is. A weapon that goes off
- * close to the friendlies draws check-fire on that tick. A run is one
+ * close to the friendlies draws check-fire on that tick; one that damages them
+ * is the damage reports' to call, and no wrong-target call goes with it. A run is one
  * approach, ended by its pass closing or by breaking off with nothing released.
  * JtacCallPolicy decides what is said of a run's warnings and mistakes, and when.
  * An abort stops nothing: a release made after it went on the air is listed.
@@ -31,7 +32,7 @@ import type { Vec3 } from '../../types/common'
 import type { AISkill } from '../../types/mission'
 import type { LoadedStore } from '../../types/weapons'
 import {
-  ABORT_GRACE_SEC, AIM_CONE_DEG, LOCK_HOLD_SEC, RUN_IN, SECTOR_RULES, brokenRestrictions, dangerCloseLimitM,
+  ABORT_GRACE_SEC, AIM_CONE_DEG, COMBINE_WINDOW_SEC, LOCK_HOLD_SEC, RUN_IN, SECTOR_RULES, brokenRestrictions, dangerCloseLimitM,
   insideSector, isFinitePose, isRunningIn, mergeDetonations, releasedTowards, restrictionMargin, weaponFamily,
   weaponFootprintM, type Detonation, type RunInPose, type WeaponFamily,
 } from './attackRules'
@@ -143,6 +144,8 @@ interface Entry {
   settled: boolean
   onThreat: boolean
   exemptWp: boolean
+  /** It has damaged a friendly. */
+  hurtFriendly: boolean
   /** When the jet, on its way out, had since been in the restricted sector long enough. */
   crossedSec: number | null
 }
@@ -155,6 +158,8 @@ interface Run {
   lockWarned: boolean
   /** It has had its check-fire for a near miss. */
   dangerCalled: boolean
+  /** When a release of it last damaged a friendly. */
+  hurtSec: number
 }
 
 /** The way out after a run's releases, over the sector of the tasking they were made on. */
@@ -171,7 +176,8 @@ interface EgressWatch {
   over: boolean
 }
 
-const newRun = (): Run => ({ released: false, egress: null, lockWarned: false, dangerCalled: false })
+const newRun = (): Run =>
+  ({ released: false, egress: null, lockWarned: false, dangerCalled: false, hurtSec: -Infinity })
 
 interface OpenPass {
   passId: number
@@ -372,6 +378,7 @@ export class AttackAssessor {
       settled: false,
       onThreat: false,
       exemptWp: false,
+      hurtFriendly: false,
       crossedSec: null,
     }
     if (family === 'gun') this.burst = entry
@@ -502,10 +509,14 @@ export class AttackAssessor {
       if (effect.kind !== 'HIT' || !(effect.damage > 0)) continue
       // The roster knows a unit this tick has already despawned; a wreck takes no damage.
       const role = this.roster.get(effect.targetId)?.role
-      if (role === 'FRIENDLY') entry.pass.friendlyIds.add(effect.targetId)
-      else if (role === 'NEUTRAL') {
+      if (role === 'FRIENDLY') {
+        entry.pass.friendlyIds.add(effect.targetId)
+        this.note(entry.pass, 'FRIENDLY_DAMAGED', entry.t)
+        entry.hurtFriendly = true
+        entry.run.hurtSec = effect.t
+      } else if (role === 'NEUTRAL') {
         entry.pass.wrongIds.add(effect.targetId)
-        this.hitWrong(entry, effect.targetId)
+        this.hitWrong(entry, effect.targetId, effect.t)
       }
     }
     return struck
@@ -520,7 +531,7 @@ export class AttackAssessor {
     const task = this.task
     if (!task) return
     for (const [entry, effects] of struck) {
-      if (entry.pass.friendlyIds.size) continue
+      if (this.withFriendlyHit(entry, effects[0]!.t)) continue
       const near = this.nearestFriendly(mergeDetonations(effects, entry.family), dangerCloseLimitM(entry.family))
       if (!near) continue
       const deviation = this.note(entry.pass, 'DANGER_CLOSE', entry.t)
@@ -548,10 +559,27 @@ export class AttackAssessor {
   }
 
   /** A damaged vehicle nobody briefed: a mistake as soon as it is hit, whatever else the release did. */
-  private hitWrong(entry: Entry, id: string): void {
+  private hitWrong(entry: Entry, id: string, hitSec: number): void {
     const task = this.task!
-    this.mistake(entry.run, entry.pass, 'WRONG_TARGET', entry.t, this.stoodDown,
-      { where: () => this.fromVehicle(task, id), warned: this.warned.has(id) })
+    this.mistake(entry.run, entry.pass, 'WRONG_TARGET', entry.t, this.stoodDown, {
+      // With a friendly hit, check-fire is all that is said (D-14).
+      where: () => this.withFriendlyHit(entry, hitSec) ? null : this.fromVehicle(task, id),
+      warned: this.warned.has(id),
+    })
+  }
+
+  /** Whether this release, or another of its run at about this time, damaged a friendly. */
+  private withFriendlyHit(entry: Entry, sec: number): boolean {
+    return entry.hurtFriendly || Math.abs(sec - entry.run.hurtSec) <= COMBINE_WINDOW_SEC
+  }
+
+  /** The damage reports' check-fire is on the air. */
+  onCheckFire(): void {
+    for (const pass of [...this.filed.map(f => f.pass), ...this.open.values()]) {
+      for (const deviation of pass.deviations) {
+        if (deviation.kind === 'FRIENDLY_DAMAGED') deviation.spoken = true
+      }
+    }
   }
 
   /** Where the tasking's nearest target still standing is from a unit; null with none standing. */
