@@ -158,5 +158,5 @@ function main() {
   console.log(`OK: ${manifest.clips.length} clips verified in source, build and package (${unpacked})`)
 }
 
-module.exports = { checkManifest, checkClips }
+module.exports = { REQUIRED, checkManifest, checkClips }
 if (require.main === module) main()

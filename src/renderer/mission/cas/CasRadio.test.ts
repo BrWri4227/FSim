@@ -55,7 +55,7 @@ import {
   sentence, type CasCall, type PassEffect, type TargetTally,
 } from './CasCalls'
 import { OPEN_FIELD_CAS, type CasTask } from './CasCatalog'
-import { JTAC_CALL_PARTS } from './JtacCalls'
+import { JTAC_CALL_PARTS, reachableCalls } from './JtacCalls'
 
 const ROOT = resolve(__dirname, '../../../..')
 const SOUNDS = resolve(ROOT, 'src/renderer/public/sounds')
@@ -279,6 +279,7 @@ describe('the package verifier', () => {
   type Clip = (typeof manifest.clips)[number]
   type Manifest = Omit<typeof manifest, 'clips'> & { clips: Clip[] }
   const verifier = () => createRequire(resolve(ROOT, 'package.json'))('./scripts/verify-radio-package.cjs') as {
+    REQUIRED: readonly string[]
     checkManifest(manifest: Manifest, errors: string[]): void
     checkClips(manifest: Manifest, label: string, directory: string, errors: string[]): void
   }
@@ -293,7 +294,21 @@ describe('the package verifier', () => {
     expect(errors).toEqual([])
   })
 
+  it('package requirements cover every reachable JTAC clip', () => {
+    // What the code can ask the radio for, not a second list of names kept by hand.
+    const reachable = new Set([
+      ...TASKS.flatMap(task => reachableCalls(task.brief.jtac)).flatMap(call => call.clips),
+      ...[...CAS_CALL_PARTS, ...JTAC_CALL_PARTS, ...ALL_LINES].map(part => part.clipId),
+    ])
+    const { REQUIRED } = verifier()
+    expect(reachable.size).toBeGreaterThan(100)
+    expect([...reachable].filter(id => !REQUIRED.includes(id))).toEqual([])
+    expect(REQUIRED.filter(id => !manifest.clips.some(clip => clip.id === id))).toEqual([])
+  })
+
   it.each<[string, (m: Manifest) => void, RegExp]>([
+    ['an attack call clip left out', m => { m.clips = m.clips.filter(c => c.id !== 'jtac.why_sector_end') },
+      /required clip jtac\.why_sector_end is not in the manifest/],
     ['a CAS clip left out', m => { m.clips = m.clips.filter(c => c.id !== CHECK) }, /check_fire.*not in the manifest/],
     ['an id listed twice', m => { m.clips.push({ ...one(m) }) }, /duplicate id jtac\.check_fire/],
     ['a clip nobody authored', m => { m.clips.push({ ...one(m), id: 'jtac.extra', file: 'jtac.extra.wav' }) }, /jtac\.extra.*authored/],
