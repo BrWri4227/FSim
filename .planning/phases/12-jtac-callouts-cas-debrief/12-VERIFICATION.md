@@ -1,9 +1,9 @@
 ---
 phase: 12-jtac-callouts-cas-debrief
-verified: "2026-12-24T04:03:37Z"
+verified: "2026-12-24T14:46:32Z"
 status: human_needed
 score: "7/7 automated requirement paths"
-covered_digest: "v4:sha256:668695c0f84ae269ae694aa3a9ba5a95bcb79485585fb140a8be0eaba3112950"
+covered_digest: "v4:sha256:dd98f1e72094b8a3b042f83bb8c696f8e78bb534ae41f4204d503c32a9f214b7"
 covered_files:
   - .planning/phases/12-jtac-callouts-cas-debrief/12-01-PLAN.md
   - .planning/phases/12-jtac-callouts-cas-debrief/12-01-SUMMARY.md
@@ -178,9 +178,9 @@ human_verification:
 
 All 17 plans are implemented. `workflow.verifier` is off in the project config, so no separate verifier agent ran: this report was written by the orchestrator from the checks below, after an independent code review and security audit.
 
-At `d6d4285`: typecheck, lint and build exit 0; 2,643 tests passed, 1 skipped and 1 failed. The failure is `src/renderer/network/LethalHits.integration.test.ts`, which already failed on this phase's base (see `deferred-items.md`). Phase 13 fixed it on main, which is not merged here yet. The run includes every earlier phase's tests, so it is also the regression gate.
+At `9351ee2`, the merge of main (Phase 13) into this branch: typecheck, lint and build exit 0; 2,812 tests passed, 1 skipped and none failed. The run includes every earlier phase's tests, so it is also the regression gate. `LethalHits.integration.test.ts`, which failed on this branch before the merge, now passes. The code review and security audit were done before the merge; the merge's only Phase 12 change was to move the attack assessor's step to where main now ends `FlightSession.tick`.
 
-The local Windows package was rebuilt from that commit, and the verifier found all 139 radio clips in source, build and package. The package was not launched.
+The local Windows package was rebuilt from the merged code, and the verifier found all 139 radio clips in source, build and package. The package was not launched.
 
 | Success criterion | Met in tests by |
 |---|---|
