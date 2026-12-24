@@ -6,6 +6,7 @@
 import type { RestrictionKind, WeaponFamily } from './attackRules'
 import type { CasReport } from './CasBda'
 import type { TargetTally } from './CasCalls'
+import type { CasScore } from './CasScore'
 
 /** A mistake the JTAC has words for. */
 export type SpokenKind = 'WRONG_ORDNANCE' | 'WRONG_TARGET' | RestrictionKind
@@ -53,4 +54,6 @@ export interface CasDebrief {
   /** Required targets of every tasking flown, by type. */
   destroyed: readonly TargetTally[]
   remaining: readonly TargetTally[]
+  /** The grade and part scores of these passes. */
+  score?: CasScore
 }

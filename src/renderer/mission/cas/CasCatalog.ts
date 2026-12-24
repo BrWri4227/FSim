@@ -43,6 +43,8 @@ export interface CasTaskDefinition {
   objective: string
   /** What the JTAC asks to be used. The remark and the rules both read this. */
   requestedWeapons: readonly [WeaponFamily, ...WeaponFamily[]]
+  /** D-17: ordnance units that still score full marks; 1.5 per required target, rounded up. */
+  parUnits: number
   brief: CasTaskBrief
   units: readonly CasUnit[]
 }
@@ -81,11 +83,14 @@ export interface CasTask {
   /** The units that must be destroyed: the TARGET ones. */
   readonly targetIds: readonly string[]
   readonly requestedWeapons: readonly WeaponFamily[]
+  readonly parUnits: number
 }
 
 export interface CasMission extends Omit<CasMissionDefinition, 'tasks'> {
   readonly tasks: readonly CasTask[]
   readonly phases: MissionPhase[]
+  /** The par of the whole mission: every task's. */
+  readonly parUnits: number
 }
 
 const FAMILY_WORDS: Record<WeaponFamily, string> = {
@@ -207,6 +212,7 @@ function buildTask(missionId: string, task: CasTaskDefinition, carried: Readonly
 
   return Object.freeze({
     id: task.id, name: task.name, brief, roster, targetIds: Object.freeze(targets.map(u => u.id)), requestedWeapons,
+    parUnits: task.parUnits,
   })
 }
 
@@ -233,7 +239,8 @@ export function buildCasMission(definition: CasMissionDefinition): CasMission {
       groundTargets: [...units],
     }
   })
-  return Object.freeze({ ...definition, tasks: built, phases })
+  const parUnits = built.reduce((total, task) => total + task.parUnits, 0)
+  return Object.freeze({ ...definition, tasks: built, phases, parUnits })
 }
 
 const withRole = (role: GroundSpawnRole, units: readonly ScenarioGroundSpawn[]): CasUnit[] =>
@@ -273,6 +280,7 @@ export const OPEN_FIELD_DEFINITION: CasMissionDefinition = {
     message: 'Cleared to engage the vehicles.',
     objective: 'Destroy the briefed vehicles',
     requestedWeapons: ['maverick', 'gun'],
+    parUnits: 5,
     brief: {
       id: 'open_field',
       jtac: 'Axe 21',
@@ -331,6 +339,7 @@ export const TIMBER_EDGE_DEFINITION: CasMissionDefinition = {
     message: 'Cleared to engage the tanks.',
     objective: 'Destroy the tanks on the tree line',
     requestedWeapons: ['lgb', 'maverick'],
+    parUnits: 3,
     brief: {
       id: 'timber_edge',
       jtac: 'Axe 21',
@@ -361,6 +370,7 @@ export const TIMBER_EDGE_DEFINITION: CasMissionDefinition = {
     message: 'New tasking. Cleared to engage the column.',
     objective: 'Destroy the vehicle column',
     requestedWeapons: ['gun', 'bomb', 'lgb', 'jdam', 'cluster'],
+    parUnits: 5,
     brief: {
       id: 'timber_column',
       jtac: 'Axe 21',
@@ -421,6 +431,7 @@ export const DEPOT_RIDGE_DEFINITION: CasMissionDefinition = {
     message: 'Cleared to engage the depot.',
     objective: 'Destroy the shelter and the supply trucks',
     requestedWeapons: ['bomb', 'lgb', 'jdam', 'cluster'],
+    parUnits: 6,
     brief: {
       id: 'depot_ridge',
       jtac: 'Axe 21',

@@ -68,8 +68,14 @@ export function casSummaryLines(cas: CasDebrief): string[] {
   ]
 }
 
-export function casGradeLines(_score: CasScore): string[] {
-  return []
+/** The grade, then the part scores it comes from. */
+export function casGradeLines(score: CasScore): string[] {
+  return [
+    `GRADE ${score.grade}`,
+    `Restrictions: ${score.restrictions}/100`,
+    `Ordnance: ${score.ordnance}/100 (${score.usedUnits} used / ${score.parUnits} par)`,
+    `Collateral: ${score.collateral}/100`,
+  ]
 }
 
 /** `taskName` is null where the sortie had only one tasking. */
