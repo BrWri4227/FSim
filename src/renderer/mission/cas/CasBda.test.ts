@@ -22,12 +22,16 @@ vi.mock('../../ui/BriefKneeboard', () => ({
   },
 }))
 
+import { createAttackRun } from '../../../test/casAttackRun'
 import { DT, fakeRadio, settle, stubBrowser } from '../../../test/casSession'
 import { openFieldSortie as sortie } from '../../../test/casOpenField'
 import type { RadioOutcome, RadioRequest, RadioStart } from '../../audio/RadioVoice'
+import { A10C } from '../../data/aircraft/a10c'
+import { buildStationLoadout } from '../../data/weapons/stationLoadout'
 import { HYDRA70_HE } from '../../data/weapons/rockets'
 import { getTerrainHeightAtNED } from '../../scene/TerrainHeight'
 import type { Vec3 } from '../../types/common'
+import { OPEN_FIELD } from '../scenarios'
 import { CombatEventBus } from '../../combat/CombatEventBus'
 import { CasBda, PASS_QUIET_SEC, PLAYBACK_GRACE_SEC, PLAYBACK_START_SEC, TERMINAL_PASS_SEC } from './CasBda'
 import { buildCasMission, OPEN_FIELD_CAS, OPEN_FIELD_DEFINITION, type CasTask } from './CasCatalog'
@@ -130,7 +134,7 @@ describe('one weapon pass on Open Field', () => {
     const s = await sortie()
     await s.burst(s.clear)
     s.bomb('mk82', s.clear, 1500) // about seventeen seconds in the air
-    await s.flySec(12)
+    await s.flySec(16)
     expect(s.player.bombs.outstandingCount).toBe(1)
     expect(s.said()).toEqual([])
     await s.flySec(14)
@@ -374,6 +378,90 @@ describe('a report on the radio', () => {
     await b.quiet()
     expect(b.said()).toEqual([])
     expect(b.bda.history).toEqual([])
+  })
+})
+
+describe('the correction from where the weapons went off', () => {
+  type Sortie = Awaited<ReturnType<typeof sortie>>
+  /** Metres from a unit, north and east. */
+  const from = (s: Sortie, unit: Sortie['truck'], north: number, east: number) => {
+    const at = s.place(unit)
+    return { north: at.north + north, east: at.east + east }
+  }
+  /** One of the two parked neutral trucks: the one east of the armour. */
+  const neutralTruck = (s: Sortie) => s.units.filter(u => u.spec.id === 'ural' && u !== s.truck)
+    .sort((a, b) => b.state.positionNED[1] - a.state.positionNED[1])[0]!
+  const bombers = () => createAttackRun(OPEN_FIELD, {
+    stores: buildStationLoadout(A10C, { W3: 'mk82*3', E3: 'cbu87' }).stores,
+  })
+  /** The required truck is already down, so two tanks remain and there is a wreck to refer to. */
+  async function twoTanksLeft() {
+    const s = await sortie()
+    s.impact()
+    s.kill(s.truck)
+    await s.quiet()
+    return s
+  }
+
+  it('from hits points from the impacts to the target and not back', async () => {
+    const s = await twoTanksLeft()
+
+    s.bomb('mk82', from(s, s.tanks[0]!, -100, -20), 400)
+    await s.flySec(16)
+
+    const report = s.flight.casBda.history.at(-1)
+    expect(report.call.text).toBe('Axe 21: No effect. From hits, north one hundred. Two tanks remaining')
+    // The correction stands in for the wreck reference.
+    expect(report.call.clips).toEqual([
+      'jtac.no_effect', 'jtac.from_hits', 'jtac.dir_north', 'jtac.m_100',
+      'jtac.count_2', 'jtac.unit_tanks', 'jtac.remaining',
+    ])
+    expect(s.said().at(-1)).toBe(report.call.text)
+
+    // Unequal offsets the other way round: the axes are not swapped either.
+    s.bomb('mk82', from(s, s.tanks[1]!, -100, -300), 400)
+    await s.flySec(16)
+
+    expect(s.said().at(-1)).toBe('Axe 21: No effect. From hits, east three hundred. Two tanks remaining')
+  })
+
+  it('a bomb that fuzes on a vehicle still gives a correction', async () => {
+    const s = await bombers()
+    const neutral = neutralTruck(s)
+
+    await s.drop('mk82', neutral)
+    await s.quiet()
+
+    expect(s.of('HIT').map(e => e.targetId)).toContain(neutral.entityId)
+    expect(s.said().join(' | ')).toBe(
+      'Axe 21: No targets destroyed. From hits, west four hundred. Two tanks, one truck remaining',
+    )
+  })
+
+  it('a cluster pass corrects from the pattern centre', async () => {
+    const s = await bombers()
+    const neutral = neutralTruck(s)
+
+    // The pattern is centred past the truck, which it damages: a correction that
+    // counted the victim's position too would read four hundred.
+    await s.drop('cbu87', from(s, neutral, 0, 70), { heightM: 900, headingDeg: 90 })
+    await s.quiet()
+
+    expect(s.of('HIT').map(e => e.targetId)).toEqual([neutral.entityId])
+    expect(s.said().join(' | ')).toBe(
+      'Axe 21: No targets destroyed. From hits, west five hundred. Two tanks, one truck remaining',
+    )
+  })
+
+  it('a gun pass that hits only terrain still gives a correction', async () => {
+    const s = await sortie()
+
+    await s.burst(from(s, s.tanks[1]!, -400, 0))
+    await s.quiet()
+
+    expect(s.said().join(' | ')).toBe(
+      'Axe 21: No effect. From hits, north four hundred. Two tanks, one truck remaining',
+    )
   })
 })
 
