@@ -215,6 +215,8 @@ export class AttackAssessor {
   private liveUnits: readonly LiveUnit[] = []
   /** Vehicles under a lock, whichever source holds it, since when. */
   private readonly holds = new Map<string, { sinceSec: number; judged: boolean }>()
+  /** Vehicles of this tasking a lock warning has been made for. */
+  private readonly warned = new Set<string>()
   /** The gun burst that rounds now being fired belong to. */
   private burst: Entry | null = null
   private gunRounds: number
@@ -268,6 +270,7 @@ export class AttackAssessor {
     this.rangeM = Infinity
     this.stoodDown = false
     this.holds.clear()
+    this.warned.clear()
     for (const unit of task.roster) this.roster.set(unit.id, unit)
     for (const id of task.targetIds) this.targets.add(id)
   }
@@ -477,6 +480,7 @@ export class AttackAssessor {
       const where = this.fromVehicle(task, id)
       if (!where || (onTheWayIn && this.run.lockWarned)) continue
       if (onTheWayIn) this.run.lockWarned = true
+      this.warned.add(id)
       void this.transmit(wrongTargetCall(task.brief.jtac, where), () => {}, this.run)
     }
   }
@@ -509,7 +513,7 @@ export class AttackAssessor {
   private hitWrong(entry: Entry, id: string): void {
     const task = this.task!
     this.mistake(entry.run, entry.pass, 'WRONG_TARGET', entry.t, this.stoodDown,
-      { where: () => this.fromVehicle(task, id) })
+      { where: () => this.fromVehicle(task, id), warned: this.warned.has(id) })
   }
 
   /** Where the tasking's nearest target still standing is from a unit; null with none standing. */

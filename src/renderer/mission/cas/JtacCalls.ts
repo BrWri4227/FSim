@@ -9,7 +9,8 @@
  * mistake on another run of the sortie is an abort (D-11). Only a confirmed
  * mistake counts: a warning the pilot heeds does not.
  *
- * A call about a wrong vehicle ends with where the target is from it (D-04).
+ * A call about a wrong vehicle ends with where the target is from it (D-04). A
+ * hit on a vehicle warned of while locked is called whatever the run has had.
  */
 import type { RadioRequest } from '../../audio/RadioVoice'
 import { COMBINE_WINDOW_SEC, JTAC_CALL_MAX_AGE_SEC } from './attackRules'
@@ -203,6 +204,8 @@ interface Due {
 export interface WrongVehicle {
   /** Where the target is from it now; null with none left, and then nothing is said of it. */
   where: () => DirectionAndDistance | null
+  /** It was warned of while locked, so its hit is owed a call (D-13 does not hold it back). */
+  warned: boolean
 }
 
 interface RunCalls {
@@ -235,7 +238,9 @@ export class JtacCallPolicy {
     const { kind } = deviation
     this.mistakes.set(kind, (this.mistakes.get(kind) ?? new Set()).add(run))
     const calls = this.of(run)
-    if (!quiet && !calls.called && !calls.told.has(kind)) calls.due.push({ deviation, jtac, wrong })
+    if (!quiet && !calls.told.has(kind) && (!calls.called || wrong?.warned)) {
+      calls.due.push({ deviation, jtac, wrong })
+    }
     calls.told.add(kind)
   }
 
@@ -266,8 +271,9 @@ export class JtacCallPolicy {
     const due = calls.due.splice(0)
     if (due.length === 0) return
     const endSec = windowEndSec(due)
-    // Later mistakes are for the debrief.
     this.call(run, due.filter(({ deviation }) => deviation.t <= endSec))
+    // Later mistakes are for the debrief, but for a warned vehicle's hit.
+    this.call(run, due.filter(({ deviation, wrong }) => deviation.t > endSec && wrong?.warned))
   }
 
   /** One call for these mistakes of a run. */

@@ -1680,8 +1680,9 @@ describe('a hit after the lock warning', () => {
     // The run has had its call, and the truck it was warned of is now hit.
     await strafeUnit(s, truck!)
 
+    // The bomb took the two tanks, so the nearest target left is now farther off.
     expect(wrongTarget(s).map(call => call.text)).toEqual([
-      `${LOCK_LEAD}west four hundred.`, `${WRONG_HIT}west four hundred.`,
+      `${LOCK_LEAD}west four hundred.`, `${WRONG_HIT}west five hundred.`,
     ])
     expect(kinds(s)).toEqual([['WRONG_ORDNANCE', 'WRONG_TARGET']])
 

@@ -552,6 +552,7 @@ it('wrong-target abort keeps the direction after a queued lock warning', async (
 
   // The next pass, under a check-fire: the lock warning waits, and then the hit.
   const from = heard.length
+  const asked = vi.spyOn(s.voice, 'play')
   void s.voice.play({
     speaker: 'jtac', text: CHECK_FIRE_LINE, clips: ['jtac.check_fire'], priority: 'checkfire',
   })
@@ -563,6 +564,11 @@ it('wrong-target abort keeps the direction after a queued lock warning', async (
   await s.burst(s.place(other!), 75)
   await flyOn(2)
   expect(heard.slice(from)).toEqual([CHECK_FIRE_LINE])
+  const queued = asked.mock.calls.map(([request]) => request.text).filter(text => /wrong target/i.test(text))
+  expect(queued).toEqual([
+    'Axe 21: Negative, wrong target. From that vehicle, target is east four hundred.',
+    'Axe 21: Abort, abort, abort. Wrong target. From that vehicle, target is east four hundred.',
+  ])
   await drain()
 
   expect(heard.slice(from, from + 2)).toEqual([
