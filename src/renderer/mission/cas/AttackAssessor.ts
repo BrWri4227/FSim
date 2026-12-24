@@ -2,7 +2,8 @@
  * Judges how the player attacks on a solo CAS sortie, one release at a time.
  *
  * On the run-in `tick` also warns of a limit the pilot is outside, while he can
- * still correct. A warning is not a mistake: only a release is. A run is one
+ * still correct, and at any time of a lock held on a vehicle nobody briefed. A
+ * warning is not a mistake: only a release or a hit is. A run is one
  * approach, ended by its pass closing or by breaking off with nothing released.
  * JtacCallPolicy decides what is said of a run's warnings and mistakes, and when.
  * An abort stops nothing: a release made after it went on the air is listed.
@@ -29,7 +30,7 @@ import type { Vec3 } from '../../types/common'
 import type { AISkill } from '../../types/mission'
 import type { LoadedStore } from '../../types/weapons'
 import {
-  ABORT_GRACE_SEC, AIM_CONE_DEG, RUN_IN, SECTOR_RULES, brokenRestrictions, insideSector, isFinitePose, isRunningIn, releasedTowards,
+  ABORT_GRACE_SEC, AIM_CONE_DEG, LOCK_HOLD_SEC, RUN_IN, SECTOR_RULES, brokenRestrictions, insideSector, isFinitePose, isRunningIn, releasedTowards,
   restrictionMargin, weaponFamily, weaponFootprintM, type RunInPose, type WeaponFamily,
 } from './attackRules'
 import { distanceM, restrictedBearings, type MapPoint, type RestrictedBearings } from './Brief'
@@ -38,7 +39,7 @@ import type { CasReport } from './CasBda'
 import type { TargetTally } from './CasCalls'
 import type { CasRosterUnit, CasTask } from './CasCatalog'
 import type { CasDebrief, DeviationKind, PassDeviation, PassRecord, PassWeapon, SpokenKind } from './casDebrief'
-import { JtacCallPolicy, directionAndDistance, type DirectionAndDistance, type WrongVehicle } from './JtacCalls'
+import { JtacCallPolicy, directionAndDistance, wrongTargetCall, type DirectionAndDistance, type WrongVehicle } from './JtacCalls'
 
 type CarriedStore = Pick<LoadedStore, 'hardpointId' | 'weaponId' | 'remainingRounds'>
 
@@ -59,6 +60,8 @@ export interface AttackSnapshot {
   unresolvedReleaseIds: ReadonlySet<string>
   /** The vehicle the targeting pod holds; null while it has none or is masked. */
   podTargetId: string | null
+  /** Vehicles held by the pod's track, a radar ground lock or the Maverick seeker. */
+  lockedIds: readonly string[]
   /** The pass CasBda has open. */
   passId: number | null
   /** How the jet is flying, for the run-in. */
@@ -69,6 +72,14 @@ export function attackSnapshot(
   nowSec: number, jet: PlayerAircraft, liveUnits: readonly LiveUnit[], passId: number | null,
 ): AttackSnapshot {
   const pod = jet.targetingPod?.state
+  const radar = jet.radar.state
+  const seeker = jet.getMaverickSeeker()
+  const locks = [
+    pod?.tracking && !pod.masked ? pod.lockedEntityId : null,
+    radar.mode === 'GMTI' ? radar.sttTargetId : null,
+    // A seeker that refuses can still be looking at something.
+    seeker?.refusal === null ? seeker.target?.entityId : null,
+  ]
   return {
     nowSec,
     stores: jet.state.loadedStores,
@@ -80,6 +91,7 @@ export function attackSnapshot(
       ...jet.missiles.getMissiles().map(missile => missile.id),
     ]),
     podTargetId: pod && !pod.masked ? pod.lockedEntityId : null,
+    lockedIds: locks.filter(id => typeof id === 'string'),
     passId,
     pose: {
       positionNED: jet.state.positionNED, velocityNED: jet.state.velocityNED,
@@ -143,6 +155,8 @@ interface Contact {
 interface Run {
   released: boolean
   egress: EgressWatch | null
+  /** It has had its warning of a lock on a wrong vehicle. */
+  lockWarned: boolean
 }
 
 /** The way out after a run's releases, over the sector of the tasking they were made on. */
@@ -159,7 +173,7 @@ interface EgressWatch {
   over: boolean
 }
 
-const newRun = (): Run => ({ released: false, egress: null })
+const newRun = (): Run => ({ released: false, egress: null, lockWarned: false })
 
 /** Effects this close on one tick are the same contact. */
 const SAME_CONTACT_M = 1
@@ -199,6 +213,8 @@ export class AttackAssessor {
   private readonly dead = new Set<string>()
   /** The ground units as of the latest tick. */
   private liveUnits: readonly LiveUnit[] = []
+  /** Vehicles under a lock, whichever source holds it, since when. */
+  private readonly holds = new Map<string, { sinceSec: number; judged: boolean }>()
   /** The gun burst that rounds now being fired belong to. */
   private burst: Entry | null = null
   private gunRounds: number
@@ -251,6 +267,7 @@ export class AttackAssessor {
     this.onLineSec = null
     this.rangeM = Infinity
     this.stoodDown = false
+    this.holds.clear()
     for (const unit of task.roster) this.roster.set(unit.id, unit)
     for (const id of task.targetIds) this.targets.add(id)
   }
@@ -266,6 +283,7 @@ export class AttackAssessor {
     this.drain()
     if (snapshot.pilotLost) this.silence()
     this.followRunIn(snapshot)
+    this.followLocks(snapshot)
     for (const pass of this.open.values()) {
       for (const entry of pass.entries) {
         if (!entry.settled && !snapshot.unresolvedReleaseIds.has(entry.releaseId)) {
@@ -437,6 +455,37 @@ export class AttackAssessor {
       if (kind !== 'ATTACK_HEADING' && rangeM > RUN_IN.altitudeMaxM) continue
       this.policy.warn(this.run, kind, task.brief.jtac)
     }
+  }
+
+  /**
+   * Warn of a lock held on a vehicle nobody briefed: once for a hold, and once
+   * for a run from its way in. It counts for nothing and leaves the run its calls.
+   */
+  private followLocks({ nowSec, lockedIds }: AttackSnapshot): void {
+    const task = this.task
+    if (!task || this.stoodDown) return
+    for (const id of this.holds.keys()) {
+      if (!lockedIds.includes(id)) this.holds.delete(id)
+    }
+    for (const id of lockedIds) {
+      if (!this.unbriefed(id)) continue
+      let hold = this.holds.get(id)
+      if (!hold) this.holds.set(id, hold = { sinceSec: nowSec, judged: false })
+      if (hold.judged || nowSec - hold.sinceSec < LOCK_HOLD_SEC - 1e-6) continue
+      hold.judged = true
+      const onTheWayIn = this.runningIn || this.run.released
+      const where = this.fromVehicle(task, id)
+      if (!where || (onTheWayIn && this.run.lockWarned)) continue
+      if (onTheWayIn) this.run.lockWarned = true
+      void this.transmit(wrongTargetCall(task.brief.jtac, where), () => {}, this.run)
+    }
+  }
+
+  /** A live vehicle of the roster that is no defence, and no tasking's target. */
+  private unbriefed(id: string): boolean {
+    const role = this.roster.get(id)?.role
+    return role !== undefined && role !== 'THREAT' && !this.targets.has(id) &&
+      this.liveUnits.some(unit => unit.entityId === id && !unit.state.destroyed)
   }
 
   private drain(): void {

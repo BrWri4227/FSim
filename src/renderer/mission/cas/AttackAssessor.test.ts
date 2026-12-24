@@ -1532,8 +1532,9 @@ describe('a steady lock on a vehicle nobody briefed', () => {
     const [truck, other] = parked(s)
     await lockOn(s, 'pod', truck!)
     await flyFor(s, 2)
+    // The seeker takes the vehicle over before the pod lets go of it.
+    await s.select('agm65d')
     s.player.targetingPod.toggle()
-    await lockOn(s, 'Maverick', truck!)
     await flyFor(s, 1.2)
     expect(lockCalls(s)).toHaveLength(1)
 
