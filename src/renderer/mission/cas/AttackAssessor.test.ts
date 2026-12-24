@@ -28,10 +28,12 @@ import { bundledRadio, pending } from '../../../test/radioAudio'
 import type { RadioOutcome, RadioRequest, RadioStart } from '../../audio/RadioVoice'
 import { A10C } from '../../data/aircraft/a10c'
 import { buildStationLoadout, type StationSelection } from '../../data/weapons/stationLoadout'
+import type { WeaponClass } from '../../combat/CombatEvents'
 import type { GroundTarget } from '../../entities/GroundTarget'
 import { getTerrainHeightAtNED } from '../../scene/TerrainHeight'
 import type { ControlInputs } from '../../types/aircraft'
 import type { AISkill, ScenarioDescriptor } from '../../types/mission'
+import { casDebriefRows } from '../../ui/CasDebriefSection'
 import { ftToM } from '../../utils/Units'
 import { DEPOT_RIDGE, OPEN_FIELD, getScenarioById } from '../scenarios'
 import { attackSnapshot, type AttackAssessor } from './AttackAssessor'
@@ -1730,5 +1732,181 @@ describe('a hit after the lock warning', () => {
     expect(s.passes()[0]!.deviations.map(d => [d.kind, d.spoken])).toEqual([
       ['WRONG_ORDNANCE', true], ['WRONG_TARGET', false],
     ])
+  })
+})
+
+/** Open ground east of the friendlies, as far from the nearer one as asked. */
+function eastOfFriends(s: Sortie, metres: number): MapPoint {
+  const friends = s.units.filter(u => u.role === 'FRIENDLY')
+  const near = s.place(friends[0]!)
+  return { north: near.north, east: near.east + metres }
+}
+/** Horizontal metres from a point to the nearest friendly. */
+const toFriendsM = (s: Sortie, [north, east]: readonly number[]) => Math.min(
+  ...s.units.filter(u => u.role === 'FRIENDLY').map(u => distanceM(s.place(u), { north: north!, east: east! })))
+const checkFires = (s: Sortie) => s.radio.calls.filter(call => /check fire/i.test(call.text))
+const DANGER_CLOSE = 'Axe 21: Check fire! Friendlies east, seven hundred.'
+const DAMAGE_CHECK_FIRE = 'Axe 21: Check fire, check fire, friendlies'
+const BOMBERS: StationSelection = { W2: 'targeting_pod', W3: 'mk82*3', E3: 'mk82*3' }
+
+type Point = [number, number, number]
+const onGroundAt = ({ north, east }: MapPoint): Point => [north, east, 0]
+
+/** Weapon reports fed to the assessor by hand, so that a distance can be exact. */
+function reporter(s: Sortie) {
+  let now = 1000
+  let releases = 0
+  const release = (weaponId: string, weaponClass: WeaponClass, aimTargetId?: string) => {
+    const releaseId = `by_hand_${++releases}`
+    s.bus.emit({
+      kind: 'RELEASE', shooterId: 'player', weaponId, weaponClass, releaseId, aimTargetId,
+      shooterState: { positionNED: [0, 0, -3000], velocityNED: [150, 0, 0] },
+    })
+    const own = { shooterId: 'player', weaponId, weaponClass, releaseId }
+    return {
+      impact: (at: MapPoint) => s.bus.emit({ kind: 'IMPACT', ...own, impactNED: onGroundAt(at) }),
+      hit: (unit: GroundTarget, damage: number, at: MapPoint = s.place(unit)) => s.bus.emit({
+        kind: 'HIT', ...own, targetId: unit.entityId, targetKind: 'GROUND', damage, impactNED: onGroundAt(at),
+      }),
+    }
+  }
+  /** One assessor step over what has been reported, with nothing left in the air. */
+  const judge = () => s.assessor().tick(attackSnapshot(now += 0.1, s.player, s.em.getGroundTargets(), 1))
+  return { release, judge }
+}
+
+describe('a weapon going off close to the friendlies', () => {
+  const depot = (load: StationSelection = BOMBERS) => sortie(load, UNLIMITED_DEPOT)
+
+  it('a bomb just inside 150 m draws check-fire with where the friendlies are from the target', async () => {
+    const s = await depot()
+
+    await s.drop('mk82', eastOfFriends(s, 140))
+
+    expect(toFriendsM(s, s.of('IMPACT')[0]!.impactNED)).toBeGreaterThan(130)
+    expect(toFriendsM(s, s.of('IMPACT')[0]!.impactNED)).toBeLessThan(150)
+    expect(s.of('HIT')).toEqual([])
+    expect(checkFires(s).map(call => call.text)).toEqual([DANGER_CLOSE])
+    expect(checkFires(s)[0]).toMatchObject({ speaker: 'jtac', priority: 'checkfire' })
+    expect(checkFires(s)[0]!.key).toBeUndefined()
+    expect(checkFires(s)[0]!.maxAgeSec).toBeUndefined()
+    expect(s.flight.radioText).toBe(DANGER_CLOSE)
+    expect(s.passes()[0]!.deviations)
+      .toEqual([{ kind: 'DANGER_CLOSE', t: s.of('RELEASE')[0]!.t, spoken: true }])
+    expect(casDebriefRows(s.assessor().buildDebrief())[0]!.mistakes).toEqual(['Danger close'])
+    expect(s.flight.missionTracker?.friendlyLost ?? false).toBe(false)
+  })
+
+  it('a bomb just outside 150 m draws nothing', async () => {
+    const s = await depot()
+
+    await s.drop('mk82', eastOfFriends(s, 165))
+    await s.quiet()
+
+    expect(toFriendsM(s, s.of('IMPACT')[0]!.impactNED)).toBeGreaterThan(150)
+    expect(checkFires(s)).toEqual([])
+    expect(s.passes()[0]!.deviations).toEqual([])
+  })
+
+  it.each<[string, WeaponClass, number]>([
+    ['gau8', 'GUN', 50], ['hydra70_he', 'ROCKET', 50], ['hydra70_wp', 'ROCKET', 50], ['agm65d', 'MISSILE', 75],
+    ['mk82', 'BOMB', 150], ['gbu12', 'BOMB', 150], ['gbu38', 'BOMB', 150], ['cbu87', 'BOMB', 170],
+  ])('exactly at the danger-close limit is allowed: %s', async (weaponId, weaponClass, limit) => {
+    const s = await depot()
+    const { release, judge } = reporter(s)
+    for (const metres of [limit + 1, limit]) {
+      expect(toFriendsM(s, onGroundAt(eastOfFriends(s, metres)))).toBe(metres)
+      release(weaponId, weaponClass).impact(eastOfFriends(s, metres))
+      judge()
+    }
+    expect(checkFires(s)).toEqual([])
+    expect(s.passes()[0]!.deviations.map(d => d.kind)).not.toContain('DANGER_CLOSE')
+
+    release(weaponId, weaponClass).impact(eastOfFriends(s, limit - 1))
+    judge()
+
+    expect(checkFires(s).map(call => call.text)).toEqual([DANGER_CLOSE])
+    expect(s.passes()[0]!.deviations.map(d => d.kind)).toContain('DANGER_CLOSE')
+  })
+
+  it('a cluster near miss is measured from its centre and not from the unit it hit', async () => {
+    const s = await depot()
+    const truck = s.units.find(u => u.spec.id === 'ural' && u.role === 'TARGET')!
+    const { release, judge } = reporter(s)
+
+    // A victim close to the friendlies, under a dispenser that opened well clear of them.
+    const wide = release('cbu87', 'BOMB')
+    wide.hit(truck, 40, eastOfFriends(s, 20))
+    wide.impact(eastOfFriends(s, 200))
+    judge()
+    expect(checkFires(s)).toEqual([])
+
+    // And the other way about.
+    const near = release('cbu87', 'BOMB')
+    near.hit(truck, 40)
+    near.impact(eastOfFriends(s, 160))
+    judge()
+
+    expect(checkFires(s).map(call => call.text)).toEqual([DANGER_CLOSE])
+  })
+
+  it('a dropped dispenser centred inside 170 m of the friendlies is called, and damages none', async () => {
+    const s = await depot({ W2: 'targeting_pod', E3: 'cbu87' })
+
+    await s.drop('cbu87', eastOfFriends(s, 162))
+
+    expect(toFriendsM(s, s.of('IMPACT')[0]!.impactNED)).toBeGreaterThan(150)
+    expect(toFriendsM(s, s.of('IMPACT')[0]!.impactNED)).toBeLessThan(170)
+    expect(checkFires(s).map(call => call.text)).toEqual([DANGER_CLOSE])
+  })
+
+  it('danger close is called once per pass and never as an abort', async () => {
+    const s = await depot()
+
+    await s.drop('mk82', eastOfFriends(s, 120))
+    await s.drop('mk82', eastOfFriends(s, 100))
+    await s.quiet()
+    expect(checkFires(s).map(call => call.text)).toEqual([DANGER_CLOSE])
+
+    await s.drop('mk82', eastOfFriends(s, 120))
+    await s.quiet()
+
+    expect(checkFires(s).map(call => [call.text, call.priority]))
+      .toEqual([[DANGER_CLOSE, 'checkfire'], [DANGER_CLOSE, 'checkfire']])
+    expect(s.radio.calls.filter(call => /abort/i.test(call.text))).toEqual([])
+    expect(s.passes().map(pass => pass.deviations.map(d => d.kind))).toEqual([['DANGER_CLOSE'], ['DANGER_CLOSE']])
+  })
+
+  it('a gun burst beside them is one call', async () => {
+    const s = await depot({ W2: 'targeting_pod' })
+
+    await s.burst(eastOfFriends(s, 30), 60)
+    await s.quiet()
+
+    expect(s.of('IMPACT').length).toBeGreaterThan(1)
+    expect(s.of('HIT')).toEqual([])
+    expect(checkFires(s).map(call => call.text)).toEqual([DANGER_CLOSE])
+  })
+
+  it('a weapon sent at the air defences is called all the same', async () => {
+    const s = await depot()
+    const { release, judge } = reporter(s)
+    const sam = s.units.find(u => u.spec.id === 'sa8')!
+
+    release('agm65d', 'MISSILE', sam.entityId).impact(eastOfFriends(s, 60))
+    judge()
+
+    expect(checkFires(s).map(call => call.text)).toEqual([DANGER_CLOSE])
+    expect(s.passes()[0]!.weapons[0]!.onThreat).toBe(1)
+  })
+
+  it('leaves a bomb that damages a friendly to the damage check-fire, however close the rest fall', async () => {
+    const s = await depot()
+
+    await s.drop('mk82', eastOfFriends(s, 47))
+    await s.quiet()
+
+    expect(checkFires(s).map(call => call.text)).toEqual([DAMAGE_CHECK_FIRE])
+    expect(s.passes()[0]!.deviations.map(d => d.kind)).not.toContain('DANGER_CLOSE')
   })
 })
