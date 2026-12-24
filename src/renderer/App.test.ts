@@ -1,0 +1,121 @@
+/** Which personal best a debrief records and shows, through App's own routing and storage. */
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
+
+const showDebrief = vi.hoisted(() => vi.fn())
+vi.mock('./ui/DebriefScreen', () => ({
+  DebriefScreen: class {
+    constructor(...args: unknown[]) { showDebrief(...args) }
+    dispose(): void {}
+  },
+}))
+vi.mock('./FlightSession', () => ({ FlightSession: class {} }))
+
+import { App } from './App'
+import type { FlightSession } from './FlightSession'
+import type { CasDebrief } from './mission/cas/casDebrief'
+import type { CasGrade } from './mission/cas/CasScore'
+import { DEFAULT_SCENARIO, getScenarioById } from './mission/scenarios'
+import { createMemoryBackend, loadLogbook, readJSON, setStorageBackend, type KVBackend } from './persistence'
+import type { FlightResult, ScenarioDescriptor } from './types/mission'
+import type { DebriefScreen } from './ui/DebriefScreen'
+
+const OPEN_FIELD = getScenarioById('cas_open_field')!
+const CAS_KEY = `${OPEN_FIELD.id}|A-10C`
+
+function result(patch: Partial<FlightResult> = {}): FlightResult {
+  return {
+    kills: 0, groundKills: 3, deaths: 0, flightTimeSec: 600,
+    aircraftName: 'A-10C', missionName: OPEN_FIELD.name,
+    outcome: 'success', objectivesCompleted: 1, objectivesTotal: 1,
+    objectiveLabels: [], ...patch,
+  }
+}
+
+/** Only the two fields App reads. */
+const cas = (grade: CasGrade, verdictTimeSec: number) =>
+  ({ score: { grade }, verdictTimeSec }) as CasDebrief
+
+function newApp(scenario: ScenarioDescriptor = OPEN_FIELD): App {
+  const app = new App()
+  app['selectedScenario'] = scenario
+  return app
+}
+
+const shown = () => showDebrief.mock.calls.at(-1)! as ConstructorParameters<typeof DebriefScreen>
+
+describe('the personal best a debrief records', () => {
+  let backend: KVBackend
+  beforeEach(() => {
+    showDebrief.mockClear()
+    vi.stubGlobal('document', { getElementById: () => ({}) })
+    backend = createMemoryBackend()
+    setStorageBackend(backend)
+  })
+  afterEach(() => {
+    setStorageBackend(null)
+    vi.unstubAllGlobals()
+  })
+
+  it('a CAS win is ranked by grade at its verdict time, and the saved times stay as they were', () => {
+    const oldBests = `{ "${CAS_KEY}": 250, "other|F-16C": 99 }`
+    backend.setItem('fsim.v1.bests', oldBests)
+
+    newApp()['enterDebrief'](result({ cas: cas('A', 300), flightTimeSec: 800 }))
+
+    expect(readJSON('casBests', {})).toEqual({ [CAS_KEY]: { grade: 'A', seconds: 300 } })
+    expect(backend.getItem('fsim.v1.bests')).toBe(oldBests)
+    expect(shown()[3]?.casBest).toEqual({ previous: null, improved: true })
+    expect(shown()[3]?.personalBest).toBeNull()
+  })
+
+  it('a sortie flown on shows its best again without recording a second one', () => {
+    const app = newApp()
+    const session = { dispose: vi.fn(), continueFlying: vi.fn() }
+    app['flightSession'] = session as unknown as FlightSession
+    app['enterLoadout'] = vi.fn()
+    const record = cas('B', 350)
+
+    app['enterDebrief'](result({ cas: record, canContinue: true }))
+    expect(shown()[3]?.casBest).toEqual({ previous: null, improved: true })
+    shown()[3]!.onContinue!()
+    const setItem = vi.spyOn(backend, 'setItem')
+    // Later, with more time on the clock and the same frozen verdict.
+    app['enterDebrief'](result({ cas: record, canContinue: true, flightTimeSec: 900 }))
+
+    expect(shown()[3]?.casBest).toEqual({ previous: { grade: 'B', seconds: 350 }, improved: false })
+    expect(setItem).not.toHaveBeenCalled()
+    expect(loadLogbook()).toEqual([])
+    shown()[2]()
+    expect(loadLogbook()).toHaveLength(1)
+  })
+
+  it('a mission without a grade keeps its time-only best', () => {
+    const key = `${DEFAULT_SCENARIO.id}|F-16C`
+    backend.setItem('fsim.v1.bests', JSON.stringify({ [key]: 400 }))
+
+    newApp(DEFAULT_SCENARIO)['enterDebrief'](result({ aircraftName: 'F-16C', flightTimeSec: 250 }))
+
+    expect(readJSON('bests', {})).toEqual({ [key]: 250 })
+    expect(backend.getItem('fsim.v1.casBests')).toBeNull()
+    expect(shown()[3]?.personalBest).toEqual({ previousSec: 400, improved: true })
+    expect(shown()[3]?.casBest).toBeNull()
+  })
+
+  it.each([
+    ['a failure', { outcome: 'failure' }, false],
+    ['an abort', { outcome: 'aborted' }, false],
+    ['an ejection', { outcome: 'ejected' }, false],
+    ['a death', { outcome: 'killed' }, false],
+    ['a match end', { fromMatchEnd: true }, false],
+    ['a multiplayer win', {}, true],
+  ] as const)('records no best for %s', (_name, patch, inMultiplayer) => {
+    const app = newApp()
+    app['inMultiplayer'] = inMultiplayer
+    app['enterDebrief'](result({ ...patch, cas: cas('A', 300) }))
+    app['enterDebrief'](result(patch))
+
+    expect(backend.getItem('fsim.v1.casBests')).toBeNull()
+    expect(backend.getItem('fsim.v1.bests')).toBeNull()
+    expect(shown()[3]).toMatchObject({ casBest: null, personalBest: null })
+  })
+})

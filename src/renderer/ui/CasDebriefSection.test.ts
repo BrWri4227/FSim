@@ -56,14 +56,14 @@ interface FakeElement {
 }
 
 /** The sliver of DOM the debrief screen builds itself from. */
-function screenElements(result: FlightResult): FakeElement[] {
+function screenElements(result: FlightResult, options?: ConstructorParameters<typeof DebriefScreen>[3]): FakeElement[] {
   const element = (): FakeElement => {
     const el: FakeElement = { textContent: '', style: {}, children: [], appendChild: child => el.children.push(child) }
     return el
   }
   const body = element()
   vi.stubGlobal('document', { createElement: element, body })
-  new DebriefScreen(null as unknown as HTMLElement, result, () => {})
+  new DebriefScreen(null as unknown as HTMLElement, result, () => {}, options)
   const elements = (el: FakeElement): FakeElement[] => [el, ...el.children.flatMap(elements)]
   return elements(body)
 }
@@ -371,5 +371,26 @@ describe('the grade on the debrief', () => {
       'GRADE F', 'Restrictions: 100/100', 'Ordnance: 100/100 (0 used / 5 par)', 'Collateral: 100/100',
     ])
     expect(screen).toContain('No attack passes')
+  })
+})
+
+describe('the CAS best on the debrief', () => {
+  it('shows the grade beside the best at the verdict time, in place of the time-only line', async () => {
+    const s = await sortie()
+    const flown = await s.leave()
+    // Left long after the verdict: the line reads the verdict's time.
+    const result: FlightResult = {
+      ...flown, outcome: 'success', flightTimeSec: 600,
+      cas: { ...flown.cas!, verdictTimeSec: 372, score: { ...flown.cas!.score, grade: 'A' } },
+    }
+    const line = (casBest: { previous: { grade: 'A' | 'B'; seconds: number } | null; improved: boolean }) =>
+      screenElements(result, { casBest }).map(el => el.textContent)
+        .filter(text => /First grade|NEW BEST|This run/.test(text))
+
+    expect(line({ previous: null, improved: true })).toEqual(['First grade: A in 6:12.0'])
+    expect(line({ previous: { grade: 'B', seconds: 422 }, improved: true }))
+      .toEqual(['NEW BEST GRADE A in 6:12.0 (was B in 7:02.0)'])
+    expect(line({ previous: { grade: 'A', seconds: 300 }, improved: false }))
+      .toEqual(['This run A in 6:12.0   Personal best A in 5:00.0'])
   })
 })
