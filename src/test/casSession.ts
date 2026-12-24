@@ -84,6 +84,8 @@ export interface SortieOptions {
   judged?: boolean
   /** The difficulty chosen for the sortie; omitted, none was. */
   skill?: AISkill
+  /** The session the sortie is flown in; omitted, solo. */
+  mode?: 'single' | 'host' | 'join'
   /** A radio to use in place of the fake one. */
   voice?: Pick<RadioVoice, 'play' | 'whenIdle'>
 }
@@ -117,7 +119,7 @@ export async function launchSortie(scenario: ScenarioDescriptor, options: Sortie
       getControls: () => neutralControls({ ...controls }),
       pollAimingActions: () => ({ sightMode: false, visualTargetCycle: false, padlockHold: false }),
     }),
-    multiplayerConfig: { mode: 'single' }, multiplayer: null, missionTracker: null, briefing: null, casMarks: null,
+    multiplayerConfig: { mode: options.mode ?? 'single' }, multiplayer: null, missionTracker: null, briefing: null, casMarks: null,
     casBda: null, casRetask: null, casWon: false, missionAbortRequested: false, completionTimer: null, paused: false,
     podControlOn: false, sessionDeaths: 0, onComplete,
     disposed: false, completionScheduled: false, respawning: false, missionAccomplished: false,
