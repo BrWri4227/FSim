@@ -103,6 +103,38 @@ export function mergeDetonations(
   return merged
 }
 
+/** A correction is called only for places and a target this far apart, both ends included. */
+export const CORRECTION_MIN_M = 50
+export const CORRECTION_MAX_M = 9900
+
+/** The middle value, or the mean of the middle two. */
+function median(values: readonly number[]): number {
+  const sorted = [...values].sort((a, b) => a - b)
+  const upper = Math.floor(sorted.length / 2)
+  return (sorted[Math.ceil(sorted.length / 2) - 1]! + sorted[upper]!) / 2
+}
+
+/**
+ * The ends of the correction for the next weapon (D-10): from the median north
+ * and the median east of where the weapons went off, which a long strafe tail
+ * does not drag, to the target nearest that point. The first of `targets` wins a
+ * tie. Null with no place or target, or with the two too close or too far apart.
+ */
+export function hitsCorrection(
+  detonations: readonly Pick<Detonation, 'at'>[], targets: readonly MapPoint[],
+): { from: MapPoint; to: MapPoint } | null {
+  const places = detonations.filter(({ at }) => at.every(Number.isFinite))
+  if (places.length === 0) return null
+  const from = { north: median(places.map(p => p.at[0])), east: median(places.map(p => p.at[1])) }
+  let to: MapPoint | null = null
+  for (const target of targets) {
+    if (!to || distanceM(from, target) < distanceM(from, to)) to = target
+  }
+  if (!to) return null
+  const apartM = distanceM(from, to)
+  return apartM >= CORRECTION_MIN_M && apartM <= CORRECTION_MAX_M ? { from, to } : null
+}
+
 /** When the jet counts as running in on the target area. */
 export const RUN_IN = {
   minM: 300,

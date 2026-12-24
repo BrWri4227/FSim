@@ -79,6 +79,7 @@ const WRONG_HIT: CallPart = {
 const FROM_VEHICLE: CallPart = {
   clipId: 'jtac.from_vehicle', phrase: 'From that vehicle, target is', spoken: 'From that vehicle, target is',
 }
+const FROM_HITS: CallPart = { clipId: 'jtac.from_hits', phrase: 'From hits,', spoken: 'From hits,' }
 const CHECKFIRE_FRIENDLIES: CallPart = {
   clipId: 'jtac.checkfire_friendlies', phrase: 'Check fire! Friendlies', spoken: 'Check fire! Friendlies',
 }
@@ -127,6 +128,13 @@ function located(lead: CallPart, { direction: way, metres }: DirectionAndDistanc
 }
 
 const fromVehicle = (where: DirectionAndDistance): CallSentence => located(FROM_VEHICLE, where)
+
+/** "From hits, north one hundred": the correction, as one sentence of a damage report (D-10). */
+export function fromHitsSentence(where: DirectionAndDistance): CallSentence {
+  const { phrase, parts } = located(FROM_HITS, where)
+  // The calls join their sentences with a full stop of their own.
+  return { phrase: phrase.replace(/\.$/, ''), parts }
+}
 
 /** A near miss of the friendlies, who are `where` from the target. No key and no age limit: it is always said. */
 export function checkFireCall(jtac: string, where: DirectionAndDistance): RadioRequest {

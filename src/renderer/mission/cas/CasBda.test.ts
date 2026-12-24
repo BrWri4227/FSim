@@ -177,11 +177,11 @@ describe('one weapon pass on Open Field', () => {
 })
 
 describe('what a pass report says', () => {
-  it('says No effect, and what remains, for a burst into open ground', async () => {
+  it('says No effect, where to move, and what remains, for a burst into open ground', async () => {
     const s = await sortie()
     await s.burst(s.clear)
     await s.quiet()
-    expect(s.said()).toEqual([`Axe 21: No effect. ${LEFT}`])
+    expect(s.said()).toEqual([`Axe 21: No effect. From hits, north east one thousand two hundred. ${LEFT}`])
     expect(s.em.getGroundTargets()).toHaveLength(6)
   })
 
@@ -384,12 +384,12 @@ describe('a report on the radio', () => {
 describe('the correction from where the weapons went off', () => {
   type Sortie = Awaited<ReturnType<typeof sortie>>
   /** Metres from a unit, north and east. */
-  const from = (s: Sortie, unit: Sortie['truck'], north: number, east: number) => {
+  const from = (s: Pick<Sortie, 'place'>, unit: Sortie['truck'], north: number, east: number) => {
     const at = s.place(unit)
     return { north: at.north + north, east: at.east + east }
   }
   /** One of the two parked neutral trucks: the one east of the armour. */
-  const neutralTruck = (s: Sortie) => s.units.filter(u => u.spec.id === 'ural' && u !== s.truck)
+  const neutralTruck = (s: Pick<Sortie, 'units'>) => s.units.filter(u => u.spec.id === 'ural')
     .sort((a, b) => b.state.positionNED[1] - a.state.positionNED[1])[0]!
   const bombers = () => createAttackRun(OPEN_FIELD, {
     stores: buildStationLoadout(A10C, { W3: 'mk82*3', E3: 'cbu87' }).stores,

@@ -9,6 +9,9 @@
  * time, so pause holds them. A weapon still out when a tasking opens belongs to
  * the one before it, and opens no pass on this one.
  *
+ * A pass that destroyed no target may be told where to move the next weapon,
+ * from where its own went off; that stands in for the wreck reference.
+ *
  * It also warns the pilot off the friendlies: a hit of theirs that damages or
  * destroys one draws a check-fire call. The verdict on a death is the mission
  * tracker's, and the failure it brings does not take that call off the air.
@@ -24,6 +27,7 @@ import {
   type CallSentence, type CasCall, type PassEffect, type TargetTally,
 } from './CasCalls'
 import type { CasTask } from './CasCatalog'
+import { fromHitsSentence, type DirectionAndDistance } from './JtacCalls'
 
 /** Sim seconds without an impact that end a pass. */
 export const PASS_QUIET_SEC = 5
@@ -77,6 +81,8 @@ export interface CasBdaDeps {
   onPassClosed?: (passId: number, taskId: string, closedSec: number, report: CasReport) => void
   /** The check-fire for damaged friendlies is on the air. */
   onCheckFire?: () => void
+  /** Where a pass's own weapons say to move the next one; asked only of a pass that destroyed no target. */
+  correctionFor?: (passId: number) => DirectionAndDistance | null
 }
 
 interface Pass {
@@ -327,7 +333,10 @@ export class CasBda {
     }
     const destroyed = this.tally(gone)
     const remaining = this.tally(left)
-    const reference = kind === 'pass' && !this.lost ? this.smokeReference(left) : null
+    const moveTo = kind === 'pass' && !gone.length && !this.lost ? this.deps.correctionFor?.(pass!.id) : null
+    const correction = moveTo ? fromHitsSentence(moveTo) : null
+    // A report gives one reference: the correction stands in for the wreck's (D-10).
+    const reference = kind === 'pass' && !this.lost && !correction ? this.smokeReference(left) : null
     const report: CasReport = Object.freeze({
       taskId: task.id,
       passId: kind === 'pass' ? pass!.id : null,
@@ -338,7 +347,7 @@ export class CasBda {
       remaining,
       final: left.length === 0 || this.lost,
       atSec: this.nowSec,
-      call: jtacCall(task.brief.jtac, ...reportSentences(effect, destroyed, remaining), reference),
+      call: jtacCall(task.brief.jtac, ...reportSentences(effect, destroyed, remaining, correction), reference),
     })
     this.reports.push(report)
     this.latest = report

@@ -115,12 +115,16 @@ const EFFECTS: Record<PassEffect, CallPart | null> = {
   destroyed: null, damaged: DAMAGE_ONLY, other: NO_TARGETS_DESTROYED, none: NO_EFFECT,
 }
 
-/** A damage report: what the pass did when it destroyed no target, then the count. */
+/**
+ * A damage report: what the pass did when it destroyed no target, where to move
+ * the next weapon if that can be told, then the count.
+ */
 export function reportSentences(
   effect: PassEffect | null, destroyed: readonly TargetTally[], remaining: readonly TargetTally[],
+  correction: CallSentence | null = null,
 ): CallSentence[] {
   const lead = effect && EFFECTS[effect]
-  return [...(lead ? [sentence(lead)] : []), statusSentence(destroyed, remaining)]
+  return [...(lead ? [sentence(lead)] : []), ...(correction ? [correction] : []), statusSentence(destroyed, remaining)]
 }
 
 /** "Two tanks destroyed, one truck remaining." */

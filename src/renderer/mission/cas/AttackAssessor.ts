@@ -33,8 +33,8 @@ import type { AISkill } from '../../types/mission'
 import type { LoadedStore } from '../../types/weapons'
 import {
   ABORT_GRACE_SEC, AIM_CONE_DEG, COMBINE_WINDOW_SEC, LOCK_HOLD_SEC, RUN_IN, SECTOR_RULES, brokenRestrictions, dangerCloseLimitM,
-  insideSector, isFinitePose, isRunningIn, mergeDetonations, releasedTowards, restrictionMargin, weaponFamily,
-  weaponFootprintM, type Detonation, type RunInPose, type WeaponFamily,
+  hitsCorrection, insideSector, isFinitePose, isRunningIn, mergeDetonations, releasedTowards, restrictionMargin,
+  weaponFamily, weaponFootprintM, type Detonation, type RunInPose, type WeaponFamily,
 } from './attackRules'
 import { distanceM, restrictedBearings, type MapPoint, type RestrictedBearings } from './Brief'
 import type { BriefRadio } from './BriefSequencer'
@@ -299,6 +299,21 @@ export class AttackAssessor {
     this.followEgress(snapshot)
     // After everything this tick could have confirmed.
     this.policy.tick(snapshot.nowSec, run => this.unsettledSec(run))
+  }
+
+  /**
+   * Where to move the next weapon, from where this pass's went off (D-10): only
+   * judged releases, and nothing spent on a defence or fired at aircraft. CasBda
+   * asks while it composes the pass's damage report, after this tick's `tick`.
+   */
+  correctionFor(passId: number): DirectionAndDistance | null {
+    const pass = this.open.get(passId)
+    if (!pass || !this.task) return null
+    const places = pass.entries
+      .filter(entry => entry.settled && !entry.onThreat && entry.family !== 'aam')
+      .flatMap(entry => this.contacts(entry).filter(contact => !this.atThreat(entry, contact)))
+    const ends = hitsCorrection(places, this.standingTargets(this.task))
+    return ends && directionAndDistance(ends.from, ends.to)
   }
 
   /** CasBda closed the pass: file it and forget its releases. */
@@ -584,19 +599,26 @@ export class AttackAssessor {
 
   /** Where the tasking's nearest target still standing is from a unit; null with none standing. */
   private fromVehicle(task: CasTask, id: string): DirectionAndDistance | null {
-    const standing = (unitId: string) =>
-      this.liveUnits.find(unit => unit.entityId === unitId && !unit.state.destroyed)?.state.positionNED
-    const [north, east] = standing(id) ?? this.roster.get(id)!.positionNED
+    const [north, east] = this.standingAt(id) ?? this.roster.get(id)!.positionNED
     const from = { north, east }
     let nearest: MapPoint | null = null
     // Roster order, so that a tie goes to the first.
-    for (const targetId of task.targetIds) {
-      const at = this.dead.has(targetId) ? undefined : standing(targetId)
-      if (!at) continue
-      const point = { north: at[0], east: at[1] }
+    for (const point of this.standingTargets(task)) {
       if (!nearest || distanceM(from, point) < distanceM(from, nearest)) nearest = point
     }
     return nearest && directionAndDistance(from, nearest)
+  }
+
+  private standingAt(id: string): Readonly<Vec3> | undefined {
+    return this.liveUnits.find(unit => unit.entityId === id && !unit.state.destroyed)?.state.positionNED
+  }
+
+  /** The tasking's targets still standing, in roster order. */
+  private standingTargets(task: CasTask): MapPoint[] {
+    return task.targetIds.flatMap(id => {
+      const at = this.dead.has(id) ? undefined : this.standingAt(id)
+      return at ? [{ north: at[0], east: at[1] }] : []
+    })
   }
 
   private file(pass: OpenPass, report: CasReport | null): void {
@@ -664,6 +686,11 @@ export class AttackAssessor {
       threat < this.nearestM(at, unit => this.required(unit.id))
   }
 
+  /** That place was a listed defence: the unit hit there, or the one it went off on. */
+  private atThreat(entry: Entry, { at, targetId }: Detonation): boolean {
+    return targetId === null ? this.struckThreat(entry, at) : this.isThreat(targetId)
+  }
+
   /** Spent on a listed air-defence threat, which is always allowed. */
   private spentOnThreat(entry: Entry): boolean {
     // Damage to a briefed target outweighs a guess that it was meant for the defences.
@@ -671,9 +698,7 @@ export class AttackAssessor {
     const contacts = this.contacts(entry)
     if (entry.family !== 'gun') return contacts.some(c => this.struckThreat(entry, c.at))
     // A burst goes where most of its rounds did: a round that hit a unit says which.
-    const onThreat = contacts.filter(c => c.targetId === null
-      ? this.struckThreat(entry, c.at)
-      : this.roster.get(c.targetId)?.role === 'THREAT')
+    const onThreat = contacts.filter(c => this.atThreat(entry, c))
     return onThreat.length * 2 > contacts.length
   }
 

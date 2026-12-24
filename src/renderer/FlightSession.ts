@@ -967,6 +967,7 @@ export class FlightSession {
         simRate: () => this.desk.rate,
         onPassClosed: (...closed) => this.attackAssessor?.onPassClosed(...closed),
         onCheckFire: () => this.attackAssessor?.onCheckFire(),
+        correctionFor: passId => this.attackAssessor?.correctionFor(passId) ?? null,
       })
       this.casBda.startTask(task)
       this.attackAssessor?.startTask(task)
