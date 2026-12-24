@@ -542,15 +542,22 @@ describe('a friendly vehicle damaged and still standing', () => {
     ['another shooter', s => s.hit(s.first.entityId, 5, 'ai-1')],
     ['an enemy truck', s => s.hit(s.trucks[0]!.entityId, 5)],
     ['an air defence', s => s.hit(s.threats[0]!.entityId, 5)],
-    ['a bomb inside the zone that touches nothing', s => {
-      const at = s.place(s.first)
-      s.bomb('mk82', { north: at.north - 20, east: at.east + 70 }, 150)
-    }],
   ])('is not warned about for %s', async (_case, act) => {
     const s = await damaging()
     act(s)
     await s.flySec(7)
     expect(s.warnings()).toEqual([])
+    expect(s.friends.map(u => u.state.hp)).toEqual(s.friends.map(u => u.spec.hpMax))
+    await s.wait(5)
+    expect(s.outcomes()).toEqual([])
+  })
+
+  it('calls a bomb inside the zone that touches nothing as a near miss, and goes on', async () => {
+    const s = await damaging()
+    const at = s.place(s.first)
+    s.bomb('mk82', { north: at.north - 20, east: at.east + 70 }, 150)
+    await s.flySec(7)
+    expect(s.warnings().map(call => call.text)).toEqual(['Axe 21: Check fire! Friendlies east, seven hundred.'])
     expect(s.friends.map(u => u.state.hp)).toEqual(s.friends.map(u => u.spec.hpMax))
     await s.wait(5)
     expect(s.outcomes()).toEqual([])

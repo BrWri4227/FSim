@@ -11,6 +11,8 @@
  *
  * A call about a wrong vehicle ends with where the target is from it (D-04). A
  * hit on a vehicle warned of while locked is called whatever the run has had.
+ *
+ * Check-fire is its own call, outside all of that (D-14).
  */
 import type { RadioRequest } from '../../audio/RadioVoice'
 import { COMBINE_WINDOW_SEC, JTAC_CALL_MAX_AGE_SEC } from './attackRules'
@@ -77,6 +79,9 @@ const WRONG_HIT: CallPart = {
 const FROM_VEHICLE: CallPart = {
   clipId: 'jtac.from_vehicle', phrase: 'From that vehicle, target is', spoken: 'From that vehicle, target is',
 }
+const CHECKFIRE_FRIENDLIES: CallPart = {
+  clipId: 'jtac.checkfire_friendlies', phrase: 'Check fire! Friendlies', spoken: 'Check fire! Friendlies',
+}
 
 /** A round distance in words, as the comms line shows it and, at the end, as it is said. */
 const distanceWords = (metres: number): string => sayHundreds(metres).replace(/fife/g, 'five').replace(/niner/g, 'nine')
@@ -89,7 +94,7 @@ const FAR_DISTANCES: Record<number, CallPart> = Object.fromEntries(
   }]),
 )
 
-/** Where the target is from a wrong vehicle. */
+/** Where one thing is from another, as a call gives it. */
 export interface DirectionAndDistance {
   /** One of the eight compass points. */
   direction: string
@@ -112,12 +117,20 @@ function distanceParts(metres: number): CallPart[] | null {
   return parts.every(part => part !== undefined) ? parts : null
 }
 
-function fromVehicle({ direction: way, metres }: DirectionAndDistance): CallSentence {
+/** "<lead> north three hundred.", with `pause` shown after the direction. */
+function located(lead: CallPart, { direction: way, metres }: DirectionAndDistance, pause = ''): CallSentence {
   const far = distanceParts(metres)
   return {
-    phrase: `${FROM_VEHICLE.phrase} ${way} ${metres === 50 ? DISTANCES[50]!.phrase : distanceWords(metres)}.`,
-    parts: far && [FROM_VEHICLE, direction(way), ...far],
+    phrase: `${lead.phrase} ${way}${pause} ${metres === 50 ? DISTANCES[50]!.phrase : distanceWords(metres)}.`,
+    parts: far && [lead, direction(way), ...far],
   }
+}
+
+const fromVehicle = (where: DirectionAndDistance): CallSentence => located(FROM_VEHICLE, where)
+
+/** A near miss of the friendlies, who are `where` from the target. No key and no age limit: it is always said. */
+export function checkFireCall(jtac: string, where: DirectionAndDistance): RadioRequest {
+  return { speaker: 'jtac', ...jtacCall(jtac, located(CHECKFIRE_FRIENDLIES, where, ',')), priority: 'checkfire' }
 }
 
 /** The warning for a lock held on a wrong vehicle. It never escalates: only a hit counts. */

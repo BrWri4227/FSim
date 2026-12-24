@@ -9,8 +9,8 @@ import type { TargetTally } from './CasCalls'
 
 /** A mistake the JTAC has words for. */
 export type SpokenKind = 'WRONG_ORDNANCE' | 'WRONG_TARGET' | RestrictionKind
-/** A release through an abort is for the debrief alone. */
-export type DeviationKind = SpokenKind | 'RELEASED_AFTER_ABORT'
+/** The rest are not reasons of a mistake call: check-fire has its own, and an abort no call. */
+export type DeviationKind = SpokenKind | 'RELEASED_AFTER_ABORT' | 'DANGER_CLOSE'
 
 export interface PassDeviation {
   kind: DeviationKind

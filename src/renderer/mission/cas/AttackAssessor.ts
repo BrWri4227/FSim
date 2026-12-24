@@ -3,7 +3,8 @@
  *
  * On the run-in `tick` also warns of a limit the pilot is outside, while he can
  * still correct, and at any time of a lock held on a vehicle nobody briefed. A
- * warning is not a mistake: only a release or a hit is. A run is one
+ * warning is not a mistake: only a release or a hit is. A weapon that goes off
+ * close to the friendlies draws check-fire on that tick. A run is one
  * approach, ended by its pass closing or by breaking off with nothing released.
  * JtacCallPolicy decides what is said of a run's warnings and mistakes, and when.
  * An abort stops nothing: a release made after it went on the air is listed.
@@ -30,8 +31,9 @@ import type { Vec3 } from '../../types/common'
 import type { AISkill } from '../../types/mission'
 import type { LoadedStore } from '../../types/weapons'
 import {
-  ABORT_GRACE_SEC, AIM_CONE_DEG, LOCK_HOLD_SEC, RUN_IN, SECTOR_RULES, brokenRestrictions, insideSector, isFinitePose, isRunningIn, releasedTowards,
-  restrictionMargin, weaponFamily, weaponFootprintM, type RunInPose, type WeaponFamily,
+  ABORT_GRACE_SEC, AIM_CONE_DEG, LOCK_HOLD_SEC, RUN_IN, SECTOR_RULES, brokenRestrictions, dangerCloseLimitM,
+  insideSector, isFinitePose, isRunningIn, mergeDetonations, releasedTowards, restrictionMargin, weaponFamily,
+  weaponFootprintM, type Detonation, type RunInPose, type WeaponFamily,
 } from './attackRules'
 import { distanceM, restrictedBearings, type MapPoint, type RestrictedBearings } from './Brief'
 import type { BriefRadio } from './BriefSequencer'
@@ -39,7 +41,9 @@ import type { CasReport } from './CasBda'
 import type { TargetTally } from './CasCalls'
 import type { CasRosterUnit, CasTask } from './CasCatalog'
 import type { CasDebrief, DeviationKind, PassDeviation, PassRecord, PassWeapon, SpokenKind } from './casDebrief'
-import { JtacCallPolicy, directionAndDistance, wrongTargetCall, type DirectionAndDistance, type WrongVehicle } from './JtacCalls'
+import {
+  JtacCallPolicy, checkFireCall, directionAndDistance, wrongTargetCall, type DirectionAndDistance, type WrongVehicle,
+} from './JtacCalls'
 
 type CarriedStore = Pick<LoadedStore, 'hardpointId' | 'weaponId' | 'remainingRounds'>
 
@@ -143,20 +147,14 @@ interface Entry {
   crossedSec: number | null
 }
 
-/** One place a release struck. */
-interface Contact {
-  at: Readonly<Vec3>
-  t: number
-  /** The unit a round or a warhead hit there. */
-  targetId: string | null
-}
-
 /** One approach to the target. */
 interface Run {
   released: boolean
   egress: EgressWatch | null
   /** It has had its warning of a lock on a wrong vehicle. */
   lockWarned: boolean
+  /** It has had its check-fire for a near miss. */
+  dangerCalled: boolean
 }
 
 /** The way out after a run's releases, over the sector of the tasking they were made on. */
@@ -173,10 +171,7 @@ interface EgressWatch {
   over: boolean
 }
 
-const newRun = (): Run => ({ released: false, egress: null, lockWarned: false })
-
-/** Effects this close on one tick are the same contact. */
-const SAME_CONTACT_M = 1
+const newRun = (): Run => ({ released: false, egress: null, lockWarned: false, dangerCalled: false })
 
 interface OpenPass {
   passId: number
@@ -283,8 +278,9 @@ export class AttackAssessor {
     // One gun fires one burst at a time, so the rounds gone this tick are the latest burst's.
     if (this.burst) this.burst.count += Math.max(0, this.gunRounds - snapshot.gunRounds)
     this.gunRounds = snapshot.gunRounds
-    this.drain()
+    const struck = this.drain()
     if (snapshot.pilotLost) this.silence()
+    this.followNearMisses(struck)
     this.followRunIn(snapshot)
     this.followLocks(snapshot)
     for (const pass of this.open.values()) {
@@ -492,11 +488,16 @@ export class AttackAssessor {
       this.liveUnits.some(unit => unit.entityId === id && !unit.state.destroyed)
   }
 
-  private drain(): void {
+  /** File the effects heard since the last time under their releases, and return them. */
+  private drain(): Map<Entry, Effect[]> {
+    const struck = new Map<Entry, Effect[]>()
     for (const effect of this.effects.splice(0)) {
       const entry = this.entries.get(keyOf(effect))
       if (!entry) continue
       entry.effects.push(effect)
+      const fresh = struck.get(entry)
+      if (fresh) fresh.push(effect)
+      else struck.set(entry, [effect])
       // Damage done is a fact whatever the release is judged to be.
       if (effect.kind !== 'HIT' || !(effect.damage > 0)) continue
       // The roster knows a unit this tick has already despawned; a wreck takes no damage.
@@ -507,6 +508,43 @@ export class AttackAssessor {
         this.hitWrong(entry, effect.targetId)
       }
     }
+    return struck
+  }
+
+  /**
+   * A weapon that went off close to a friendly and damaged none is danger close
+   * (D-03): check-fire at once, once in a run, whatever it was aimed at. Damage
+   * has its own check-fire, from the damage reports.
+   */
+  private followNearMisses(struck: ReadonlyMap<Entry, readonly Effect[]>): void {
+    const task = this.task
+    if (!task) return
+    for (const [entry, effects] of struck) {
+      if (entry.pass.friendlyIds.size) continue
+      const near = this.nearestFriendly(mergeDetonations(effects, entry.family), dangerCloseLimitM(entry.family))
+      if (!near) continue
+      const deviation = this.note(entry.pass, 'DANGER_CLOSE', entry.t)
+      const where = directionAndDistance(task.brief.target, near)
+      if (this.stoodDown || entry.run.dangerCalled || !where) continue
+      entry.run.dangerCalled = true
+      void this.transmit(checkFireCall(task.brief.jtac, where), () => { deviation.spoken = true }, entry.run)
+    }
+  }
+
+  /** The standing friendly vehicle nearest any of these places, inside the limit. */
+  private nearestFriendly(places: readonly Detonation[], limitM: number): MapPoint | null {
+    let nearest: MapPoint | null = null
+    let nearestM = limitM
+    for (const { entityId, state } of this.liveUnits) {
+      if (state.destroyed || this.roster.get(entityId)?.role !== 'FRIENDLY') continue
+      for (const { at } of places) {
+        const away = horizontalM(at, state.positionNED)
+        if (away >= nearestM) continue
+        nearestM = away
+        nearest = { north: state.positionNED[0], east: state.positionNED[1] }
+      }
+    }
+    return nearest
   }
 
   /** A damaged vehicle nobody briefed: a mistake as soon as it is hit, whatever else the release did. */
@@ -578,19 +616,9 @@ export class AttackAssessor {
     return this.task!.targetIds.includes(id)
   }
 
-  /** The distinct places it struck. A dispenser counts once, at its pattern's centre. */
-  private contacts(entry: Entry): Contact[] {
-    const contacts: Contact[] = []
-    for (const effect of entry.effects) {
-      if (entry.family === 'cluster' && effect.kind === 'HIT') continue
-      const targetId = effect.kind === 'HIT' ? effect.targetId : null
-      const at = effect.impactNED
-      const same = contacts.find(c => c.t === effect.t &&
-        Math.hypot(c.at[0] - at[0], c.at[1] - at[1], c.at[2] - at[2]) < SAME_CONTACT_M)
-      if (same) same.targetId ??= targetId
-      else contacts.push({ at, t: effect.t, targetId })
-    }
-    return contacts
+  /** The distinct places it has struck so far. */
+  private contacts(entry: Entry): Detonation[] {
+    return mergeDetonations(entry.effects, entry.family)
   }
 
   private nearestM(at: Readonly<Vec3>, wanted: (unit: CasRosterUnit) => boolean): number {

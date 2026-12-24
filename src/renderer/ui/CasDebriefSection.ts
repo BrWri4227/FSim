@@ -23,6 +23,7 @@ const MISTAKES: Record<DeviationKind, string> = {
   MAX_ALTITUDE: 'Above maximum altitude',
   RESTRICTED_SECTOR: 'Flew through the restricted area',
   RELEASED_AFTER_ABORT: 'Released after abort',
+  DANGER_CLOSE: 'Danger close',
 }
 
 /** The heavier mistake is listed first. */
