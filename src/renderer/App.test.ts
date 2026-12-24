@@ -101,6 +101,16 @@ describe('the personal best a debrief records', () => {
     expect(shown()[3]?.casBest).toBeNull()
   })
 
+  it('logs the grade of a CAS sortie, won or lost, and none for other missions', () => {
+    const app = newApp()
+    app['enterDebrief'](result({ cas: cas('B', 300) }))
+    app['enterDebrief'](result({ outcome: 'killed', cas: cas('F', 300) }))
+    app['enterDebrief'](result())
+
+    expect(loadLogbook().map(r => r.casGrade)).toEqual(['B', 'F', undefined])
+    expect('casGrade' in loadLogbook()[2]!).toBe(false)
+  })
+
   it.each([
     ['a failure', { outcome: 'failure' }, false],
     ['an abort', { outcome: 'aborted' }, false],
