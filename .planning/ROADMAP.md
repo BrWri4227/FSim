@@ -490,7 +490,56 @@ Plans:
   2. A team can fly each CAS mission with a shared JTAC 9-line, mark, team callouts and BDA. Mistake calls stay private to the pilot at fault.
   3. The mission ends for everyone at once with one team grade and each pilot's own part. A lost pilot respawns in the air near the IP.
   4. If an in-game host quits, the others still get a debrief, marked incomplete.
-**Plans**: TBD
+**Plans**: 17 plans in 15 waves. Three plans run side by side in wave 1, the rest are serial because they share `FlightSession.ts`, `GameServer.ts` and the message types.
+
+Plans:
+
+**Wave 1**
+- [ ] 13.1-01-PLAN.md — Wave 1 — See other pilots' gun fire (tracer slice)
+- [ ] 13.1-02-PLAN.md — Wave 1 — Stand CAS units where briefed, marked, and report own kills only
+- [ ] 13.1-03-PLAN.md — Wave 1 — Tell the guests on every normal host exit
+
+**Wave 2** *(blocked on Wave 1 completion)*
+- [ ] 13.1-04-PLAN.md — Wave 2 — Choose a CAS mission in the lobby and fly it with everyone on BLUE
+
+**Wave 3** *(blocked on Wave 2 completion)*
+- [ ] 13.1-05-PLAN.md — Wave 3 — See other pilots' bombs and rockets fall and burst
+
+**Wave 4** *(blocked on Wave 3 completion)*
+- [ ] 13.1-06-PLAN.md — Wave 4 — See guided, cluster and smoke weapons and Mavericks, within the message limit
+
+**Wave 5** *(blocked on Wave 4 completion)*
+- [ ] 13.1-07-PLAN.md — Wave 5 — End the mission for everyone at once by the server's verdict
+
+**Wave 6** *(blocked on Wave 5 completion)*
+- [ ] 13.1-08-PLAN.md — Wave 6 — Share both tasks, join late and keep progress through a handover
+
+**Wave 7** *(blocked on Wave 6 completion)*
+- [ ] 13.1-09-PLAN.md — Wave 7 — Share one mark
+
+**Wave 8** *(blocked on Wave 7 completion)*
+- [ ] 13.1-10-PLAN.md — Wave 8 — Hear every pilot's damage report and one check-fire
+
+**Wave 9** *(blocked on Wave 8 completion)*
+- [ ] 13.1-11-PLAN.md — Wave 9 — Keep mistake calls private to the pilot at fault
+
+**Wave 10** *(blocked on Wave 9 completion)*
+- [ ] 13.1-12-PLAN.md — Wave 10 — Respawn near the IP, out of reach of the air defences
+
+**Wave 11** *(blocked on Wave 10 completion)*
+- [ ] 13.1-13-PLAN.md — Wave 11 — Choose an air or runway start
+
+**Wave 12** *(blocked on Wave 11 completion)*
+- [ ] 13.1-14-PLAN.md — Wave 12 — Show one team grade and the own passes
+
+**Wave 13** *(blocked on Wave 12 completion)*
+- [ ] 13.1-15-PLAN.md — Wave 13 — Count lost jets, keep departed pilots' work and personal records apart
+
+**Wave 14** *(blocked on Wave 13 completion)*
+- [ ] 13.1-16-PLAN.md — Wave 14 — Give an incomplete debrief when the host quits
+
+**Wave 15** *(blocked on Wave 14 completion)*
+- [ ] 13.1-17-PLAN.md — Wave 15 — Verify a full session, update the server guide and run the final checks
 
 ## Research Flags
 
