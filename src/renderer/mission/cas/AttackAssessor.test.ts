@@ -1437,6 +1437,24 @@ describe('a hit on a vehicle nobody briefed', () => {
     expect(s.passes().at(-1)!.deviations.map(d => d.kind)).toContain('WRONG_TARGET')
   })
 
+  it('calls a hit on a truck already gone from the field when it is judged', async () => {
+    const s = await sortie()
+    const [truck] = parked(s)
+    const snapshot = attackSnapshot(100, s.player, s.em.getGroundTargets().filter(u => u !== truck), 1)
+    s.bus.emit({
+      kind: 'RELEASE', shooterId: 'player', weaponId: 'agm65d', weaponClass: 'MISSILE', releaseId: 'last',
+      shooterState: { positionNED: [0, 0, -1000], velocityNED: [150, 0, 0] },
+    })
+    s.bus.emit({
+      kind: 'HIT', shooterId: 'player', weaponId: 'agm65d', weaponClass: 'MISSILE', releaseId: 'last', damage: 50,
+      targetId: truck!.entityId, targetKind: 'GROUND', impactNED: [...truck!.state.positionNED],
+    })
+    s.assessor().tick(snapshot)
+    s.assessor().tick({ ...snapshot, nowSec: 110 })
+
+    expect(wrongTarget(s).map(call => call.text)).toEqual([`${WRONG_HIT}west four hundred.`])
+  })
+
   it('takes a threat, a friendly and an unknown vehicle for no wrong target', async () => {
     const s = await sortie(TIMBER_LOAD, DEPOT_RIDGE)
     const friend = s.units.find(u => u.role === 'FRIENDLY')!
