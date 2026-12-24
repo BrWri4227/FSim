@@ -122,7 +122,10 @@ function rosterUnit(missionId: string, taskId: string, unit: CasUnit, index: num
   if (!Object.hasOwn(GROUND_TARGET_SPECS, unit.targetId)) throw new Error(`${id}: unknown unit "${unit.targetId}"`)
   if (!Object.hasOwn(TEAM_FOR_ROLE, unit.role)) throw new Error(`${id}: unknown role "${unit.role}"`)
   const team = unit.team ?? 'RED'
-  if (team !== TEAM_FOR_ROLE[unit.role]) throw new Error(`${id}: a ${unit.role} cannot be on the ${team} team`)
+  const validTeam = unit.role === 'NEUTRAL' ? team === 'RED' || team === 'BLUE' : team === TEAM_FOR_ROLE[unit.role]
+  if (!validTeam) {
+    throw new Error(`${id}: a ${unit.role} cannot be on the ${team} team`)
+  }
   const { forward: north, right: east } = unit.offsetM
   requireFinite(id, north, east, unit.headingDeg ?? 0)
   const positionNED: Vec3 = [north, east, -groundAt({ north, east })]
@@ -234,6 +237,12 @@ export function buildCasMission(definition: CasMissionDefinition): CasMission {
 const withRole = (role: GroundSpawnRole, units: readonly ScenarioGroundSpawn[]): CasUnit[] =>
   units.map(unit => ({ ...unit, role }))
 
+/** Parked scenery vehicles. Append these after the original task roster. */
+const parkedTruck = (forward: number, right: number): CasUnit => ({
+  targetId: 'ural', team: 'RED', role: 'NEUTRAL', group: 'parked',
+  headingDeg: 0, offsetM: { forward, right },
+})
+
 // ── Mission 1: armour in open ground ──────────────────────────────────────────
 
 const GRANITE = { name: 'Granite', north: 6500, east: -500 }
@@ -278,6 +287,8 @@ export const OPEN_FIELD_DEFINITION: CasMissionDefinition = {
       ...withRole('THREAT', layeredDefence(OPEN_FIELD_ARMOUR, {
         group: 'aaa', sam: null, aaa: 0, towedAaa: 1, manpads: 0,
       })),
+      parkedTruck(14000, -600),
+      parkedTruck(14000, -1500),
     ],
   }],
 }
@@ -339,6 +350,8 @@ export const TIMBER_EDGE_DEFINITION: CasMissionDefinition = {
       })),
       ...withRole('FRIENDLY', column({ forward: 11590, right: 5920 }, 0, ['ural', 'ural'], 'friendly')
         .map(unit => ({ ...unit, team: 'BLUE' as const }))),
+      parkedTruck(11470, 7070),
+      parkedTruck(11710, 7070),
     ],
   }, {
     id: 'column',
@@ -362,6 +375,8 @@ export const TIMBER_EDGE_DEFINITION: CasMissionDefinition = {
       ...withRole('THREAT', layeredDefence(COLUMN, {
         group: 'aaa', sam: null, aaa: 0, towedAaa: 1, manpads: 0,
       })),
+      parkedTruck(11500, 9100),
+      parkedTruck(11500, 10000),
     ],
   }],
 }
@@ -431,6 +446,8 @@ export const DEPOT_RIDGE_DEFINITION: CasMissionDefinition = {
       })),
       ...withRole('FRIENDLY', column({ forward: 15520, right: -5300 }, 0, ['ural', 'ural'], 'friendly')
         .map(unit => ({ ...unit, team: 'BLUE' as const }))),
+      parkedTruck(15380, -6450),
+      parkedTruck(15620, -6450),
     ],
   }],
 }
