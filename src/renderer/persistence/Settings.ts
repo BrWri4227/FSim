@@ -11,6 +11,7 @@ import { getAircraftById } from '../data/aircraft/catalog'
 import { getScenarioById } from '../mission/scenarios'
 import { readJSON, writeJSON } from './Storage'
 import type { PostFXQuality } from '../postfx/PostFXManager'
+import { recommendedQuality } from '../postfx/recommendQuality'
 import type { TimeOfDayPreset } from '../scene/TimeOfDay'
 import type { WeatherPreset } from '../physics/WeatherPresets'
 import type { Team } from '../network/MultiplayerTypes'
@@ -156,7 +157,11 @@ function oneOf<T extends string>(value: unknown, options: readonly T[], fallback
 }
 
 export function loadSettings(): PilotSettings {
-  return sanitizeSettings(readJSON<unknown>(KEY, {}))
+  const raw = readJSON<unknown>(KEY, {})
+  const settings = sanitizeSettings(raw)
+  // Nothing chosen yet: start from what this machine's GPU can carry.
+  if (!isRecord(raw) || raw.postFXQuality === undefined) settings.postFXQuality = recommendedQuality()
+  return settings
 }
 
 /**

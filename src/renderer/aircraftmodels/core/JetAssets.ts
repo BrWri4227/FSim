@@ -75,6 +75,19 @@ export async function bakedTexturesReady(): Promise<void> {
   await Promise.all(decoding)
 }
 
+/**
+ * Decode the pictures these jets need, so none of them pops in or stalls a frame
+ * when it first appears. Types with no baked set need nothing.
+ */
+export async function prepareJetTextures(ids: readonly string[]): Promise<void> {
+  for (const id of ids) {
+    const baked = bakedJet(id as DetailedJetId)
+    if (!baked || !pilot) continue
+    for (const map of [baked.paint, baked.normal, baked.orm, pilot.color, pilot.normal]) map.use()
+  }
+  await bakedTexturesReady()
+}
+
 export async function parseBakedModel(glb: ArrayBuffer): Promise<BakedMeshes> {
   const gltf = await new GLTFLoader().parseAsync(glb, '')
   const meshes = new Map<string, BakedMesh>()

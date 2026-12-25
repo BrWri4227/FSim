@@ -9,6 +9,9 @@ import { createGameServer, type GameServer } from '../server/GameServer'
 import { initUpdater } from './updater'
 import { isValidSessionPort, MIN_SESSION_PORT, sessionPortError } from '../shared/network/MultiplayerTypes'
 
+// Laptops with two GPUs otherwise often run the game on the slow one.
+app.commandLine.appendSwitch('force_high_performance_gpu')
+
 let lanServer: GameServer | null = null
 let lanServerPort = 0
 let stopBeacon: (() => void) | null = null

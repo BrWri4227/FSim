@@ -15,6 +15,8 @@ import {
   loadSettings, recordBest, recordCasBest, recordSortie, type BestResult, type CasBestResult,
 } from './persistence'
 import { LoadingScreen } from './ui/LoadingScreen'
+import { missionAircraftIds } from './mission/MissionModels'
+import { prepareJetTextures } from './aircraftmodels/core/JetAssets'
 import { AIRCRAFT_ROSTER, getAircraftById } from './data/aircraft/catalog'
 import { EMPTY_SORTIE_STATS } from './mission/SortieStats'
 
@@ -252,7 +254,9 @@ export class App {
       : this.selectedScenario
     const loading = new LoadingScreen(scenario, args.spec.displayName)
     this.loadingScreen = loading
-    void loading.painted().then(() => {
+    const peers = args.client?.getRemoteSnapshots().map(s => s.profile.aircraftId) ?? []
+    const jets = missionAircraftIds(scenario, args.spec.id, peers)
+    void loading.painted().then(() => prepareJetTextures(jets)).then(() => {
       if (this.loadingScreen !== loading) return
       this.buildFlight(args, loading, scenario)
     })

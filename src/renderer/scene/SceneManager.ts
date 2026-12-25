@@ -8,7 +8,8 @@ import { getTimeOfDayConfig, type TimeOfDayPreset } from './TimeOfDay'
 import { setTrailLighting } from './TrailSmoke'
 import { HeightFog, densityForVisibility } from './HeightFog'
 import { RENDER_QUALITY, type PostFXQuality } from '../postfx/PostFXManager'
-import { setTerrainSunDirection } from './TerrainShading'
+import { installLampCulling } from './LampCulling'
+import { bakeTerrainLight, setTerrainSunDirection } from './TerrainShading'
 import { Forest } from './Forest'
 import { setSkyReflection } from '../aircraftmodels/core/SkyReflection'
 
@@ -62,13 +63,17 @@ export class SceneManager {
     timeOfDay: TimeOfDayPreset = 'DAY',
     quality: PostFXQuality = 'HIGH',
   ) {
+    installLampCulling()
     this.scene = new THREE.Scene()
     this.scene.fog = this.fog
     const rq = RENDER_QUALITY[quality]
 
     this.renderer = new THREE.WebGLRenderer({
       canvas,
-      antialias: quality !== 'LOW',
+      // The post chain draws the scene into its own targets, so the canvas only
+      // ever receives a full-screen copy. Multisampling it smoothed nothing and
+      // cost hundreds of megabytes at 4K.
+      antialias: false,
       powerPreference: 'high-performance',
       // View distance is ~200 km but ground detail (runway markings, lights,
       // parked jets) sits centimetres above the terrain. A linear depth buffer
@@ -118,7 +123,7 @@ export class SceneManager {
     this.scene.add(this.hemi)
 
     this.terrain = new Terrain(this.scene)
-    this.forest = new Forest(this.scene, { radiusM: rq.treeRadiusM, shadows: rq.shadows && rq.treeShadows })
+    this.forest = new Forest(this.scene, { radiusM: rq.treeRadiusM, shadows: rq.shadows && rq.treeShadows, detailM: rq.treeDetailM })
     this.sky = new Sky(this.scene)
     this.scenery = new Scenery(this.scene)
     this.weatherVisuals = new WeatherVisuals(this.scene)
@@ -134,6 +139,7 @@ export class SceneManager {
 
     this.sunDir.set(cfg.sunDirThree[0], cfg.sunDirThree[1], cfg.sunDirThree[2]).normalize()
     setTerrainSunDirection(this.sunDir)
+    bakeTerrainLight(this.renderer)
     this.sun.color.setHex(cfg.sunColor)
     this.ambient.color.setHex(cfg.ambientColor)
     this.hemi.color.setHex(cfg.hemiSky)
@@ -183,6 +189,14 @@ export class SceneManager {
     this.camera.updateProjectionMatrix()
     this.renderer.setSize(window.innerWidth, window.innerHeight)
   }
+
+  /**
+   * Leave the sea out of the main view while none of it shows. Call `showSea`
+   * after drawing: the pod and Maverick cameras look elsewhere.
+   */
+  cullSea(): void { this.terrain.cullWater(this.camera) }
+
+  showSea(): void { this.terrain.showWater() }
 
   updateSky(camera: THREE.Camera): void {
     this.sky.update(camera.position)
