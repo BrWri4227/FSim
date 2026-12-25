@@ -1,6 +1,7 @@
 import * as THREE from 'three'
 import { cloneUnclipped } from './ClonedMaterial'
 import { getTerrainHeightAtNED } from './Terrain'
+import type { PoseVisitor } from './DrawPoses'
 
 /**
  * Stores thrown off an aircraft by emergency jettison: inert bodies that leave
@@ -125,6 +126,10 @@ export class JettisonedStores {
   }
 
   get count(): number { return this.bodies.length }
+
+  visitMovers(v: PoseVisitor): void {
+    for (const b of this.bodies) v.object(b.mesh, b.vel)
+  }
 
   /** Hand every falling body to `other` (same scene), e.g. when the jet that dropped them is removed. */
   transferTo(other: JettisonedStores): void {

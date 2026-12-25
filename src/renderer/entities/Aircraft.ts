@@ -2,6 +2,7 @@ import { LandingGear } from '../physics/LandingGear'
 import { isRaining } from '../physics/WeatherState'
 import { disturbAirframe } from '../physics/TurbulenceNoise'
 import * as THREE from 'three'
+import type { PoseVisitor } from '../scene/DrawPoses'
 import { LOST_PART_NAMES, engineSmokeAmount, foldWingtipsIntoWings, type LostPart } from '../scene/DamageVisuals'
 import type { AircraftSpec, AircraftState, ControlInputs } from '../types/aircraft'
 import type { LoadedStore } from '../types/weapons'
@@ -142,7 +143,7 @@ export class Aircraft {
   private readonly wingtipEmitters = [new PathEmitter(), new PathEmitter()]
   private readonly fuelDumpEmitters = [new PathEmitter(), new PathEmitter()]
   /** Stores thrown off by emergency jettison, still falling. */
-  private readonly jettisoned: JettisonedStores
+  protected readonly jettisoned: JettisonedStores
   /** Pieces of the exterior that can be lost: in the full model, and in the distant one. */
   private readonly partObjects: Record<LostPart, THREE.Object3D[]> = { wingLeft: [], wingRight: [], tail: [] }
   private readonly partLodObjects: Record<LostPart, THREE.Object3D[]> = { wingLeft: [], wingRight: [], tail: [] }
@@ -921,6 +922,12 @@ export class Aircraft {
 
   stepJettisoned(dt: number): void {
     this.jettisoned.update(this.trails.frozen ? 0 : dt)
+  }
+
+  /** Everything of this jet's that the simulation moves, for drawing between steps. */
+  visitMovers(v: PoseVisitor): void {
+    v.body(this.state)
+    this.jettisoned.visitMovers(v)
   }
 
   /** Whether the airframe is still drawn after the pilot has ejected. */

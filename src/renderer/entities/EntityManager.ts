@@ -16,6 +16,7 @@ import type { Aircraft } from './Aircraft'
 import type { PlayerAircraft } from './PlayerAircraft'
 import type { AircraftState } from '../types/aircraft'
 import { NetworkAircraft } from './NetworkAircraft'
+import type { PoseVisitor } from '../scene/DrawPoses'
 import { JettisonedStores } from '../scene/JettisonedStores'
 import { getAircraftExplosions } from '../scene/AircraftExplosion'
 import { getAGLM } from '../scene/Terrain'
@@ -1005,7 +1006,28 @@ export class EntityManager {
     return this.wrecks.getWrecks()
   }
 
-  updateMeshes(playerPos?: readonly [number, number, number], meshDt = 0.016): void {
+  /** Everything in the world but the player's own jet that the simulation moves, for drawing between steps. */
+  visitMovers(v: PoseVisitor): void {
+    for (const ai of this.enemies) ai.visitMovers(v)
+    for (const wm of this.wingmen) wm.visitMovers(v)
+    for (const rp of this.remotePlayers.values()) rp.visitMovers(v)
+    for (const gt of this.groundTargets) gt.visitMovers(v)
+    for (const sys of this.looseMissiles()) for (const m of sys.getMissiles()) v.body(m)
+    for (const r of this.airDefence.getRounds()) v.body(r)
+    for (const r of this.remoteGroundFire.getRounds()) v.body(r)
+    this.wreckage.visitMovers(v)
+  }
+
+  /** Missile systems not on a live jet: ground launchers, debug shots and those whose launcher is gone. */
+  private looseMissiles(): MissileSystem[] {
+    return [this.debugMissiles, this.samMissiles, ...this.orphanMissiles.map(o => o.system)]
+  }
+
+  /** `nowMs` is when the frame is for. */
+  updateMeshes(playerPos?: readonly [number, number, number], meshDt = 0.016, nowMs = performance.now()): void {
+    for (const ai of this.enemies) ai.updateWeaponMeshes(meshDt)
+    for (const wm of this.wingmen) wm.updateWeaponMeshes(meshDt)
+    for (const sys of this.looseMissiles()) sys.updateMeshes(meshDt)
     for (const ai of this.enemies) {
       if (playerPos && this.horizontalDistM(ai.state.positionNED, playerPos) > AI_MESH_CULL_RANGE_M) {
         ai.mesh.visible = false
@@ -1020,10 +1042,10 @@ export class EntityManager {
       }
       wm.updateMesh(meshDt)
     }
-    for (const rp of this.remotePlayers.values()) rp.updateMesh(meshDt)
+    for (const rp of this.remotePlayers.values()) rp.updateMesh(meshDt, nowMs)
     for (const gt of this.groundTargets) gt.updateMesh()
     this.airDefence.updateMeshes()
-    this.remoteGroundFire.updateMeshes()
+    this.remoteGroundFire.updateMeshes(meshDt)
   }
 
   /**

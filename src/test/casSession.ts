@@ -61,7 +61,7 @@ const anything: unknown = new Proxy(function () {}, {
   get: (_, key) => (key === Symbol.toPrimitive ? () => 0 : key === Symbol.iterator ? [][Symbol.iterator].bind([]) : anything),
   apply: () => anything,
 })
-const lenient = <T extends object>(target: T): T => new Proxy(target, {
+export const lenient = <T extends object>(target: T): T => new Proxy(target, {
   get: (t, key) => (key in t ? Reflect.get(t, key) : anything),
 })
 

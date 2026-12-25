@@ -1,5 +1,6 @@
 import * as THREE from 'three'
 import { getTerrainHeightAtNED } from './Terrain'
+import { drawnPosition, type PoseVisitor } from './DrawPoses'
 import { getTrailFields, layDamageSmoke, PathEmitter, type TrailFields } from './TrailSmoke'
 import { playExplosionAudio } from './ExplosionEffect'
 
@@ -348,6 +349,24 @@ export class AircraftExplosions {
     }
   }
 
+  visitMovers(v: PoseVisitor): void {
+    for (const b of this.blasts) {
+      if (b.shock) v.object(b.shock)
+      for (const d of b.debris) v.object(d.mesh, d.vel)
+    }
+  }
+
+  /** Flame and smoke behind the falling pieces, from where each is drawn. Call once per rendered frame. */
+  layTrails(): void {
+    for (const b of this.blasts) {
+      for (const d of b.debris) {
+        if (!d.burning || d.restSec !== null || d.age >= DEBRIS_BURN_SEC) continue
+        const p = drawnPosition(d.mesh, _v)
+        layDamageSmoke(this.trails, d.trail, p.x, p.y, p.z, d.vel.x, d.vel.y, d.vel.z, 1, true)
+      }
+    }
+  }
+
   private updateShock(b: Blast): void {
     const shock = b.shock
     if (!shock) return
@@ -411,9 +430,6 @@ export class AircraftExplosions {
         d.mesh.rotation.x += d.spin.x * dt
         d.mesh.rotation.y += d.spin.y * dt
         d.mesh.rotation.z += d.spin.z * dt
-        if (d.burning && d.age < DEBRIS_BURN_SEC) {
-          layDamageSmoke(this.trails, d.trail, p.x, p.y, p.z, d.vel.x, d.vel.y, d.vel.z, 1, true)
-        }
         const ground = groundYAt(p.x, p.z) + 0.2
         if (p.y <= ground) {
           p.y = ground
@@ -474,6 +490,11 @@ export function getAircraftExplosions(scene: THREE.Scene): AircraftExplosions {
 /** Advance the scene's aircraft explosions. Call exactly once per fixed tick. */
 export function stepAircraftExplosions(scene: THREE.Scene, dt: number): void {
   byScene.get(scene)?.update(dt)
+}
+
+/** The scene's explosions, if there have been any. */
+export function peekAircraftExplosions(scene: THREE.Scene): AircraftExplosions | undefined {
+  return byScene.get(scene)
 }
 
 export function disposeAircraftExplosions(scene: THREE.Scene): void {

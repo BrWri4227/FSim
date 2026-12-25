@@ -151,7 +151,6 @@ export class BombSystem {
       if (!b.active) continue
       b.ageSec += dt
 
-      const speed = v3len(b.velocityNED)
       // Drag and gravity, shared with the CCIP/CCRP predictor (BombBallistics).
       const fall = bombAcceleration(b.spec, b.positionNED, b.velocityNED)
 
@@ -226,18 +225,22 @@ export class BombSystem {
         continue
       }
 
-      // Update mesh
-      b.mesh.position.copy(nedToThree(b.positionNED))
-      if (speed > 1) {
-        const vDir = nedToThree(b.velocityNED).normalize()
-        b.mesh.lookAt(b.mesh.position.clone().add(vDir))
-      }
-
       // Safety timeout
       if (b.ageSec > 60) {
         this.scene.remove(b.mesh)
         b.active = false
         this.bombs.splice(i, 1)
+      }
+    }
+  }
+
+  /** Place the models. Call once per rendered frame. */
+  updateMeshes(): void {
+    for (const b of this.bombs) {
+      b.mesh.position.copy(nedToThree(b.positionNED))
+      if (v3len(b.velocityNED) > 1) {
+        const vDir = nedToThree(b.velocityNED).normalize()
+        b.mesh.lookAt(b.mesh.position.clone().add(vDir))
       }
     }
   }

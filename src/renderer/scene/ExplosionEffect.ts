@@ -26,6 +26,7 @@ const EXPLOSION_POOL_SIZE = 20
 interface ExplosionSlot {
   particles: THREE.Points
   geo: THREE.BufferGeometry
+  /** Where the particles are as of the latest step; the geometry holds what is drawn. */
   positions: Float32Array
   velocities: Float32Array
   mat: THREE.PointsMaterial
@@ -64,7 +65,7 @@ function ensureExplosionPool(scene: THREE.Scene): ExplosionSlot[] {
     const positions = new Float32Array(EXPLOSION_PARTICLE_COUNT * 3)
     const velocities = new Float32Array(EXPLOSION_PARTICLE_COUNT * 3)
     const geo = new THREE.BufferGeometry()
-    geo.setAttribute('position', new THREE.BufferAttribute(positions, 3))
+    geo.setAttribute('position', new THREE.BufferAttribute(new Float32Array(positions.length), 3))
     const mat = new THREE.PointsMaterial({
       color: 0xff7700,
       size: 4,
@@ -119,7 +120,6 @@ export function stepExplosionPool(scene: THREE.Scene, dt: number): void {
       pos[vi + 1]! += (exp.velocities[vi + 1] ?? 0) * dt - 9.8 * dt * exp.age
       pos[vi + 2]! += (exp.velocities[vi + 2] ?? 0) * dt
     }
-    exp.geo.attributes['position']!.needsUpdate = true
     exp.mat.opacity = Math.max(0, 1 - t)
     if (exp.surface !== 'water' && t > 0.12) exp.mat.color.setHex(colors[exp.surface])
 
@@ -128,6 +128,24 @@ export function stepExplosionPool(scene: THREE.Scene, dt: number): void {
       exp.particles.visible = false
       exp.mat.opacity = 0
     }
+  }
+}
+
+/** Upload the bursts as they were `behindSec` before the latest step. Call once per rendered frame. */
+export function drawExplosionPool(scene: THREE.Scene, behindSec = 0): void {
+  for (const exp of explosionPools.get(scene) ?? []) {
+    if (!exp.active) continue
+    const drawn = exp.geo.attributes['position'] as THREE.BufferAttribute
+    // Nothing is drawn from before the burst.
+    const back = Math.min(behindSec, exp.age)
+    for (let i = 0; i < exp.geo.drawRange.count; i++) {
+      const vi = i * 3
+      drawn.setXYZ(i,
+        exp.positions[vi]! - exp.velocities[vi]! * back,
+        exp.positions[vi + 1]! - (exp.velocities[vi + 1]! - 9.8 * exp.age) * back,
+        exp.positions[vi + 2]! - exp.velocities[vi + 2]! * back)
+    }
+    drawn.needsUpdate = true
   }
 }
 
@@ -173,7 +191,6 @@ export class ExplosionManager {
       slot.velocities[vi + 2] = speed * Math.sin(phi) * Math.sin(theta)
     }
 
-    slot.geo.attributes['position']!.needsUpdate = true
     slot.mat.opacity = 1
     slot.mat.color.setHex(surface === 'water' ? colors.water : 0xffe0aa)
     slot.age = 0
