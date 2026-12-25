@@ -76,6 +76,7 @@ import { drawExplosionPool, stepExplosionPool, setExplosionAudioHook } from './s
 import { DrawPoses, type PoseVisitor } from './scene/DrawPoses'
 import { getAircraftExplosions, peekAircraftExplosions, stepAircraftExplosions, disposeAircraftExplosions } from './scene/AircraftExplosion'
 import { unclippedCopy, warmupSceneShaders } from './scene/ShaderWarmup'
+import { missionAircraftIds, missionGroundIds, missionModels } from './mission/MissionModels'
 import { CockpitController } from './cockpit/CockpitController'
 import { PodCamera } from './scene/PodCamera'
 import { PauseMenu } from './ui/PauseMenu'
@@ -107,6 +108,18 @@ import { getWeather, setWeather, type WeatherConfig } from './physics/WeatherSta
 import { gateRadius, gates, relayAltitude, type RelayStatus } from '../shared/network/Formation'
 
 const FIXED_DT = 1 / 60
+/** A frame this close to a whole number of steps counts as exactly that, s. */
+const STEP_SNAP_SEC = 0.0004
+
+/**
+ * On a 60 Hz display each frame should advance the world by one step, but its
+ * timestamps wander by a fraction of a millisecond. Taken literally, some frames
+ * got no step and the next got two, which shows as a stutter at a steady 60 fps.
+ */
+export function snapToSteps(dt: number): number {
+  const steps = Math.round(dt / FIXED_DT)
+  return steps > 0 && Math.abs(dt - steps * FIXED_DT) < STEP_SNAP_SEC ? steps * FIXED_DT : dt
+}
 
 /** Per-sortie options chosen on the Loadout screen. */
 export interface FlightOptions {
@@ -246,6 +259,9 @@ export class FlightSession {
   /** Full flare/chaff re-sync cadence for the simulator's AI, matching our own. */
   private static readonly CM_RESYNC_SEC = 0.5
   private frameDt = FIXED_DT
+  /** Real time between the last two drawn frames, ms; steers the render resolution. */
+  private frameIntervalMs = 0
+  private lastDrawAtMs = 0
   private glocEnabled: boolean
   private autoRudder: boolean
   private wasRadarShootCueActive = false
@@ -1310,7 +1326,9 @@ export class FlightSession {
   /** Compile what the fight will need while the loading screen still covers it. */
   private warmupShaders(): void {
     const { renderer, scene, camera } = this.sceneManager
+    const peers = this.multiplayer?.getRemoteSnapshots().map(s => s.profile.aircraftId) ?? []
     warmupSceneShaders(renderer, scene, camera, [
+      ...missionModels(missionAircraftIds(this.scenario, this.player.spec.id, peers), missionGroundIds(this.scenario)),
       missileWarmupModels(...this.player.missiles.getWarmupMaterials()),
       unclippedCopy(this.player.mesh),
       ...getAircraftExplosions(scene).warmupMeshes(),
@@ -1320,7 +1338,7 @@ export class FlightSession {
   private advance(timestamp: number): void {
     // A queued animation timestamp can precede the final background tick.
     if (timestamp <= this.lastTime) return
-    const dt = Math.min((timestamp - this.lastTime) / 1000, 0.1)
+    const dt = snapToSteps(Math.min((timestamp - this.lastTime) / 1000, 0.1))
     this.frameDt = dt
     this.lastTime = timestamp
     this.accumulator += dt * this.desk.rate
@@ -2612,6 +2630,9 @@ export class FlightSession {
 
   /** Draw the world between the last two steps, then give the simulation its own poses back. */
   private render(): void {
+    const now = performance.now()
+    this.frameIntervalMs = now - this.lastDrawAtMs
+    this.lastDrawAtMs = now
     const alpha = this.accumulator / FIXED_DT
     this.poses.apply(alpha, v => this.visitMovers(v))
     try {
@@ -2691,7 +2712,9 @@ export class FlightSession {
     this.postFX.setGEffect(pilotOut
       ? { greyout: 0, blackout: 0, redout: 0 }
       : { greyout: gloc.greyout, blackout: gloc.blackout, redout: gloc.redout })
-    this.postFX.render()
+    this.sceneManager.cullSea()
+    this.postFX.render(this.frameIntervalMs)
+    this.sceneManager.showSea()
 
     // Canvas HUD
     if (pilotOut || this.pauseMenu) this.desk.root.hidden = true

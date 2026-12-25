@@ -190,8 +190,9 @@ export class ParticleField {
     // Smoke draws before the additive glow so the glow is never darkened by it.
     this.points.renderOrder = opts.additive ? 11 : 10
     this.points.onBeforeRender = (renderer) => {
-      renderer.getDrawingBufferSize(this.bufSize)
-      this.mat.uniforms.uHalfHeightPx!.value = this.bufSize.y * 0.5
+      // The scene may be drawn at a lower resolution than the canvas.
+      const height = renderer.getRenderTarget()?.height ?? renderer.getDrawingBufferSize(this.bufSize).y
+      this.mat.uniforms.uHalfHeightPx!.value = height * 0.5
     }
     scene.add(this.points)
   }

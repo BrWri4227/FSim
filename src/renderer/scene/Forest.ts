@@ -1,5 +1,5 @@
 import * as THREE from 'three'
-import { mergeGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils.js'
+import { mergeGeometries, mergeVertices } from 'three/examples/jsm/utils/BufferGeometryUtils.js'
 import {
   airfieldClearance,
   forestDensity,
@@ -27,6 +27,8 @@ export interface ForestQuality {
   radiusM: number
   /** Trees cast shadow-map shadows. */
   shadows: boolean
+  /** Cells further off than this draw their trees from a few triangles each, m. */
+  detailM: number
 }
 
 const CELL_M = 2000
@@ -36,6 +38,10 @@ const BUILD_BUDGET_MS = 2
 const NEAR_FRACTION = 0.5
 /** Share of trees kept in far cells. */
 const FAR_KEEP = 0.4
+/** Moving this far between updates is a respawn or teleport, not flying, m. */
+const JUMP_M = 4000
+/** Slack on the detail range, so a cell on the edge does not flicker between models, m. */
+const DETAIL_SLACK_M = 150
 /** Sparse lone trees on open ground. */
 const LONE_TREE_DENSITY = 0.012
 
@@ -107,6 +113,24 @@ function buildBroadleafGeometry(): THREE.BufferGeometry {
   return mergeGeometries([trunk, c1, c2].map(stripUVs))!
 }
 
+/** Conifer seen from far off: the outline of the three tiers, no trunk. */
+function buildFarConifer(): THREE.BufferGeometry {
+  const cone = paint(new THREE.ConeGeometry(2.6, 11, 5, 1, true).translate(0, 2.4 + 5.5, 0), lin(0x1c2b17), lin(0x33492a))
+  return stripUVs(cone)
+}
+
+/** Broadleaf seen from far off: both blobs of crown as one. */
+function buildFarBroadleaf(): THREE.BufferGeometry {
+  const g = new THREE.OctahedronGeometry(1, 0)
+  const p = g.attributes.position as THREE.BufferAttribute
+  const n = g.attributes.normal as THREE.BufferAttribute
+  for (let i = 0; i < p.count; i++) {
+    const v = new THREE.Vector3(p.getX(i), p.getY(i) * 1.3 + 0.25, p.getZ(i)).normalize()
+    n.setXYZ(i, v.x, v.y, v.z)
+  }
+  return stripUVs(paint(g.scale(3.7, 3.8, 3.7).translate(0.3, 7.3, -0.2), lin(0x273b18), lin(0x50702f)))
+}
+
 /** Conifer shadow: one closed cone over all three tiers. */
 function buildConiferShadow(): THREE.BufferGeometry {
   // Built by hand: ConeGeometry adds a zero-area triangle for every side.
@@ -146,12 +170,20 @@ function treeModel(tree: THREE.BufferGeometry, shadow: THREE.BufferGeometry): Tr
   const black = new THREE.Color(0, 0, 0)
   const treeVerts = tree.getAttribute('position').count
   const shadowVerts = shadow.getAttribute('position').count
-  const geo = mergeGeometries([tree, paint(shadow, black, black)])!
+  // Welding shares each corner between its triangles, so the GPU shades it once.
+  // The index keeps the triangle order, so the draw ranges below still hold.
+  const geo = mergeVertices(mergeGeometries([tree, paint(shadow, black, black)])!)
   tree.dispose()
   shadow.dispose()
   const afterShadow = (): void => geo.setDrawRange(0, treeVerts)
   afterShadow()
   return { geo, beforeShadow: () => geo.setDrawRange(treeVerts, shadowVerts), afterShadow }
+}
+
+function useModel(mesh: THREE.InstancedMesh, model: TreeModel): void {
+  mesh.geometry = model.geo
+  mesh.onBeforeShadow = model.beforeShadow
+  mesh.onAfterShadow = model.afterShadow
 }
 
 // ── Cells ───────────────────────────────────────────────────────────────────
@@ -160,7 +192,7 @@ interface CellSpec { key: string; ix: number; iz: number; far: boolean; dist: nu
 
 interface CellData { conifer: number[]; coniferCol: number[]; broad: number[]; broadCol: number[] }
 
-interface Cell { ix: number; iz: number; meshes: THREE.InstancedMesh[] }
+interface Cell { ix: number; iz: number; detailed: boolean; conifer: THREE.InstancedMesh | null; broad: THREE.InstancedMesh | null }
 
 const _m = new THREE.Matrix4()
 const _q = new THREE.Quaternion()
@@ -230,7 +262,11 @@ export class Forest {
   private readonly group = new THREE.Group()
   private readonly conifer = treeModel(buildConiferGeometry(), buildConiferShadow())
   private readonly broadleaf = treeModel(buildBroadleafGeometry(), buildBroadleafShadow())
+  private readonly farConifer = treeModel(buildFarConifer(), buildConiferShadow())
+  private readonly farBroadleaf = treeModel(buildFarBroadleaf(), buildBroadleafShadow())
   private readonly material: THREE.MeshStandardMaterial
+  /** Where the last update looked from; null until the first. */
+  private lastCam: THREE.Vector3 | null = null
   private readonly cells = new Map<string, Cell>()
   private readonly jobs = new Map<string, Job>()
   private quality: ForestQuality
@@ -252,7 +288,7 @@ export class Forest {
   /** Total tree instances currently drawn (debug readout). */
   get treeCount(): number {
     let n = 0
-    for (const c of this.cells.values()) for (const m of c.meshes) n += m.count
+    for (const c of this.cells.values()) n += (c.conifer?.count ?? 0) + (c.broad?.count ?? 0)
     return n
   }
 
@@ -261,10 +297,12 @@ export class Forest {
     const want = this.selectCells(cam)
     const wantKeys = new Set(want.map(c => c.key))
 
-    let missing = 0
     for (const spec of want) {
-      if (this.cells.has(spec.key)) continue
-      missing++
+      const cell = this.cells.get(spec.key)
+      if (cell) {
+        this.setDetail(cell, spec.dist < this.quality.detailM + (cell.detailed ? DETAIL_SLACK_M : 0))
+        continue
+      }
       if (!this.jobs.has(spec.key)) {
         const out = { data: null as CellData | null }
         this.jobs.set(spec.key, { spec, gen: buildCell(spec, out), out })
@@ -272,7 +310,10 @@ export class Forest {
     }
     for (const k of this.jobs.keys()) if (!wantKeys.has(k)) this.jobs.delete(k)
 
-    const syncAll = immediate || missing > want.length * 0.5
+    // Only a jump builds everything at once. Descending into range also finds
+    // most cells missing, and building them in one frame froze the game.
+    const syncAll = immediate || !this.lastCam || this.lastCam.distanceTo(cam) > JUMP_M
+    this.lastCam = (this.lastCam ?? new THREE.Vector3()).copy(cam)
     const t0 = performance.now()
     const order = [...this.jobs.values()].sort((a, b) => a.spec.dist - b.spec.dist)
     for (const job of order) {
@@ -321,30 +362,39 @@ export class Forest {
     this.jobs.delete(job.spec.key)
     const d = job.out.data
     if (!d) return
-    const meshes: THREE.InstancedMesh[] = []
-    const make = (model: TreeModel, mats: number[], cols: number[]): void => {
+    const detailed = job.spec.dist < this.quality.detailM
+    const make = (model: TreeModel, mats: number[], cols: number[]): THREE.InstancedMesh | null => {
       const count = mats.length / 16
-      if (count === 0) return
+      if (count === 0) return null
       const mesh = new THREE.InstancedMesh(model.geo, this.material, count)
       mesh.instanceMatrix.array.set(mats)
       mesh.instanceMatrix.needsUpdate = true
       mesh.instanceColor = new THREE.InstancedBufferAttribute(new Float32Array(cols), 3)
       mesh.castShadow = this.quality.shadows
       mesh.receiveShadow = this.quality.shadows
-      mesh.onBeforeShadow = model.beforeShadow
-      mesh.onAfterShadow = model.afterShadow
+      useModel(mesh, model)
       mesh.computeBoundingSphere()
       mesh.matrixAutoUpdate = false
       this.group.add(mesh)
-      meshes.push(mesh)
+      return mesh
     }
-    make(this.conifer, d.conifer, d.coniferCol)
-    make(this.broadleaf, d.broad, d.broadCol)
-    this.cells.set(job.spec.key, { ix: job.spec.ix, iz: job.spec.iz, meshes })
+    this.cells.set(job.spec.key, {
+      ix: job.spec.ix, iz: job.spec.iz, detailed,
+      conifer: make(detailed ? this.conifer : this.farConifer, d.conifer, d.coniferCol),
+      broad: make(detailed ? this.broadleaf : this.farBroadleaf, d.broad, d.broadCol),
+    })
+  }
+
+  private setDetail(cell: Cell, detailed: boolean): void {
+    if (cell.detailed === detailed) return
+    cell.detailed = detailed
+    if (cell.conifer) useModel(cell.conifer, detailed ? this.conifer : this.farConifer)
+    if (cell.broad) useModel(cell.broad, detailed ? this.broadleaf : this.farBroadleaf)
   }
 
   private removeCell(key: string, cell: Cell): void {
-    for (const m of cell.meshes) {
+    for (const m of [cell.conifer, cell.broad]) {
+      if (!m) continue
       this.group.remove(m)
       m.dispose()
     }
@@ -355,8 +405,7 @@ export class Forest {
     for (const [k, c] of [...this.cells]) this.removeCell(k, c)
     this.jobs.clear()
     this.scene.remove(this.group)
-    this.conifer.geo.dispose()
-    this.broadleaf.geo.dispose()
+    for (const model of [this.conifer, this.broadleaf, this.farConifer, this.farBroadleaf]) model.geo.dispose()
     this.material.dispose()
   }
 }

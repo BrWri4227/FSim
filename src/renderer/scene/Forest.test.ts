@@ -6,10 +6,10 @@ import { describe, expect, it } from 'vitest'
 import * as THREE from 'three'
 import { Forest } from './Forest'
 
-function trees(): THREE.InstancedMesh[] {
+function trees(detailM = 1e6): THREE.InstancedMesh[] {
   const scene = new THREE.Scene()
   // Forested hills (the "Forest low level" view in the environment viewer).
-  new Forest(scene, { radiusM: 2500, shadows: true }, new THREE.Vector3(2000, 600, 30000))
+  new Forest(scene, { radiusM: 2500, shadows: true, detailM }, new THREE.Vector3(2000, 600, 30000))
   const out: THREE.InstancedMesh[] = []
   scene.traverse(o => { if (o instanceof THREE.InstancedMesh) out.push(o) })
   return out
@@ -18,10 +18,11 @@ function trees(): THREE.InstancedMesh[] {
 /** Triangles a draw would submit right now, and their bounds. */
 function drawn(geo: THREE.BufferGeometry): { tris: number; box: THREE.Box3 } {
   const pos = geo.getAttribute('position')
+  const index = geo.index!
   const start = geo.drawRange.start
-  const end = Math.min(pos.count, start + geo.drawRange.count)
+  const end = Math.min(index.count, start + geo.drawRange.count)
   const box = new THREE.Box3()
-  for (let i = start; i < end; i++) box.expandByPoint(new THREE.Vector3().fromBufferAttribute(pos, i))
+  for (let i = start; i < end; i++) box.expandByPoint(new THREE.Vector3().fromBufferAttribute(pos, index.getX(i)))
   return { tris: (end - start) / 3, box }
 }
 
@@ -46,5 +47,37 @@ describe('forest shadows', () => {
       expect(Math.abs(shadow.box.max.x - view.box.max.x)).toBeLessThan(1)
       expect(drawn(m.geometry)).toEqual(view)
     }
+  })
+
+  it('draws the same trees from a few triangles past the detail range', () => {
+    const near = trees()
+    const far = trees(0)
+    expect(far.map(m => m.count)).toEqual(near.map(m => m.count))
+    for (const [i, m] of far.entries()) {
+      const full = drawn(near[i]!.geometry)
+      const simple = drawn(m.geometry)
+      expect(simple.tris).toBeLessThanOrEqual(10)
+      expect(Math.abs(simple.box.max.y - full.box.max.y)).toBeLessThan(0.6)
+      expect(Math.abs(simple.box.max.x - full.box.max.x)).toBeLessThan(1)
+    }
+  })
+})
+
+describe('forest streaming', () => {
+  const cells = (f: Forest): number => (f as unknown as { cells: Map<string, unknown> }).cells.size
+
+  it('spreads the first trees of a descent over many frames', () => {
+    const forest = new Forest(new THREE.Scene(), { radiusM: 2500, shadows: false, detailM: 1000 }, new THREE.Vector3(2000, 9000, 30000))
+    expect(cells(forest)).toBe(0)
+    // Falling into range: every cell is missing, but none may be forced through at once.
+    for (let y = 8000; y > 2600; y -= 200) forest.update(new THREE.Vector3(2000, y, 30000))
+    forest.update(new THREE.Vector3(2000, 1500, 30000))
+    expect(cells(forest)).toBeLessThan(3)
+  })
+
+  it('still builds everything at once after a respawn', () => {
+    const forest = new Forest(new THREE.Scene(), { radiusM: 2500, shadows: false, detailM: 1000 }, new THREE.Vector3(2000, 9000, 60000))
+    forest.update(new THREE.Vector3(2000, 600, 30000))
+    expect(cells(forest)).toBeGreaterThan(3)
   })
 })

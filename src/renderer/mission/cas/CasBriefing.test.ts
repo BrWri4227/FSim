@@ -166,7 +166,7 @@ interface Flown {
 async function launch(): Promise<Flown> {
   const before = flights.length
   click('LAUNCH MISSION')
-  await Promise.resolve()
+  await new Promise(done => setTimeout(done))
   expect(flights).toHaveLength(before + 1)
   const [spec, stores, scenario, , , , options] = flights.at(-1)!
   return { spec, stores, scenario, options } as Flown
@@ -349,7 +349,7 @@ describe('choices made for a CAS selection', () => {
 
     const restart = flights.at(-1)![7] as () => void
     restart()
-    await Promise.resolve()
+    await new Promise(done => setTimeout(done))
     expect(flights).toHaveLength(2)
     const [spec, stores, scenario, , , , options] = flights[1]!
     expect({ spec, stores, scenario, options }).toEqual(flown)
