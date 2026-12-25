@@ -4,6 +4,7 @@ import type { GroundSpawnRole } from '../types/mission'
 import { armouredDamage, type GroundDamageKind } from '../combat/DamageTable'
 import { nedToThree } from '../utils/MathUtils'
 import { SPAWN_FIRE_DELAY_SEC } from '../mission/spawnRules'
+import type { PoseVisitor } from '../scene/DrawPoses'
 import { getTerrainHeightAtNED } from '../scene/TerrainHeight'
 import { buildGroundTargetModel } from '../scene/GroundTargetModels'
 
@@ -142,6 +143,13 @@ export class GroundTarget {
       const diff = ((localAz - this.turret.rotation.y + Math.PI * 3) % (Math.PI * 2)) - Math.PI
       this.turret.rotation.y += Math.sign(diff) * Math.min(Math.abs(diff), 0.8 * dt)
     }
+  }
+
+  visitMovers(v: PoseVisitor): void {
+    if (this.state.destroyed || this.meshDetached) return
+    if (this.spec.speedMS > 0) v.body(this.state)
+    if (this.radarDish) v.object(this.radarDish)
+    if (this.turret) v.object(this.turret)
   }
 
   updateMesh(): void {

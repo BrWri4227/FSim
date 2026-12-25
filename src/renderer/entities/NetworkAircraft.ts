@@ -6,6 +6,7 @@ import { DEFAULT_TEAM } from '../network/MultiplayerTypes'
 import { cloneNetPlayerState } from '../../shared/network/MultiplayerTypes'
 import { applyDamageParts } from '../types/damage'
 import { Aircraft } from './Aircraft'
+import type { PoseVisitor } from '../scene/DrawPoses'
 import { advanceFlare, advanceChaff, type ChaffCloud } from '../avionics/CMDS'
 import type { FlareContact } from '../types/ir'
 import { RemoteMissileVisual } from '../weapons/RemoteMissileVisual'
@@ -162,9 +163,18 @@ export class NetworkAircraft extends Aircraft {
     return { pitch: est.pitch, roll: est.roll, yaw: est.yaw, flaps: this.state.flaps, alphaDeg: est.alphaDeg }
   }
 
-  override updateMesh(dt?: number): void {
+  /**
+   * The jet itself, its missiles and its decoys are already placed for each frame
+   * from the network snapshots, not by the simulation's steps.
+   */
+  override visitMovers(v: PoseVisitor): void {
+    this.jettisoned.visitMovers(v)
+  }
+
+  /** `nowMs` is when the frame is for; time spent simulating before the draw is not motion. */
+  override updateMesh(dt?: number, nowMs = performance.now()): void {
     const step = dt ?? 1 / 60
-    this.applySnapshotInterpolation()
+    this.applySnapshotInterpolation(nowMs)
     // A remote jet never integrates, so its gear travel is advanced here.
     this.advanceGear(step)
     super.updateMesh(dt)
@@ -186,11 +196,11 @@ export class NetworkAircraft extends Aircraft {
     }
   }
 
-  private applySnapshotInterpolation(): void {
+  private applySnapshotInterpolation(nowMs: number): void {
     const buf = this._snapshotBuffer
     if (buf.length === 0) return
 
-    const targetMs = performance.now() - this._jitter.delayMs()
+    const targetMs = nowMs - this._jitter.delayMs()
     const first = buf[0]!
     const last = buf[buf.length - 1]!
 

@@ -38,6 +38,7 @@ import { isStoreAttached, reloadStore, restoreMountedRounds, spendStoreRound } f
 import { stationStore } from '../data/weapons/stationLoadout'
 import { GLOCModel } from '../physics/GLOCModel'
 import { Autopilot } from '../avionics/Autopilot'
+import type { PoseVisitor } from '../scene/DrawPoses'
 import { getTerrainHeightAtNED } from '../scene/TerrainHeight'
 import type { RWRState } from '../types/radar'
 import type { HMSState } from '../types/ir'
@@ -1044,7 +1045,22 @@ export class PlayerAircraft extends Aircraft {
     this.state.invincible = false
   }
 
+  override visitMovers(v: PoseVisitor): void {
+    super.visitMovers(v)
+    for (const r of this.gun.getRounds()) v.body(r)
+    for (const m of this.missiles.getMissiles()) v.body(m)
+    for (const b of this.bombs.getBombs()) v.body(b)
+    for (const r of this.rockets.getRockets()) v.body(r)
+    for (const f of this.cmds.getActiveFlares()) v.body(f)
+    for (const c of this.cmds.getActiveChaffClouds()) v.body(c)
+    v.cue(this.gunSight, this.gunSight.solution)
+  }
+
   updateMesh(dt = 0.016): void {
+    this.gun.updateMeshes()
+    this.missiles.updateMeshes(dt)
+    this.bombs.updateMeshes()
+    this.rockets.updateMeshes()
     super.updateMesh(dt)
     // Leaving first person shows the canopy again; once it is gone, it stays gone.
     for (const o of this.ejectedParts) o.visible = false

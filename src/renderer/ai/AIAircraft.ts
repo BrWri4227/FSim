@@ -1,3 +1,4 @@
+import type { PoseVisitor } from '../scene/DrawPoses'
 import type { AircraftSpec, ControlInputs } from '../types/aircraft'
 import type { Vec3 } from '../types/common'
 import type { AISkill } from '../types/mission'
@@ -298,6 +299,20 @@ export class AIAircraft extends Aircraft {
       if (m.active && m.guidanceMode !== 'ACTIVE' && LAUNCHER_DATALINK_MISSILES.has(m.spec.id)) ids.add(m.targetEntityId)
     }
     return ids
+  }
+
+  override visitMovers(v: PoseVisitor): void {
+    super.visitMovers(v)
+    for (const r of this.gun.getRounds()) v.body(r)
+    for (const m of this.missiles.getMissiles()) v.body(m)
+    for (const f of this.cmds.getActiveFlares()) v.body(f)
+    for (const c of this.cmds.getActiveChaffClouds()) v.body(c)
+  }
+
+  /** Its rounds and missiles, which are drawn even when the jet is too far off to be. */
+  updateWeaponMeshes(dt: number): void {
+    this.gun.updateMeshes()
+    this.missiles.updateMeshes(dt)
   }
 
   override dispose(): void {

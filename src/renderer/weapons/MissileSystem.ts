@@ -690,7 +690,14 @@ export class MissileSystem {
         continue
       }
 
-      // ── Update mesh ────────────────────────────────────────────────────────
+    }
+  }
+
+  /** Place the models and lay motor smoke behind them. Call once per rendered frame. */
+  updateMeshes(dt: number): void {
+    for (let i = 0; i < this.missiles.length; i++) {
+      const m = this.missiles[i]!
+      const speed = v3len(m.velocityNED)
       const mesh = this.meshes[i]!
       const worldPos = nedToThree(m.positionNED)
       mesh.position.copy(worldPos)

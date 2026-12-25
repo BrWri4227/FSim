@@ -72,8 +72,9 @@ import { stepTrailFields, disposeTrailFields } from './scene/TrailSmoke'
 import { EjectionSequence } from './scene/EjectionSequence'
 import { setLODCamera } from './entities/Aircraft'
 import { missileWarmupModels } from './weapons/MissileSystem'
-import { stepExplosionPool, setExplosionAudioHook } from './scene/ExplosionEffect'
-import { getAircraftExplosions, stepAircraftExplosions, disposeAircraftExplosions } from './scene/AircraftExplosion'
+import { drawExplosionPool, stepExplosionPool, setExplosionAudioHook } from './scene/ExplosionEffect'
+import { DrawPoses, type PoseVisitor } from './scene/DrawPoses'
+import { getAircraftExplosions, peekAircraftExplosions, stepAircraftExplosions, disposeAircraftExplosions } from './scene/AircraftExplosion'
 import { unclippedCopy, warmupSceneShaders } from './scene/ShaderWarmup'
 import { CockpitController } from './cockpit/CockpitController'
 import { PodCamera } from './scene/PodCamera'
@@ -92,7 +93,7 @@ import { Replay } from './mission/Replay'
 import { Checklist, startupItems } from './mission/Checklist'
 import { PreflightChecklist } from './ui/PreflightChecklist'
 import { AirfieldLife, runwayOccupied } from './scene/AirfieldLife'
-import { FlightFeedback } from './camera/FlightFeedback'
+import { FlightFeedback, type HeadOffset } from './camera/FlightFeedback'
 import { setAirTime } from './physics/TurbulenceNoise'
 import { keyLabel, preferences } from './input/PilotPreferences'
 import { getTerrainHeightAtNED } from './scene/TerrainHeight'
@@ -154,6 +155,12 @@ function radarTrackIds(
 
 /** Missile and bomb detonations this close to the jet are bookmarked on the replay. */
 const IMPACT_MARK_RANGE_M = 3000
+/** The pilot's head between two steps. */
+function headBetween(a: HeadOffset, b: HeadOffset, t: number): HeadOffset {
+  const mix = (from: number, to: number): number => from + (to - from) * t
+  return { x: mix(a.x, b.x), y: mix(a.y, b.y), z: mix(a.z, b.z), roll: mix(a.roll, b.roll) }
+}
+
 const _toBlast = new THREE.Vector3()
 const _camInverse = new THREE.Quaternion()
 
@@ -191,6 +198,8 @@ export class FlightSession {
   private rafId = 0
   private lastTime = 0
   private accumulator = 0
+  private readonly poses = new DrawPoses(FIXED_DT)
+  private readonly previousHead: HeadOffset = { x: 0, y: 0, z: 0, roll: 0 }
   private sessionStartTime = 0
   /**
    * Simulated seconds since the sortie started. Advanced only by tick(), so it
@@ -1279,7 +1288,7 @@ export class FlightSession {
     // frame so the scene stays visible behind the DOM overlay.
     if (this.paused) {
       this.lastTime = timestamp
-      this.accumulator = 0
+      // The part-step already owed is kept: dropping it would jerk the picture back.
       this.drawFrame()
       return
     }
@@ -1317,6 +1326,11 @@ export class FlightSession {
     this.accumulator += dt * this.desk.rate
 
     while (!this.disposed && this.accumulator >= FIXED_DT) {
+      // Only the frame's last step is drawn from.
+      if (this.accumulator - FIXED_DT < FIXED_DT) {
+        this.poses.record(v => this.visitMovers(v))
+        Object.assign(this.previousHead, this.feedback.head)
+      }
       this.tick(FIXED_DT)
       this.accumulator -= FIXED_DT
     }
@@ -1714,7 +1728,6 @@ export class FlightSession {
     this.replay.record(this.simTimeSec, s, controls, encodeDamageParts(this.player.damage), this.player.gunSight.solution)
     this.hud.setStickIndicator(controls.pitch, controls.roll, this.inputManager.precisionHeld)
     this.airfieldLife.update(dt)
-    this.lowFlight.update(s, this.simTimeSec)
     this.practiceClockSec -= dt
     if (this.practiceClockSec > 0) return
     this.practiceClockSec = 0.25
@@ -2588,10 +2601,32 @@ export class FlightSession {
     this.finishMission(outcome, true)
   }
 
+  /** Everything the simulation moves. Anything left out jitters against the rest. */
+  private visitMovers(v: PoseVisitor): void {
+    this.player.visitMovers(v)
+    this.entityManager.visitMovers(v)
+    peekAircraftExplosions(this.sceneManager.scene)?.visitMovers(v)
+    this.ejection?.visitMovers(v)
+    this.airfieldLife.visitMovers(v)
+  }
+
+  /** Draw the world between the last two steps, then give the simulation its own poses back. */
   private render(): void {
+    const alpha = this.accumulator / FIXED_DT
+    this.poses.apply(alpha, v => this.visitMovers(v))
+    try {
+      this.drawWorld(alpha)
+    } finally {
+      this.poses.restore()
+    }
+  }
+
+  private drawWorld(alpha: number): void {
     const playerState = this.player.state
+    const { scene } = this.sceneManager
     // Out of the jet, the view follows the seat (or watches the wreck) instead.
     const ejection = this.ejection
+    ejection?.draw()
     if (ejection) this.cameraManager.setOverrideFocus(ejection.focus, 'seat')
     else if (this.wreckFocus) this.cameraManager.setOverrideFocus(this.wreckFocus, 'wreck')
     const pilotOut = this.cameraManager.isOverrideActive()
@@ -2603,18 +2638,21 @@ export class FlightSession {
     this.player.setCockpitViewActive(cockpitView)
     this.audioManager.setCockpitView(cockpitView)
     this.cameraManager.setPadlockTarget(this.resolvePadlockTargetNED(), playerState)
-    this.cameraManager.update(this.player, this.paused ? 0 : this.frameDt, this.feedback.head)
+    this.cameraManager.update(this.player, this.paused ? 0 : this.frameDt, headBetween(this.previousHead, this.feedback.head, alpha))
     this.player.hms.setHeadDir(this.cameraManager.getHeadAzDeg(), this.cameraManager.getHeadElDeg())
     // The helmet sight only works while we are looking out of the cockpit.
     this.player.hms.state.enabled = cockpitView
 
     // Sync mesh transforms
     this.player.updateMesh(this.frameDt)
-    this.entityManager.updateMeshes(playerState.positionNED, this.frameDt)
+    this.entityManager.updateMeshes(playerState.positionNED, this.frameDt, this.lastTime)
+    peekAircraftExplosions(scene)?.layTrails()
+    drawExplosionPool(scene, this.poses.behindSec)
+    if (!playerState.ejected) this.lowFlight.update(playerState, this.simTimeSec - this.poses.behindSec)
 
     // In-cockpit 3D HUD / MFD pages
     const maverick = this.player.getMaverickSeeker()
-    const { renderer, scene } = this.sceneManager
+    const { renderer } = this.sceneManager
     const groundTargets = this.entityManager.getGroundTargets()
     // Outside the cockpit the HUD draws the pod picture; inside, only an open page needs one.
     const flir = !cockpitView || this.cockpit.showsPodPage()

@@ -110,10 +110,7 @@ export class RemoteGroundFire {
     this.stepRounds(dtSec)
     this.silentSec += dtSec
     if (this.silentSec >= SILENCE_LIMIT_SEC) return this.dropSet()
-    for (const replica of this.missiles.values()) {
-      replica.sinceSec += dtSec
-      replica.visual.update(dtSec)
-    }
+    for (const replica of this.missiles.values()) replica.sinceSec += dtSec
   }
 
   /** The missiles in the air, as the warning systems read them. */
@@ -144,8 +141,9 @@ export class RemoteGroundFire {
     return this.rounds
   }
 
-  /** Redraw the tracers. */
-  updateMeshes(): void {
+  /** Carry the missiles on and redraw the tracers. Call once per rendered frame. */
+  updateMeshes(dtSec = 1 / 60): void {
+    for (const { visual } of this.missiles.values()) visual.update(dtSec)
     if (!this.renderer) {
       if (this.rounds.length === 0) return
       this.renderer = new RoundRenderer(this.scene, { capacity: MAX_ROUNDS, ...TRACER_STYLE })

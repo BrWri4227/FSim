@@ -25,8 +25,8 @@ import { rocketLaunchVelocity, stepRocket } from './RocketBallistics'
 interface Rocket {
   releaseId: string
   spec: RocketSpec
-  p: Vec3
-  v: Vec3
+  positionNED: Vec3
+  velocityNED: Vec3
   ageSec: number
   trail: PathEmitter
 }
@@ -90,8 +90,8 @@ export class RocketSystem {
     this.rockets.push({
       releaseId,
       spec,
-      p: [launchNED[0], launchNED[1], launchNED[2]],
-      v: rocketLaunchVelocity(aircraftVel, dir),
+      positionNED: [launchNED[0], launchNED[1], launchNED[2]],
+      velocityNED: rocketLaunchVelocity(aircraftVel, dir),
       ageSec: 0,
       trail: new PathEmitter(),
     })
@@ -108,7 +108,7 @@ export class RocketSystem {
     })
   }
 
-  getRockets(): ReadonlyArray<{ releaseId: string; p: Vec3; v: Vec3; spec: RocketSpec; ageSec: number }> {
+  getRockets(): ReadonlyArray<Rocket> {
     return this.rockets
   }
 
@@ -122,25 +122,21 @@ export class RocketSystem {
   }
 
   update(dt: number, groundTargets: readonly GroundTarget[]): void {
-    const trails = getTrailFields(this.scene)
     const hittables = this.rockets.length > 0 ? groundTargets.map(gt => hittableFromGround(gt)) : []
     for (let i = this.rockets.length - 1; i >= 0; i--) {
       const r = this.rockets[i]!
-      const n = stepRocket(r.spec, r.p, r.v, r.ageSec, dt)
+      const n = stepRocket(r.spec, r.positionNED, r.velocityNED, r.ageSec, dt)
       r.ageSec += dt
-      if (r.ageSec < r.spec.burnSec + 0.3) {
-        layMissileSmoke(trails, r.trail, n.p[1], -n.p[2], -n.p[0], 0, 0, 0)
-      }
-      r.p = n.p
-      r.v = n.v
-      const ground = getTerrainHeightAtNED(r.p)
-      const onGround = -r.p[2] <= ground
+      r.positionNED = n.p
+      r.velocityNED = n.v
+      const ground = getTerrainHeightAtNED(r.positionNED)
+      const onGround = -r.positionNED[2] <= ground
       if (!onGround && r.ageSec < 25) continue
       if (!onGround) {
         this.rockets.splice(i, 1)
         continue
       }
-      const at: Vec3 = [r.p[0], r.p[1], -ground]
+      const at: Vec3 = [r.positionNED[0], r.positionNED[1], -ground]
       if (r.ageSec >= r.spec.armingSec) {
         for (const { target, distanceM } of blastTargets(at, r.spec.lethalRadiusM, hittables, { horizontal: true })) {
           const gt = groundTargets[hittables.indexOf(target)]
@@ -178,9 +174,17 @@ export class RocketSystem {
     }
 
     this.stepMarks(dt)
+  }
 
+  /** Redraw the rockets and lay motor smoke behind them. Call once per rendered frame. */
+  updateMeshes(): void {
+    const trails = getTrailFields(this.scene)
     this.renderer.begin()
-    for (const r of this.rockets) this.renderer.push(r.p, r.v, 1.4)
+    for (const r of this.rockets) {
+      const p = r.positionNED
+      if (r.ageSec < r.spec.burnSec + 0.3) layMissileSmoke(trails, r.trail, p[1], -p[2], -p[0], 0, 0, 0)
+      this.renderer.push(r.positionNED, r.velocityNED, 1.4)
+    }
     this.renderer.end()
   }
 

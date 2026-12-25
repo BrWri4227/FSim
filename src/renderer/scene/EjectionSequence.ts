@@ -1,6 +1,7 @@
 import * as THREE from 'three'
 import { cloneUnclipped } from './ClonedMaterial'
 import { getTerrainHeightAtNED } from './Terrain'
+import type { PoseVisitor } from './DrawPoses'
 import { getTrailFields, layMissileSmoke, PathEmitter, type TrailFields } from './TrailSmoke'
 import { getWeather } from '../physics/WeatherState'
 import { nedToThree, quatRotateVec } from '../utils/MathUtils'
@@ -406,7 +407,6 @@ export class EjectionSequence {
     const burning = this.t < CATAPULT_AT_SEC + ROCKET_BURN_SEC
     if (!burning && this.phase === 'rocket') {
       this.phase = 'freefall'
-      this.smoke.reset()
     }
 
     // Pull the chute once the seat has slowed enough not to shred it.
@@ -460,8 +460,6 @@ export class EjectionSequence {
     this.vel.y -= G * dt
     if (burning) {
       this.vel.addScaledVector(this.railDir, ROCKET_ACCEL * dt)
-      const nozzle = _w.copy(this.pos).addScaledVector(_v.set(0, -0.3, 0.18).applyQuaternion(this.seatQuat), 1)
-      layMissileSmoke(this.trails, this.smoke, nozzle.x, nozzle.y, nozzle.z, this.vel.x, this.vel.y, this.vel.z, 0.9)
     }
     this.pos.addScaledVector(this.vel, dt)
   }
@@ -564,6 +562,23 @@ export class EjectionSequence {
       this.scene.remove(c.mesh)
       this.canopy = null
     }
+  }
+
+  visitMovers(v: PoseVisitor): void {
+    v.object(this.seat, this.vel)
+    v.object(this.chute.group, this.vel)
+    v.object(this.chute.dome)
+    if (this.canopy) v.object(this.canopy.mesh, this.canopy.vel)
+  }
+
+  /** The focus and motor smoke, from where the seat is drawn. Call once per rendered frame. */
+  draw(): void {
+    const { seat } = this
+    if (seat.matrixAutoUpdate) seat.updateMatrix()
+    this.focus.set(0, 0.6, 0).applyMatrix4(seat.matrix)
+    if (this.phase !== 'rocket') return this.smoke.reset()
+    const nozzle = _w.set(0, -0.3, 0.18).applyMatrix4(seat.matrix)
+    layMissileSmoke(this.trails, this.smoke, nozzle.x, nozzle.y, nozzle.z, this.vel.x, this.vel.y, this.vel.z, 0.9)
   }
 
   private syncMeshes(): void {

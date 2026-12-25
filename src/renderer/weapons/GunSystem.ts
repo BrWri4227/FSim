@@ -105,6 +105,8 @@ export class GunSystem {
   private modelMuzzle: [number, number, number] | null = null
   private muzzleFlash: THREE.Sprite
   private muzzleFlashTimer = 0
+  /** The jet the flash is on. */
+  private flashOn: { state: AircraftState; spec: import('../types/aircraft').AircraftSpec } | null = null
 
   get firedRecently(): boolean { return this.muzzleFlashTimer > 0 }
 
@@ -236,7 +238,7 @@ export class GunSystem {
     this.rounds.push(round)
 
     // Muzzle flash at the muzzle
-    if (this.muzzleFlash.parent === this.scene) this.muzzleFlash.position.copy(nedToThree(muzzlePosNED))
+    this.flashOn = { state, spec }
     this.muzzleFlash.visible = true
     this.muzzleFlashTimer = GunSystem.MUZZLE_FLASH_DURATION
 
@@ -412,11 +414,21 @@ export class GunSystem {
       if (!round.active) this.rounds.splice(i, 1)
     }
 
-    // Redraw every live round in the one instanced mesh.
+  }
+
+  /** Redraw every live round in the one instanced mesh, and the flash at the muzzle. Once per frame. */
+  updateMeshes(): void {
+    const flash = this.flashOn
+    if (flash && this.muzzleFlash.visible && this.muzzleFlash.parent === this.scene) {
+      this.muzzleFlash.position.copy(nedToThree(this.muzzlePosition(flash.state, flash.spec)))
+    }
     this.renderer.begin()
     for (const r of this.rounds) this.renderer.push(r.positionNED, r.velocityNED, ROUND_STREAK_M)
     this.renderer.end()
   }
+
+  /** Rounds in the air. */
+  getRounds(): readonly GunRoundState[] { return this.rounds }
 
   getRoundsRemaining(): number { return this.remainingRounds }
   refill(): void {

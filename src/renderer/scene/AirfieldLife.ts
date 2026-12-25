@@ -11,6 +11,7 @@ import * as THREE from 'three'
 import { RUNWAY_ELEV_M } from './TerrainHeight'
 import { RWY_HALF_W } from './airbase/AirbaseLayout'
 import type { Vec3 } from '../types/common'
+import type { PoseVisitor } from './DrawPoses'
 
 /** Service road behind the stands: north/south legs and short east/west turns. */
 export const SERVICE_LOOP: ReadonlyArray<readonly [number, number]> = [
@@ -89,6 +90,10 @@ export class AirfieldLife {
       // Box length lies along three's z (south). Heading 0 = north = -z.
       mesh.rotation.y = Math.PI - p.heading
     })
+  }
+
+  visitMovers(v: PoseVisitor): void {
+    for (const mesh of this.meshes) v.object(mesh)
   }
 
   dispose(): void {
