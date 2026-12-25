@@ -94,6 +94,18 @@ export const FUEL_DUMP_FLOOR_FRACTION = 0.2
 /** Engine-blast share reaching the other engine when the nacelles are far apart. */
 const SEPARATED_ENGINE_BLAST = 0.05
 
+const boundsByType = new Map<string, THREE.Box3>()
+
+/**
+ * How far a type reaches from its origin. Measuring reads every corner of the
+ * model, half the cost of putting a jet in the air, so each type is done once.
+ */
+function airframeBounds(id: string, mesh: THREE.Object3D): THREE.Box3 {
+  let box = boundsByType.get(id)
+  if (!box) boundsByType.set(id, box = new THREE.Box3().setFromObject(mesh, true).translate(mesh.position.clone().negate()))
+  return box
+}
+
 export class Aircraft {
   readonly type = 'AIRCRAFT' as const
   readonly entityId: string
@@ -255,10 +267,10 @@ export class Aircraft {
     }
     this.trails = getTrailFields(scene)
     // Fit the vapour cone to the airframe: nose and tail stations along body +X.
-    const box = new THREE.Box3().setFromObject(this.mesh, true)
+    const box = airframeBounds(spec.id, this.mesh)
     this.vaporCone = new VaporConeEffect(scene, {
-      noseX: box.max.x - this.mesh.position.x,
-      tailX: box.min.x - this.mesh.position.x,
+      noseX: box.max.x,
+      tailX: box.min.x,
       spanM: spec.mass.wingspanM,
     })
     this.jettisoned = new JettisonedStores(scene)

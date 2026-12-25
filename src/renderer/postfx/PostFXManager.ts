@@ -4,6 +4,8 @@ import { RenderPass } from 'three/examples/jsm/postprocessing/RenderPass.js'
 import { UnrealBloomPass } from 'three/examples/jsm/postprocessing/UnrealBloomPass.js'
 import { OutputPass } from 'three/examples/jsm/postprocessing/OutputPass.js'
 import { GEffectPass, type GEffectInputs } from './GEffectPass'
+import { GpuTimer } from './GpuTimer'
+import { ResolutionGovernor } from './ResolutionGovernor'
 
 export type PostFXQuality = 'HIGH' | 'MEDIUM' | 'LOW'
 
@@ -31,12 +33,14 @@ export const RENDER_QUALITY: Record<PostFXQuality, {
   /** Individual trees are drawn out to this range, m (0 = none). */
   treeRadiusM: number
   treeShadows: boolean
+  /** Trees keep their full model out to this range, m. */
+  treeDetailM: number
 }> = {
   // 4096 needs 128 MB of video memory for this one map. On a card already nearly
   // full it rendered about ten times slower than 3072 (90 ms against 8).
-  HIGH:   { shadows: true,  shadowMapSize: 3072, shadowExtentM: 1500, softShadows: true,  maxPixelRatio: 2,   treeRadiusM: 6000, treeShadows: true },
-  MEDIUM: { shadows: true,  shadowMapSize: 2048, shadowExtentM: 1400, softShadows: false, maxPixelRatio: 1.5, treeRadiusM: 4000, treeShadows: true },
-  LOW:    { shadows: false, shadowMapSize: 512,  shadowExtentM: 1000, softShadows: false, maxPixelRatio: 1,   treeRadiusM: 2500, treeShadows: false },
+  HIGH:   { shadows: true,  shadowMapSize: 3072, shadowExtentM: 1500, softShadows: true,  maxPixelRatio: 2,   treeRadiusM: 6000, treeShadows: true,  treeDetailM: 1200 },
+  MEDIUM: { shadows: true,  shadowMapSize: 2048, shadowExtentM: 1400, softShadows: false, maxPixelRatio: 1.5, treeRadiusM: 4000, treeShadows: true,  treeDetailM: 800 },
+  LOW:    { shadows: false, shadowMapSize: 512,  shadowExtentM: 1000, softShadows: false, maxPixelRatio: 1,   treeRadiusM: 2500, treeShadows: false, treeDetailM: 300 },
 }
 
 const QUALITY_PRESETS: Record<PostFXQuality, { strength: number; radius: number; threshold: number; halfResBloom: boolean; bloomEnabled: boolean }> = {
@@ -53,9 +57,14 @@ export class PostFXManager {
   private timeOfDayBloomStrength: number | null = null
   private viewportW = 1
   private viewportH = 1
+  private readonly timer: GpuTimer
+  private readonly governor = new ResolutionGovernor(1)
 
   constructor(private renderer: THREE.WebGLRenderer, scene: THREE.Scene, camera: THREE.Camera, quality: PostFXQuality = 'HIGH') {
+    this.timer = new GpuTimer(renderer)
     this.composer = new EffectComposer(renderer)
+    // Sizes are worked out here, in whole pixels, rather than by the composer.
+    this.composer.setPixelRatio(1)
     this.composer.addPass(new RenderPass(scene, camera))
 
     this.bloomPass = new UnrealBloomPass(new THREE.Vector2(1, 1), 0.45, 0.40, 0.88)
@@ -110,20 +119,37 @@ export class PostFXManager {
     this.bloomPass.strength = base * scale
   }
 
-  render(): void {
+  /** Share of the full resolution the scene is drawn at right now, per axis. */
+  get renderScale(): number { return this.governor.scale }
+
+  /**
+   * Draw the frame. `intervalMs` is the real time since the last one: when the
+   * GPU cannot keep up, the scene is drawn with fewer pixels and stretched over
+   * the full canvas. HUD text is a separate canvas and always stays sharp.
+   */
+  render(intervalMs = 0): void {
+    if (this.governor.frame(intervalMs, this.timer.read())) this.applySize()
+    this.timer.begin()
     this.composer.render()
+    this.timer.end()
   }
 
   setSize(w: number, h: number): void {
     this.viewportW = w
     this.viewportH = h
-    this.composer.setSize(w, h)
+    this.governor.setLines(h * this.renderer.getPixelRatio())
+    this.applySize()
+  }
+
+  private applySize(): void {
+    const scale = this.renderer.getPixelRatio() * this.governor.scale
+    this.composer.setSize(Math.max(1, Math.round(this.viewportW * scale)), Math.max(1, Math.round(this.viewportH * scale)))
     this.applyBloomResolution()
   }
 
   private applyBloomResolution(): void {
     const preset = QUALITY_PRESETS[this.quality]
-    const scale = this.renderer.getPixelRatio() * (preset.halfResBloom ? 0.5 : 1)
+    const scale = this.renderer.getPixelRatio() * this.governor.scale * (preset.halfResBloom ? 0.5 : 1)
     const w = Math.max(1, Math.floor(this.viewportW * scale))
     const h = Math.max(1, Math.floor(this.viewportH * scale))
     this.bloomPass.resolution.set(w, h)
@@ -131,6 +157,7 @@ export class PostFXManager {
   }
 
   dispose(): void {
+    this.timer.dispose()
     for (const pass of this.composer.passes) pass.dispose()
     this.composer.dispose()
   }

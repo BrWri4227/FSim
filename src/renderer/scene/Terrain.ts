@@ -44,6 +44,8 @@ const SPLIT_K = 1.6
 /** Haze is total past HAZE_FULL_RANGE_M (140 km); nothing beyond is visible. */
 const VIEW_RADIUS_M = 145000
 const MAX_CACHED_TILES = 320
+/** Moving this far between updates is a respawn or teleport, not flying, m. */
+const JUMP_M = 4000
 /** Wall-clock budget per frame for incremental tile builds, ms. */
 const BUILD_BUDGET_MS = 2.5
 
@@ -59,8 +61,13 @@ interface TileSpec {
   cz: number
 }
 
+interface TileOut { geo: THREE.BufferGeometry | null; wet: boolean }
+const newTileOut = (): TileOut => ({ geo: null, wet: false })
+
 interface Tile {
   mesh: THREE.Mesh
+  /** Bounds of the tile where it stands, or null when all of it is dry land. */
+  sea: THREE.Box3 | null
   lastUsed: number
 }
 
@@ -179,7 +186,7 @@ const tmpRock = new THREE.Color()
  * Generator that builds one tile's geometry, yielding between rows so the
  * work can be spread across frames.
  */
-function* buildTileGeometry(spec: TileSpec, out: { geo: THREE.BufferGeometry | null }): Generator<void, void, void> {
+function* buildTileGeometry(spec: TileSpec, out: TileOut): Generator<void, void, void> {
   const S = TILE_SEGS
   const step = spec.size / S
   const half = spec.size / 2
@@ -262,12 +269,16 @@ function* buildTileGeometry(spec: TileSpec, out: { geo: THREE.BufferGeometry | n
   )
   geo.boundingSphere = geo.boundingBox.getBoundingSphere(new THREE.Sphere())
   out.geo = geo
+  out.wet = minY < WATER_LEVEL_M
 }
+
+const _frustum = new THREE.Frustum()
+const _viewProjection = new THREE.Matrix4()
 
 interface BuildJob {
   spec: TileSpec
   gen: Generator<void, void, void>
-  out: { geo: THREE.BufferGeometry | null }
+  out: TileOut
 }
 
 export class Terrain {
@@ -280,6 +291,7 @@ export class Terrain {
   private readonly jobs = new Map<string, BuildJob>()
   private visibleKeys = new Set<string>()
   private frame = 0
+  private readonly lastCam = new THREE.Vector3()
   private readonly startMs = performance.now()
 
   constructor(scene: THREE.Scene, initialCamera?: THREE.Vector3) {
@@ -332,6 +344,7 @@ export class Terrain {
     const want = this.selectTiles(cameraPos)
     for (const spec of want) this.ensureBuiltNow(spec)
     this.showSet(want)
+    this.lastCam.copy(cameraPos)
   }
 
   /** Keep tiles, sea and LOD in step with the camera. */
@@ -345,7 +358,7 @@ export class Terrain {
       if (!this.tiles.has(spec.key)) {
         missing++
         if (!this.jobs.has(spec.key)) {
-          const out = { geo: null as THREE.BufferGeometry | null }
+          const out = newTileOut()
           this.jobs.set(spec.key, { spec, gen: buildTileGeometry(spec, out), out })
         }
       }
@@ -353,7 +366,9 @@ export class Terrain {
 
     // A jump (respawn, viewer teleport) leaves most of the view missing; build
     // it in one go instead of showing the old place for seconds.
-    if (missing > want.length * 0.5) {
+    const jumped = this.lastCam.distanceTo(cameraPos) > JUMP_M
+    this.lastCam.copy(cameraPos)
+    if (jumped && missing > want.length * 0.5) {
       for (const spec of want) this.ensureBuiltNow(spec)
       missing = 0
     } else {
@@ -421,8 +436,8 @@ export class Terrain {
       }
       if (performance.now() - t0 >= BUILD_BUDGET_MS) break
     }
-    // Drop jobs nobody wants any more.
-    if (this.jobs.size > 64) {
+    // Drop jobs nobody wants any more. Leftovers no longer hold anything up.
+    if (this.jobs.size > order.length) {
       const wanted = new Set(want.map(s => s.key))
       for (const k of this.jobs.keys()) if (!wanted.has(k)) this.jobs.delete(k)
     }
@@ -432,7 +447,7 @@ export class Terrain {
     if (this.tiles.has(spec.key)) return
     let job = this.jobs.get(spec.key)
     if (!job) {
-      const out = { geo: null as THREE.BufferGeometry | null }
+      const out = newTileOut()
       job = { spec, gen: buildTileGeometry(spec, out), out }
     }
     while (!job.gen.next().done) { /* run to completion */ }
@@ -449,7 +464,7 @@ export class Terrain {
     mesh.matrixAutoUpdate = false
     mesh.updateMatrix()
     this.group.add(mesh)
-    this.tiles.set(job.spec.key, { mesh, lastUsed: this.frame })
+    this.tiles.set(job.spec.key, { mesh, sea: job.out.wet ? job.out.geo.boundingBox!.clone().translate(mesh.position) : null, lastUsed: this.frame })
   }
 
   private showSet(want: TileSpec[]): void {
@@ -493,6 +508,23 @@ export class Terrain {
       (-cam.z / tile + t * 0.0025) % 1,
     )
   }
+
+  /**
+   * Hide the sea when no tile in view reaches down to it. Under dry land every
+   * pixel of it was shaded and then covered.
+   */
+  cullWater(camera: THREE.Camera): void {
+    camera.updateMatrixWorld()
+    _frustum.setFromProjectionMatrix(_viewProjection.multiplyMatrices(camera.projectionMatrix, camera.matrixWorldInverse))
+    let seen = false
+    for (const key of this.visibleKeys) {
+      const sea = this.tiles.get(key)?.sea
+      if (sea && _frustum.intersectsBox(sea)) { seen = true; break }
+    }
+    this.water.visible = seen
+  }
+
+  showWater(): void { this.water.visible = true }
 
   /** Number of tiles drawn (for debug readouts). */
   get visibleTileCount(): number {

@@ -1,15 +1,17 @@
 import * as THREE from 'three'
+import { FullScreenQuad } from 'three/examples/jsm/postprocessing/Pass.js'
 import { sampleTerrainHeightCoarseM, WATER_LEVEL_M } from './TerrainHeight'
 
 /**
  * Shared shading for everything that sits on the terrain (ground tiles, trees).
  *
  * Mountains shadow the land around them via a ray march through a coarse
- * heightmap of the world toward the sun — done per vertex, so it costs a few
- * dozen texture taps per vertex rather than a shadow map that could never cover
- * 300 km. The same heightmap gives valleys an ambient-occlusion term. Because
- * it is evaluated against the live sun uniform, every time-of-day preset gets
- * the right shadows with no rebuild.
+ * heightmap of the world toward the sun, which no shadow map could cover at
+ * 300 km. The same heightmap gives valleys an ambient-occlusion term. The march
+ * takes 41 texture taps, far too many to repeat for every vertex of a hundred
+ * thousand trees each frame (it was over half the GPU time of a low pass), so
+ * `bakeTerrainLight` runs it once per texel whenever the sun moves and vertices
+ * read the answer with a single tap.
  *
  * Fine shadows (aircraft, trees, buildings) still come from the regular
  * three.js shadow map near the camera; both multiply together.
@@ -20,7 +22,8 @@ const HEIGHTMAP_HALF_M = 163840
 const HEIGHTMAP_RES = 1024
 
 export const terrainShadingUniforms = {
-  uHeightTex: { value: null as THREE.Texture | null },
+  /** Baked by `bakeTerrainLight`: see BAKE_FRAGMENT for the channels. */
+  uTerrLight: { value: null as THREE.Texture | null },
   /** xy = world x/z of the texture's (0,0) corner, z = size m, w = 1/size. */
   uHeightRect: { value: new THREE.Vector4(-HEIGHTMAP_HALF_M, -HEIGHTMAP_HALF_M, HEIGHTMAP_HALF_M * 2, 1 / (HEIGHTMAP_HALF_M * 2)) },
   /** Normalised direction toward the sun (or moon), three.js world. */
@@ -33,6 +36,7 @@ export function setTerrainSunDirection(dir: THREE.Vector3): void {
 }
 
 let heightTex: THREE.DataTexture | null = null
+let lightTarget: THREE.WebGLRenderTarget | null = null
 let detailTex: THREE.Texture | null = null
 let refCount = 0
 
@@ -42,7 +46,6 @@ export function acquireTerrainShading(): void {
   if (heightTex) return
   heightTex = buildHeightTexture()
   detailTex = buildDetailTexture()
-  terrainShadingUniforms.uHeightTex.value = heightTex
   terrainShadingUniforms.uDetailTex.value = detailTex
 }
 
@@ -50,10 +53,12 @@ export function releaseTerrainShading(): void {
   refCount = Math.max(0, refCount - 1)
   if (refCount > 0) return
   heightTex?.dispose()
+  lightTarget?.dispose()
   detailTex?.dispose()
   heightTex = null
+  lightTarget = null
   detailTex = null
-  terrainShadingUniforms.uHeightTex.value = null
+  terrainShadingUniforms.uTerrLight.value = null
   terrainShadingUniforms.uDetailTex.value = null
 }
 
@@ -138,60 +143,120 @@ function buildDetailTexture(): THREE.Texture {
 
 // ── GLSL ────────────────────────────────────────────────────────────────────
 
-const VERTEX_PARS = /* glsl */`
+const BAKE_VERTEX = /* glsl */`
+  varying vec2 vUv;
+  void main() {
+    vUv = position.xy * 0.5 + 0.5;
+    gl_Position = vec4(position.xy, 0.0, 1.0);
+  }
+`
+
+/**
+ * One texel of baked light:
+ *  r, g  sun shadow: a point at height y sees the sun by smoothstep(-g, g, y - r),
+ *        so r is the height where the sun half clears the terrain and g is how
+ *        soft that edge is. Keeping a height, not a yes/no, lets a peak that
+ *        stands above the coarse map catch the light it should.
+ *  b     how much of the sky the valley leaves open, 0..1
+ *  a     coarse terrain height, m
+ */
+const BAKE_FRAGMENT = /* glsl */`
   uniform sampler2D uHeightTex;
   uniform vec4 uHeightRect;
   uniform vec3 uSunDirT;
-  varying vec3 vTerrWorld;
-  varying float vTerrSun;
-  varying float vTerrAO;
+  varying vec2 vUv;
 
   float terrH(vec2 xz) {
     vec2 uv = (xz - uHeightRect.xy) * uHeightRect.w;
     return texture2D(uHeightTex, uv).r;
   }
 
-  bool terrInMap(vec2 xz) {
-    vec2 uv = (xz - uHeightRect.xy) * uHeightRect.w;
-    return uv.x > 0.0 && uv.y > 0.0 && uv.x < 1.0 && uv.y < 1.0;
-  }
+  void main() {
+    vec2 xz = uHeightRect.xy + vUv * uHeightRect.z;
+    float ground = terrH(xz);
 
-  // Soft sun visibility from a march through the heightmap toward the sun.
-  float terrSunVisibility(vec3 wp) {
-    if (!terrInMap(wp.xz)) return 1.0;
+    // Sun: march toward it and keep whichever sample blocks it the most.
     float horiz = length(uSunDirT.xz);
-    if (horiz < 1e-3) return 1.0;
-    vec2 dir = uSunDirT.xz / horiz;
-    float rise = uSunDirT.y / horiz;          // metres up per metre along the ground
-    // The heightmap is coarse (~320 m texels); start above whichever is higher,
-    // the true surface or the coarse one, so bumps don't shadow themselves.
-    float y0 = max(wp.y, terrH(wp.xz)) + 12.0;
-    float vis = 1.0;
-    float t = 260.0;
-    for (int i = 0; i < 24; i++) {
-      float rayY = y0 + t * rise;
-      float h = terrH(wp.xz + dir * t);
-      float pen = t * 0.03 + 20.0;            // penumbra widens with distance
-      vis = min(vis, smoothstep(-pen, pen, rayY - h));
-      if (rayY > 4600.0) break;               // above the highest terrain
-      t = t * 1.24 + 60.0;
+    float edge = ground - 10000.0;
+    float soft = 20.0;
+    if (horiz >= 1e-3) {
+      vec2 dir = uSunDirT.xz / horiz;
+      float rise = uSunDirT.y / horiz;        // metres up per metre along the ground
+      float y0 = ground + 12.0;
+      float t = 260.0;
+      float worst = 1e9;
+      for (int i = 0; i < 24; i++) {
+        float blocked = terrH(xz + dir * t) - t * rise;
+        float pen = t * 0.03 + 20.0;          // penumbra widens with distance
+        float clear = (y0 - blocked) / pen;
+        if (clear < worst) { worst = clear; edge = blocked; soft = pen; }
+        if (y0 + t * rise > 4600.0) break;    // above the highest terrain
+        t = t * 1.24 + 60.0;
+      }
+      // Well clear is just lit. Capping it keeps texel-to-texel blending smooth.
+      if (worst > 2.0) edge = y0 - 2.0 * soft;
     }
-    return vis;
-  }
 
-  // Valley occlusion of the sky: how much the surrounding terrain rises above us.
-  float terrAmbientOcclusion(vec3 wp) {
-    if (!terrInMap(wp.xz)) return 1.0;
-    float y0 = max(wp.y, terrH(wp.xz) - 30.0);
+    // Valley occlusion of the sky: how much the surrounding terrain rises above us.
     float occ = 0.0;
     for (int i = 0; i < 8; i++) {
       float a = float(i) * 0.7853982;
       vec2 o = vec2(cos(a), sin(a));
-      float rise1 = max(0.0, terrH(wp.xz + o * 700.0) - y0) / 700.0;
-      float rise2 = max(0.0, terrH(wp.xz + o * 1800.0) - y0) / 1800.0;
+      float rise1 = max(0.0, terrH(xz + o * 700.0) - ground) / 700.0;
+      float rise2 = max(0.0, terrH(xz + o * 1800.0) - ground) / 1800.0;
       occ += min(1.0, max(rise1, rise2));
     }
-    return 1.0 - clamp(occ / 8.0 * 1.1, 0.0, 0.55);
+    gl_FragColor = vec4(edge, soft, 1.0 - clamp(occ / 8.0 * 1.1, 0.0, 0.55), ground);
+  }
+`
+
+/** Bake the terrain's sun shadow and sky occlusion for the current sun direction. */
+export function bakeTerrainLight(renderer: THREE.WebGLRenderer): void {
+  if (!heightTex) return
+  lightTarget ??= new THREE.WebGLRenderTarget(HEIGHTMAP_RES, HEIGHTMAP_RES, {
+    type: THREE.HalfFloatType,
+    format: THREE.RGBAFormat,
+    minFilter: THREE.LinearFilter,
+    magFilter: THREE.LinearFilter,
+    depthBuffer: false,
+  })
+  const material = new THREE.ShaderMaterial({
+    vertexShader: BAKE_VERTEX,
+    fragmentShader: BAKE_FRAGMENT,
+    uniforms: {
+      uHeightTex: { value: heightTex },
+      uHeightRect: terrainShadingUniforms.uHeightRect,
+      uSunDirT: terrainShadingUniforms.uSunDirT,
+    },
+    depthTest: false,
+    depthWrite: false,
+  })
+  const quad = new FullScreenQuad(material)
+  const previous = renderer.getRenderTarget()
+  renderer.setRenderTarget(lightTarget)
+  quad.render(renderer)
+  renderer.setRenderTarget(previous)
+  quad.dispose()
+  material.dispose()
+  terrainShadingUniforms.uTerrLight.value = lightTarget.texture
+}
+
+const VERTEX_PARS = /* glsl */`
+  uniform sampler2D uTerrLight;
+  uniform vec4 uHeightRect;
+  varying vec3 vTerrWorld;
+  varying float vTerrSun;
+  varying float vTerrAO;
+
+  // x = sun visibility, y = sky visibility
+  vec2 terrLight(vec3 wp) {
+    vec2 uv = (wp.xz - uHeightRect.xy) * uHeightRect.w;
+    if (uv.x <= 0.0 || uv.y <= 0.0 || uv.x >= 1.0 || uv.y >= 1.0) return vec2(1.0);
+    vec4 l = texture2D(uTerrLight, uv);
+    // The map is coarse (~320 m texels): start above whichever is higher, the
+    // true surface or the coarse one, so bumps don't shadow themselves.
+    float y = max(wp.y, l.a) + 12.0;
+    return vec2(smoothstep(-l.g, l.g, y - l.r), l.b);
   }
 `
 
@@ -217,9 +282,8 @@ export function applyTerrainLighting(mat: THREE.MeshStandardMaterial, opts: {
   cacheKey: string
 }): void {
   mat.onBeforeCompile = shader => {
-    shader.uniforms.uHeightTex = terrainShadingUniforms.uHeightTex
+    shader.uniforms.uTerrLight = terrainShadingUniforms.uTerrLight
     shader.uniforms.uHeightRect = terrainShadingUniforms.uHeightRect
-    shader.uniforms.uSunDirT = terrainShadingUniforms.uSunDirT
     shader.uniforms.uDetailTex = terrainShadingUniforms.uDetailTex
 
     const worldExpr = opts.perInstance
@@ -230,8 +294,9 @@ export function applyTerrainLighting(mat: THREE.MeshStandardMaterial, opts: {
       .replace('#include <project_vertex>', `#include <project_vertex>
         vec4 terrWorld4 = ${worldExpr};
         vTerrWorld = terrWorld4.xyz;
-        vTerrSun = terrSunVisibility(terrWorld4.xyz);
-        vTerrAO = terrAmbientOcclusion(terrWorld4.xyz);
+        vec2 terrLit = terrLight(terrWorld4.xyz);
+        vTerrSun = terrLit.x;
+        vTerrAO = terrLit.y;
         ${opts.vertexBody ?? ''}`)
 
     shader.fragmentShader = shader.fragmentShader

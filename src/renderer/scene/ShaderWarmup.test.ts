@@ -7,6 +7,8 @@ describe('shader warm-up', () => {
     const scene = new THREE.Scene()
     const extra = new THREE.Mesh()
     let bound: unknown = null
+    let finished = 0
+    const drawn: Array<{ culled: boolean; target: unknown }> = []
     const calls: Array<{ scene: unknown; hadExtra: boolean; target: unknown }> = []
     const renderer = {
       getRenderTarget: () => bound,
@@ -16,12 +18,17 @@ describe('shader warm-up', () => {
         s.traverse(o => { if (o === extra) hadExtra = true })
         calls.push({ scene: s, hadExtra, target: bound })
       },
+      render: () => { drawn.push({ culled: extra.frustumCulled, target: bound }) },
+      info: { programs: [{ getUniforms: () => { finished++ } }] },
     } as unknown as THREE.WebGLRenderer
     warmupSceneShaders(renderer, scene, new THREE.Camera(), [extra])
     expect(calls).toHaveLength(1)
     expect(calls[0]!.scene).toBe(scene)
     expect(calls[0]!.hadExtra).toBe(true)
     expect(calls[0]!.target).toBeInstanceOf(THREE.WebGLRenderTarget)
+    expect(drawn).toEqual([{ culled: false, target: calls[0]!.target }])
+    expect(finished).toBe(1)
+    expect(extra.frustumCulled).toBe(true)
     expect(bound).toBeNull()
     expect(scene.children).toHaveLength(0)
   })

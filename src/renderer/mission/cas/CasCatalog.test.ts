@@ -515,7 +515,7 @@ describe('authoring faults stop the mission being built', () => {
 function treesAround(at: MapPoint, radiusM: number, backM: number): MapPoint[] {
   const scene = new Scene()
   const eye = new Vector3(at.east, sampleTerrainHeightM(at.north, at.east) + 300, -(at.north - backM))
-  const forest = new Forest(scene, { radiusM, shadows: false }, eye)
+  const forest = new Forest(scene, { radiusM, shadows: false, detailM: radiusM }, eye)
   const trees: MapPoint[] = []
   const matrix = new Matrix4()
   const place = new Vector3()

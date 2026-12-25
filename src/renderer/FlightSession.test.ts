@@ -1,6 +1,6 @@
 import { describe, expect, it, vi } from 'vitest'
 import { Scene } from 'three'
-import { FlightSession } from './FlightSession'
+import { FlightSession, snapToSteps } from './FlightSession'
 import { radioCalls } from './audio/RadioVoice'
 import { F16C } from './data/aircraft/f16c'
 import { CombatEventBus } from './combat/CombatEventBus'
@@ -22,6 +22,24 @@ vi.mock('./ui/RespawnOverlay', () => ({
     dispose = vi.fn()
   }),
 }))
+
+describe('simulation steps', () => {
+  it('gives every frame of a wobbling 60 Hz display exactly one step', () => {
+    const steps = new Set<number>()
+    let left = 0
+    for (let i = 0; i < 2000; i++) {
+      left += snapToSteps(1 / 60 + Math.sin(i * 1.7) * 0.0002)
+      let n = 0
+      while (left >= 1 / 60) { left -= 1 / 60; n++ }
+      steps.add(n)
+    }
+    expect([...steps]).toEqual([1])
+  })
+
+  it('leaves other frame rates to the clock', () => {
+    for (const dt of [1 / 144, 1 / 75, 1 / 50, 0.1 - 0.005]) expect(snapToSteps(dt)).toBe(dt)
+  })
+})
 
 describe('first frame', () => {
   it('finishes loading exactly once even if the first frame is paused', () => {
