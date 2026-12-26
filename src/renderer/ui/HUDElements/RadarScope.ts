@@ -1,7 +1,8 @@
 import type { RadarState } from '../../types/radar'
 import type { Vec3, Quat } from '../../types/common'
 import { mToNm } from '../../utils/Units'
-import { v3dist, quatRotateVec, quatConjugate } from '../../utils/MathUtils'
+import { v3dist } from '../../utils/MathUtils'
+import { scanAngles, scanCentreElDeg } from '../../avionics/RadarDetection'
 import { computeRelativeKinematics } from './TargetGeometry'
 
 const MS_TO_KTS = 1.94384
@@ -14,6 +15,7 @@ export interface RadarDLZ {
   rangeM: number
 }
 
+/** Range and azimuth on the scope. With an attitude, azimuth is in the level scan frame, like the sweep line. */
 export function computeTrackBScope(
   trackPos: Vec3,
   ownPos: Vec3,
@@ -27,8 +29,7 @@ export function computeTrackBScope(
       trackPos[1] - ownPos[1],
       trackPos[2] - ownPos[2],
     ]
-    const bd = quatRotateVec(quatConjugate(ownAttitudeQuat), wd)
-    azDeg = Math.atan2(bd[1], bd[0]) * (180 / Math.PI)
+    azDeg = scanAngles(ownAttitudeQuat, wd).azDeg
   } else {
     const dx = trackPos[1] - ownPos[1]
     const dy = trackPos[0] - ownPos[0]
@@ -70,11 +71,12 @@ export function drawRadarScope(
   ctx.fillText(`${radar.tracks.length}T`, x + w - 3, y + 10)
   ctx.textAlign = 'left'
 
-  // Scan-bar elevation readout (air modes only).
+  // Scan-bar elevation above the horizon (air modes only).
   if (!isGMTI && radar.mode !== 'OFF') {
-    const elSign = radar.elevationBarDeg >= 0 ? '+' : '-'
+    const barEl = radar.elevationBarDeg + (ownAttitudeQuat ? scanCentreElDeg(ownAttitudeQuat) : 0)
+    const elSign = barEl >= 0 ? '+' : '-'
     ctx.fillStyle = '#88bb88'
-    ctx.fillText(`B${radar.barIndex + 1} EL${elSign}${Math.abs(Math.round(radar.elevationBarDeg))}`, x + 2, y + 21)
+    ctx.fillText(`B${radar.barIndex + 1} EL${elSign}${Math.abs(Math.round(barEl))}`, x + 2, y + 21)
   }
 
   // ── Range rings at 1/4, 1/2, 3/4 ───────────────────────────────────────────
@@ -295,7 +297,7 @@ export function drawRadarScope(
   // Mode hint.
   ctx.fillStyle = '#888888'
   ctx.font = '8px monospace'
-  if (radar.mode === 'STT') {
+  if (radar.sttTargetId) {
     ctx.fillText('T:sel  U:unlock', x + 2, y + h - 3)
   } else if (radar.tracks.length > 0) {
     ctx.fillText('T:sel  L:lock', x + 2, y + h - 3)

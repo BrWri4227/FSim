@@ -350,7 +350,7 @@ export class AIAircraft extends Aircraft {
     supported.delete(bid)
     const tracked = [bandit, ...others.filter(o => supported.has(o.entityId))]
     const multiTarget = tracked.length > 1
-    // STT ignores every other contact, so drop it before the scan when other shots need support.
+    // STT feeds datalink to its one target only, so drop it before the scan when other shots need support.
     if (multiTarget && this.radar.state.mode === 'STT') this.radar.unlockSTT()
     this.radar.update(dt, this.state, tracked, true)
     if (!this.radar.getTrack(bid)) return

@@ -14,8 +14,8 @@ export interface RadarTrack {
 
 export interface RadarState {
   mode: RadarMode
-  azimuthDeg: number       // current scan bar az position
-  elevationBarDeg: number  // current bar elevation
+  azimuthDeg: number       // current scan bar az, off the nose heading
+  elevationBarDeg: number  // current bar elevation, off the scan centre (the horizon in ordinary flight)
   barIndex: number
   scanBarsElDeg: number[]  // e.g. [6, 2, -2, -6]
   scanRateDegs: number

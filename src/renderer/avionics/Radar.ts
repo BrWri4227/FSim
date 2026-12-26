@@ -4,20 +4,19 @@ import type { RadarState, RadarTrack } from '../types/radar'
 import type { Vec3 } from '../types/common'
 import type { Aircraft } from '../entities/Aircraft'
 import type { GroundTarget } from '../entities/GroundTarget'
-import { computeDetectionRange, isInScanBeam } from './RadarDetection'
-import { v3dist, v3sub, quatRotateVec, quatConjugate } from '../utils/MathUtils'
+import { computeDetectionRange, isInScanBeam, isWithinAntennaLimits, scanAngles } from './RadarDetection'
+import { v3dist, v3sub } from '../utils/MathUtils'
 
-/** How far off the nose (azimuth and elevation) the antenna can follow a locked target. */
-const STT_GIMBAL_LIMIT_DEG = 60
-/** A lock rides out this long outside the limits before it breaks. */
+/** A lock rides out this long outside the antenna limits before it breaks. */
 const STT_MEMORY_SEC = 1
 /** Scope scales: 10 / 20 / 40 / 80 / 120 nm. */
 const RANGE_SCALES_M = [18520, 37040, 74080, 148160, 222240]
 const SEARCH_RANGE_SCALE_M = 74080
-/** Search azimuth limit, ± degrees off the nose. */
+/** Search azimuth limit, ± degrees off the nose heading. */
 const SCAN_AZ_LIMIT_DEG = 60
 /**
- * Search elevation bars, top to bottom. With ±6° per bar they tile -24°..+24° off the nose —
+ * Search elevation bars, top to bottom. With ±6° per bar they tile -24°..+24° about the
+ * horizon (the nose, in a steep climb or dive — see `scanCentreElDeg`) —
  * the old ±10° cone lost any bandit a few thousand feet above or below at mid range.
  */
 const SCAN_BARS_EL_DEG = [18, 6, -6, -18]
@@ -111,7 +110,9 @@ export class Radar {
       this.state.elevationBarDeg = this.state.scanBarsElDeg[this.state.barIndex] ?? 0
     }
 
-    // STT: full energy on one target
+    // STT: the locked target is updated every tick. The sweep below goes on behind it, so the
+    // other contacts stay current, or age off, instead of freezing until the lock ends. Only
+    // the locked one gets datalink (see [getDatalinkTrack]).
     if (this.state.mode === 'STT' && this.state.sttTargetId) {
       const target = liveTrackable.get(this.state.sttTargetId)
       if (target) {
@@ -122,17 +123,10 @@ export class Radar {
           return
         }
         this.updateTrack(target, ownState)
-        this.refreshLiveTrackKinematics(liveTrackable)
       } else {
-        // Remove the lost STT track using the Map for O(1) lookup
-        const lostId = this.state.sttTargetId
-        this.state.tracks = this.state.tracks.filter(t => t.entityId !== lostId)
-        this.trackById.delete(lostId)
-        if (this.state.selectedTrackId === lostId) this.state.selectedTrackId = null
-        this.state.sttTargetId = null
+        this.setLock(null)
         this.state.mode = 'TWS'
       }
-      return
     }
 
     // Sweep detection
@@ -151,27 +145,21 @@ export class Radar {
 
     this.refreshLiveTrackKinematics(liveTrackable)
 
-    // Single-pass: remove dead contacts AND decay confidence (was two separate filter calls)
-    this.state.tracks = this.state.tracks.filter(t => {
-      if (!liveTrackable.has(t.entityId)) {
-        this.trackById.delete(t.entityId)
-        return false
-      }
-      t.confidence = Math.max(0, t.confidence - dt * 0.1)
-      if (t.confidence <= 0.05) {
-        this.trackById.delete(t.entityId)
-        return false
-      }
-      return true
-    })
+    this.pruneTracks(dt, liveTrackable)
+  }
 
-    // Keep selectedTrackId valid — use Map for O(1) existence check
-    if (this.state.selectedTrackId && !this.trackById.has(this.state.selectedTrackId)) {
-      this.state.selectedTrackId = this.state.tracks[0]?.entityId ?? null
-    }
-    // Auto-select first contact if none selected
-    if (!this.state.selectedTrackId && this.state.tracks.length > 0) {
-      this.state.selectedTrackId = this.state.tracks[0]!.entityId
+  /** Drop dead contacts, age the rest, and keep the lock and cursor on contacts that still exist. */
+  private pruneTracks(dt: number, live: ReadonlyMap<string, unknown>): void {
+    this.state.tracks = this.state.tracks.filter(t => {
+      t.confidence = Math.max(0, t.confidence - dt * 0.1)
+      if (live.has(t.entityId) && t.confidence > 0.05) return true
+      this.trackById.delete(t.entityId)
+      return false
+    })
+    // A ground lock ends with its track. An air lock has its own rules (see [scan]).
+    if (this.state.mode === 'GMTI' && this.state.sttTargetId && !this.trackById.has(this.state.sttTargetId)) this.setLock(null)
+    if (!this.state.selectedTrackId || !this.trackById.has(this.state.selectedTrackId)) {
+      this.state.selectedTrackId = this.state.sttTargetId ?? this.state.tracks[0]?.entityId ?? null
     }
   }
 
@@ -193,9 +181,7 @@ export class Radar {
     // GMTI lock-on stays in GMTI — STT is the aircraft-tracking mode and would
     // immediately drop a ground entity (it isn't in the aircraft live-track set).
     if (this.state.mode === 'GMTI') {
-      const t = this.trackById.get(this.state.selectedTrackId)
-      if (t) t.isSTT = true
-      this.state.sttTargetId = this.state.selectedTrackId
+      this.setLock(this.state.selectedTrackId)
       return
     }
     const track = this.trackById.get(this.state.selectedTrackId)
@@ -205,13 +191,9 @@ export class Radar {
   }
 
   private canHoldLock(ownState: AircraftState, targetPosNED: Vec3, rcsM2: number): boolean {
-    const body = quatRotateVec(quatConjugate(ownState.attitudeQuat), v3sub(targetPosNED, ownState.positionNED))
-    const range = Math.hypot(body[0], body[1], body[2])
-    if (range < 1) return true
-    if (range > computeDetectionRange(this.spec, rcsM2)) return false
-    const azDeg = Math.atan2(body[1], body[0]) * (180 / Math.PI)
-    const elDeg = Math.asin(-body[2] / range) * (180 / Math.PI)
-    return Math.abs(azDeg) <= STT_GIMBAL_LIMIT_DEG && Math.abs(elDeg) <= STT_GIMBAL_LIMIT_DEG
+    const toTarget = v3sub(targetPosNED, ownState.positionNED)
+    return v3dist(targetPosNED, ownState.positionNED) <= computeDetectionRange(this.spec, rcsM2)
+      && isWithinAntennaLimits(ownState.attitudeQuat, toTarget)
   }
 
   /** Fit the scope to the locked target, else to the farthest contact. */
@@ -230,14 +212,20 @@ export class Radar {
     this.state.rangeModeM = RANGE_SCALES_M[i]!
   }
 
+  /** Release the lock, air or ground. A ground lock is released without leaving GMTI. */
   unlockSTT(): void {
-    if (this.state.mode !== 'STT') return
-    const prevSelected = this.state.sttTargetId
-    this.state.mode = 'TWS'
-    this.state.sttTargetId = null
-    for (const t of this.state.tracks) t.isSTT = false
+    if (this.state.mode !== 'STT' && this.state.mode !== 'GMTI') return
+    const prevLocked = this.state.sttTargetId
+    if (this.state.mode === 'STT') this.state.mode = 'TWS'
+    this.setLock(null)
     // Keep the cursor on the just-unlocked target so the player can see it
-    if (prevSelected) this.state.selectedTrackId = prevSelected
+    if (prevLocked) this.state.selectedTrackId = prevLocked
+  }
+
+  /** Point the lock at one target, or at none. */
+  private setLock(entityId: string | null): void {
+    this.state.sttTargetId = entityId
+    for (const t of this.state.tracks) t.isSTT = t.entityId === entityId
   }
 
   private refreshLiveTrackKinematics(liveTrackable: Map<string, Aircraft>): void {
@@ -321,44 +309,12 @@ export class Radar {
       if (gt) syncTrackKinematics(t, gt.state.positionNED, gt.state.velocityNED)
     }
 
-    // Decay / prune
-    this.state.tracks = this.state.tracks.filter(t => {
-      if (!live.has(t.entityId)) {
-        this.trackById.delete(t.entityId)
-        return false
-      }
-      t.confidence = Math.max(0, t.confidence - dt * 0.1)
-      if (t.confidence <= 0.05) {
-        this.trackById.delete(t.entityId)
-        return false
-      }
-      return true
-    })
-
-    if (this.state.selectedTrackId && !this.trackById.has(this.state.selectedTrackId)) {
-      this.state.selectedTrackId = this.state.tracks[0]?.entityId ?? null
-    }
-    if (!this.state.selectedTrackId && this.state.tracks.length > 0) {
-      this.state.selectedTrackId = this.state.tracks[0]!.entityId
-    }
+    this.pruneTracks(dt, live)
   }
 
   /** Azimuth-only scan check for GMTI — accepts any depression angle. */
   private isInGMTIBeam(ownState: AircraftState, targetPosNED: [number, number, number]): boolean {
-    const dx = targetPosNED[0] - ownState.positionNED[0]
-    const dy = targetPosNED[1] - ownState.positionNED[1]
-    const dz = targetPosNED[2] - ownState.positionNED[2]
-    // Rotate to body frame (inline conjugate-rotation)
-    const q = ownState.attitudeQuat
-    const conj: [number, number, number, number] = [q[0], -q[1], -q[2], -q[3]]
-    // 2 * cross(conj.xyz, v)
-    const tx = 2 * (conj[2] * dz - conj[3] * dy)
-    const ty = 2 * (conj[3] * dx - conj[1] * dz)
-    const tz = 2 * (conj[1] * dy - conj[2] * dx)
-    const bx = dx + conj[0] * tx + (conj[2] * tz - conj[3] * ty)
-    const by = dy + conj[0] * ty + (conj[3] * tx - conj[1] * tz)
-    if (bx <= 0) return false   // behind us
-    const azDeg = Math.atan2(by, bx) * (180 / Math.PI)
+    const { azDeg } = scanAngles(ownState.attitudeQuat, v3sub(targetPosNED, ownState.positionNED))
     return Math.abs(azDeg - this.state.azimuthDeg) < 4   // 4° beam width — wider than standard
   }
 
@@ -422,9 +378,7 @@ export class Radar {
 
   lockSTT(entityId: string): void {
     this.state.mode = 'STT'
-    this.state.sttTargetId = entityId
+    this.setLock(entityId)
     this.sttUnseenSec = 0
-    const t = this.trackById.get(entityId)
-    if (t) t.isSTT = true
   }
 }
