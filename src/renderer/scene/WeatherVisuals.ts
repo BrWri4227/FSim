@@ -13,6 +13,8 @@ const CLOUD_LAYERS: Record<CloudCover, number> = {
 /** Billboards fade out inside this range so flying through one is a soft wisp, not a wall. */
 const CLOUD_FADE_NEAR_M = 300
 const CLOUD_FADE_FAR_M = 1400
+/** Share of the gap to the camera a cloud closes each second. */
+const CLOUD_FOLLOW_PER_SEC = 1 - 0.998 ** 60
 
 
 /**
@@ -113,12 +115,14 @@ export class WeatherVisuals {
     this.group.add(this.precip)
   }
 
+  /** `dt` is the frame's real time in seconds, 0 while paused. */
   update(cameraPos: THREE.Vector3, dt: number): void {
     // Parallax-scroll clouds with the camera
+    const follow = 1 - (1 - CLOUD_FOLLOW_PER_SEC) ** dt
     for (let i = 0; i < this.clouds.length; i++) {
       const cloud = this.clouds[i]!
-      cloud.position.x += (cameraPos.x - cloud.position.x) * 0.002
-      cloud.position.z += (cameraPos.z - cloud.position.z) * 0.002
+      cloud.position.x += (cameraPos.x - cloud.position.x) * follow
+      cloud.position.z += (cameraPos.z - cloud.position.z) * follow
       const near = smoothstep(CLOUD_FADE_NEAR_M, CLOUD_FADE_FAR_M, cloud.position.distanceTo(cameraPos))
       cloud.material.opacity = (this.cloudBaseOpacity[i] ?? 0.6) * near
       cloud.visible = cloud.material.opacity > 0.01

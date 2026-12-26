@@ -2704,7 +2704,7 @@ export class FlightSession {
     stepTrailFields(this.sceneManager.scene, fxDt)
 
     // Keep sky centred on camera and shadow frustum centred on player
-    this.sceneManager.updateSky(this.sceneManager.camera)
+    this.sceneManager.updateSky(this.sceneManager.camera, fxDt)
     this.sceneManager.updateSunFollow(this.sceneManager.camera.position)
 
     // G-effect post processing — greyout / blackout / redout from the G-LOC model

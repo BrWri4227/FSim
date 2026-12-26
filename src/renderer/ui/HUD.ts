@@ -136,6 +136,12 @@ export class HUD {
   private lastDrawMs = 0
   /** Minimum interval between full HUD repaints (~30 Hz). */
   private static readonly MIN_DRAW_INTERVAL_MS = 1000 / 30
+  /** The same while a cue is flashing or fading (~60 Hz), however fast the screen is. */
+  private static readonly FLASH_DRAW_INTERVAL_MS = 1000 / 60
+  /** Frames land a little early or late; one this close to due is drawn, not skipped. */
+  private static readonly DRAW_SLACK_MS = 1
+  private static readonly HALO_COLOR = 'rgba(0, 0, 0, 0.85)'
+  private static readonly HALO_BLUR_PX = 4
   private forceRedraw = true
   /** True while the active camera is the external/chase view. */
   private isExternal = false
@@ -226,15 +232,16 @@ export class HUD {
   showCaption(text: string, priority: number, holdSec = HUD.CAPTION_SEC): void {
     const existing = this.captions.find(c => c.text === text)
     if (existing) {
+      // Already on screen, so no immediate repaint: a held warning refreshes every tick.
       existing.remainSec = holdSec
       existing.priority = Math.max(existing.priority, priority)
     } else {
       // First among equals, so a full list loses its oldest line and not this one.
       this.captions.unshift({ text, priority, remainSec: holdSec })
+      this.forceRedraw = true
     }
     this.captions.sort((a, b) => b.priority - a.priority)
     this.captions.length = Math.min(this.captions.length, 3)
-    this.forceRedraw = true
   }
 
   setStickIndicator(pitch: number, roll: number, fine: boolean): void {
@@ -377,15 +384,13 @@ export class HUD {
       this.phaseBanner !== null ||
       this.captions.length > 0 ||
       this.scoreboardHeld
-    if (
-      !this.forceRedraw &&
-      !needsFlash &&
-      nowMs - this.lastDrawMs < HUD.MIN_DRAW_INTERVAL_MS
-    ) {
-      return
-    }
+    const intervalMs = needsFlash ? HUD.FLASH_DRAW_INTERVAL_MS : HUD.MIN_DRAW_INTERVAL_MS
+    const sinceDrawMs = nowMs - this.lastDrawMs
+    if (!this.forceRedraw && sinceDrawMs < intervalMs - HUD.DRAW_SLACK_MS) return
+    // Count from when this draw was due, not from the frame it landed on, so the
+    // average rate holds on screens whose refresh is not a multiple of it.
+    this.lastDrawMs = this.forceRedraw || sinceDrawMs > intervalMs * 2 ? nowMs : this.lastDrawMs + intervalMs
     this.forceRedraw = false
-    this.lastDrawMs = nowMs
     this.podRect = null
 
     const { canvas: c, ctx, player } = this
@@ -424,11 +429,11 @@ export class HUD {
     ctx.fillStyle   = '#00ff44'
     ctx.lineWidth   = 1.5
     ctx.font        = '12px monospace'
-    // Dark halo under every stroke and glyph: green and amber symbology
-    // otherwise disappears against sunlit terrain and a bright sky.
-    ctx.shadowColor = 'rgba(0, 0, 0, 0.85)'
-    ctx.shadowBlur = preferences.outline ? 4 : 0
-    if (!preferences.outline) ctx.shadowColor = 'transparent'
+    // Dark halo under the symbology: green and amber otherwise disappear against
+    // sunlit terrain and a bright sky. The cockpit view draws few enough strokes
+    // to blur each one; the outside view gets one halo for the lot, at the end.
+    ctx.shadowColor = preferences.outline ? HUD.HALO_COLOR : 'transparent'
+    ctx.shadowBlur = preferences.outline && !this.isExternal ? HUD.HALO_BLUR_PX : 0
 
     const W = c.width / this.pixelScale, H = c.height / this.pixelScale
     const cx = W / 2, cy = H / 2
@@ -631,6 +636,8 @@ export class HUD {
       ctx.beginPath()
       ctx.rect(0, 0, flirSize, flirSize)
       ctx.clip()
+      // The picture would hide the shared halo, so its symbology casts its own.
+      if (preferences.outline) ctx.shadowBlur = HUD.HALO_BLUR_PX
       drawFLIRPage(ctx, flirSize, flirSize, player.targetingPod.state, state.positionNED, this.entityManager.getGroundTargets(), state.attitudeQuat, this.flirImage)
       ctx.restore()
       const css = this.pixelScale / Math.min(window.devicePixelRatio || 1, 2)
@@ -824,6 +831,23 @@ export class HUD {
     // Drawn last so nothing paints over them.
     if (this.killFlashRemainSec > 0) this.drawKillConfirmation(ctx, cx, cy, uiScale)
     if (this.hitFlashRemainSec > 0) this.drawHitFlash(ctx, W, H)
+    if (preferences.outline) this.drawHalo(ctx)
+  }
+
+  /**
+   * One dark halo behind everything already drawn. The copy that casts it sits
+   * off the left edge, so only its shadow lands on the canvas.
+   */
+  private drawHalo(ctx: CanvasRenderingContext2D): void {
+    const { canvas } = this
+    ctx.save()
+    ctx.setTransform(1, 0, 0, 1, 0, 0)
+    ctx.globalCompositeOperation = 'destination-over'
+    ctx.shadowColor = HUD.HALO_COLOR
+    ctx.shadowBlur = HUD.HALO_BLUR_PX
+    ctx.shadowOffsetX = canvas.width
+    ctx.drawImage(canvas, -canvas.width, 0)
+    ctx.restore()
   }
 
   /**
