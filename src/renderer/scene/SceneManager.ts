@@ -198,12 +198,13 @@ export class SceneManager {
 
   showSea(): void { this.terrain.showWater() }
 
-  updateSky(camera: THREE.Camera): void {
+  /** `dt` is the frame's real time in seconds, 0 while paused. */
+  updateSky(camera: THREE.Camera, dt: number): void {
     this.sky.update(camera.position)
     this.scenery.update(camera.position)
     this.terrain.update(camera.position)
     this.forest.update(camera.position)
-    this.weatherVisuals.update(camera.position, 1 / 60)
+    this.weatherVisuals.update(camera.position, dt)
   }
 
   /**

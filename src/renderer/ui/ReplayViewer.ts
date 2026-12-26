@@ -203,7 +203,7 @@ export function viewReplay(frames: ReplayFrame[], onClose?: () => void, options:
     }
     camera.updateProjectionMatrix()
     scenery.update(a.time)
-    world.updateSky(camera)
+    world.updateSky(camera, wasPlaying ? elapsedSec : 0)
     world.render(camera)
     if (review.width !== review.clientWidth) review.width = review.clientWidth
     if (review.height !== review.clientHeight) review.height = review.clientHeight

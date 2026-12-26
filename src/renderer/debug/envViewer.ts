@@ -97,7 +97,7 @@ function frame(now: number): void {
   if (keys.has('KeyQ')) cam.position.y -= speed
   cam.updateMatrixWorld()
 
-  sm.updateSky(cam)
+  sm.updateSky(cam, dt)
   sm.updateSunFollow(cam.position)
   sm.render(cam)
   const p = cam.position
