@@ -45,7 +45,7 @@ export type AudioEvent =
 //   engine_mil.wav         — military (dry) power
 //   engine_flameout.wav    — engine wind-down / compressor stall
 //   gun_20mm.wav           — M61A1 burst (looped)
-//   gun_30mm.wav           — GSh-30 burst (looped)
+//   gun_30mm.wav           — GSh-30-1 burst (looped)
 //   ir_growl_cold.wav      — AIM-9 / R-73 seeker acquiring (looped)
 //   ir_growl_hot.wav       — AIM-9 / R-73 seeker locked   (looped)
 //   rwr_search.wav         — single RWR search ping
@@ -101,7 +101,12 @@ const OPTIONAL_SOUND_FILES = new Set([
 ])
 
 type GunSound = '20mm' | '30mm' | 'gau8'
-const GUN_GAIN: Record<GunSound, number> = { '20mm': 1, '30mm': 0.85, gau8: 0.9 }
+const GUN_GAIN: Record<GunSound, number> = { '20mm': 0.32, '30mm': 0.5, gau8: 0.9 }
+/** Rounds per second in each loop; a round starts on every multiple of this. */
+const GUN_RATE_HZ: Record<GunSound, number> = { '20mm': 100, '30mm': 30, gau8: 65 }
+/** The Vulcan's barrels run up to speed; the GSh-30-1 has one and fires at once. */
+const VULCAN_SPIN_UP_SEC = 0.09
+const VULCAN_SPIN_START_RATE = 0.87
 // gun_gau8.wav contains the recorded onset before its sustained loop.
 const GAU8_LOOP_START_SEC = 30_768 / 44_100
 
@@ -203,14 +208,19 @@ export class AudioManager {
   private gunSrcGain: GainNode | null = null
   private gunFiring   = false
   private gunSound: GunSound = '20mm'
+  private gunStartSec = 0
+  /** Fighter cannons only: the airframe muffles them from inside the cockpit. */
+  private gunShelf: BiquadFilterNode
+  private gunLowpass: BiquadFilterNode
 
   // ── Master gain (global volume) ─────────────────────────────────────────
   private masterGain: GainNode
   private warningBus: GainNode
   private radioBus: GainNode
   onCaption?: (message: string, priority: number) => void
-  private channel(key: string): GainNode {
+  private channel(key: string): AudioNode {
     if (/^(engine_fire|engine_flameout|pull_up|altitude|flight_controls|bingo_fuel|fuel_low|rwr_)/.test(key)) return this.warningBus
+    if (/^gun_(20|30)mm/.test(key)) return this.gunShelf
     return ['flare', 'chaff'].includes(key) ? this.radioBus : this.masterGain
   }
   private masterVolumeValue = 1.0
@@ -242,6 +252,15 @@ export class AudioManager {
     this.warningBus = bus(preferences.warnings)
     this.radioBus = bus(preferences.radio)
     this.aircraftAudio = new AircraftAudio(this.ctx, bus(preferences.engine))
+
+    this.gunShelf = this.ctx.createBiquadFilter()
+    this.gunShelf.type = 'lowshelf'
+    this.gunShelf.frequency.value = 180
+    this.gunLowpass = this.ctx.createBiquadFilter()
+    this.gunLowpass.type = 'lowpass'
+    this.gunShelf.connect(this.gunLowpass)
+    this.gunLowpass.connect(this.masterGain)
+    this.setGunTone()
   }
 
   /**
@@ -401,7 +420,7 @@ export class AudioManager {
   }
 
   /** Start a looping sound buffer. Caller owns the returned nodes and must stop them. */
-  private startLoop(key: string, gainVal = 1.0, loopStartSec = 0): [AudioBufferSourceNode, GainNode] | null {
+  private startLoop(key: string, gainVal = 1.0, loopStartSec = 0, offsetSec = 0): [AudioBufferSourceNode, GainNode] | null {
     const buf = this.buffers.get(key)
     if (!buf) return null
     const src = this.ctx.createBufferSource()
@@ -412,7 +431,7 @@ export class AudioManager {
     g.gain.value = gainVal
     src.connect(g)
     g.connect(this.channel(key))
-    src.start()
+    src.start(0, offsetSec)
     return [src, g]
   }
 
@@ -780,6 +799,12 @@ export class AudioManager {
   setCockpitView(cockpit: boolean): void {
     this.inside = cockpit
     this.aircraftAudio.setCockpitView(cockpit)
+    this.setGunTone()
+  }
+
+  private setGunTone(): void {
+    this.gunShelf.gain.value = this.inside ? 4 : 0
+    this.gunLowpass.frequency.value = this.inside ? 2800 : 16000
   }
 
   // Caution callouts
@@ -874,25 +899,26 @@ export class AudioManager {
     const targetGain = GUN_GAIN[sound]
     const loop = sound === 'gau8'
       ? this.startLoop('gun_gau8', targetGain, GAU8_LOOP_START_SEC)
-      : this.startLoop(`gun_${sound}`, 0.0001)
+      // Open on a random round, so short bursts don't all sound the same.
+      : this.startLoop(`gun_${sound}`, targetGain, 0,
+        Math.floor(Math.random() * GUN_RATE_HZ[sound]) / GUN_RATE_HZ[sound])
     if (loop) {
       const [src, g] = loop
       this.gunSrc = src
       this.gunSrcGain = g
-      if (sound === 'gau8') return
-      // Rotor spin-up: pitch + level rise as the barrels reach firing speed.
-      const now    = this.ctx.currentTime
-      const spinUp = is20mm ? 0.09 : 0.035
-      src.playbackRate.setValueAtTime(is20mm ? 0.87 : 0.97, now)
-      src.playbackRate.linearRampToValueAtTime(1, now + spinUp)
-      g.gain.setValueAtTime(targetGain * 0.22, now)
-      g.gain.exponentialRampToValueAtTime(targetGain, now + spinUp)
+      const now = this.ctx.currentTime
+      this.gunStartSec = now
+      if (!is20mm) return
+      src.playbackRate.setValueAtTime(VULCAN_SPIN_START_RATE, now)
+      src.playbackRate.linearRampToValueAtTime(1, now + VULCAN_SPIN_UP_SEC)
+      g.gain.setValueAtTime(targetGain * 0.4, now)
+      g.gain.setTargetAtTime(targetGain, now, VULCAN_SPIN_UP_SEC / 3)
       return
     }
 
     // Synthesis fallback
     const ctx = this.ctx
-    const rateHz   = sound === 'gau8' ? 65 : is20mm ? 100 : 30
+    const rateHz   = GUN_RATE_HZ[sound]
     const baseFreq = is20mm ? 140 : 80
     const fmDepth  = is20mm ? 60  : 30
     const bpFreq   = is20mm ? 900 : 250
@@ -942,11 +968,33 @@ export class AudioManager {
 
     const now = this.ctx.currentTime
 
+    if (this.gunSrc && this.gunSound !== 'gau8') {
+      // Let the round in progress finish, then cut to the release sample, which
+      // picks up the echo exactly one interval after a shot.
+      const rate = GUN_RATE_HZ[this.gunSound]
+      const held = now - this.gunStartSec
+      let played = held
+      if (this.gunSound === '20mm') {
+        const t = Math.min(held, VULCAN_SPIN_UP_SEC)
+        played -= (1 - VULCAN_SPIN_START_RATE) * (t - t * t / (2 * VULCAN_SPIN_UP_SEC))
+      }
+      const rounds = Math.max(1, Math.ceil(played * rate - 1e-6))
+      const delaySec = Math.max(0, rounds / rate - played)
+      this.gunSrcGain?.gain.setTargetAtTime(0.0001, now + delaySec, 0.0015)
+      this.gunSrc.stop(now + delaySec + 0.01)
+      this.gunSrc = null; this.gunSrcGain = null
+
+      // A tap leaves less echo behind than a long burst.
+      const gain = GUN_GAIN[this.gunSound] * (0.55 + 0.45 * Math.min(1, held / 0.15))
+      this.playOnce(`gun_${this.gunSound}_tail`, { gain, delaySec })
+      return
+    }
+
     if (this.gunSrc) {
       // Fade the firing loop into the release sample.
       const src = this.gunSrc, g = this.gunSrcGain
       g?.gain.cancelScheduledValues(now)
-      const fade = this.gunSound === 'gau8' ? 0.008 : 0.03
+      const fade = 0.008
       g?.gain.setTargetAtTime(0.0001, now, fade)
       src.stop(now + fade * 5.4)
       this.gunSrc = null; this.gunSrcGain = null
@@ -958,7 +1006,7 @@ export class AudioManager {
     // Synthesis fallback — fake the spin-down with a falling pitch + slow fade.
     this.gunGain?.gain.setTargetAtTime(0.0001, now, 0.06)
     const is20mm = this.gunSound === '20mm'
-    const rateHz = this.gunSound === 'gau8' ? 65 : is20mm ? 100 : 30
+    const rateHz = GUN_RATE_HZ[this.gunSound]
     this.gunOsc?.frequency.setTargetAtTime((is20mm ? 140 : 80) * 0.5, now, 0.12)
     this.gunModOsc?.frequency.setTargetAtTime(rateHz * 0.4, now, 0.12)
     const osc = this.gunOsc, modOsc = this.gunModOsc

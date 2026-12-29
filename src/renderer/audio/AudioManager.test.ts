@@ -91,6 +91,54 @@ describe('combat audio', () => {
     expect(once).toHaveBeenCalledWith('gun_gau8_tail', 0.9)
   })
 
+  it.each([
+    ['20mm', 'm61a1', 6000, 0.32],
+    ['30mm', 'gsh301', 1800, 0.5],
+  ])('lets the %s round in progress finish before the release sound', (sound, id, rateOfFireRPM, gain) => {
+    const audio = new AudioManager()
+    const playback = audio as unknown as {
+      ctx: { currentTime: number }
+      startLoop(...args: unknown[]): [unknown, unknown] | null
+      playOnce(key: string, opts: { gain: number, delaySec: number }): void
+    }
+    const src = fakeNode() as { stop(at: number): void }
+    const stop = vi.spyOn(src, 'stop')
+    const loop = vi.spyOn(playback, 'startLoop').mockReturnValue([src, fakeNode()])
+    const once = vi.spyOn(playback, 'playOnce')
+    const jet = player({
+      spec: {
+        id: 'jet', mass: { fuelCapacityKg: 3000 }, maxAoADeg: 25, maxGPositive: 9,
+        gunSpec: { id, rateOfFireRPM },
+        engine: { idleThrustN: 5000, maxThrustDryN: 76300, maxThrustWetN: 129000 },
+      },
+      gun: { getRoundsRemaining: () => 100 },
+    })
+    const rate = rateOfFireRPM / 60
+
+    audio.update(jet, { fireGun: true } as never)
+    playback.ctx.currentTime = 1.005
+    audio.update(jet, { fireGun: false } as never)
+
+    const start = loop.mock.calls.find(([key]) => key === `gun_${sound}`)!
+    expect((start[3] as number) * rate).toBeCloseTo(Math.round((start[3] as number) * rate), 6)
+    const [, tail] = once.mock.calls.find(([key]) => key === `gun_${sound}_tail`)!
+    expect(tail.gain).toBeCloseTo(gain)
+    expect(tail.delaySec).toBeGreaterThan(0)
+    expect(tail.delaySec).toBeLessThanOrEqual(1 / rate)
+    expect(stop).toHaveBeenCalledWith(1.005 + tail.delaySec + 0.01)
+    if (sound === '30mm') expect((1.005 + tail.delaySec) * rate).toBeCloseTo(31, 6)
+  })
+
+  it('muffles the fighter cannon in the cockpit only', () => {
+    const audio = new AudioManager()
+    const { gunLowpass, gunShelf } = audio as unknown as Record<'gunLowpass' | 'gunShelf', BiquadFilterNode>
+    const inside = gunLowpass.frequency.value
+    expect(gunShelf.gain.value).toBeGreaterThan(0)
+    audio.setCockpitView(false)
+    expect(gunLowpass.frequency.value).toBeGreaterThan(inside * 3)
+    expect(gunShelf.gain.value).toBe(0)
+  })
+
   it('calls every new missile, cutting off other speech', () => {
     const audio = new AudioManager()
     audio.update(player())
