@@ -309,6 +309,9 @@ function isNetCountermeasures(v: unknown): boolean {
   )
 }
 
+/** Ten bits: see the renderer's `encodeDeckGear`. */
+const MAX_NET_DECK_GEAR = 1023
+
 function isNetStoreList(v: unknown): boolean {
   const short = (x: unknown): boolean => typeof x === 'string' && x.length > 0 && x.length <= 32
   return Array.isArray(v) && v.length <= MAX_NET_STORES && v.every(t =>
@@ -329,6 +332,8 @@ export function isValidPlayerState(s: unknown): s is NetPlayerState {
     (o['fuelDumping'] === undefined || typeof o['fuelDumping'] === 'boolean') &&
     (o['gearDown'] === undefined || typeof o['gearDown'] === 'boolean') &&
     (o['speedBrake'] === undefined || typeof o['speedBrake'] === 'boolean') &&
+    (o['deckGear'] === undefined || (Number.isInteger(o['deckGear']) &&
+      (o['deckGear'] as number) >= 0 && (o['deckGear'] as number) <= MAX_NET_DECK_GEAR)) &&
     (o['damageParts'] === undefined || (Number.isInteger(o['damageParts']) &&
       (o['damageParts'] as number) >= 0 && (o['damageParts'] as number) <= MAX_NET_DAMAGE_PARTS)) &&
     (o['stores'] === undefined || isNetStoreList(o['stores'])) &&

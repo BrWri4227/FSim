@@ -14,3 +14,8 @@ Approved 2026-12-29 ("Hornets only", "build the design as described").
 **Approaches considered:** extending `FIELDS` (rejected: it flattens terrain and draws runways and towers); a moving deck (rejected: every ground check assumes a still world); a separate fixed deck module that the ground-height function consults (chosen).
 
 **Left to the builder:** exact deck shape, tuning, sounds, messages.
+
+## Added later the same day
+
+- **Blast shields** rise behind a catapult once a jet is hooked up, and lower after it launches or unhooks.
+- **Multiplayer:** each jet sends its hook, launch bar, catapult and wire. Everyone sees them, and one catapult or wire serves one jet at a time. Carrier Qualification is also a co-op mission, with 16 deck spots.

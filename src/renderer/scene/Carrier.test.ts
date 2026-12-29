@@ -1,8 +1,9 @@
 import { describe, expect, it } from 'vitest'
 import {
-  alongLine, CARRIER, carrierApproachStart, CATAPULTS, DECK_OUTLINE, GLIDE_DEG, HOOK_AIM_M, LANDING_AREA,
+  alongLine, CARRIER, carrierApproachStart, CATAPULTS, DECK_OUTLINE, DECK_SPOTS, deckSpot, freeDeckSpot, GLIDE_DEG, HOOK_AIM_M, LANDING_AREA,
   LANDING_HALF_WIDTH_M, onLine, overDeck, PATH_HEIGHT_M, WIRES_M, type DeckLine,
 } from './Carrier'
+import { ISLAND } from './structures/carrier'
 import { FIELDS } from './Fields'
 import { getTerrainHeightAtNED, sampleTerrainHeightM, WATER_LEVEL_M } from './TerrainHeight'
 
@@ -57,5 +58,32 @@ describe('carrier deck', () => {
     const end = alongLine(LANDING_AREA, p[0] + v[0] * t, p[1] + v[1] * t)
     expect(end.off).toBeCloseTo(0, 3)
     expect(height - v[2] * t).toBeCloseTo(PATH_HEIGHT_M, 3)
+  })
+})
+
+describe('deck spots', () => {
+  it('has one for every pilot, on the deck, apart, and clear of the landing area and the island', () => {
+    expect(DECK_SPOTS).toHaveLength(16)
+    const jets = DECK_SPOTS.map((_, i) => deckSpot(6, i))
+    // Nose, tail and wingtips of a Super Hornet, from its centre.
+    const corners = jets.map(j => [[9, 0], [-9.3, 3], [-9.3, -3], [-2, 6.9], [-2, -6.9]].map(([f, r]) => ({ n: j.north + f!, e: j.east + r! })))
+    corners.forEach((points, i) => {
+      for (const { n, e } of points) {
+        expect(overDeck(n, e), `spot ${i} on deck`).toBe(true)
+        if (i !== 1) expect(Math.abs(alongLine(LANDING_AREA, n, e).off), `spot ${i} landing area`).toBeGreaterThan(LANDING_HALF_WIDTH_M)
+        const f = n - CARRIER.north - ISLAND.fwd, r = e - CARRIER.east - ISLAND.right
+        expect(Math.abs(f) < ISLAND.length / 2 && Math.abs(r) < ISLAND.width / 2, `spot ${i} island`).toBe(false)
+      }
+      jets.forEach((other, k) => {
+        if (k > i) expect(Math.hypot(other.north - jets[i]!.north, other.east - jets[i]!.east), `${i}-${k}`).toBeGreaterThan(14.5)
+      })
+    })
+  })
+
+  it('gives a pilot the next spot when theirs is taken', () => {
+    const at = (i: number) => { const s = deckSpot(6, i); return [s.north, s.east, -24] as const }
+    expect(freeDeckSpot(0, [], 6)).toBe(0)
+    expect(freeDeckSpot(0, [at(0), at(1)], 6)).toBe(2)
+    expect(freeDeckSpot(15, [at(15)], 6)).toBe(0)
   })
 })

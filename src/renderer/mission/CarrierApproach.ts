@@ -33,7 +33,8 @@ export function carrierPattern(s: Flight): boolean {
   return !!f && f.errorDeg > -1 && f.errorDeg < 3 && s.velocityNED[2] < 7
 }
 
-export function carrierLines(s: AircraftState, referenceKts: number, keys: { hook: string; catapult: string }): string[] {
+/** `blocked` is the catapult in front of the jet if another pilot is on it, else -1. */
+export function carrierLines(s: AircraftState, referenceKts: number, keys: { hook: string; catapult: string }, blocked = -1): string[] {
   const d = s.deck
   const [n, e] = s.positionNED
   if (s.onGround && overDeck(n, e)) {
@@ -46,6 +47,7 @@ export function carrierLines(s: AircraftState, referenceKts: number, keys: { hoo
       return ['ON CATAPULT ' + (d.cat.index + 1) + (s.flaps === 0 ? '   SET FLAPS' : ''),
         s.throttle >= LAUNCH_THROTTLE ? keys.catapult + ' TO LAUNCH' : 'FULL THROTTLE, THEN ' + keys.catapult + '   (AT IDLE: UNHOOK)']
     }
+    if (blocked >= 0) return ['CATAPULT ' + (blocked + 1) + ' IN USE']
     return [d.barDown ? 'ROLL SLOWLY ONTO A CATAPULT' : keys.catapult + ' LOWERS THE LAUNCH BAR']
   }
   const f = carrierFinal(s)

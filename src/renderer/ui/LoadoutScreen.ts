@@ -5,7 +5,7 @@ import type { AircraftSpec } from '../types/aircraft'
 import type { LoadedStore } from '../types/weapons'
 import type { MultiplayerConfig } from '../network/MultiplayerTypes'
 import { MultiplayerClient } from '../network/MultiplayerClient'
-import { AIRCRAFT_ROSTER } from '../data/aircraft/catalog'
+import { AIRCRAFT_ROSTER, missionRoster } from '../data/aircraft/catalog'
 import { getAircraftById } from '../data/aircraft/catalog'
 import { A10_POD_ID, getLoadoutStore } from '../data/weapons/groundStores'
 import { deriveAircraftIdentity, BAR_LABELS } from '../data/aircraft/identity'
@@ -90,12 +90,6 @@ export function casLaunchIssue(scenario: ScenarioDescriptor): string | null {
   const sound = Object.values(mission.starts).every(spawn =>
     [...(spawn.positionNED ?? []), ...(spawn.velocityNED ?? [])].every(Number.isFinite))
   return sound ? null : 'This mission has a faulty start position, so it cannot be flown.'
-}
-
-/** The aircraft that can fly a mission. */
-export function missionRoster(scenario: Pick<ScenarioDescriptor, 'aircraftIds'>): readonly AircraftSpec[] {
-  const ids = scenario.aircraftIds
-  return ids ? AIRCRAFT_ROSTER.filter(spec => ids.includes(spec.id)) : AIRCRAFT_ROSTER
 }
 
 export class LoadoutScreen {

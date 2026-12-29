@@ -1,12 +1,11 @@
 import { describe, expect, it } from 'vitest'
 import * as THREE from 'three'
 import { GPWS } from '../avionics/GPWS'
-import { getAircraftById } from '../data/aircraft/catalog'
+import { getAircraftById, missionRoster } from '../data/aircraft/catalog'
 import { PlayerAircraft } from '../entities/PlayerAircraft'
 import { neutralControls } from '../input/neutralControls'
 import { CARRIER, carrierApproachStart, CATAPULTS, alongLine } from '../scene/Carrier'
 import { catapultInReach, noseGearM } from '../physics/CarrierOps'
-import { missionRoster } from '../ui/LoadoutScreen'
 import type { AircraftState } from '../types/aircraft'
 import { carrierFinal, carrierLines } from './CarrierApproach'
 import { MissionTracker } from './MissionTracker'
@@ -18,9 +17,9 @@ const KEYS = { hook: 'ENTER', catapult: 'ARROW RIGHT' }
 const jet = (id: string) => new PlayerAircraft(getAircraftById(id)!, [], new THREE.Scene(), true, false)
 
 describe('carrier missions', () => {
-  it('is a solo mission for the Hornets only', () => {
+  it('is for the Hornets only, alone or in a session', () => {
     expect(SOLO_SCENARIOS).toContain(CARRIER_QUAL)
-    expect(MULTIPLAYER_SCENARIOS).not.toContain(CARRIER_QUAL)
+    expect(MULTIPLAYER_SCENARIOS).toContain(CARRIER_QUAL)
     expect(missionRoster(CARRIER_QUAL).map(s => s.id).sort()).toEqual(['fa18c', 'fa18e'])
     expect(missionRoster(FREE_FLIGHT).length).toBeGreaterThan(5)
   })
@@ -63,6 +62,18 @@ describe('carrier missions', () => {
     }
     expect(s.deck!.cat).toMatchObject({ index: 0 })
     expect(p.damage.structuralFailure).toBe(false)
+  })
+
+  it('can start a jet on any deck spot without hitting the ship or rolling away', () => {
+    const p = jet('fa18e')
+    for (let slot = 0; slot < 16; slot++) {
+      applyPlayerSpawn(p, CARRIER_QUAL, false, slot)
+      const [n, e] = p.state.positionNED
+      for (let i = 0; i < 60; i++) p.update(1 / 60, neutralControls({ throttle: 0 }), [])
+      expect(p.state.onGround, `spot ${slot}`).toBe(true)
+      expect(p.damage.structuralFailure || p.state.gearCollapsed || p.state.ejected, `spot ${slot}`).toBe(false)
+      expect(Math.hypot(p.state.positionNED[0] - n, p.state.positionNED[1] - e), `spot ${slot}`).toBeLessThan(3)
+    }
   })
 
   it('starts Free Flight on final, pointing at the ship with gear and flaps down', () => {

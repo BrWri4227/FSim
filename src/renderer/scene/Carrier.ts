@@ -73,6 +73,9 @@ export const CATAPULTS: readonly DeckLine[] = [
   waist(-8),
 ]
 
+/** Blast shield behind each catapult: hinged on its front edge, this far behind the jet's nosewheel. */
+export const BLAST_SHIELD = { behindM: 18.5, lengthM: 5, widthM: 11, raisedDeg: 50 }
+
 /** Is this spot inside the flight deck's edge? Ignores height. */
 export function overDeck(north: number, east: number): boolean {
   const y = north - CARRIER.north, x = east - CARRIER.east
@@ -112,6 +115,34 @@ export function carrierApproachStart(refKts: number): { positionNED: Vec3; veloc
     velocityNED: [v * Math.cos(h), v * Math.sin(h), v * slope],
     headingDeg: 360 + LANDING_AREA.headingDeg,
   }
+}
+
+/**
+ * Where jets start on the deck, in order: behind the bow catapults, then in lines
+ * behind and beside them, clear of the island and (but for the second) the landing area. One for every
+ * pilot a session can hold. Nosewheel position in ship axes; all face the bow.
+ */
+export const DECK_SPOTS: readonly { right: number; fwd: number }[] = [
+  { right: 10, fwd: 50 }, { right: -9, fwd: 50 },
+  ...[28, 6, -16, -38, -60].map(fwd => ({ right: 10, fwd })),
+  ...[50, 28, 6, -12].map(fwd => ({ right: 26, fwd })),
+  { right: 15, fwd: -82 }, { right: 30, fwd: -82 }, { right: 23, fwd: -104 }, { right: 23, fwd: -126 },
+  { right: -17, fwd: -138 },
+]
+const SPOT_CLEAR_M = 12
+
+/** The first free deck spot from `slot` on, given where the other jets are. */
+export function freeDeckSpot(slot: number, others: readonly (readonly [number, number, number])[], noseM: number): number {
+  for (let i = 0; i < DECK_SPOTS.length; i++) {
+    const index = (slot + i) % DECK_SPOTS.length, at = deckSpot(noseM, index)
+    if (!others.some(([n, e]) => Math.hypot(n - at.north, e - at.east) < SPOT_CLEAR_M)) return index
+  }
+  return slot % DECK_SPOTS.length
+}
+
+export function deckSpot(noseM: number, index: number): { north: number; east: number; headingDeg: number } {
+  const { right, fwd } = DECK_SPOTS[index % DECK_SPOTS.length]!
+  return { north: CARRIER.north + fwd - noseM, east: CARRIER.east + right, headingDeg: 0 }
 }
 
 /** Behind a catapult, lined up and ready to taxi onto it. `noseM` is from the jet's centre to its nosewheel. */

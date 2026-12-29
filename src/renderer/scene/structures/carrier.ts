@@ -1,4 +1,4 @@
-import { CARRIER, CATAPULTS, DECK_OUTLINE, LANDING_AREA, LANDING_HALF_WIDTH_M, onLine, WIRES_M, type DeckLine } from '../Carrier'
+import { BLAST_SHIELD, CARRIER, CATAPULTS, DECK_OUTLINE, LANDING_AREA, LANDING_HALF_WIDTH_M, onLine, WIRES_M, type DeckLine } from '../Carrier'
 import { Surface, type P3, type StructureKit, type Style } from './StructureKit'
 
 /**
@@ -117,9 +117,10 @@ export function buildCarrier(kit: StructureKit): void {
       kit.box(0, 0, -cat.lengthM / 2, 0.22, PAINT_M + 0.03, cat.lengthM + 4, DARK)
       for (const x of [-2.6, 2.6]) kit.box(x, 0, 4, 0.3, PAINT_M, 12, YELLOW)
       kit.box(0, 0, 0.6, 5.4, PAINT_M, 0.35, YELLOW)
-      // Blast deflector, lowered flush.
-      kit.box(0, 0, 21, 11, PAINT_M, 5, HAZE_DARK)
-      kit.box(0, 0, 23.8, 11, PAINT_M + 0.02, 0.4, YELLOW)
+      // Pit under the blast shield. CarrierVisuals draws the shield, which moves.
+      const { behindM, lengthM, widthM } = BLAST_SHIELD
+      kit.box(0, 0, behindM + lengthM / 2, widthM, PAINT_M, lengthM, DARK)
+      kit.box(0, 0, behindM + lengthM + 0.3, widthM, PAINT_M + 0.02, 0.4, YELLOW)
     })
   }
   digit(kit, '8', -5, -136, 6, 13)

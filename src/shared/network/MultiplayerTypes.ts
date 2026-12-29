@@ -330,6 +330,11 @@ export interface NetPlayerState {
   gearDown?: boolean
   speedBrake?: boolean
   /**
+   * Tailhook, launch bar, and the carrier's catapult or wire holding this jet, as a
+   * bitmask (renderer `encodeDeckGear`). Omitted when all are clear; older peers send none.
+   */
+  deckGear?: number
+  /**
    * Parts the jet has lost — wings, fins, engines out or burning — and each
    * engine's smoke level, as a bitmask (renderer `encodeDamageParts`), so
    * peers draw a one-winged, smoking jet the way its pilot sees it. Optional; older peers send none and are drawn intact.
@@ -612,6 +617,7 @@ export function cloneNetPlayerState(s: NetPlayerState): NetPlayerState {
     fuelDumping: s.fuelDumping,
     gearDown: s.gearDown,
     speedBrake: s.speedBrake,
+    ...(s.deckGear ? { deckGear: s.deckGear } : {}),
     ...(s.damageParts !== undefined ? { damageParts: s.damageParts } : {}),
     ...(s.stores !== undefined ? { stores: s.stores.map(t => [t[0], t[1], t[2]] as NetStore) } : {}),
     radar: {

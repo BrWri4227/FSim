@@ -90,8 +90,8 @@ import { applyWeatherPreset, type WeatherPreset } from './physics/WeatherPresets
 import type { TimeOfDayPreset } from './scene/TimeOfDay'
 import type { PreflightConfig } from './data/preflight'
 import { carrierLines, deckCall, DECK_WIND } from './mission/CarrierApproach'
-import { CARRIER, carrierApproachStart, nearCarrier } from './scene/Carrier'
-import { isCarrierJet } from './physics/CarrierOps'
+import { CARRIER, carrierApproachStart, freeDeckSpot, nearCarrier, overDeck } from './scene/Carrier'
+import { catapultInReach, deckInUse, encodeDeckGear, isCarrierJet, noseGearM } from './physics/CarrierOps'
 import { LandingRecord, crosswind, routeWeather, safeLanding, safeTrap, type Touchdown } from './mission/Practice'
 import { Replay } from './mission/Replay'
 import { Checklist, startupItems } from './mission/Checklist'
@@ -439,6 +439,8 @@ export class FlightSession {
   private startedOnRunway = false
   private hasBeenAirborne = false
   private landedSafely = false
+  /** In a session the match ends the flight, so finishing the carrier mission is only announced. */
+  private carrierQualified = false
   private seenInboundMissileIds = new Set<string>()
 
   // ── Kill attribution ───────────────────────────────────────────────────────
@@ -876,7 +878,8 @@ export class FlightSession {
       multiplayer,
     })
     const mpSpawn = this.multiplayerSpawnInput()
-    if (mpSpawn) this.applySpawnPose(initialSpawn(mpSpawn))
+    if (mpSpawn && this.scenario.playerSpawn.onCarrier) this.spawnOnDeck(mpSpawn.slot)
+    else if (mpSpawn) this.applySpawnPose(initialSpawn(mpSpawn))
     // Taken here, before anything is spent from the load.
     const soloCas = !!this.scenario.cas && this.multiplayerConfig.mode === 'single'
     if (soloCas) this.casRearm = new CasRearm(this.player)
@@ -1118,6 +1121,12 @@ export class FlightSession {
   private isFreeForAll(): boolean {
     return this.scenario.multiplayer === 'versus' &&
       this.multiplayer?.getMatchConfig().mode === 'FFA'
+  }
+
+  /** Everyone gets their own spot on the ship; jets already there keep theirs. */
+  private spawnOnDeck(slot: number): void {
+    const others = this.multiplayer!.getRemoteSnapshots().flatMap(r => r.state && !r.state.ejected ? [r.state.positionNED] : [])
+    applyPlayerSpawn(this.player, this.scenario, false, freeDeckSpot(slot, others, noseGearM(this.player.spec.id)))
   }
 
   private applySpawnPose(pose: SpawnPose): void {
@@ -1454,6 +1463,7 @@ export class FlightSession {
     stepAircraftExplosions(this.sceneManager.scene, dt)
     // [3] Player aircraft.
     this.player.autopilot.navTarget = this.nav.route[0] ?? null
+    this.player.deckInUse = this.isMultiplayerLive() ? deckInUse(this.entityManager.getRemotePlayers()) : null
     this.player.update(dt, controls, this.entityManager.getHostiles(), this.localNetworkId ?? undefined, this.entityManager.getGroundTargets())
     this.player.stepJettisoned(dt)
     this.syncPodControl()
@@ -1579,7 +1589,7 @@ export class FlightSession {
 
     if (!s.onGround && aglM > 30) this.hasBeenAirborne = true
 
-    this.landedSafely = safeTrap(s) || safeLanding(s, this.landingRecord.last)
+    this.landedSafely = overDeck(s.positionNED[0], s.positionNED[1]) ? safeTrap(s) : safeLanding(s, this.landingRecord.last)
   }
 
   private updateRearm(dt: number): void {
@@ -1642,6 +1652,10 @@ export class FlightSession {
         this.casWon = true
         if (this.casBda.readyToEnd) this.scheduleMissionEnd('success', 0)
         return
+      }
+      if (evaluation.outcome === 'success' && this.scenario.playerSpawn.onCarrier && !this.carrierQualified) {
+        this.carrierQualified = true
+        this.hud.notifyPhase('CARRIER QUALIFIED', 'Raise the hook, taxi clear and launch again, or leave from the pause menu.')
       }
       if (evaluation.outcome === 'failure' && !sessionOwnsEnd) {
         this.casBda?.lose(true)
@@ -1862,7 +1876,9 @@ export class FlightSession {
     if (this.casRearm?.line) lines.push(this.casRearm.line)
     const atCarrier = nearCarrier(s.positionNED[0], s.positionNED[1])
     if (atCarrier && (s.onGround || (preferences.guidance && plan.instructor !== 'Quiet'))) {
-      lines.push(...carrierLines(s, referenceKts(this.player.spec, s.totalMassKg), this.deckKeys()))
+      const near = catapultInReach(s, noseGearM(this.player.spec.id))
+      lines.push(...carrierLines(s, referenceKts(this.player.spec, s.totalMassKg), this.deckKeys(),
+        this.player.deckInUse?.cats.has(near) ? near : -1))
     }
     if (s.gearDown && !atCarrier) {
       const a = approachData(s)
@@ -2009,7 +2025,9 @@ export class FlightSession {
     this.feedback = new FlightFeedback()
     applyPlayerSpawn(this.player, this.scenario)
     const mpSpawn = this.multiplayerSpawnInput()
-    if (mpSpawn) {
+    if (mpSpawn && this.scenario.playerSpawn.onCarrier) {
+      this.spawnOnDeck(0)
+    } else if (mpSpawn) {
       const enemies = this.entityManager.getHostiles().map(a => a.state.positionNED)
       this.applySpawnPose(respawnPose(mpSpawn, enemies))
     }
@@ -2237,6 +2255,7 @@ export class FlightSession {
       fuelDumping: this.player.state.fuelDumping,
       gearDown: this.player.state.gearDown,
       speedBrake: this.player.state.speedBrake,
+      deckGear: encodeDeckGear(this.player.state.deck),
       damageParts: encodeDamageParts(this.player.damage),
       stores: netStores(this.player.state.loadedStores),
       radar: {
@@ -2704,7 +2723,7 @@ export class FlightSession {
     this.entityManager.updateMeshes(playerState.positionNED, this.frameDt, this.lastTime)
     peekAircraftExplosions(scene)?.layTrails()
     drawExplosionPool(scene, this.poses.behindSec)
-    if (!playerState.ejected) this.lowFlight.update(playerState, this.simTimeSec - this.poses.behindSec)
+    if (!playerState.ejected) this.lowFlight.update(playerState, this.simTimeSec - this.poses.behindSec, this.entityManager.getRemotePlayers().map(jet => jet.state))
 
     // In-cockpit 3D HUD / MFD pages
     const maverick = this.player.getMaverickSeeker()

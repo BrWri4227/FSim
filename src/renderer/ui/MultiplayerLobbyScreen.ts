@@ -13,7 +13,7 @@ import {
 import { resolveSessionUrl, sessionAddressLabel } from '../network/sessionAddress'
 import { JoinRejectedError, MultiplayerClient } from '../network/MultiplayerClient'
 import { describeProbe, probeServer, type ProbeResult } from '../network/probeServer'
-import { MULTIPLAYER_ROSTER, getAircraftById } from '../data/aircraft/catalog'
+import { MULTIPLAYER_ROSTER, getAircraftById, missionRoster } from '../data/aircraft/catalog'
 import { deriveAircraftIdentity } from '../data/aircraft/identity'
 import { buildPreset, presetForAircraft, presetsFor, type LoadoutPreset } from '../data/hardpoints/presets'
 import { buildStationLoadout } from '../data/weapons/stationLoadout'
@@ -524,7 +524,17 @@ export class MultiplayerLobbyScreen {
     return wrap
   }
 
+  /** Some missions are for named aircraft only: a pilot in another one is moved to the first that can fly it. */
+  private matchAircraftToMission(client: MultiplayerClient): void {
+    const roster = missionRoster(this.selectedScenario(client))
+    if (roster.includes(this.spec)) return
+    this.spec = roster[0]!
+    this.preset = presetForAircraft(this.spec, this.preset)
+    client.updateProfile({ aircraftId: this.spec.id })
+  }
+
   private render(): void {
+    if (this.client) this.matchAircraftToMission(this.client)
     this.contentEl.innerHTML = ''
 
     const title = document.createElement('h1')
@@ -827,7 +837,7 @@ export class MultiplayerLobbyScreen {
     const grid = document.createElement('div')
     grid.style.cssText =
       'display:grid;grid-template-columns:repeat(auto-fill,minmax(min(150px,100%),1fr));gap:8px;margin-bottom:8px'
-    for (const spec of MULTIPLAYER_ROSTER) {
+    for (const spec of missionRoster(this.selectedScenario(client))) {
       const selected = spec === this.spec
       const card = document.createElement('div')
       card.style.cssText =
@@ -977,7 +987,9 @@ export class MultiplayerLobbyScreen {
     box.appendChild(grid)
 
     const note = document.createElement('div')
-    const coopNote = current.multiplayer === 'coop'
+    const coopNote = current.multiplayer === 'coop' && current.enemies.length === 0
+      ? ' Co-op: everyone flies on the host\'s side, with no enemies.'
+      : current.multiplayer === 'coop'
       ? ' Co-op: everyone flies on the host\'s side, and a new wave arrives when the last is down. ' +
         'Each bandit shot down scores for you, each jet you lose scores for them.'
       : ''

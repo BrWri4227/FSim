@@ -87,11 +87,12 @@ export class LowFlight {
     if (this.scatter.instanceColor) this.scatter.instanceColor.needsUpdate = true
   }
 
-  update(s: AircraftState, time: number): void {
+  /** `others` are the other pilots' jets, for what they are doing on the carrier. */
+  update(s: AircraftState, time: number, others: readonly AircraftState[] = []): void {
     if (time === this.lastTime) return
     this.lastTime = time
     this.fields.update(time)
-    this.carrier.update(s, time)
+    this.carrier.update(s, time, others)
     const [n, e] = s.positionNED
     const ground = getTerrainHeightAtNED(s.positionNED)
     const height = s.altitudeM - ground

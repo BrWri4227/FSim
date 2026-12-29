@@ -36,7 +36,7 @@ import { hasOnboardRadar } from '../data/aircraft/capabilities'
 import { hasTargetingPod } from '../data/weapons/groundStores'
 import { isStoreAttached, reloadStore, restoreMountedRounds, spendStoreRound } from '../data/weapons/racks'
 import { stationStore } from '../data/weapons/stationLoadout'
-import { newDeckGear, flyawayPitch, stepDeckGear, type DeckEvent } from '../physics/CarrierOps'
+import { newDeckGear, flyawayPitch, stepDeckGear, type DeckEvent, type DeckInUse } from '../physics/CarrierOps'
 import { GLOCModel } from '../physics/GLOCModel'
 import { Autopilot } from '../avionics/Autopilot'
 import type { PoseVisitor } from '../scene/DrawPoses'
@@ -158,6 +158,8 @@ export class PlayerAircraft extends Aircraft {
   private onMissileRadarStateChange: ((missileId: string, mode: MissileState['guidanceMode']) => void) | null = null
   /** Hook, launch bar, catapult and wire events, for the HUD and sounds. */
   onDeckEvent: ((event: DeckEvent) => void) | null = null
+  /** Catapults and wires other pilots hold, in a session. */
+  deckInUse: DeckInUse | null = null
   private onGPWSEvent: ((event: 'PULL_UP' | 'PULL_UP_URGENT') => void) | null = null
   private missileRadarModes = new Map<string, MissileState['guidanceMode']>()
   /** The session bus sink wired by setCombatEventBus; null when disconnected. */
@@ -371,7 +373,7 @@ export class PlayerAircraft extends Aircraft {
     if (this.state.deck?.flyawaySec) controls = { ...controls, pitch: flyawayPitch(this.state, controls.pitch, dt) }
     const before = { positionNED: [...this.state.positionNED] as Vec3, attitudeQuat: this.state.attitudeQuat }
     this.integrate(controls, dt)
-    for (const event of stepDeckGear(this.state, this.spec, controls, before, dt)) this.onDeckEvent?.(event)
+    for (const event of stepDeckGear(this.state, this.spec, controls, before, dt, this.deckInUse)) this.onDeckEvent?.(event)
     this.overGStressed = applyOverG(
       this.damage, this.state.gCurrent, this.spec, this.overG, dt, this.state.invincible, this.state.angularRateBody[0],
       this.state.totalMassKg,

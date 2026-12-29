@@ -60,6 +60,43 @@ export const newDeckGear = (): DeckGear => ({
   hookDown: false, hook: 0, barDown: false, bar: 0, cat: null, wire: null, trappedWire: null, launches: 0, flyawaySec: 0, bolterCalled: false,
 })
 
+const CAT_PHASES = ['spotting', 'ready', 'stroke'] as const
+
+/** What other pilots need to draw this jet on the ship: hook, bar, catapult + 1, its phase, and wire + 1. */
+export function encodeDeckGear(d: DeckGear | undefined): number {
+  if (!d) return 0
+  return (d.hookDown ? 1 : 0) | (d.barDown ? 2 : 0) |
+    (d.cat ? d.cat.index + 1 : 0) << 2 | (d.cat ? CAT_PHASES.indexOf(d.cat.phase) : 0) << 5 | (d.wire ? d.wire.index + 1 : 0) << 7
+}
+
+/** Set a remote jet's deck gear from `encodeDeckGear`. Anything out of range reads as nothing. */
+export function applyDeckGear(d: DeckGear, bits: number): void {
+  d.hookDown = (bits & 1) !== 0
+  d.barDown = (bits & 2) !== 0
+  const cat = (bits >> 2 & 7) - 1, phase = CAT_PHASES[bits >> 5 & 3], wire = (bits >> 7 & 7) - 1
+  d.cat = phase && CATAPULTS[cat] ? { index: cat, phase, along: d.cat?.index === cat ? d.cat.along : 0, speedMS: 0, accel: 0 } : null
+  d.wire = WIRES_M[wire] !== undefined ? { index: wire, speedMS: 0, decel: 0, dirN: 0, dirE: 0 } : null
+}
+
+/** Travel of the hook and launch bar toward where their handles are. */
+export function moveDeckGear(d: DeckGear, dt: number): void {
+  d.hook = Math.min(1, Math.max(0, d.hook + (d.hookDown ? dt : -dt) / HOOK_TRAVEL_SEC))
+  d.bar = Math.min(1, Math.max(0, d.bar + (d.barDown ? dt : -dt) / BAR_TRAVEL_SEC))
+}
+
+/** Catapults and wires other jets are using, by index. */
+export interface DeckInUse { cats: ReadonlySet<number>; wires: ReadonlySet<number> }
+
+export function deckInUse(others: Iterable<{ state: Pick<AircraftState, 'deck' | 'ejected'> }>): DeckInUse {
+  const cats = new Set<number>(), wires = new Set<number>()
+  for (const { state } of others) {
+    if (state.ejected) continue
+    if (state.deck?.cat) cats.add(state.deck.cat.index)
+    if (state.deck?.wire) wires.add(state.deck.wire.index)
+  }
+  return { cats, wires }
+}
+
 /** Hook hinge behind and below the jet's centre on the F/A-18C, and the hook's length, m. */
 export const HOOK = { aftM: 5.3, downM: 0.56, lengthM: 2.3 }
 /** Hook angle below the tail in the air, and riding on the deck, rad. */
@@ -177,6 +214,7 @@ function placeOnTrack(s: AircraftState, cat: DeckLine, along: number, noseM: num
  */
 export function stepDeckGear(
   s: AircraftState, spec: Pick<AircraftSpec, 'id' | 'mass'>, input: DeckInputs, before: { positionNED: Vec3; attitudeQuat: AircraftState['attitudeQuat'] }, dt: number,
+  inUse?: DeckInUse | null,
 ): DeckEvent[] {
   const d = s.deck
   if (!d) return []
@@ -214,19 +252,18 @@ export function stepDeckGear(
     }
   }
   if (!s.gearDown) d.barDown = false
-  d.hook = Math.min(1, Math.max(0, d.hook + (d.hookDown ? dt : -dt) / HOOK_TRAVEL_SEC))
-  d.bar = Math.min(1, Math.max(0, d.bar + (d.barDown ? dt : -dt) / BAR_TRAVEL_SEC))
+  moveDeckGear(d, dt)
 
   if (!d.cat && !d.wire && d.bar === 1 && wheelsOk) {
     const index = catapultInReach(s, noseM)
-    if (index >= 0) {
+    if (index >= 0 && !inUse?.cats.has(index)) {
       const nose = noseAt(s, noseM)
       s.parkingBrake = false
       d.cat = { index, phase: 'spotting', along: alongLine(CATAPULTS[index]!, nose.north, nose.east).along, speedMS: 0, accel: 0 }
     }
   }
   if (d.cat) stepCatapult(s, d, d.cat, before.positionNED[2], noseM, dt, events)
-  else stepWires(s, d, spec.id, before, dt, events)
+  else stepWires(s, d, spec.id, before, dt, events, inUse)
 
   if (!s.onGround) {
     d.trappedWire = null
@@ -275,7 +312,7 @@ function stepCatapult(s: AircraftState, d: DeckGear, c: NonNullable<DeckGear['ca
   }
 }
 
-function stepWires(s: AircraftState, d: DeckGear, id: string, before: { positionNED: Vec3; attitudeQuat: AircraftState['attitudeQuat'] }, dt: number, events: DeckEvent[]): void {
+function stepWires(s: AircraftState, d: DeckGear, id: string, before: { positionNED: Vec3; attitudeQuat: AircraftState['attitudeQuat'] }, dt: number, events: DeckEvent[], inUse?: DeckInUse | null): void {
   if (d.wire) {
     const w = d.wire
     const speed = Math.max(0, w.speedMS - w.decel * dt)
@@ -298,7 +335,8 @@ function stepWires(s: AircraftState, d: DeckGear, id: string, before: { position
   const a = alongLine(LANDING_AREA, from[0], from[1]), b = alongLine(LANDING_AREA, to[0], to[1])
   const speed = Math.hypot(s.velocityNED[0], s.velocityNED[1])
   if (speed < 15 || Math.abs(b.off) > LANDING_HALF_WIDTH_M) return
-  const index = WIRES_M.findIndex(w => a.along < w && b.along >= w)
+  // A wire another jet has pulled out is not across the deck to catch.
+  const index = WIRES_M.findIndex((w, i) => a.along < w && b.along >= w && !inUse?.wires.has(i))
   if (index >= 0) {
     d.wire = {
       index, speedMS: speed, decel: speed * speed / (2 * RUNOUT_M), dirN: s.velocityNED[0] / speed, dirE: s.velocityNED[1] / speed,

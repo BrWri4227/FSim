@@ -171,6 +171,8 @@ export class Aircraft {
   /** Hinged stabilators, rudders, ailerons, flaps and LE flaps on the external mesh. */
   private controlSurfaceRig: ControlSurfaceRig
   private readonly deckGearRig: DeckGearRig
+  /** Standing on its wheels, so a lowered hook trails along the ground. */
+  protected hookOnDeck(): boolean { return this.state.onGround }
   private readonly gunDoor: GunDoor
   private storeMeshes = new Map<string, THREE.Group>()  // hardpointId → store mesh
   /** Where the airframe and gear can touch the ground (built once per type). */
@@ -1077,7 +1079,7 @@ export class Aircraft {
     setFlapsVisible(this.mesh, this.state.flaps > 0)
 
     if (!useLOD) updateControlSurfaceRig(this.controlSurfaceRig, this.surfaceCommand(dt), dt)
-    if (!useLOD && this.state.deck) updateDeckGearRig(this.deckGearRig, this.state.deck, this.state.onGround)
+    if (!useLOD && this.state.deck) updateDeckGearRig(this.deckGearRig, this.state.deck, this.hookOnDeck())
     this.gunDoor.update(this.gunFiring() && !this.state.ejected, dt)
 
     // Keep attached adapters and empty pods, and hide each fired round.

@@ -791,11 +791,11 @@ const deckPoint = (along: number, off = 0) => {
 }
 
 export const CARRIER_QUAL: ScenarioDescriptor = chainedMission({
-  id: 'carrier_qual', name: 'Carrier Qualification', multiplayer: 'none', wingmen: [],
+  id: 'carrier_qual', name: 'Carrier Qualification', multiplayer: 'coop', wingmen: [],
   aircraftIds: ['fa18c', 'fa18e'],
   description: 'Catapult off a carrier, fly the circuit and catch a wire. F/A-18C or F/A-18E.',
   briefing:
-    'You start behind catapult 1. Lower the launch bar, roll slowly forward until the crew hook you up, set full ' +
+    'You start on the deck near catapult 1. Line up behind a free catapult, lower the launch bar and roll slowly forward until the crew hook you up, set full ' +
     'throttle and fire. Fly the left-hand circuit with the hook down. On final, keep the amber ball level with the green ' +
     'lights and fly onto the deck without a flare. Go to full power as you touch: if you miss every wire, go around. ' +
     'Prompts on the HUD name the keys.',
