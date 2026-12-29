@@ -239,6 +239,8 @@ battlefield owner's next updates.
 to a ground unit by the server's tally. Damage to an AI aircraft is decided by
 the battlefield owner. AI aircraft kills give personal credit and a kill-feed
 line but no team score, so that a match cannot be won without meeting anyone.
+Co-op missions are the exception: every aircraft lost, AI or player, is a point
+for the other side, and the score or time limit decides who wins.
 
 ## Netcode notes (for tuning latency)
 

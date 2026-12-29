@@ -978,7 +978,8 @@ export class MultiplayerLobbyScreen {
 
     const note = document.createElement('div')
     const coopNote = current.multiplayer === 'coop'
-      ? ' Co-op: everyone flies on the host\'s side, and a new wave arrives when the last is down.'
+      ? ' Co-op: everyone flies on the host\'s side, and a new wave arrives when the last is down. ' +
+        'Each bandit shot down scores for you, each jet you lose scores for them.'
       : ''
     note.textContent = (isHost
       ? 'Time of day and weather come from the scenario.'
