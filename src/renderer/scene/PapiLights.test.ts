@@ -35,10 +35,11 @@ describe.each(FIELDS)('PAPI at $name', field => {
     }
   })
 
-  it('keeps its lamps at least 6 px apart out to 5 km', () => {
+  it('keeps its lamps apart out to 5 km without a row that dwarfs the runway', () => {
     for (const distance of [1000, 3000, 5000]) {
       const seen = view(field, '36', distance, 3)
-      for (let i = 1; i < 4; i++) expect(seen[i]!.xPx - seen[i - 1]!.xPx).toBeGreaterThan(6)
+      for (let i = 1; i < 4; i++) expect(seen[i]!.xPx - seen[i - 1]!.xPx).toBeGreaterThan(3.5)
+      if (distance >= 3000) expect(seen[3]!.xPx - seen[0]!.xPx).toBeLessThan(15)
     }
   })
 
@@ -47,7 +48,7 @@ describe.each(FIELDS)('PAPI at $name', field => {
       const seen = view(field, '36', distance, deg)
       const at = papi.points.geometry.getAttribute('position')
       const edge = new THREE.Vector3(field.east - 30, field.elevation, -field.north + field.half - 330).project(camera)
-      expect(edge.x * 800 - seen[3]!.xPx, `${distance} m`).toBeGreaterThan(8)
+      expect(edge.x * 800 - seen[3]!.xPx, `${distance} m`).toBeGreaterThan(4)
       papiUnits().forEach((unit, i) => {
         if (unit.field !== field || unit.runway !== '36') return
         const range = Math.hypot(at.getX(i) - camera.position.x, at.getZ(i) - camera.position.z)
@@ -67,10 +68,13 @@ describe.each(FIELDS)('PAPI at $name', field => {
 })
 
 describe('PAPI lamps', () => {
-  it('are solid and larger than the glow lights in daylight', () => {
-    papi.setNight(0)
+  it('are solid but small, by day and night', () => {
     expect(papi.points.material.blending).toBe(THREE.NormalBlending)
     expect(papi.points.material.opacity).toBe(1)
-    expect(papi.points.material.size).toBeGreaterThanOrEqual(5)
+    for (const night of [0, 1]) {
+      papi.setNight(night)
+      expect(papi.points.material.size).toBeGreaterThanOrEqual(3)
+      expect(papi.points.material.size).toBeLessThan(4)
+    }
   })
 })
