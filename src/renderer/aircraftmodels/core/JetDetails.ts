@@ -134,7 +134,7 @@ export function detailJet(jet: ProceduralAirframe, id: DetailedJetId, wantBaked:
     if (JET_SPECS[id].hud === false) jet.getObjectByName('CockpitHud')?.removeFromParent()
   }
   else m.skin.map = paintedAtlas(jet, id)
-  projectPaint(jet, layout, usable)
+  projectPaint(jet, id, layout, usable)
 
   const lit = new Set<THREE.MeshStandardMaterial>()
   jet.traverse(o => { if (o instanceof THREE.Mesh && o.material instanceof THREE.MeshStandardMaterial) lit.add(o.material) })
@@ -146,14 +146,48 @@ export function detailJet(jet: ProceduralAirframe, id: DetailedJetId, wantBaked:
   for (const dark of [m.intake, m.bay, m.tire, m.nozzleInner]) dark.envMapIntensity = 0
 }
 
+interface Projected { source: THREE.BufferGeometry; toAirframe: THREE.Matrix4; result: THREE.BufferGeometry }
+
+/** Atlas projections of code-built meshes, by type and mesh name. */
+const projectedInCode = new Map<string, Projected>()
+
+function sameArray(a: ArrayLike<number> | undefined, b: ArrayLike<number> | undefined): boolean {
+  if (a === b) return true
+  if (!a || !b || a.length !== b.length) return false
+  for (let i = 0; i < a.length; i++) if (a[i] !== b[i]) return false
+  return true
+}
+
+function sameGeometry(a: THREE.BufferGeometry, b: THREE.BufferGeometry): boolean {
+  const names = Object.keys(a.attributes)
+  return names.length === Object.keys(b.attributes).length && sameArray(a.index?.array, b.index?.array) &&
+    names.every(n => sameArray(a.attributes[n]?.array, b.attributes[n]?.array))
+}
+
+/**
+ * Laying out the atlas is most of the cost of building a jet from code, and every
+ * jet of a type comes out the same. A stored result is used only after comparing
+ * its source, so a mesh built differently (gear or canopy options) gets its own.
+ */
+function projectInCode(key: string, source: THREE.BufferGeometry, toAirframe: THREE.Matrix4, layout: AtlasLayout): THREE.BufferGeometry {
+  const known = projectedInCode.get(key)
+  if (known && known.toAirframe.equals(toAirframe) && sameGeometry(known.source, source)) return known.result
+  const result = projectAtlasUVs(source, toAirframe, layout)
+  projectedInCode.set(key, { source, toAirframe, result })
+  return result
+}
+
 /** Give every painted mesh its atlas UVs. Baked geometry never changes, so its result is kept. */
-function projectPaint(jet: ProceduralAirframe, layout: AtlasLayout, baked: BakedJet | null): void {
+function projectPaint(jet: ProceduralAirframe, id: DetailedJetId, layout: AtlasLayout, baked: BakedJet | null): void {
   jet.updateMatrixWorld(true)
   const inv = new THREE.Matrix4().copy(jet.matrixWorld).invert()
   jet.traverse(o => {
     if (!(o instanceof THREE.Mesh) || o.material !== jet.mats.skin) return
+    const toAirframe = new THREE.Matrix4().multiplyMatrices(inv, o.matrixWorld)
     const known = baked?.projected.get(o.name)
-    const geo = known ?? projectAtlasUVs(o.geometry, new THREE.Matrix4().multiplyMatrices(inv, o.matrixWorld), layout)
+    const geo = known ?? (baked
+      ? projectAtlasUVs(o.geometry, toAirframe, layout)
+      : projectInCode(`${id}/${o.name}`, o.geometry, toAirframe, layout))
     if (baked && !known) baked.projected.set(o.name, geo)
     o.geometry = geo
   })

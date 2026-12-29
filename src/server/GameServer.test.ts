@@ -70,6 +70,31 @@ async function nextMessageOfType(ws: WebSocket, type: string): Promise<Record<st
   throw new Error(`never received a "${type}" message`)
 }
 
+/** Everything that reached `ws` before the server's answer to a ping sent now. */
+async function drain(ws: WebSocket): Promise<Record<string, unknown>[]> {
+  const t = Math.random()
+  ws.send(JSON.stringify({ type: 'ping', t }))
+  const seen: Record<string, unknown>[] = []
+  for (;;) {
+    const msg = await nextMessage(ws)
+    if (msg['type'] === 'pong' && msg['t'] === t) return seen
+    seen.push(msg)
+  }
+}
+
+/**
+ * Nothing of `type` reaches `listener` as a result of what `sender` has sent.
+ *
+ * The server handles each socket's messages in order, so the sender's pong means
+ * it has dealt with them, and the listener's pong follows anything it relayed.
+ * That proves the absence without waiting out a timeout.
+ */
+async function expectNo(type: string, sender: WebSocket, listener: WebSocket): Promise<void> {
+  const seen = await drain(sender)
+  if (listener !== sender) seen.splice(0, Infinity, ...await drain(listener))
+  expect(seen.filter(msg => msg['type'] === type)).toEqual([])
+}
+
 const PROFILE = { aircraftId: 'f16c' }
 
 /**
@@ -265,7 +290,7 @@ describe('GameServer', () => {
     const first = await nextMessageOfType(b, 'death')
     expect(first['victimScore']).toEqual({ kills: 0, deaths: 1, groundKills: 0 })
     // The debounce window swallows the other two outright.
-    await expect(nextMessageOfType(b, 'death')).rejects.toThrow(/timed out/)
+    await expectNo('death', a, b)
 
     a.close(); b.close()
   })
@@ -760,7 +785,7 @@ describe('GameServer match', () => {
     // The non-host claiming to run AI would be spawning aircraft on everyone's
     // screen; the server drops it silently.
     other.send(JSON.stringify({ type: 'ai-state', epoch, entities: [aiEntity('ai_evil', 'BLUE', [0, 0, -5000])] }))
-    await expect(nextMessageOfType(host, 'ai-state')).rejects.toThrow(/never received|timed out/)
+    await expectNo('ai-state', other, host)
 
     host.close(); other.close()
   })
@@ -777,7 +802,7 @@ describe('GameServer match', () => {
     }))
     // Accepting the valid half would silently despawn everything after the bad
     // entry, since the frame is the complete live set.
-    await expect(nextMessageOfType(other, 'ai-state')).rejects.toThrow(/never received|timed out/)
+    await expectNo('ai-state', host, other)
 
     host.close(); other.close()
   })
@@ -888,7 +913,7 @@ describe('GameServer match', () => {
 
     // The score limit is the PvP race. An AI kill must not advance it, or a
     // match could be won without meeting anyone.
-    await expect(nextMessageOfType(other, 'match-state')).rejects.toThrow(/never received|timed out/)
+    await expectNo('match-state', host, other)
 
     host.close(); other.close()
   })
@@ -953,7 +978,7 @@ describe('GameServer match', () => {
     const epoch = await takeOff(host, [host, other])
 
     host.send(JSON.stringify({ type: 'ai-death', epoch, aiId: 'ai_ghost', killerId: otherId }))
-    await expect(nextMessageOfType(other, 'ai-death')).rejects.toThrow(/never received|timed out/)
+    await expectNo('ai-death', host, other)
 
     host.close(); other.close()
   })
@@ -1210,7 +1235,7 @@ describe('GameServer match', () => {
     const { host, other } = await twoSides(srv.port)
 
     other.send(JSON.stringify({ type: 'start-match' }))
-    await expect(nextMessageOfType(host, 'match-state')).rejects.toThrow(/timed out/)
+    await expectNo('match-state', other, host)
 
     host.close(); other.close()
   })
@@ -1314,7 +1339,7 @@ describe('GameServer match', () => {
     expect(death['killerId']).toBeNull()
     expect(death['killerScore']).toBeNull()
     expect(death['victimScore']).toEqual({ kills: 0, deaths: 1, groundKills: 0 })
-    await expect(nextMessageOfType(ally, 'match-state')).rejects.toThrow(/timed out/)
+    await expectNo('match-state', ally, ally)
 
     host.close(); ally.close()
   })
@@ -1407,9 +1432,15 @@ describe('GameServer match', () => {
 
     // A late kill after the buzzer must not move the personal tallies either,
     // or the end-of-match board disagrees with the score that won it.
-    await new Promise(resolve => setTimeout(resolve, DEATH_DEBOUNCE_WINDOW_MS))
-    other.send(JSON.stringify({ type: 'death', killerId: hostId }))
-    const lateDeath = await nextMessageOfType(other, 'death')
+    const later = Date.now() + DEATH_DEBOUNCE_WINDOW_MS
+    const now = vi.spyOn(Date, 'now').mockImplementation(() => later)
+    let lateDeath: Record<string, unknown>
+    try {
+      other.send(JSON.stringify({ type: 'death', killerId: hostId }))
+      lateDeath = await nextMessageOfType(other, 'death')
+    } finally {
+      now.mockRestore()
+    }
     expect(lateDeath['killerScore']).toEqual({ kills: 1, deaths: 0, groundKills: 0 })
     expect(lateDeath['victimScore']).toEqual({ kills: 0, deaths: 1, groundKills: 0 })
 
