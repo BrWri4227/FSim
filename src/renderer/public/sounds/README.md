@@ -13,10 +13,10 @@ synthesized placeholders. Any missing file silently falls back to synthesis.
 | `explosion.wav`       | Close detonation one-shot                                  |
 | `explosion_far.wav`   | Distant detonation boom — crossfaded in past ~500 m        |
 | `engine_flameout.wav` | Engine wind-down / compressor stall one-shot               |
-| `gun_20mm.wav`        | M61A1 Vulcan burst — looped while firing (script-generated)|
-| `gun_30mm.wav`        | GSh-30 burst — looped while firing (script-generated)      |
-| `gun_20mm_tail.wav`   | Vulcan spin-down one-shot on trigger release (script-gen)  |
-| `gun_30mm_tail.wav`   | GSh-30 spin-down one-shot on trigger release (script-gen)  |
+| `gun_20mm.wav`        | M61A1 Vulcan, 100 rounds/s — looped while firing (script-generated) |
+| `gun_30mm.wav`        | GSh-30-1, 30 rounds/s — looped while firing (script-generated) |
+| `gun_20mm_tail.wav`   | Vulcan echo and barrel spin-down on trigger release (script-gen) |
+| `gun_30mm_tail.wav`   | GSh-30-1 echo on trigger release (script-gen)              |
 | `gun_gau8.wav`        | A-10C GAU-8 spin-up followed by sustained fire. Loops from 0.698 s |
 | `gun_gau8_tail.wav`   | A-10C GAU-8 release one-shot                               |
 | `ir_growl_cold.wav`   | AIM-9 / R-73 seeker acquiring — looped                     |
@@ -33,15 +33,15 @@ synthesized placeholders. Any missing file silently falls back to synthesis.
 
 Real recordings and their sources are listed in `CREDITS.md`.
 
-`node scripts/generate-sounds.cjs` synthesizes any missing WAV. The 30 mm cannon
-files (`gun_30mm.wav`, `gun_30mm_tail.wav`) are listed in that script's
-`REGENERATE` set, so they are rebuilt every run —
-retune via the `GUN_20MM` / `GUN_30MM` preset objects (`tailSec` / `dwellRounds`
-control the spin-down). Drop a real recording in with the same name and remove it
-from `REGENERATE` to make the recording canonical instead.
+`node scripts/generate-sounds.cjs` synthesizes any missing WAV. The fighter cannon
+files (`gun_20mm*.wav`, `gun_30mm*.wav`) are in that script's `REGENERATE` set, so
+they are rebuilt every run. Retune them with the `M61A1` / `GSH301` presets in
+`scripts/cannon-sounds.cjs`. To use a real recording instead, drop it in with the
+same name and remove it from `REGENERATE`.
 
-`AudioManager` ramps the loop up on `startGun` (rotor spin-up) and, on
-`stopGun`, fades the loop and plays the matching `*_tail` one-shot.
+`AudioManager` relies on a round starting at every multiple of 1/100 s (20 mm) or
+1/30 s (30 mm): it opens the loop on a random round and, on release, switches to
+the `*_tail` file on a round boundary. Both guns are muffled in the cockpit view.
 
 ## Free sources for realistic military aircraft sounds
 

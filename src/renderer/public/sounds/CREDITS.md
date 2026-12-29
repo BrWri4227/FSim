@@ -13,8 +13,6 @@ loudness-matched to the file it replaced.
 | `engine_idle.wav`    | "Jet loop 01" — city-jet-loop-01-32474                      | 1–13.5 s, seamless loop      |
 | `engine_whine.wav`   | "Idle F-22 Jet Plane" — idle-f-22-jet-plane-33685           | 2–14.5 s, 500 Hz HP, loop    |
 | `engine_ab.wav`      | "Afterburner sound" — city-afterburner-sound-78165          | 9–21.5 s (burner lit), loop  |
-| `gun_20mm.wav`       | "Gatling Gun Close" — gatling-gun-close-86198               | 1–4 s, loop                  |
-| `gun_20mm_tail.wav`  | "Gatling Gun Close" — gatling-gun-close-86198               | 5.55 s → end (burst release) |
 | `missile_launch.wav` | "Missile firing fl" — missile-firing-fl-106655              | onset trimmed, fade-out      |
 | `explosion.wav`      | "Explosion" — explosion-42132                               | onset trimmed (close blasts) |
 | `explosion_far.wav`  | "Large Explosion" — large-explosion-100420                  | onset trimmed (distant boom) |
