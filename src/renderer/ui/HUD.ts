@@ -501,7 +501,8 @@ export class HUD {
         this.drawPhaseBanner(ctx, cx, edgePadY + headingBandH + Math.round(60 * uiScale), uiScale)
       }
       this.drawSteerpoint(ctx, camera, W, H, uiScale)
-      this.drawCaptions(ctx, cx, H * 0.56, uiScale)
+      // At the right edge: centred, the boxes would cover the HUD glass and the view ahead.
+      this.drawCaptions(ctx, W - edgePadX, H * 0.56, uiScale, 'right')
       this.drawStickIndicator(ctx, edgePadX, H * 0.55, uiScale)
       this.drawPracticeLines(ctx, edgePadX, H * 0.22, uiScale)
       if (camera) {
@@ -809,7 +810,7 @@ export class HUD {
       this.drawPhaseBanner(ctx, cx, edgePadY + headingBandH + Math.round(60 * uiScale), uiScale)
     }
     this.drawSteerpoint(ctx, camera, W, H, uiScale)
-    this.drawCaptions(ctx, cx, H - Math.round(110 * uiScale), uiScale)
+    this.drawCaptions(ctx, cx, H - Math.round(110 * uiScale), uiScale, 'center')
     this.drawPracticeLines(ctx, edgePadX, H * 0.22, uiScale)
 
     if (this.matchScores) {
@@ -993,7 +994,10 @@ export class HUD {
     ctx.restore()
   }
 
-  private drawCaptions(ctx: CanvasRenderingContext2D, cx: number, y: number, uiScale: number): void {
+  /** Caption boxes stacked upward from `y`, centred on `x` or ending at it. */
+  private drawCaptions(
+    ctx: CanvasRenderingContext2D, x: number, y: number, uiScale: number, align: 'center' | 'right',
+  ): void {
     if (this.captions.length === 0) return
     ctx.save()
     ctx.textAlign = 'center'
@@ -1006,9 +1010,10 @@ export class HUD {
       const h = Math.round(22 * uiScale)
       ctx.globalAlpha = Math.min(1, c.remainSec / 0.5)
       ctx.fillStyle = 'rgba(0,0,0,0.7)'
-      ctx.fillRect(cx - w / 2, ly - h, w, h)
+      const boxCx = align === 'right' ? x - w / 2 : x
+      ctx.fillRect(boxCx - w / 2, ly - h, w, h)
       ctx.fillStyle = c.priority >= 3 ? '#ff5544' : c.priority === 2 ? '#ffc040' : '#a8ffc8'
-      ctx.fillText(label, cx, ly - 3 * uiScale)
+      ctx.fillText(label, boxCx, ly - 3 * uiScale)
       ly -= h + 4 * uiScale
     }
     ctx.restore()
