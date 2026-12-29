@@ -1,4 +1,4 @@
-import { hullRing, mirrorGeometryX, ProceduralAirframe, ringLoftGeometry } from '../core/AirframeKit'
+import { hullRing, mirrorGeometryX, ProceduralAirframe, ringLoftGeometry, type HullStation } from '../core/AirframeKit'
 import type { JetVariant } from '../core/jetVariant'
 
 export interface F15CExteriorOptions { landingGearDown?: boolean; canopyOpen?: boolean; variant?: JetVariant }
@@ -40,19 +40,15 @@ export class F15CExterior extends ProceduralAirframe {
       { z: 6.5, w: 1.25, top: 0.42, bot: 0.45, n: 3 },
       { z: 7.6, w: 1.1, top: 0.36, bot: 0.4, n: 3 },
     ])
-    b.hull('Spine', [
+    const spine: HullStation[] = [
       { z: -4.58, y: 0.2, w: 0.3, top: 0.42, bot: 0.2 },
       { z: -4.1, y: 0.21, w: 0.49, top: 0.6, bot: 0.2 },
       { z: -1.0, y: 0.25, w: 0.55, top: 0.52, bot: 0.2 },
       { z: 3.0, y: 0.25, w: 0.45, top: 0.42, bot: 0.2 },
       { z: 6.0, y: 0.2, w: 0.2, top: 0.2, bot: 0.1 },
-    ])
-    // Closed speed brake: a skin lying just proud of the spine.
-    b.hull('SpeedBrake', [
-      { z: -2.7, y: 0.226, w: 0.53, top: 0.578, bot: 0.2 },
-      { z: -1.6, y: 0.24, w: 0.555, top: 0.56, bot: 0.2 },
-      { z: -0.5, y: 0.25, w: 0.56, top: 0.53, bot: 0.2 },
-    ], { mat: m.accent, sub: 1 })
+    ]
+    b.hull('Spine', spine)
+    b.airbrake('SpeedBrake', { over: [spine], z: [-2.7, 0], halfW: [0.44, 0.44], face: 'top', openDeg: 45 })
 
     // Raked rectangular intakes with the upper ramp lip forward.
     b.intake('Side', [

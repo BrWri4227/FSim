@@ -105,7 +105,7 @@ export class Su57Exterior extends ProceduralAirframe {
     b.surface('VerticalTail', [
       { s: 0, le: 4.6, c: 3.1, t: 0.13 },
       { s: 2.35, le: 6.75, c: 1.15, t: 0.05 },
-    ], { pos: [1.92, 0.3, 0], vertical: true, angle: 0.45, chordPts: 10, controls: [{ role: 'rudder', from: 0, to: 1, hinge: 0.4 }] })
+    ], { pos: [1.92, 0.3, 0], vertical: true, angle: 0.45, chordPts: 10, controls: [{ role: 'rudder', from: 0, to: 1, hinge: 0.4, brakeDeg: 12 }] })
 
     b.probe('NosePitot', [0, -0.12, -10.38], 0.35, 0.018)
     b.navLights([7.0, 0.12, 4.4], [0, 0.1, 9.7])

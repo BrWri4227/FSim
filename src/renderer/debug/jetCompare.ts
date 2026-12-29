@@ -141,7 +141,7 @@ function draw(): void {
   for (const j of jets) { j.mesh.visible = false; j.tag.style.display = 'none' }
   visible.forEach((j, i) => {
     const ex = exercise.checked
-    updateControlSurfaceRig(j.rig, { pitch: ex ? Math.sin(t * 1.3) : 0, roll: ex ? Math.sin(t * 0.9) : 0, yaw: ex ? Math.sin(t * 0.7) : 0, flaps: ex ? 2 : 0, alphaDeg: ex ? 12 : 2 }, dt)
+    updateControlSurfaceRig(j.rig, { pitch: ex ? Math.sin(t * 1.3) : 0, roll: ex ? Math.sin(t * 0.9) : 0, yaw: ex ? Math.sin(t * 0.7) : 0, flaps: ex ? 2 : 0, alphaDeg: ex ? 12 : 2, speedBrake: ex }, dt)
     setGearAnimT(j.mesh, gear.checked ? 0.5 + 0.5 * Math.cos(t) : 1)
     j.mesh.visible = true
     j.tag.style.display = ''

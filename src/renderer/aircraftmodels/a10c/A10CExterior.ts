@@ -19,8 +19,8 @@ export interface A10CExteriorOptions { landingGearDown?: boolean; canopyOpen?: b
  *
  * Simplifications, stated so nobody mistakes them for measurements: the nose
  * gear sits on the centreline (the real leg is offset to starboard of the
- * gun), the split aileron/airbrake is one aileron panel, and the wing has no
- * leading-edge detail. Dimensions come from the published figures; the section
+ * gun), the ailerons split to one fixed angle as speed brakes, and the wing
+ * has no leading-edge detail. Dimensions come from the published figures; the section
  * shapes are drawn by eye from the type's three-view.
  */
 export class A10CExterior extends ProceduralAirframe {
@@ -104,7 +104,7 @@ export class A10CExterior extends ProceduralAirframe {
       { s: 8.765, le: -0.8, c: 1.7, t: 0.22, h: -0.12 },
     ], { pos: [0, -0.38, 0], controls: [
       { role: 'flap', s0: 0.9, s1: 4.7, from: 0.7, to: 1 },
-      { role: 'aileron', s0: 5.2, s1: 8.0, from: 0.72, to: 1 },
+      { role: 'aileron', s0: 5.2, s1: 8.0, from: 0.72, to: 1, splitDeg: 50 },
     ] })
 
     // Main gear pods under the wing: the legs fold forward into these.

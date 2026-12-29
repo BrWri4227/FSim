@@ -5,7 +5,7 @@ import { createControlSurfaceRig, updateControlSurfaceRig, RemoteControlEstimato
 import { quatFromEulerZYX, quatRotateVec } from '../utils/MathUtils'
 
 const ROSTER = ['f15c', 'f16c', 'fa18c', 'fa18e', 'mig29', 'su27', 'su35', 'f22', 'f35a', 'su57', 'a10c']
-const NEUTRAL: ControlSurfaceCommand = { pitch: 0, roll: 0, yaw: 0, flaps: 0, alphaDeg: 2 }
+const NEUTRAL: ControlSurfaceCommand = { pitch: 0, roll: 0, yaw: 0, flaps: 0, alphaDeg: 2, speedBrake: false }
 
 /**
  * Where the inboard corner of a panel's free edge is, in the aircraft group frame
@@ -28,7 +28,9 @@ function freeEdgeIn(root: THREE.Object3D, p: ReturnType<typeof createControlSurf
 
 /** The panel mesh under a tagged pivot. */
 function skinOf(pivot: THREE.Object3D): THREE.Mesh {
-  return pivot.children.find((c): c is THREE.Mesh => c instanceof THREE.Mesh)!
+  let skin: THREE.Mesh | undefined
+  pivot.traverse(o => { if (!skin && o instanceof THREE.Mesh) skin = o })
+  return skin!
 }
 
 function settle(rig: ReturnType<typeof createControlSurfaceRig>, cmd: ControlSurfaceCommand): void {
@@ -95,6 +97,56 @@ describe('control surfaces', () => {
       }
     })
   }
+
+  /** Mean point of each speed-brake panel, in the aircraft group frame. */
+  const brakes = (id: string, cmd: Partial<ControlSurfaceCommand>) => {
+    const mesh = createPlaceholderAircraftMesh(id, 'USA'), rig = createControlSurfaceRig(mesh)
+    settle(rig, { ...NEUTRAL, ...cmd })
+    mesh.updateMatrixWorld(true)
+    return rig.panels.filter(p => p.tag.role === 'airbrake').map(p => {
+      const skin = skinOf(p.mesh)
+      skin.geometry.computeBoundingBox()
+      return { p, at: mesh.worldToLocal(skin.localToWorld(skin.geometry.boundingBox!.getCenter(new THREE.Vector3()))) }
+    })
+  }
+
+  it.each([['f15c', 1, 0], ['su27', 1, 0], ['fa18c', 1, 0], ['mig29', 1, 1], ['f16c', 2, 2], ['a10c', 2, 2]] as const)(
+    '%s: its speed-brake panels open away from the body', (id, upper, lower) => {
+      const shut = brakes(id, {}), open = brakes(id, { speedBrake: true })
+      const rise = open.map((o, i) => o.at.y - shut[i]!.at.y)
+      expect(rise.filter(y => y > 0.08)).toHaveLength(upper)
+      expect(rise.filter(y => y < -0.08)).toHaveLength(lower)
+      expect(open).toHaveLength(upper + lower)
+      // Mirrored panels move alike.
+      for (const s of [1, -1]) {
+        const each = open.map((o, i) => ({ side: o.p.tag.side, y: rise[i]! })).filter(o => o.y * s > 0 && o.side !== 0)
+        if (each.length) expect(each[0]!.y).toBeCloseTo(each[1]!.y, 6)
+      }
+    })
+
+  it.each(['fa18e', 'su35', 'f22', 'f35a', 'su57'])('%s: brakes by splaying its fins, trailing edges out', id => {
+    const mesh = createPlaceholderAircraftMesh(id, 'USA'), rig = createControlSurfaceRig(mesh)
+    const fins = rig.panels.filter(p => p.tag.role === 'rudder')
+    const z = () => fins.map(p => freeEdgeIn(mesh, p).z)
+    settle(rig, NEUTRAL)
+    const shut = z()
+    settle(rig, { ...NEUTRAL, speedBrake: true })
+    z().forEach((v, i) => expect((v - shut[i]!) * fins[i]!.tag.side).toBeGreaterThan(0.05))
+    expect(rig.panels.some(p => p.tag.role === 'airbrake')).toBe(false)
+    settle(rig, NEUTRAL)
+    z().forEach((v, i) => expect(v).toBeCloseTo(shut[i]!, 6))
+  })
+
+  it('speed brakes take over a second to open, and the F-16 holds its short with the gear down', () => {
+    const rig = createControlSurfaceRig(createPlaceholderAircraftMesh('f16c', 'USA'))
+    for (let i = 0; i < 50; i++) updateControlSurfaceRig(rig, { ...NEUTRAL, speedBrake: true }, 0.02)
+    const deg = () => rig.panels.filter(p => p.tag.role === 'airbrake').map(p => Math.round(Math.abs(p.angle) * 180 / Math.PI))
+    expect(deg()).toEqual([30, 30, 30, 30])
+    settle(rig, { ...NEUTRAL, speedBrake: true })
+    expect(deg()).toEqual([60, 60, 60, 60])
+    settle(rig, { ...NEUTRAL, speedBrake: true, gearDown: true })
+    expect(deg()).toEqual([43, 43, 43, 43])
+  })
 
   it('actuators slew at a finite rate', () => {
     const rig = createControlSurfaceRig(createPlaceholderAircraftMesh('f16c', 'USA'))

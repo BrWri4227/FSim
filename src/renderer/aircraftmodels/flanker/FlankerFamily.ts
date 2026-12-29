@@ -1,4 +1,4 @@
-import { ProceduralAirframe, type AirframeLivery } from '../core/AirframeKit'
+import { ProceduralAirframe, type AirframeLivery, type HullStation } from '../core/AirframeKit'
 import type { JetVariant } from '../core/jetVariant'
 
 export interface FlankerExteriorOptions { landingGearDown?: boolean; canopyOpen?: boolean; variant?: JetVariant }
@@ -8,7 +8,8 @@ export interface FlankerExteriorOptions { landingGearDown?: boolean; canopyOpen?
  * LEX, 42° wing with tip launch rails, engines in widely spaced nacelles with
  * a tunnel between them, upright fins and stabilators on outboard booms, and a
  * long tail sting. The Su-35S adds a bigger radome, thrust-vectoring nozzles,
- * a shorter sting, squared fin tips and no spine airbrake.
+ * a shorter sting, squared fin tips and no spine airbrake
+ * (it splays its rudders instead).
  * References: Sukhoi Su-27 3-view line drawing (Commons), Su-35S photographs
  * (Commons, "Sukhoi Su-35S Medvedev-1").
  */
@@ -33,6 +34,7 @@ abstract class FlankerExterior extends ProceduralAirframe {
       { name: 'Radome', toZ: -8.9, mat: m.radome },
       { name: 'Fuselage', toZ: 99 },
     ])
+    // The Su-27's tail is a little coarser, to afford its airbrake within the triangle limit.
     b.hull('TailSting', su35 ? [
       { z: 8.3, y: 0.05, w: 0.5, top: 0.32, bot: 0.27 },
       { z: 9.0, y: 0.05, w: 0.44, top: 0.31, bot: 0.26 },
@@ -43,20 +45,17 @@ abstract class FlankerExterior extends ProceduralAirframe {
       { z: 9.0, y: 0.05, w: 0.43, top: 0.31, bot: 0.26 },
       { z: 10.3, y: 0.05, w: 0.24, top: 0.2, bot: 0.18 },
       { z: 10.65, y: 0.05, w: 0.05, top: 0.05, bot: 0.05 },
-    ], { mat: m.accent, radial: 20 })
-    b.hull('Spine', [
+    ], { mat: m.accent, radial: su35 ? 20 : 16 })
+    const spine: HullStation[] = [
       // Rises from just behind each cockpit opening.
       { z: su35 ? -4.6 : -4.76, y: 0.35, w: 0.3, top: 0.28, bot: 0.2 },
       { z: -4.2, y: 0.35, w: 0.53, top: 0.52, bot: 0.2 },
       { z: -1.0, y: 0.4, w: 0.6, top: 0.46, bot: 0.2 },
       { z: 3.5, y: 0.35, w: 0.48, top: 0.36, bot: 0.15 },
       { z: 7.0, y: 0.25, w: 0.3, top: 0.2, bot: 0.12 },
-    ])
-    // Closed airbrake: a panel standing just proud of the spine and following its curve.
-    if (!su35) b.hull('SpineAirbrake', [
-      { z: -4.1, y: 0.36, w: 0.48, top: 0.53, bot: 0.05 },
-      { z: -2.3, y: 0.38, w: 0.52, top: 0.505, bot: 0.05 },
-    ], { sub: 1, radial: 28 })
+    ]
+    b.hull('Spine', spine)
+    if (!su35) b.airbrake('SpineAirbrake', { over: [spine], z: [-3.3, -0.9], halfW: [0.46, 0.48], face: 'top', openDeg: 54 })
 
     // Wedge intakes (lower lip forward) running back into the engine nacelles.
     b.intake('Nacelle', [
@@ -81,7 +80,7 @@ abstract class FlankerExterior extends ProceduralAirframe {
         { z: 4.6, x: side * 1.98, y: -0.12, w: 0.24, top: 0.24, bot: 0.26 },
         { z: 9.0, x: side * 1.98, y: -0.12, w: 0.2, top: 0.22, bot: 0.22 },
         { z: 9.8, x: side * 1.98, y: -0.12, w: 0.05, top: 0.05, bot: 0.05 },
-      ], { radial: 16 })
+      ], { radial: su35 ? 16 : 14 })
     }
 
     b.canopy([
@@ -121,7 +120,7 @@ abstract class FlankerExterior extends ProceduralAirframe {
       { s: 0, le: 4.4, c: 4.2, t: 0.17 },
       { s: 3.25, le: 7.05, c: 1.55, t: 0.06 },
       { s: 3.42, le: 7.35, c: 1.3, t: 0.05 },
-    ], { pos: [1.98, 0.06, 0], vertical: true, controls: [{ role: 'rudder', s0: 0.6, s1: 3.0, from: 0.72, to: 1 }] })
+    ], { pos: [1.98, 0.06, 0], vertical: true, controls: [{ role: 'rudder', s0: 0.6, s1: 3.0, from: 0.72, to: 1, brakeDeg: su35 ? 20 : 0 }] })
     if (!su35) {
       for (const side of [-1, 1] as const) {
         b.hull(side < 0 ? 'LeftFinCap' : 'RightFinCap', [
