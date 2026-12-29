@@ -893,6 +893,60 @@ describe('GameServer match', () => {
     host.close(); other.close()
   })
 
+  describe('co-op score', () => {
+    async function coopMatch(scoreLimit: number, timeLimitSec: number) {
+      const srv = await startServer()
+      const { host, other, otherId } = await twoSides(srv.port)
+      other.send(JSON.stringify({ type: 'profile-update', profile: BLUE }))
+      await nextMessageOfType(host, 'peer-profile-update')
+      host.send(JSON.stringify({
+        type: 'set-match-config', config: { mode: 'TDM', scoreLimit, timeLimitSec, scenarioId: 'head_on_bvr' },
+      }))
+      await nextMessageOfType(other, 'match-config')
+      host.send(JSON.stringify({ type: 'start-match' }))
+      await nextMessageOfType(other, 'match-state')
+      const epoch = await takeOff(host, [host, other])
+      const entities = ['ai_1', 'ai_2'].map(id => aiEntity(id, 'RED', [0, 0, -5000]))
+      host.send(JSON.stringify({ type: 'ai-state', epoch, entities }))
+      await nextMessageOfType(other, 'ai-state')
+      const bandit = (aiId: string, killerId: string | null): void =>
+        host.send(JSON.stringify({ type: 'ai-death', epoch, aiId, killerId }))
+      return { other, otherId, bandit }
+    }
+
+    it('counts bandits down against pilots lost, and the clock picks the leader', async () => {
+      const { other, otherId, bandit } = await coopMatch(25, 1)
+
+      bandit('ai_1', otherId)
+      expect((await nextMessageOfType(other, 'match-state'))['match']).toMatchObject({ teamScores: { BLUE: 1, RED: 0 } })
+      // Flown into the ground: still a bandit down.
+      bandit('ai_2', null)
+      expect((await nextMessageOfType(other, 'match-state'))['match']).toMatchObject({ teamScores: { BLUE: 2, RED: 0 } })
+      other.send(JSON.stringify({ type: 'death', killerId: 'ai_1' }))
+      expect((await nextMessageOfType(other, 'match-state'))['match']).toMatchObject({ teamScores: { BLUE: 2, RED: 1 } })
+
+      expect((await nextMessageOfType(other, 'match-state'))['match']).toMatchObject({ phase: 'ENDED', winner: 'BLUE' })
+    })
+
+    it('ends at the score limit, for either side', async () => {
+      const won = await coopMatch(2, 0)
+      won.bandit('ai_1', won.otherId)
+      won.bandit('ai_1', won.otherId)   // A repeat is not a second loss.
+      won.bandit('ai_2', won.otherId)
+      const states: unknown[] = []
+      for (let i = 0; i < 3; i++) states.push((await nextMessageOfType(won.other, 'match-state'))['match'])
+      expect(states).toMatchObject([
+        { phase: 'LIVE', teamScores: { BLUE: 1 } }, { phase: 'LIVE', teamScores: { BLUE: 2 } },
+        { phase: 'ENDED', winner: 'BLUE' },
+      ])
+
+      const lost = await coopMatch(1, 0)
+      lost.other.send(JSON.stringify({ type: 'death', killerId: null }))
+      await nextMessageOfType(lost.other, 'match-state')
+      expect((await nextMessageOfType(lost.other, 'match-state'))['match']).toMatchObject({ phase: 'ENDED', winner: 'RED' })
+    })
+  })
+
   it('ignores an AI death for something that was never alive', async () => {
     const srv = await startServer()
     const { host, other, otherId } = await twoSides(srv.port)

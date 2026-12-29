@@ -95,7 +95,8 @@ export const GROUND_UNIT_RULES: Readonly<Record<GroundTargetId, Readonly<GroundU
 })
 
 export interface ScenarioRules {
-  kind: 'STANDARD' | 'GROUND_WAR'
+  /** COOP: everyone on one side against the AI, scored by aircraft lost on each side. */
+  kind: 'STANDARD' | 'GROUND_WAR' | 'COOP'
   teamsRequired: boolean
   /** Whether a side may hit its own ground units. */
   friendlyGroundHits: boolean
@@ -109,7 +110,11 @@ const STANDARD: ScenarioRules = Object.freeze({
   scoreLimit: DEFAULT_MATCH_CONFIG.scoreLimit, timeLimitSec: DEFAULT_MATCH_CONFIG.timeLimitSec,
 })
 
+const COOP: ScenarioRules = Object.freeze({ ...STANDARD, kind: 'COOP' })
+
 const SPECIAL: Readonly<Record<string, ScenarioRules>> = Object.freeze({
+  head_on_bvr: COOP,
+  cap_wingman: COOP,
   ground_war: Object.freeze({
     kind: 'GROUND_WAR', teamsRequired: true, friendlyGroundHits: false,
     scoreLimit: 40, timeLimitSec: 20 * 60,

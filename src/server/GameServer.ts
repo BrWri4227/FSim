@@ -289,6 +289,19 @@ export function createGameServer(opts: GameServerOptions): Promise<GameServer> {
     return cleared ? opposingTeam(cleared) : TEAMS.find(side => match.teamScores[side] >= matchConfig.scoreLimit)
   }
 
+  /**
+   * Co-op: every aircraft lost is a point for the other side, whoever or whatever
+   * brought it down. The bandits are no peer, so a pilot they shoot down has no
+   * killer to score for; without this a co-op match could only ever be a draw.
+   */
+  function scoreCoopLoss(lostBy: Team): void {
+    if (match.phase !== 'LIVE' || rules().kind !== 'COOP') return
+    const side = opposingTeam(lostBy)
+    match.teamScores[side]++
+    broadcastMatchState()
+    if (match.teamScores[side] >= matchConfig.scoreLimit) endMatch(side)
+  }
+
   /** FFA: the single pilot with the most kills; null when tied at the top. */
   function leadingPilot(): string | null {
     let best: PeerRecord | null = null
@@ -774,6 +787,7 @@ export function createGameServer(opts: GameServerOptions): Promise<GameServer> {
         const rawKillerId = msg['killerId']
         if (rawKillerId !== null && typeof rawKillerId !== 'string') return
 
+        const lostBy = aiEntities.get(aiId)!.team
         aiEntities.delete(aiId)
 
         const killerPeer = typeof rawKillerId === 'string' ? peers.get(rawKillerId) : undefined
@@ -781,6 +795,7 @@ export function createGameServer(opts: GameServerOptions): Promise<GameServer> {
         // Personal credit and a kill-feed line, but deliberately not the team
         // score: that number is the PvP race to `scoreLimit`, and letting AI
         // kills drive it would let a match be won without meeting anyone.
+        // Co-op has no other side to meet; see scoreCoopLoss.
         if (scoring && match.phase !== 'ENDED') scoring.kills++
 
         broadcast({
@@ -789,6 +804,7 @@ export function createGameServer(opts: GameServerOptions): Promise<GameServer> {
           killerId: scoring ? scoring.id : null,
           killerScore: scoring ? scoreOf(scoring) : null,
         })
+        scoreCoopLoss(lostBy)
         return
       }
 
@@ -893,7 +909,9 @@ export function createGameServer(opts: GameServerOptions): Promise<GameServer> {
         })
 
         // Team score, and the only thing that ever ends a match on points.
-        if (match.phase === 'LIVE' && killerPeer?.profile && isFFA()) {
+        if (rules().kind === 'COOP') {
+          scoreCoopLoss(teamOf(peer))
+        } else if (match.phase === 'LIVE' && killerPeer?.profile && isFFA()) {
           // FFA: the race is personal. Team scores stay at zero.
           broadcastMatchState()
           if (killerPeer.kills >= matchConfig.scoreLimit) endMatch(null, killerPeer.id)
