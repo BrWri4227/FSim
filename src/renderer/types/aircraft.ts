@@ -115,6 +115,8 @@ export interface GunSpec {
   apiPerHei?: number
   /** Damage-model severity one round does to an aircraft zone. Default by calibre. */
   airSeverity?: number
+  /** Shells that hit nothing burst this long after firing (s, earliest and latest). Default: never. */
+  selfDestructSec?: readonly [number, number]
 }
 
 export interface AircraftSensorSuite {
