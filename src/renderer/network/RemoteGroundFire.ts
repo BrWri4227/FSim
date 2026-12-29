@@ -18,6 +18,7 @@ import { RoundRenderer } from '../scene/RoundRenderer'
 import { getTerrainHeightAtNED } from '../scene/TerrainHeight'
 import { structureHit } from '../scene/StructureColliders'
 import type { Vec3 } from '../types/common'
+import type { GroundTeam } from '../types/groundTarget'
 import { v3add, v3dist, v3dot, v3norm, v3scale, v3sub } from '../utils/MathUtils'
 import { reportNearMiss } from '../weapons/NearMiss'
 import { RemoteMissileVisual } from '../weapons/RemoteMissileVisual'
@@ -35,6 +36,7 @@ const BURST_SIGHT_M = 60
 const MAX_ROUNDS = 512
 
 interface Round {
+  side: GroundTeam
   positionNED: Vec3
   velocityNED: Vec3
   ageSec: number
@@ -77,7 +79,7 @@ export class RemoteGroundFire {
     private readonly scene: Scene,
     private readonly jets: () => readonly Vec3[],
     /** This game's own copy of a ground unit, if it still has one. */
-    private readonly units: (id: string) => Pick<GroundTarget, 'spec' | 'state'> | undefined,
+    private readonly units: (id: string) => Pick<GroundTarget, 'spec' | 'state' | 'team'> | undefined,
     private readonly rng: Rng = defaultRng,
   ) {
     this.explosions = new ExplosionManager(scene)
@@ -115,12 +117,13 @@ export class RemoteGroundFire {
   }
 
   /** The missiles in the air, as the warning systems read them. */
-  getMissiles(): Array<InboundMissile & { targetEntityId: string }> {
+  getMissiles(): Array<InboundMissile & { targetEntityId: string; shooterEntityId: string }> {
     return [...this.missiles.values()].map(({ net, sinceSec }) => ({
       id: net.id,
       positionNED: carriedOn(net, sinceSec),
       velocityNED: net.velocityNED,
       targetEntityId: net.targetEntityId,
+      shooterEntityId: net.shooterId,
       spec: SAM_MISSILE_SPECS[net.weaponId ?? ''] ?? MISSILE_SPECS[net.weaponId ?? ''],
     }))
   }
@@ -137,7 +140,7 @@ export class RemoteGroundFire {
     this.fired.clear()
   }
 
-  /** Gun rounds in the air (for tests). */
+  /** Gun rounds in the air. */
   getRounds(): readonly Readonly<Round>[] {
     return this.rounds
   }
@@ -187,6 +190,7 @@ export class RemoteGroundFire {
       const lag = FRAME_SEC * i / rounds
       if (this.rounds.length >= MAX_ROUNDS) this.rounds.shift()
       this.rounds.push({
+        side: unit.team,
         positionNED: v3add(muzzle, v3scale(velocityNED, lag)),
         velocityNED,
         ageSec: lag,

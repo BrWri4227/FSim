@@ -120,7 +120,7 @@ export class DebriefScreen {
       this.el.appendChild(this.panel(stats.objectiveLabels.join('\n'), { small: true, color: '#88bb88' }))
     }
 
-    if (stats.cas) this.el.appendChild(casDebriefSection(stats.cas, stats.recording, stats.marks))
+    if (stats.cas) this.el.appendChild(casDebriefSection(stats.cas, stats.recording, stats.marks, stats.shots))
 
     const metric = plan.units === 'Metric'
     const s = stats.stats
@@ -191,15 +191,15 @@ export class DebriefScreen {
     }
     if (options?.onRetry) extra('RETRY SAME SETUP', options.onRetry)
     if (options?.onChangeAircraft) extra('CHANGE AIRCRAFT', options.onChangeAircraft)
-    const marks = stats.marks ?? []
+    const { marks = [], shots } = stats
     if (stats.landingClip && stats.landingClip.length > 1) {
-      extra('REPLAY LANDING', () => viewReplay(stats.landingClip!, undefined, { marks }))
+      extra('REPLAY LANDING', () => viewReplay(stats.landingClip!, undefined, { marks, shots }))
     }
     if (stats.recording && stats.recording.length > 1) {
-      extra('FULL FLIGHT', () => viewReplay(stats.recording!, undefined, { marks }))
+      extra('FULL FLIGHT', () => viewReplay(stats.recording!, undefined, { marks, shots }))
     }
     const frames = stats.replay
-    if (frames && frames.length > 1) extra('REPLAY LAST 20 S', () => viewReplay(frames, undefined, { marks }))
+    if (frames && frames.length > 1) extra('REPLAY LAST 20 S', () => viewReplay(frames, undefined, { marks, shots }))
 
     const btn = document.createElement('button')
     btn.textContent = options?.primaryButtonLabel ?? 'RETURN TO LOADOUT'
@@ -225,7 +225,7 @@ export class DebriefScreen {
     if (rows.length === 0 && events.length === 0) return null
     const recording = stats.recording && stats.recording.length > 1 ? stats.recording : null
     const start = recording?.[0]?.time ?? 0
-    const open = (time: number) => { if (recording) viewReplay(recording, undefined, { marks, startTime: time }) }
+    const open = (time: number) => { if (recording) viewReplay(recording, undefined, { marks, shots: stats.shots, startTime: time }) }
 
     const wrap = document.createElement('div')
     wrap.style.cssText = 'border:1px solid #226644;padding:12px 16px;min-width:min(420px,90vw)'

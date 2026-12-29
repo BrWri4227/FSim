@@ -24,7 +24,7 @@ export function groundGame(client: MultiplayerClient) {
     setLocalNetworkId() {}, setScoreboard() {}, setLinkQuality() {}, setMatchStatus() {},
   }
   const audio = { play: vi.fn() }
-  const replay = { mark: vi.fn(), recording: () => null, landing: null, snapshot: () => null, marks: () => [] }
+  const replay = { mark: vi.fn(), recording: () => null, landing: null, snapshot: () => null, marks: () => [], weapons: { shots: () => ({ paths: [], hits: [] }) } }
   const transmit = vi.fn()
   const onComplete = vi.fn()
   const session: FlightSession = Object.assign(Object.create(FlightSession.prototype), {

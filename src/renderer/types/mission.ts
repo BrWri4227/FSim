@@ -200,6 +200,8 @@ export interface FlightResult {
   replay?: import('../mission/Replay').ReplayFrame[]
   /** Hits, near misses and kills, bookmarked on the replay timeline. */
   marks?: import('../mission/Replay').ReplayMark[]
+  /** The missiles and gun rounds in the air during the sortie, and their hits. */
+  shots?: import('../mission/ReplayShots').ReplayShots
   /** The airframe's condition at the end, for the post-flight inspection. */
   damage?: import('../mission/DamageReport').DamageReport
   /** A solo CAS sortie's attack passes. */

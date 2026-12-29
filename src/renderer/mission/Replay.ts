@@ -1,9 +1,9 @@
-import type { Vec3 } from '../types/common'
 import type { GunSightSolution } from '../weapons/GunSight'
 import { quatConjugate, quatRotateVec, v3sub } from '../utils/MathUtils'
 import type { AircraftState, ControlInputs } from '../types/aircraft'
 import type { TimeOfDayPreset } from '../scene/TimeOfDay'
 import type { DamageZone } from '../types/damage'
+import { ShotRecorder } from './ReplayShots'
 
 export interface ReplayFrame {
   time: number
@@ -35,7 +35,6 @@ export interface ReplayMark {
   severity?: number
   /** Events folded into this mark (a gun burst is one mark, not forty). */
   count: number
-  impacts?: { time: number; position: Vec3 }[]
 }
 
 /** Same-kind events closer together than this are one mark. */
@@ -74,33 +73,32 @@ export class Replay {
   private index = 0
   private tick = 0
   private readonly markList: ReplayMark[] = []
+  /** The missiles and gun rounds of the sortie. */
+  readonly weapons = new ShotRecorder()
   constructor(private aircraft: string, private light: TimeOfDayPreset) {}
   /**
    * Bookmark an event. A repeat of the same kind (and zone) within
    * `MARK_MERGE_SEC` of the last one extends it instead: its count grows and
    * its severity accumulates.
    */
-  mark(time: number, kind: ReplayMarkKind, label: string, zone?: DamageZone, severity?: number, impact?: Vec3): void {
-    const point = impact?.every(Number.isFinite) ? { time, position: [...impact] as Vec3 } : undefined
+  mark(time: number, kind: ReplayMarkKind, label: string, zone?: DamageZone, severity?: number): void {
     for (let i = this.markList.length - 1; i >= 0; i--) {
       const m = this.markList[i]!
       if (time - m.time > MARK_MERGE_SEC) break
       if (m.kind !== kind || m.zone !== zone) continue
       m.count++
-      if (point && (m.impacts?.length ?? 0) < 128) (m.impacts ??= []).push(point)
       if (severity !== undefined) m.severity = (m.severity ?? 0) + severity
       return
     }
     if (this.markList.length >= MAX_MARKS) return
     this.markList.push({
       time, kind, label, count: 1,
-      ...(point ? { impacts: [point] } : {}),
       ...(zone !== undefined ? { zone } : {}),
       ...(severity !== undefined ? { severity } : {}),
     })
   }
   marks(): ReplayMark[] {
-    return this.markList.map(m => ({ ...m, ...(m.impacts ? { impacts: m.impacts.map(p => ({ time: p.time, position: [...p.position] as Vec3 })) } : {}) }))
+    return this.markList.map(m => ({ ...m }))
   }
   record(time: number, s: AircraftState, c: ControlInputs, damage = 0, solution?: GunSightSolution | null): void {
     if (s.onGround && !this.grounded && time - this.landedAt > 6) this.landedAt = time
