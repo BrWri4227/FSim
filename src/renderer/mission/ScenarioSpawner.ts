@@ -130,6 +130,7 @@ function placeOnGround(
   player.state.flaps = flaps
   player.state.throttle = 0
   player.state.speedBrake = false
+  player.state.parkingBrake = false
 }
 
 /** Unit vectors along the direction of travel (u) and to its right (r), in north/east. */

@@ -231,6 +231,8 @@ export interface ControlInputs {
   toggleGear: boolean
   cycleFlaps: boolean
   brakeHeld: boolean
+  /** Set or release the parking brake (one-shot edge). */
+  parkingBrakeToggle: boolean
   speedBrakeToggle: boolean
   /** Swap the radar between air search and ground search (one-shot edge). */
   radarAirGroundToggle: boolean
@@ -337,6 +339,8 @@ export interface AircraftState {
   flaps: 0 | 1 | 2   // 0=up, 1=takeoff (~20°), 2=landing (~40°)
   speedBrake: boolean
   brakeHeld: boolean
+  /** Holds the wheel brakes on until released. Only sets on the ground. */
+  parkingBrake: boolean
   /** Fuel dump valves open: fuel streams overboard until the dump floor. */
   fuelDumping: boolean
   /**
