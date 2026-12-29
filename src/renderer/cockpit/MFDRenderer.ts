@@ -1,4 +1,5 @@
 import * as THREE from 'three'
+import { showScreen } from './screenTexture'
 import type { AircraftState } from '../types/aircraft'
 import type { RadarState } from '../types/radar'
 import type { RWRState } from '../types/radar'
@@ -24,6 +25,8 @@ export type MFDPage = 'RADAR' | 'EW' | 'STORES' | 'DATALINK' | 'FLIR' | 'MAVERIC
 export const DEFAULT_MFD_PAGES: readonly MFDPage[] = ['RADAR', 'EW', 'STORES', 'DATALINK', 'FLIR']
 
 const MFD_SIZE = 256
+/** Backing pixels per layout unit: at 1 the text was blurred on the larger displays. */
+const MFD_DPR = 2
 /** Height of the page-tab strip along the top edge when tabs are on, canvas px. */
 const TAB_H = 14
 /** How long a one-line notice stays on the face, ms. */
@@ -94,6 +97,8 @@ export class MFDRenderer {
   private ctx:    CanvasRenderingContext2D
   private texture: THREE.CanvasTexture
   readonly mesh:   THREE.Mesh
+  /** Page width, layout units: the glass's own shape, so a circle stays round on a wide display. */
+  private readonly width: number
   private readonly pages: readonly MFDPage[]
   private readonly tabs: boolean
   private readonly countermeasureCounts: boolean
@@ -110,7 +115,10 @@ export class MFDRenderer {
     this.tabs = options.tabs ?? false
     this.countermeasureCounts = options.countermeasureCounts ?? false
     this.canvas  = document.createElement('canvas')
-    this.canvas.width = this.canvas.height = MFD_SIZE
+    const glass = (quadMesh.geometry as THREE.PlaneGeometry).parameters
+    this.width = Math.round(MFD_SIZE * glass.width / glass.height)
+    this.canvas.width = this.width * MFD_DPR
+    this.canvas.height = MFD_SIZE * MFD_DPR
     this.ctx     = this.canvas.getContext('2d')!
     this.texture = new THREE.CanvasTexture(this.canvas)
     this.mesh    = quadMesh
@@ -118,11 +126,10 @@ export class MFDRenderer {
     if (this.pageIdx < 0) this.pageIdx = 0
 
     const mat = quadMesh.material as THREE.MeshBasicMaterial
-    mat.map = this.texture
+    showScreen(mat, this.texture)
     // The placeholder face is tinted near-black; a basic material multiplies
     // its map by `color`, so leaving the tint in place blacks out the page.
     mat.color.set(0xffffff)
-    mat.needsUpdate = true
   }
 
   setFlirImage(image: PodImage | null): void { this.flirImage = image }
@@ -175,7 +182,8 @@ export class MFDRenderer {
   ): void {
     const page = this.page
     const top = this.tabs ? TAB_H : 0
-    const w = MFD_SIZE, h = MFD_SIZE - top
+    const w = this.width, h = MFD_SIZE - top
+    this.ctx.setTransform(MFD_DPR, 0, 0, MFD_DPR, 0, 0)
 
     // Selected A/A missile envelope vs the current STT target, shared by the
     // RADAR (DLZ staple) and STORES (LAR readout) pages.
@@ -235,13 +243,13 @@ export class MFDRenderer {
   private drawTabs(): void {
     const ctx = this.ctx
     ctx.fillStyle = '#000000'
-    ctx.fillRect(0, 0, MFD_SIZE, TAB_H)
+    ctx.fillRect(0, 0, this.width, TAB_H)
     ctx.font = '10px monospace'
     ctx.textAlign = 'center'
     this.pages.forEach((p, i) => {
-      const cx = tabCenterFraction(i) * MFD_SIZE
+      const cx = tabCenterFraction(i) * this.width
       const current = p === this.page
-      ctx.fillStyle = current ? '#ffffff' : p === this.opposite ? '#444444' : '#9aa0a0'
+      ctx.fillStyle = current ? '#ffffff' : p === this.opposite ? '#5c6262' : '#9aa0a0'
       ctx.fillText(PAGE_LABEL[p], cx, 10)
       if (current) {
         ctx.strokeStyle = '#ffffff'
@@ -255,11 +263,11 @@ export class MFDRenderer {
   private drawNotice(text: string): void {
     const ctx = this.ctx
     ctx.fillStyle = '#000000'
-    ctx.fillRect(0, MFD_SIZE - 18, MFD_SIZE, 18)
+    ctx.fillRect(0, MFD_SIZE - 18, this.width, 18)
     ctx.font = 'bold 11px monospace'
     ctx.fillStyle = '#ffb000'
     ctx.textAlign = 'center'
-    ctx.fillText(text, MFD_SIZE / 2, MFD_SIZE - 5)
+    ctx.fillText(text, this.width / 2, MFD_SIZE - 5)
     ctx.textAlign = 'left'
   }
 

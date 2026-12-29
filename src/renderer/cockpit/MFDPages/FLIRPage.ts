@@ -40,7 +40,7 @@ export function drawFLIRPage(
 
   // Power-off state
   if (!pod.active) {
-    ctx.fillStyle = '#202020'
+    ctx.fillStyle = '#5a6460'
     ctx.font = 'bold 24px monospace'
     ctx.textAlign = 'center'
     ctx.fillText('FLIR OFF', w / 2, h / 2)

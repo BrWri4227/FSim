@@ -31,12 +31,14 @@ import { Su27Cockpit } from '../aircraftmodels/su27/Su27Cockpit'
 import { Su35SCockpit } from '../aircraftmodels/su35s/Su35SCockpit'
 import { Su57Cockpit } from '../aircraftmodels/su57/Su57Cockpit'
 import { A10CCockpit } from '../aircraftmodels/a10c/A10CCockpit'
+import { DetailedCockpit } from '../aircraftmodels/core/DetailedCockpit'
+import { mToFt } from '../utils/Units'
 import { prepareCockpitForSim, type AnimatedCockpit } from '../aircraftmodels/core/CockpitSimAdapter'
 
 /** Roster id → detailed animated cockpit factory. Ids not listed fall back to the placeholder. */
 const DETAILED_COCKPIT_FACTORIES: Record<string, () => AnimatedCockpit> = {
   fa18c: () => prepareCockpitForSim('fa18c', new HornetCockpit()),
-  fa18e: () => prepareCockpitForSim('fa18e', new HornetCockpit()),
+  fa18e: () => prepareCockpitForSim('fa18e', new HornetCockpit('E')),
   f15c: () => prepareCockpitForSim('f15c', new F15CCockpit()),
   f16c: () => prepareCockpitForSim('f16c', new F16CCockpit()),
   f22: () => prepareCockpitForSim('f22', new F22ARaptorCockpit()),
@@ -397,6 +399,8 @@ export class CockpitController {
       this.detailedCockpit.setControls(axes.pitch, axes.roll, state.throttle, axes.yaw)
     }
 
+    if (this.cockpitGroup instanceof DetailedCockpit) this.updateInstruments(this.cockpitGroup, player)
+
     const time = preferences.reducedMotion ? 0 : seconds
     this.pilot?.update(time, preferences.pilotBody)
     if (sun) this.canopy.update(preferences.canopy, sun, intensity, time, state.altitudeM, state.iasKts)
@@ -431,6 +435,27 @@ export class CockpitController {
     )
   }
 
+  /** Drive the cockpit's own dials and secondary screens. */
+  private updateInstruments(cockpit: DetailedCockpit, player: PlayerAircraft): void {
+    const s = player.state
+    const { idleThrustN, maxThrustDryN } = player.spec.engine
+    const thrustN = player.getEngineThrustN()
+    // The sim models thrust, not shaft speed: idle sits near 65 %, full dry thrust at 100 %.
+    const running = player.enginesStarted && s.fuelKg > 0
+    const spool = Math.max(0, (thrustN - idleThrustN) / Math.max(1, maxThrustDryN - idleThrustN))
+    cockpit.updateInstruments({
+      iasKts: s.iasKts, mach: s.mach, altitudeFt: mToFt(s.altitudeM), vviFpm: s.vviMps * 196.85,
+      g: s.gCurrent, alphaDeg: s.alphaDeg,
+      headingDeg: s.headingDeg, pitchDeg: s.pitchDeg, rollDeg: s.rollDeg,
+      rpmPct: running ? 65 + 35 * Math.min(1, Math.sqrt(spool)) : 0,
+      afterburner: running && spool > 1.02,
+      fuelKg: s.fuelKg, fuelCapacityKg: player.spec.mass.fuelCapacityKg,
+      gearPosition: s.gearPosition, flaps: s.flaps, speedBrake: s.speedBrake,
+      weapon: player.getSelectedWeaponName(), gunRounds: player.gun.getRoundsRemaining(),
+      flares: player.cmds.flareCount, chaff: player.cmds.chaffCount,
+    })
+  }
+
   dispose(): void {
     this.pilot?.dispose()
     this.canopy.dispose()
@@ -439,6 +464,14 @@ export class CockpitController {
     this.mfdRight?.dispose()
     this.rwrDisplay?.dispose()
     this.scene.remove(this.cockpitGroup)
+    this.cockpitGroup.traverse(obj => {
+      if (!(obj instanceof THREE.Mesh)) return
+      obj.geometry.dispose()
+      for (const mat of Array.isArray(obj.material) ? obj.material : [obj.material]) {
+        if ('map' in mat) (mat.map as THREE.Texture | null)?.dispose()
+        mat.dispose()
+      }
+    })
     this.scene.remove(this.floodRig)
     for (const { light } of this.floodLights) light.dispose()
   }

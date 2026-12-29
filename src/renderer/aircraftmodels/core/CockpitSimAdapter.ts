@@ -3,11 +3,6 @@ import * as THREE from 'three'
 const clamp = (v: number, lo: number, hi: number): number => Math.min(hi, Math.max(lo, v))
 
 /**
- * Pilot eye — floor-origin coordinates, shared by every DetailedCockpit. Y sits just above the
- * glareshield (MainInstrumentPanel top ≈ 1.40) so the forward view clears the
- * coaming and the HUD symbology / reticle instead of looking into the panel.
- */
-/**
  * Pilot eye point in cockpit-model space. Level with the centre of the HUD
  * combiner glass (y 1.55): lower, and the glareshield cut the HUD off ~3°
  * below the nose so the bottom half of the symbology sat behind the panel.
@@ -16,12 +11,12 @@ const EYE = new THREE.Vector3(0, 1.55, 0.42)
 
 const STICK_PITCH_RANGE = 0.22
 const STICK_ROLL_RANGE = 0.24
-const THROTTLE_RANGE = 0.5
-const THROTTLE_PIVOT = new THREE.Vector3(-0.53, 0.72, 0.2)
+const THROTTLE_RANGE = 0.7
+const THROTTLE_PIVOT = new THREE.Vector3(-0.53, 0.62, 0.05)
 /** Fore/aft swing of each rudder pedal from neutral, rad. */
 const RUDDER_PEDAL_RANGE = 0.3
 
-/** MFD screen offset toward the pilot (+Z) inside each tilted bezel group. */
+/** Glass offset toward the pilot (+Z) inside each display group, clear of the bezel's front. */
 const MFD_FACE_Z = 0.036
 
 /** Display group names inside DetailedCockpit → bindable MFD faces. */
@@ -50,20 +45,19 @@ export type AnimatedCockpit = THREE.Group & {
 
 /**
  * Adapts a DetailedCockpit (v3) for FSim: eye-origin shift, pilot-facing MFD
- * planes, hidden interior glass/HUD combiner, and animated stick + throttle.
+ * planes, and animated stick + throttle.
  */
 export function prepareCockpitForSim(aircraftId: string, cockpit: THREE.Group): AnimatedCockpit {
-  hideFirstPersonOverlays(cockpit)
   applyInteriorEmissive(cockpit)
 
   const stickShaft = cockpit.getObjectByName('ControlStickShaft')
   const sideStick = stickShaft !== undefined && Math.abs(stickShaft.position.x) > 0.1
   const stickBase = sideStick
-    ? new THREE.Vector3(0.28, 0.34, -0.2)
-    : new THREE.Vector3(0.18, 0.34, -0.2)
+    ? new THREE.Vector3(stickShaft.position.x, 0.64, stickShaft.position.z)
+    : new THREE.Vector3(0, 0.34, -0.2)
 
-  const stickPivot = buildPivot(cockpit, stickBase, ['ControlStickShaft', 'ControlStickGrip', 'StickHatSwitch', 'StickTrigger'])
-  const throttlePivot = buildPivot(cockpit, THROTTLE_PIVOT.clone(), ['ThrottleLever', 'ThrottleGrip'])
+  const stickPivot = buildPivot(cockpit, stickBase, ['ControlStickShaft', 'ControlStickGrip', 'StickHatSwitch', 'StickTrigger', 'StickPart'])
+  const throttlePivot = buildPivot(cockpit, THROTTLE_PIVOT.clone(), ['ThrottleLever', 'ThrottleGrip', 'ThrottlePart'])
   const rudderPivots = buildRudderPivots(cockpit)
 
   bindMfdScreens(cockpit, aircraftId)
@@ -101,14 +95,6 @@ export function prepareCockpitForSim(aircraftId: string, cockpit: THREE.Group): 
   }
 
   return animated
-}
-
-/** Hide geometry that blocks or duplicates the sim HUD / exterior view. */
-function hideFirstPersonOverlays(cockpit: THREE.Group): void {
-  for (const name of ['CanopyGlass', 'HUDCombinerGlass']) {
-    const obj = cockpit.getObjectByName(name)
-    if (obj) obj.visible = false
-  }
 }
 
 /** Subtle self-light on dark cockpit surfaces (screens/HUD glass already emissive). */
