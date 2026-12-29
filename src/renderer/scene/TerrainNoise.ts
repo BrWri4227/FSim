@@ -44,9 +44,23 @@ export function noised(x: number, y: number): number {
   return -1 + 2 * (a + k1 * ux + k2 * uy + k4 * ux * uy)
 }
 
-/** Plain value noise, [-1, 1]. */
+/**
+ * Plain value noise, [-1, 1]: the same value as `noised` without the derivatives,
+ * which most callers throw away. Keep the arithmetic identical to `noised`.
+ */
 export function noise(x: number, y: number): number {
-  return noised(x, y)
+  const ix = Math.floor(x)
+  const iy = Math.floor(y)
+  const fx = x - ix
+  const fy = y - iy
+  const ux = fx * fx * fx * (fx * (fx * 6 - 15) + 10)
+  const uy = fy * fy * fy * (fy * (fy * 6 - 15) + 10)
+
+  const a = hash2(ix, iy)
+  const b = hash2(ix + 1, iy)
+  const c = hash2(ix, iy + 1)
+  const d = hash2(ix + 1, iy + 1)
+  return -1 + 2 * (a + (b - a) * ux + (c - a) * uy + (a - b - c + d) * ux * uy)
 }
 
 // Rotating each octave hides the lattice's axis alignment.
@@ -59,7 +73,7 @@ export function fbm(x: number, y: number, octaves: number, lacunarity = 2.0, gai
   let amp = 0.5
   let norm = 0
   for (let i = 0; i < octaves; i++) {
-    sum += amp * noised(x, y)
+    sum += amp * noise(x, y)
     norm += amp
     const nx = (ROT_C * x - ROT_S * y) * lacunarity + 17.3
     y = (ROT_S * x + ROT_C * y) * lacunarity - 4.1
@@ -109,7 +123,7 @@ export function ridgedMultifractal(x: number, y: number, octaves: number): numbe
   let weight = 1
   let norm = 0
   for (let i = 0; i < octaves; i++) {
-    let s = offset - Math.abs(noised(x, y))
+    let s = offset - Math.abs(noise(x, y))
     s *= s
     s *= weight
     weight = Math.min(1, Math.max(0, s * gain))

@@ -38,6 +38,11 @@ function naturalHeightM(N: number, E: number, coarse: boolean): number {
   const we = E + 5200 * fbm(N / 31000 - 5.4, E / 31000 + 1.9, 3)
 
   const continent = fbm(wn / 90000 + 11.3, we / 90000 - 2.6, 4) * 1.7 + 0.32
+  // Ocean floor when the continental field goes negative; blend across the coast.
+  const seaMix = smoothstep(0.0, 0.16, continent)
+  const oceanFloor = -160 + continent * 300
+  // Open ocean: the land layers below would all be multiplied by zero.
+  if (seaMix === 0) return oceanFloor
 
   // Lowland: broad rolling ground with valleys cut into it.
   const hills = (erodedFbm(wn / 12000 + 0.7, we / 12000 - 3.3, coarse ? 4 : 6) * 0.5 + 0.5)
@@ -45,8 +50,8 @@ function naturalHeightM(N: number, E: number, coarse: boolean): number {
 
   // Mountain belts.
   const distHome = Math.hypot(N, E)
-  const belt = smoothstep(-0.08, 0.42, fbm(wn / 48000 - 8.2, we / 48000 + 4.4, 3)) *
-    smoothstep(MOUNTAIN_CLEAR_INNER_M, MOUNTAIN_CLEAR_OUTER_M, distHome)
+  const clear = smoothstep(MOUNTAIN_CLEAR_INNER_M, MOUNTAIN_CLEAR_OUTER_M, distHome)
+  const belt = clear === 0 ? 0 : smoothstep(-0.08, 0.42, fbm(wn / 48000 - 8.2, we / 48000 + 4.4, 3)) * clear
   let mountains = 0
   if (belt > 0.001) {
     const r = ridgedMultifractal(wn / 17000 + 2.2, we / 17000 - 9.1, coarse ? 4 : 6)
@@ -59,9 +64,6 @@ function naturalHeightM(N: number, E: number, coarse: boolean): number {
 
   const landElev = SHORE_ELEV_M + plains + mountains + detail
 
-  // Ocean floor when the continental field goes negative; blend across the coast.
-  const seaMix = smoothstep(0.0, 0.16, continent)
-  const oceanFloor = -160 + continent * 300
   return oceanFloor + (landElev - oceanFloor) * seaMix
 }
 
@@ -83,10 +85,10 @@ export function sampleTerrainHeightCoarseM(northM: number, eastM: number): numbe
 }
 
 function heightImpl(N: number, E: number, coarse: boolean): number {
-  let h = naturalHeightM(N, E, coarse)
-
   // ── Home basin: keep the airbase dry, gentle and predictable ───────────────
   const distHome = Math.hypot(N, E)
+  // Inside the inner radius the natural relief has no weight, so it is not computed.
+  let h = distHome <= HOME_BASIN_INNER_M ? 0 : naturalHeightM(N, E, coarse)
   if (distHome < HOME_BASIN_OUTER_M) {
     const t = smoothstep(HOME_BASIN_INNER_M, HOME_BASIN_OUTER_M, distHome)
     const homeElev = RUNWAY_ELEV_M + (fbm(N / 9000 + 1.3, E / 9000 + 6.1, 3) * 0.5 + 0.5) * 70
