@@ -581,7 +581,7 @@ export class FlightSession {
       _toBlast.applyQuaternion(_camInverse.copy(cam.quaternion).invert())
       this.audioManager.playExplosionAt(distanceM, family, surface, panFor(_toBlast.x, distanceM))
       // Big detonations near the jet are worth finding again in the replay.
-      if (family !== 'cannon' && !this.player.state.ejected) {
+      if (family !== 'cannon' && family !== 'heavyCannon' && !this.player.state.ejected) {
         const fromJet = nedToThree(this.player.state.positionNED).distanceTo(worldPos)
         if (fromJet < IMPACT_MARK_RANGE_M) {
           const what = family === 'bomb' ? 'Bomb' : 'Missile'

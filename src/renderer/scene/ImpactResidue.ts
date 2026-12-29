@@ -18,6 +18,15 @@ export type ResidueKind = 'spray' | 'dust' | 'smoke' | 'scorch'
 
 /** Typical settling time (s) of each residue for an impact, 0 where none is left. */
 export function settleTimes(family: Family, surface: Surface): Record<ResidueKind, number> {
+  if (family === 'heavyCannon') {
+    const soil = surface === 'soil', pavement = surface === 'pavement'
+    return {
+      spray: surface === 'water' ? 2 : 0,
+      dust: soil ? 5.5 : pavement ? 3.5 : 0,
+      smoke: 0,
+      scorch: soil || pavement ? 30 : 0,
+    }
+  }
   const k = family === 'cannon' ? 0 : family === 'missile' ? 1 : 2
   const ground = surface === 'soil' || surface === 'pavement'
   return {
@@ -32,11 +41,90 @@ export function settleTimes(family: Family, surface: Surface): Record<ResidueKin
 
 const rnd = (a: number, b: number): number => a + Math.random() * (b - a)
 
+/**
+ * One 30 mm GAU-8 round striking: a hard flash, sparks off anything solid, and
+ * a tall narrow plume. Kept to about a dozen particles, as 65 land a second.
+ */
+function layHeavyCannonStrike(scene: THREE.Scene, pos: THREE.Vector3, surface: Surface): void {
+  const f = getTrailFields(scene)
+  const t = settleTimes('heavyCannon', surface)
+  const { x, y, z } = pos
+  const size = rnd(0.8, 1.3)
+
+  if (surface !== 'water') {
+    f.fire.spawn({
+      x, y: y + 0.8, z, vx: 0, vy: 2, vz: 0,
+      life: 0.17, fadeIn: 0.001, hold: 0.3,
+      size0: 6 * size, size1: 11 * size,
+      r: 1, g: 0.78, b: 0.42, alpha: 1,
+    })
+    const sparks = surface === 'soil' ? 3 : 7
+    for (let i = 0; i < sparks; i++) {
+      const th = Math.random() * Math.PI * 2, out = rnd(8, 26)
+      f.fire.spawn({
+        x, y: y + 0.4, z,
+        vx: Math.cos(th) * out, vy: rnd(8, 28), vz: Math.sin(th) * out,
+        life: rnd(0.25, 0.7), fadeIn: 0.001, hold: 0.4,
+        size0: 0.9, size1: 0.3,
+        r: 1, g: 0.68, b: 0.28, alpha: 1,
+        drag: 1.2, rise: -9.8,
+      })
+    }
+  }
+
+  if (surface === 'skin') {
+    // Struck metal: a dark puff, so a burst on target builds into smoke.
+    for (let i = 0; i < 2; i++) {
+      const shade = rnd(0.12, 0.25)
+      f.smoke.spawn({
+        x, y: y + 0.5, z,
+        vx: rnd(-3, 3), vy: rnd(2, 6), vz: rnd(-3, 3),
+        life: rnd(1.4, 2.4), fadeIn: 0.05, hold: 0.2,
+        size0: 1.8 * size, size1: 7 * size,
+        r: shade, g: shade, b: shade, alpha: 0.55,
+        drag: 1.5, rise: 0.8,
+      })
+    }
+    return
+  }
+
+  // The plume, fast up the middle so a strafe reads as a row of spikes.
+  const water = surface === 'water', concrete = surface === 'pavement'
+  const [r, g, b] = water ? [0.9, 0.95, 1] : concrete ? [0.62, 0.6, 0.57] : [0.5, 0.47, 0.4]
+  for (let i = 0; i < 4; i++) {
+    const shade = rnd(0.85, 1.05)
+    f.smoke.spawn({
+      x, y: y + 0.4, z,
+      vx: rnd(-1.5, 1.5), vy: (water ? 5 : 10) * (i + 1) * size, vz: rnd(-1.5, 1.5),
+      life: (water ? t.spray : t.dust * 0.55) * rnd(0.8, 1.15), fadeIn: 0.03, hold: 0.25,
+      size0: 2 * size, size1: (7.5 - i) * size,
+      r: r! * shade, g: g! * shade, b: b! * shade, alpha: 0.75,
+      drag: water ? 0.5 : 2, rise: water ? -9.8 : -2,
+    })
+  }
+  if (water) return
+  // Dust rolling out from the foot of it, which hangs along the strafed line.
+  const th = Math.random() * Math.PI * 2, out = rnd(4, 9)
+  f.smoke.spawn({
+    x, y: y + 0.6, z,
+    vx: Math.cos(th) * out, vy: rnd(1, 3), vz: Math.sin(th) * out,
+    life: t.dust * rnd(0.85, 1.2), fadeIn: 0.08, hold: 0.25,
+    size0: 3 * size, size1: 14 * size,
+    r: r! * 1.1, g: g! * 1.1, b: b! * 1.1, alpha: 0.42,
+    drag: 1.8, rise: -0.2,
+  })
+  placeScorch(scene, pos, 1.7 * size, t.scorch)
+}
+
 /** Lay the residue of one impact at `pos` (Three.js world, metres). */
 export function layImpactResidue(scene: THREE.Scene, pos: THREE.Vector3, family: Family, surface: Surface): void {
   if (surface === 'air') return
   const f = getTrailFields(scene)
   if (f.frozen) return
+  if (family === 'heavyCannon') {
+    layHeavyCannonStrike(scene, pos, surface)
+    return
+  }
   const t = settleTimes(family, surface)
   const scale = family === 'cannon' ? 1 : family === 'missile' ? 3.2 : 6
   const { x, y, z } = pos

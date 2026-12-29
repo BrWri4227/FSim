@@ -2,6 +2,7 @@ import * as THREE from 'three'
 import { describe, expect, it } from 'vitest'
 import { ExplosionManager, impactSurface, stepExplosionPool } from './ExplosionEffect'
 import { createPlaceholderAircraftMesh } from './PlaceholderMeshes'
+import { getTrailFields } from './TrailSmoke'
 import { AIRCRAFT_ROSTER } from '../data/aircraft/catalog'
 
 describe('impact presentation', () => {
@@ -25,6 +26,19 @@ describe('impact presentation', () => {
     expect(visible()).toBe(1)
     stepExplosionPool(scene, 1)
     expect(visible()).toBe(0)
+  })
+
+  it('shows every GAU-8 round of a long burst without using up the shared burst pool', () => {
+    const scene = new THREE.Scene()
+    const manager = new ExplosionManager(scene)
+    const { fire, smoke } = getTrailFields(scene)
+    for (let i = 0; i < 130; i++) {
+      const before = [fire.liveCount, smoke.liveCount]
+      manager.spawn(new THREE.Vector3(i, 0, 0), 'heavyCannon', 'soil')
+      expect(fire.liveCount).toBeGreaterThan(before[0]!)
+      expect(smoke.liveCount).toBeGreaterThan(before[1]!)
+    }
+    expect(scene.children.some(p => p.name === 'impact-burst' && p.visible)).toBe(false)
   })
 
   it.each(AIRCRAFT_ROSTER.filter(spec => spec.gunSpec))('provides a muzzle on the $id exterior', spec => {

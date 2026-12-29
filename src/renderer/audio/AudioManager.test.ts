@@ -212,4 +212,18 @@ describe('explosion audio', () => {
     for (let i = 0; i < 10; i++) audio.playExplosionAt(100)
     expect(thumps).toHaveBeenCalledTimes(6)
   })
+
+  it('keeps a long, distant GAU-8 burst sounding to its last round', () => {
+    vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout', 'performance'] })
+    const audio = new AudioManager()
+    const strikes = vi.spyOn(audio as unknown as { synthWhoosh: () => void }, 'synthWhoosh')
+    const second = () => { for (let i = 0; i < 60; i++) { audio.playExplosionAt(1200, 'heavyCannon', 'soil'); vi.advanceTimersByTime(1000 / 60) } }
+    second()
+    const first = strikes.mock.calls.length
+    expect(first).toBeGreaterThan(10)
+    expect(first).toBeLessThan(20)
+    second()
+    expect(strikes.mock.calls.length).toBeGreaterThan(first + 10)
+    vi.useRealTimers()
+  })
 })
