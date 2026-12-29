@@ -2,6 +2,8 @@ import { plan } from '../mission/Excursion'
 import { preferences } from '../input/PilotPreferences'
 import { PilotBody } from './PilotBody'
 import { Canopy } from './Canopy'
+import { CockpitLighting } from './CockpitLighting'
+import type { TimeOfDayPreset } from '../scene/TimeOfDay'
 import * as THREE from 'three'
 import type { PlayerAircraft } from '../entities/PlayerAircraft'
 import type { EntityManager } from '../entities/EntityManager'
@@ -31,12 +33,14 @@ import { Su27Cockpit } from '../aircraftmodels/su27/Su27Cockpit'
 import { Su35SCockpit } from '../aircraftmodels/su35s/Su35SCockpit'
 import { Su57Cockpit } from '../aircraftmodels/su57/Su57Cockpit'
 import { A10CCockpit } from '../aircraftmodels/a10c/A10CCockpit'
+import { DetailedCockpit } from '../aircraftmodels/core/DetailedCockpit'
+import { mToFt } from '../utils/Units'
 import { prepareCockpitForSim, type AnimatedCockpit } from '../aircraftmodels/core/CockpitSimAdapter'
 
 /** Roster id → detailed animated cockpit factory. Ids not listed fall back to the placeholder. */
 const DETAILED_COCKPIT_FACTORIES: Record<string, () => AnimatedCockpit> = {
   fa18c: () => prepareCockpitForSim('fa18c', new HornetCockpit()),
-  fa18e: () => prepareCockpitForSim('fa18e', new HornetCockpit()),
+  fa18e: () => prepareCockpitForSim('fa18e', new HornetCockpit('E')),
   f15c: () => prepareCockpitForSim('f15c', new F15CCockpit()),
   f16c: () => prepareCockpitForSim('f16c', new F16CCockpit()),
   f22: () => prepareCockpitForSim('f22', new F22ARaptorCockpit()),
@@ -134,8 +138,9 @@ export class CockpitController {
    */
   private floodRig = new THREE.Group()
   private floodLights: { light: THREE.PointLight; intensity: number }[] = []
+  private readonly lighting: CockpitLighting
 
-  constructor(scene: THREE.Scene, spec: AircraftSpec) {
+  constructor(scene: THREE.Scene, spec: AircraftSpec, timeOfDay: TimeOfDayPreset = 'DAY') {
     this.scene = scene
     this.spec = spec
     this.mfdPolicy = MFD_POLICIES[spec.id] ?? DEFAULT_MFD_POLICY
@@ -178,6 +183,7 @@ export class CockpitController {
     })
 
     scene.add(this.cockpitGroup)
+    this.lighting = new CockpitLighting(this.cockpitGroup, spec.id, timeOfDay)
     this.buildFloodLights()
     scene.add(this.floodRig)
   }
@@ -187,10 +193,15 @@ export class CockpitController {
    * group's origin): a warm overhead flood above the head for the consoles and
    * seat, and a pair of cool instrument floods low and outboard for the panel.
    * Their range is clamped to the cockpit so they never light the world.
+   * After dark they take on the jet's own lamp colour and dim to `night`.
    */
   private buildFloodLights(): void {
-    const add = (color: number, intensity: number, distance: number, pos: [number, number, number]) => {
+    const { level, lamps } = this.lighting
+    const nightColor = new THREE.Color(lamps.flood)
+    const add = (color: number, day: number, night: number, distance: number, pos: [number, number, number]) => {
       const light = new THREE.PointLight(color, 0, distance, 2)
+      light.color.lerp(nightColor, level)
+      const intensity = THREE.MathUtils.lerp(day, night, level)
       light.position.set(...pos)
       light.castShadow = false
       this.floodRig.add(light)
@@ -198,12 +209,12 @@ export class CockpitController {
     }
     // Overhead, just above the head: far enough from the headrest that the
     // seat doesn't bloom white when looking aft.
-    add(0xffe6c8, 4.5, 2.6, [0, 0.5, 0.05])
+    add(0xffe6c8, 4.5, 1.2, 2.6, [0, 0.5, 0.05])
     // Instrument floods sit low and off-centre so the panel is lit
     // at a glancing angle; a lamp near the line of sight puts a specular
     // hotspot on every glossy face that points back at the eye.
-    add(0xd6e8ff, 1.3, 1.4, [-0.3, -0.18, -0.6])
-    add(0xd6e8ff, 1.3, 1.4, [0.3, -0.18, -0.6])
+    add(0xd6e8ff, 1.3, 0.4, 1.4, [-0.3, -0.18, -0.6])
+    add(0xd6e8ff, 1.3, 0.4, 1.4, [0.3, -0.18, -0.6])
     this.floodRig.name = 'cockpit_flood_lights'
   }
 
@@ -383,6 +394,7 @@ export class CockpitController {
     this.cockpitGroup.visible = this.visible && cockpitViewActive
     this.setFloodLit(this.cockpitGroup.visible)
     if (!this.cockpitGroup.visible) return
+    this.lighting.setBrightness(plan.lighting)
 
     this.syncTransform(player)
     this.floodRig.position.copy(this.cockpitGroup.position)
@@ -396,6 +408,8 @@ export class CockpitController {
       const axes = player.controlAxes
       this.detailedCockpit.setControls(axes.pitch, axes.roll, state.throttle, axes.yaw)
     }
+
+    if (this.cockpitGroup instanceof DetailedCockpit) this.updateInstruments(this.cockpitGroup, player)
 
     const time = preferences.reducedMotion ? 0 : seconds
     this.pilot?.update(time, preferences.pilotBody)
@@ -431,14 +445,44 @@ export class CockpitController {
     )
   }
 
+  /** Drive the cockpit's own dials and secondary screens. */
+  private updateInstruments(cockpit: DetailedCockpit, player: PlayerAircraft): void {
+    const s = player.state
+    const { idleThrustN, maxThrustDryN } = player.spec.engine
+    const thrustN = player.getEngineThrustN()
+    // The sim models thrust, not shaft speed: idle sits near 65 %, full dry thrust at 100 %.
+    const running = player.enginesStarted && s.fuelKg > 0
+    const spool = Math.max(0, (thrustN - idleThrustN) / Math.max(1, maxThrustDryN - idleThrustN))
+    cockpit.updateInstruments({
+      iasKts: s.iasKts, mach: s.mach, altitudeFt: mToFt(s.altitudeM), vviFpm: s.vviMps * 196.85,
+      g: s.gCurrent, alphaDeg: s.alphaDeg,
+      headingDeg: s.headingDeg, pitchDeg: s.pitchDeg, rollDeg: s.rollDeg,
+      rpmPct: running ? 65 + 35 * Math.min(1, Math.sqrt(spool)) : 0,
+      afterburner: running && spool > 1.02,
+      fuelKg: s.fuelKg, fuelCapacityKg: player.spec.mass.fuelCapacityKg,
+      gearPosition: s.gearPosition, flaps: s.flaps, speedBrake: s.speedBrake,
+      weapon: player.getSelectedWeaponName(), gunRounds: player.gun.getRoundsRemaining(),
+      flares: player.cmds.flareCount, chaff: player.cmds.chaffCount,
+    })
+  }
+
   dispose(): void {
     this.pilot?.dispose()
     this.canopy.dispose()
+    this.lighting.dispose()
     this.glassHUD.dispose()
     this.mfdLeft?.dispose()
     this.mfdRight?.dispose()
     this.rwrDisplay?.dispose()
     this.scene.remove(this.cockpitGroup)
+    this.cockpitGroup.traverse(obj => {
+      if (!(obj instanceof THREE.Mesh)) return
+      obj.geometry.dispose()
+      for (const mat of Array.isArray(obj.material) ? obj.material : [obj.material]) {
+        if ('map' in mat) (mat.map as THREE.Texture | null)?.dispose()
+        mat.dispose()
+      }
+    })
     this.scene.remove(this.floodRig)
     for (const { light } of this.floodLights) light.dispose()
   }

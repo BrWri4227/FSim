@@ -1,4 +1,5 @@
 import * as THREE from 'three'
+import { showScreen } from './screenTexture'
 import type { RWRState } from '../types/radar'
 import { RWR_SCOPE_H, RWR_SCOPE_W, drawCountermeasureReadout, drawRWRScope } from './MFDPages/EWPage'
 
@@ -17,9 +18,8 @@ function bindCanvas(mesh: THREE.Mesh, w: number, h: number): { ctx: CanvasRender
   const ctx = canvas.getContext('2d')!
   const texture = new THREE.CanvasTexture(canvas)
   const mat = mesh.material as THREE.MeshBasicMaterial
-  mat.map = texture
+  showScreen(mat, texture)
   mat.color.set(0xffffff)
-  mat.needsUpdate = true
   return { ctx, texture }
 }
 

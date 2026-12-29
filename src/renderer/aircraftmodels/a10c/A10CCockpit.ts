@@ -13,7 +13,7 @@ import { RWR_SCOPE_H, RWR_SCOPE_W } from '../../cockpit/MFDPages/EWPage'
  * - two paired MFDs (`LeftMFD`, `RightMFD`) with twenty on-screen bezel keys
  *   each, five per edge, named `<face>_OSB_<edge><n>` with an invisible, larger
  *   hit pad on top so the keys can be clicked at default zoom;
- * - analog gauges in two columns outboard of the MFDs;
+ * - live dials in a column outboard of each MFD and in pairs above them;
  * - named switch groups on both side consoles, with the countermeasures group
  *   (`CMSPGroup`, switches only: the counts are a readout, not a control) and
  *   the dedicated RWR (`RWRBay`) between the two faces: a scope and, under it,
@@ -54,24 +54,18 @@ export class A10CCockpit extends DetailedCockpit {
       // MFD faces are built below (named keys and click pads).
       displays: [],
       gauges: [
-        { position: [-0.56, 1.12, -1.11], radius: 0.055 }, { position: [-0.56, 0.90, -1.11], radius: 0.055 }, { position: [-0.56, 0.68, -1.11], radius: 0.055 },
-        { position: [0.56, 1.12, -1.11], radius: 0.055 }, { position: [0.56, 0.90, -1.11], radius: 0.055 }, { position: [0.56, 0.68, -1.11], radius: 0.055 },
-        { position: [-0.36, 0.64, -1.11], radius: 0.04 }, { position: [0.36, 0.64, -1.11], radius: 0.04 },
+        { kind: 'airspeed', position: [-0.565, 1.1], radius: 0.043 }, { kind: 'aoa', position: [-0.565, 0.97], radius: 0.043 }, { kind: 'gmeter', position: [-0.565, 0.84], radius: 0.043 },
+        { kind: 'rpm', position: [0.565, 1.1], radius: 0.043 }, { kind: 'temp', position: [0.565, 0.97], radius: 0.043 }, { kind: 'fuel', position: [0.565, 0.84], radius: 0.043 },
+        { kind: 'attitude', position: [-0.3, 1.235], radius: 0.06 }, { kind: 'altimeter', position: [-0.45, 1.235], radius: 0.055 },
+        { kind: 'compass', position: [0.3, 1.235], radius: 0.06 }, { kind: 'vvi', position: [0.45, 1.235], radius: 0.055 },
       ],
-      panelWidth: 1.2,
-      sideStick: false,
-      dualThrottle: true,
-      windscreenFrame: true,
-      canopyHeight: 1.15,
-      canopyLength: 2.7,
-      // The generic button grid is replaced by the named groups below.
-      consoleRows: 0,
-      consoleColumns: 0,
+      keypad: { position: [0, 1.235], size: [0.3, 0.14], keys: true },
+      masterArm: [0, 0.71], gear: [-0.5, 0.69],
+      canopy: 'framed',
+      canopyHeight: 0.98,
+      // The generic control grid is replaced by the named groups below.
+      bareConsoles: true,
     })
-    // Matte dark grey paint, a shade lighter on the tub than on the panel.
-    this.materials.panel.color.set(0x24282a)
-    this.materials.cockpit.color.set(0x3a4042)
-
     this.createMfdFace('LeftMFD', 'left', -MFD_X)
     this.createMfdFace('RightMFD', 'right', MFD_X)
     this.createMfdLegends()
@@ -163,10 +157,11 @@ export class A10CCockpit extends DetailedCockpit {
 
   /** Six named switch groups, three per side console, laid along the console tops. */
   private createConsoleGroups(): void {
+    // The throttle quadrant fills the left console from z = -0.2 to 0.3.
     const groups: [string, string, -1 | 1, number][] = [
       ['EngineStartGroup', 'ENGINE', -1, -0.45],
-      ['FuelGroup', 'FUEL', -1, -0.12],
-      ['LightingGroup', 'LIGHTS', -1, 0.21],
+      ['FuelGroup', 'FUEL', -1, 0.46],
+      ['LightingGroup', 'LIGHTS', -1, 0.77],
       ['CMSPGroup', 'CMSP', 1, -0.45],
       ['ArmamentGroup', 'ARM', 1, -0.12],
       ['CommGroup', 'COMM', 1, 0.21],
@@ -225,7 +220,7 @@ export class A10CCockpit extends DetailedCockpit {
    * millimetres off the paint, never over a display.
    */
   private createWear(): void {
-    const [, py, pz] = this.config.panelPosition
+    const [, py] = this.config.panelPosition
     const t = this.config.panelRotationX, ph = this.config.panelHeight
     this.addWear('PanelWear', this.config.panelWidth * 0.98, ph * 0.98, this.panelMount(0, py, 0.004), new THREE.Quaternion().setFromEuler(new THREE.Euler(t, 0, 0)), 1)
 
@@ -234,16 +229,17 @@ export class A10CCockpit extends DetailedCockpit {
       const q = this.consoleTilt(side).clone().multiply(flat)
       this.addWear(side < 0 ? 'LeftConsoleWear' : 'RightConsoleWear', 0.3, 1.72, this.consolePoint(side, 0.12, 0.003), q, 2 + side)
     }
-    // Glareshield top: same height and depth as DetailedCockpit.createGlareshield.
-    const topY = py + ph / 2 * Math.cos(t) - 0.012, lipZ = pz + ph / 2 * Math.sin(t) + 0.095
-    this.addWear('GlareshieldWear', this.config.panelWidth, 0.3, new THREE.Vector3(0, topY + 0.015, lipZ - 0.21), flat, 5)
+    // The glareshield is curved, so its wear follows the same surface a few millimetres up.
+    const shield = this.glareshieldSurface()
+    shield.position.y += 0.003
+    this.addWear('GlareshieldWear', this.config.tubWidth, 0.6, shield.position, new THREE.Quaternion(), 5, shield.geometry)
   }
 
-  private addWear(name: string, widthM: number, heightM: number, at: THREE.Vector3, rotation: THREE.Quaternion, salt: number): void {
+  private addWear(name: string, widthM: number, heightM: number, at: THREE.Vector3, rotation: THREE.Quaternion, salt: number, surface?: THREE.BufferGeometry): void {
     const tex = paintWear(widthM, heightM, salt)
     if (!tex) return
     const mesh = new THREE.Mesh(
-      new THREE.PlaneGeometry(widthM, heightM),
+      surface ?? new THREE.PlaneGeometry(widthM, heightM),
       new THREE.MeshStandardMaterial({ map: tex, transparent: true, depthWrite: false, roughness: 0.95, polygonOffset: true, polygonOffsetFactor: -2 }),
     )
     mesh.name = name

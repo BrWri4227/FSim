@@ -14,7 +14,7 @@ export function drawDataLinkPage(ctx: CanvasRenderingContext2D, w: number, h: nu
   const pxPerNm = Math.min(w, h) * 0.4 / scaleNm
 
   // Grid ring
-  ctx.strokeStyle = '#111133'
+  ctx.strokeStyle = '#2a3a66'
   ctx.lineWidth = 1
   for (const r of [50, 100, 150, 200]) {
     ctx.beginPath()

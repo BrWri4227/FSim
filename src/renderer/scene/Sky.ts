@@ -50,6 +50,10 @@ export class Sky {
         void main() {
           vWorldDir = normalize((modelMatrix * vec4(position, 0.0)).xyz);
           gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0);
+          // The dome is always behind everything, so its depth is unused. With the cockpit
+          // camera's 5 cm near plane it rounds to just past the far plane in places, and
+          // those triangles were clipped away, leaving black holes in the sky.
+          gl_Position.z = 0.0;
         }
       `,
       fragmentShader: /* glsl */`
