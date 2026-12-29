@@ -6,6 +6,7 @@ import { createControlSurfaceRig, updateControlSurfaceRig, type ControlSurfaceRi
 import { AIRCRAFT_IDS } from '../../shared/registry/ids'
 import { preloadJetAssets } from '../aircraftmodels/core/JetAssets'
 import { preloadMunitionAssets } from '../weapons/munitions/Munitions'
+import { fuelTankFor } from '../data/weapons/fuelTanks'
 import { stationStore } from '../data/weapons/stationLoadout'
 
 await Promise.all([preloadJetAssets('/models/'), preloadMunitionAssets('/models/')])
@@ -75,7 +76,7 @@ function load(): void {
       // ?W3=mk82*3 hangs a particular load on a station.
       const spec = getAircraftById(id)!, asked = params.get(hp.id)
       const load = asked ? stationStore(spec, hp.id, asked).store : undefined
-      const store = load ? buildStoreMesh(load.category, hp.pylonM, load.weaponId, load.mount?.capacity) : asked === 'none' ? null : buildStoreMesh(category, hp.pylonM)
+      const store = load ? buildStoreMesh(load.category, hp.pylonM, load.weaponId, load.mount?.capacity) : asked === 'none' ? null : buildStoreMesh(category, hp.pylonM, category === 'FUEL_TANK' ? fuelTankFor(spec.nation).id : undefined)
       if (!store) continue
       const [nx, ny, nz] = hp.posBodyM
       store.position.set(nx, -nz, ny)
