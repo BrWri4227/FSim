@@ -2,6 +2,8 @@ import { plan } from '../mission/Excursion'
 import { preferences } from '../input/PilotPreferences'
 import { PilotBody } from './PilotBody'
 import { Canopy } from './Canopy'
+import { CockpitLighting } from './CockpitLighting'
+import type { TimeOfDayPreset } from '../scene/TimeOfDay'
 import * as THREE from 'three'
 import type { PlayerAircraft } from '../entities/PlayerAircraft'
 import type { EntityManager } from '../entities/EntityManager'
@@ -136,8 +138,9 @@ export class CockpitController {
    */
   private floodRig = new THREE.Group()
   private floodLights: { light: THREE.PointLight; intensity: number }[] = []
+  private readonly lighting: CockpitLighting
 
-  constructor(scene: THREE.Scene, spec: AircraftSpec) {
+  constructor(scene: THREE.Scene, spec: AircraftSpec, timeOfDay: TimeOfDayPreset = 'DAY') {
     this.scene = scene
     this.spec = spec
     this.mfdPolicy = MFD_POLICIES[spec.id] ?? DEFAULT_MFD_POLICY
@@ -180,6 +183,7 @@ export class CockpitController {
     })
 
     scene.add(this.cockpitGroup)
+    this.lighting = new CockpitLighting(this.cockpitGroup, spec.id, timeOfDay)
     this.buildFloodLights()
     scene.add(this.floodRig)
   }
@@ -189,10 +193,15 @@ export class CockpitController {
    * group's origin): a warm overhead flood above the head for the consoles and
    * seat, and a pair of cool instrument floods low and outboard for the panel.
    * Their range is clamped to the cockpit so they never light the world.
+   * After dark they take on the jet's own lamp colour and dim to `night`.
    */
   private buildFloodLights(): void {
-    const add = (color: number, intensity: number, distance: number, pos: [number, number, number]) => {
+    const { level, lamps } = this.lighting
+    const nightColor = new THREE.Color(lamps.flood)
+    const add = (color: number, day: number, night: number, distance: number, pos: [number, number, number]) => {
       const light = new THREE.PointLight(color, 0, distance, 2)
+      light.color.lerp(nightColor, level)
+      const intensity = THREE.MathUtils.lerp(day, night, level)
       light.position.set(...pos)
       light.castShadow = false
       this.floodRig.add(light)
@@ -200,12 +209,12 @@ export class CockpitController {
     }
     // Overhead, just above the head: far enough from the headrest that the
     // seat doesn't bloom white when looking aft.
-    add(0xffe6c8, 4.5, 2.6, [0, 0.5, 0.05])
+    add(0xffe6c8, 4.5, 1.2, 2.6, [0, 0.5, 0.05])
     // Instrument floods sit low and off-centre so the panel is lit
     // at a glancing angle; a lamp near the line of sight puts a specular
     // hotspot on every glossy face that points back at the eye.
-    add(0xd6e8ff, 1.3, 1.4, [-0.3, -0.18, -0.6])
-    add(0xd6e8ff, 1.3, 1.4, [0.3, -0.18, -0.6])
+    add(0xd6e8ff, 1.3, 0.4, 1.4, [-0.3, -0.18, -0.6])
+    add(0xd6e8ff, 1.3, 0.4, 1.4, [0.3, -0.18, -0.6])
     this.floodRig.name = 'cockpit_flood_lights'
   }
 
@@ -385,6 +394,7 @@ export class CockpitController {
     this.cockpitGroup.visible = this.visible && cockpitViewActive
     this.setFloodLit(this.cockpitGroup.visible)
     if (!this.cockpitGroup.visible) return
+    this.lighting.setBrightness(plan.lighting)
 
     this.syncTransform(player)
     this.floodRig.position.copy(this.cockpitGroup.position)
@@ -459,6 +469,7 @@ export class CockpitController {
   dispose(): void {
     this.pilot?.dispose()
     this.canopy.dispose()
+    this.lighting.dispose()
     this.glassHUD.dispose()
     this.mfdLeft?.dispose()
     this.mfdRight?.dispose()

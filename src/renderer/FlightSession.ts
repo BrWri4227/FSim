@@ -673,7 +673,7 @@ export class FlightSession {
     this.flareEffect = new FlareEffect(this.sceneManager.scene)
     this.chaffEffect = new ChaffEffect(this.sceneManager.scene)
 
-    this.cockpit = new CockpitController(this.sceneManager.scene, spec)
+    this.cockpit = new CockpitController(this.sceneManager.scene, spec, options.timeOfDay)
 
     this.hud = new HUD(hudCanvas, this.player, this.entityManager)
     // Both HUDs hold the same slot object, so track-owned state written once
