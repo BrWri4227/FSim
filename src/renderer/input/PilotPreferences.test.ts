@@ -95,6 +95,13 @@ it('gives the laser F9, and moves it off a saved keyboard that already used it',
   expect(new Set(Object.values(settings.keys)).size).toBe(Object.keys(defaults).length)
 })
 
+it('moves the parking brake off a saved keyboard that already used its key', () => {
+  const settings = restore({ keys: { fireGun: defaults.parkingBrake } })
+  expect(settings.keys.fireGun).toBe(defaults.parkingBrake)
+  expect(validKey(settings.keys.parkingBrake)).toBe(true)
+  expect(new Set(Object.values(settings.keys)).size).toBe(Object.keys(defaults).length)
+})
+
 it('keeps a saved keyboard that already uses the pod keys, and moves the pod actions', () => {
   const saved: Record<string, string> = {
     fireGun: 'F8', gear: 'F10', flaps: 'PageUp', brake: 'PageDown', lookBack: 'ArrowDown', speedBrake: 'ArrowUp', sayAgain: 'F6', kneeboard: 'F7',

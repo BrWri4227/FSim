@@ -30,6 +30,8 @@ export class CockpitCamera {
   /** Sideways / upward eye travel at full lean (looking straight aft), metres. */
   private readonly LEAN_SIDE_M = 0.17
   private readonly LEAN_UP_M = 0.06
+  /** Seat raised with the tailhook down, so the ship shows over the instrument panel on final. */
+  private readonly HOOK_SEAT_UP_M = 0.07
   /** Per-second fraction by which head recenters when freelook is released. */
   private readonly RETURN_RATE = 12
 
@@ -115,7 +117,7 @@ export class CockpitCamera {
     // well off the nose, so the HUD and gunsight keep their design eye point.
     const lean = smoothstep(0.8, 2.4, Math.abs(this.yaw))
     eyeThreeBody.x += Math.sign(this.yaw) * this.LEAN_SIDE_M * lean
-    eyeThreeBody.y += this.LEAN_UP_M * lean
+    eyeThreeBody.y += this.LEAN_UP_M * lean + this.HOOK_SEAT_UP_M * (state.deck?.hook ?? 0)
     if (head) {
       eyeThreeBody.x += head.x
       eyeThreeBody.y += head.y

@@ -1,3 +1,4 @@
+import { carrierPattern } from '../mission/CarrierApproach'
 import { approachData } from '../mission/Approach'
 import type { AircraftState } from '../types/aircraft'
 import { getAGLM } from '../scene/Terrain'
@@ -19,7 +20,7 @@ export class GPWS {
 
     const descending = climbRateFtMin < -200
 
-    if (state.onGround) return
+    if (state.onGround || carrierPattern(state)) return
     // A normal descent on final otherwise repeats the terrain call all the
     // way through the flare. Keep calls for excess closure and short landings.
     if (state.gearDown && state.gearPosition === 1 && !state.gearCollapsed && aglFt < 500) {

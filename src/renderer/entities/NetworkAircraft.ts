@@ -160,7 +160,8 @@ export class NetworkAircraft extends Aircraft {
   protected override surfaceCommand(dt: number): ControlSurfaceCommand {
     const est = this._controlEstimate.update(this.state.attitudeQuat, this.state.velocityNED, dt)
     this.state.alphaDeg = est.alphaDeg
-    return { pitch: est.pitch, roll: est.roll, yaw: est.yaw, flaps: this.state.flaps, alphaDeg: est.alphaDeg }
+    return { pitch: est.pitch, roll: est.roll, yaw: est.yaw, flaps: this.state.flaps, alphaDeg: est.alphaDeg,
+      speedBrake: this.state.speedBrake, gearDown: this.state.gearDown }
   }
 
   /**

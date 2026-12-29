@@ -98,7 +98,8 @@ export class ExternalCamera {
 
   private aim(camera: THREE.PerspectiveCamera, target: THREE.Vector3): void {
     const p = camera.position
-    p.y = Math.max(p.y, getTerrainHeightAtNED([-p.z, p.x, 0]) + 1.8)
+    // The jet's own height, so a camera swung low stays above the carrier deck the jet is on.
+    p.y = Math.max(p.y, getTerrainHeightAtNED([-p.z, p.x, -Math.max(p.y, target.y)]) + 1.8)
     camera.lookAt(target)
   }
 

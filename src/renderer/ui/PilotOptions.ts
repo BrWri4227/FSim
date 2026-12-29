@@ -1,3 +1,4 @@
+import { CARRIER } from '../scene/Carrier'
 import { AI_SKILLS, AI_SKILL_LABELS } from '../ai/AISkillProfiles'
 import { loadSettings, saveSettings } from '../persistence/Settings'
 import { renderControlsReference } from '../input/controlsReference'
@@ -133,7 +134,7 @@ export function pilotOptions(): void {
   }
   for (const [key, label, choices] of [
     ['chase', 'Chase view', ['Close', 'Standard', 'Wide']],
-    ['approach', 'Solo Free Flight start', ['Cruise', ...FIELDS.map(field => field.name)]],
+    ['approach', 'Solo Free Flight start', ['Cruise', ...FIELDS.map(field => field.name), CARRIER.name]],
   ] as const) {
     const row = element('label', label, 'display:flex;justify-content:space-between;align-items:center')
     const select = element('select', '', 'background:#09241b;color:#afffc7;border:1px solid #358263;padding:5px')
@@ -143,7 +144,7 @@ export function pilotOptions(): void {
     row.append(select)
     grid.append(row)
   }
-  body.append(element('p', 'Choose an airport to start 6 km from its runway with gear and flaps down. In flight, press Home to cycle tower requests and End to transmit.'))
+  body.append(element('p', 'Choose an airport to start 6 km from its runway with gear and flaps down. Carrier starts an F/A-18C or E on final to the ship; other aircraft start at cruise. In flight, press Home to cycle tower requests and End to transmit.'))
   body.append(flightSetup(), preview, element('h3', 'KEYBOARD'), element('p', 'Select a command and press a key. Esc cancels. Tab, I, N and system shortcuts are reserved. Hold Precision for 35% stick travel. Hold Precision and tap throttle up or down for a 1% step.'))
   const history: (typeof p.keys)[] = []
   let pending: Action | null = null

@@ -24,6 +24,7 @@ const params = new URLSearchParams(location.search)
 const select = document.getElementById('id') as HTMLSelectElement
 const gearBox = document.getElementById('gear') as HTMLInputElement
 const flapsBox = document.getElementById('flaps') as HTMLInputElement
+const brakeBox = document.getElementById('brake') as HTMLInputElement
 const spinBox = document.getElementById('spin') as HTMLInputElement
 const exerciseBox = document.getElementById('exercise') as HTMLInputElement
 const storesBox = document.getElementById('stores') as HTMLInputElement
@@ -36,6 +37,7 @@ for (const id of AIRCRAFT_IDS) select.add(new Option(id, id))
 select.value = params.get('id') ?? 'f16c'
 gearBox.checked = params.get('gear') !== '0'
 storesBox.checked = params.get('stores') === '1'
+brakeBox.checked = params.get('brake') === '1'
 
 const renderer = new THREE.WebGLRenderer({ antialias: true, preserveDrawingBuffer: true })
 renderer.setPixelRatio(window.devicePixelRatio)
@@ -132,6 +134,8 @@ function driveControls(t: number): void {
     yaw: ex ? Math.sin(t * 0.7 + 2) : num('yaw'),
     flaps: flapsBox.checked ? 2 : 0,
     alphaDeg: ex ? 10 + 10 * Math.sin(t * 0.5) : num('aoa', 2),
+    speedBrake: brakeBox.checked,
+    gearDown: gearBox.checked,
   }, !ex && (params.get('pitch') || params.get('roll') || params.get('yaw') || params.get('aoa')) ? 10 : dt)
 }
 

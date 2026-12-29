@@ -1,4 +1,5 @@
 import type { AircraftState } from '../types/aircraft'
+import { alongLine, LANDING_AREA, overDeck } from '../scene/Carrier'
 import { HOME, nearestField } from '../scene/Fields'
 import { RWY_HALF_W } from '../scene/airbase/AirbaseLayout'
 import { WEATHER_PRESET_CONFIG } from '../physics/WeatherPresets'
@@ -22,6 +23,10 @@ export function crosswind(seconds: number, peak: number): Partial<WeatherConfig>
 }
 
 export interface Touchdown {
+  /** Touched down on the carrier: `thresholdM` is from the stern and `offsetM` from the angled centreline. */
+  carrier?: boolean
+  /** Wire caught, 1 to 4. */
+  wire?: number
   runwayLengthM?: number
   offsetM: number
   thresholdM: number
@@ -37,7 +42,7 @@ export class LandingRecord {
   private final = false
   private grounded = false
   private clearTime = 0
-  sample(s: Pick<AircraftState, 'positionNED' | 'velocityNED' | 'onGround' | 'gearCollapsed' | 'lastTouchdownSinkMS'>, dt: number): void {
+  sample(s: Pick<AircraftState, 'positionNED' | 'velocityNED' | 'onGround' | 'gearCollapsed' | 'lastTouchdownSinkMS' | 'deck'>, dt: number): void {
     const [north, east, down] = s.positionNED
     const field = nearestField(north, east)
     const height = -down - field.elevation
@@ -54,10 +59,15 @@ export class LandingRecord {
       if (!this.grounded && s.lastTouchdownSinkMS !== null) {
         const bounce = this.last && this.clearTime < 5
         if (bounce && this.last) this.last.bounces++
-        else this.last = { ...(field === HOME ? {} : { runwayLengthM: field.half * 2 }), offsetM: lateral, thresholdM: threshold, bounces: 0, goArounds: this.goArounds,
+        else if (overDeck(north, east)) {
+          const at = alongLine(LANDING_AREA, north, east)
+          this.last = { carrier: true, offsetM: at.off, thresholdM: at.along, bounces: 0, goArounds: this.goArounds,
+            sinkMS: s.lastTouchdownSinkMS, gearIntact: !s.gearCollapsed }
+        } else this.last = { ...(field === HOME ? {} : { runwayLengthM: field.half * 2 }), offsetM: lateral, thresholdM: threshold, bounces: 0, goArounds: this.goArounds,
           sinkMS: s.lastTouchdownSinkMS, gearIntact: !s.gearCollapsed }
       }
       if (this.last && s.gearCollapsed) this.last.gearIntact = false
+      if (this.last?.carrier && s.deck?.trappedWire) this.last.wire = s.deck.trappedWire
       this.clearTime = 0
       this.final = false
     }
@@ -83,7 +93,22 @@ export function safeLanding(
     onRunway(s.positionNED[0] - field.north + field.half, s.positionNED[1] - field.east, field.half * 2)
 }
 
+/** Stopped on the carrier by a wire, in one piece. */
+export function safeTrap(s: Pick<AircraftState, 'onGround' | 'gearCollapsed' | 'deck'>): boolean {
+  return s.onGround && !s.gearCollapsed && !!s.deck?.trappedWire
+}
+
 export function landingReview(t: Touchdown): string {
+  if (t.carrier) {
+    return [
+      'Centerline     ' + Math.round(Math.abs(t.offsetM)) + ' m ' + (t.offsetM < 0 ? 'left' : 'right'),
+      'Wire           ' + (t.wire ?? 'none'),
+      t.wire === undefined ? 'Lower the hook, and touch down before the last wire.'
+        : t.wire === 1 ? 'A little low. Add power early to hold the ball level.'
+        : t.wire === 4 ? 'A little high. Ease power off early to hold the ball level.'
+        : 'Good trap.',
+    ].join('\n')
+  }
   const off = !onRunway(t.thresholdM, t.offsetM, t.runwayLengthM)
   const zone = off ? 'Outside runway' : t.thresholdM <= 900 ? 'Touchdown zone' : 'Long'
   const advice = off ? 'Go around if the runway is outside your path.'

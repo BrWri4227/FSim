@@ -299,7 +299,7 @@ describe('A-10C gear animation', () => {
 
 // ── Control surfaces ─────────────────────────────────────────────────────────
 
-const NEUTRAL: ControlSurfaceCommand = { pitch: 0, roll: 0, yaw: 0, flaps: 0, alphaDeg: 2 }
+const NEUTRAL: ControlSurfaceCommand = { pitch: 0, roll: 0, yaw: 0, flaps: 0, alphaDeg: 2, speedBrake: false }
 
 function settle(rig: ControlSurfaceRig, cmd: ControlSurfaceCommand, frames = 400): void {
   for (let i = 0; i < frames; i++) updateControlSurfaceRig(rig, cmd, 0.02)
@@ -307,15 +307,25 @@ function settle(rig: ControlSurfaceRig, cmd: ControlSurfaceCommand, frames = 400
 
 /** The panel mesh under a tagged pivot. */
 function skinOf(pivot: THREE.Object3D): THREE.Mesh {
-  return pivot.children.find((c): c is THREE.Mesh => c instanceof THREE.Mesh)!
+  let skin: THREE.Mesh | undefined
+  pivot.traverse(o => { if (!skin && o instanceof THREE.Mesh) skin = o })
+  return skin!
 }
 
 /** Panel bulk position in the aircraft group frame (nose +X, up +Y, starboard +Z). */
 function centroidIn(root: THREE.Object3D, pivot: THREE.Object3D): THREE.Vector3 {
   root.updateMatrixWorld(true)
-  const panel = skinOf(pivot)
-  panel.geometry.computeBoundingBox()
-  return root.worldToLocal(panel.localToWorld(panel.geometry.boundingBox!.getCenter(new THREE.Vector3())))
+  // Averaged over the meshes: the ailerons are an upper and a lower half.
+  const sum = new THREE.Vector3()
+  let count = 0
+  pivot.traverse(o => {
+    if (!(o instanceof THREE.Mesh)) return
+    const g = o.geometry as THREE.BufferGeometry
+    g.computeBoundingBox()
+    sum.add(root.worldToLocal(o.localToWorld(g.boundingBox!.getCenter(new THREE.Vector3()))))
+    count++
+  })
+  return sum.divideScalar(count)
 }
 
 describe('A-10C control surfaces', () => {
@@ -336,7 +346,9 @@ describe('A-10C control surfaces', () => {
       expect(role(rig, r, 1), `right ${r}`).toHaveLength(1)
       expect(role(rig, r, -1), `left ${r}`).toHaveLength(1)
     }
-    expect(rig.panels).toHaveLength(8)
+    // Each aileron splits into an upper and a lower half as the speed brake.
+    expect(role(rig, 'airbrake')).toHaveLength(4)
+    expect(rig.panels).toHaveLength(12)
     for (const p of rig.panels) {
       const pos = skinOf(p.mesh).geometry.getAttribute('position')
       expect(pos.count).toBeGreaterThan(0)
@@ -413,7 +425,7 @@ describe('A-10C control surfaces', () => {
 
   it('stays put across repeated frames at a held command, and returns to neutral when released', () => {
     const { mesh, rig } = setup()
-    const cmd: ControlSurfaceCommand = { pitch: 0.6, roll: -0.8, yaw: 0.5, flaps: 1, alphaDeg: 6 }
+    const cmd: ControlSurfaceCommand = { pitch: 0.6, roll: -0.8, yaw: 0.5, flaps: 1, alphaDeg: 6, speedBrake: true }
     settle(rig, cmd)
     const snapshot = () => rig.panels.map(p => [...p.mesh.matrix.elements, p.angle])
     const held = snapshot()
@@ -431,7 +443,7 @@ describe('A-10C control surfaces', () => {
 
   it('full deflection keeps the airframe inside its real-scale envelope', () => {
     const { mesh, rig } = setup()
-    settle(rig, { pitch: 1, roll: 1, yaw: 1, flaps: 2, alphaDeg: 12 })
+    settle(rig, { pitch: 1, roll: 1, yaw: 1, flaps: 2, alphaDeg: 12, speedBrake: false })
     const size = bounds(mesh).getSize(new THREE.Vector3())
     expect(Math.abs(size.x - SPAN_M) / SPAN_M).toBeLessThan(0.06)
     expect(Math.abs(size.z - LENGTH_M) / LENGTH_M).toBeLessThan(0.06)

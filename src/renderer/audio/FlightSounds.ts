@@ -1,3 +1,4 @@
+import { overDeck } from '../scene/Carrier'
 import type { AircraftState } from '../types/aircraft'
 import type { Aircraft } from '../entities/Aircraft'
 import { getAGLM } from '../scene/TerrainHeight'
@@ -86,7 +87,7 @@ export class FlightSounds {
     set('pump', moving || t < this.hydraulicUntil ? 0.085 : 0)
     const [n, e] = s.positionNED
     const field = nearestField(n, e)
-    const paved = Math.abs(e - field.east) <= 30 && Math.abs(n - field.north) <= field.half
+    const paved = overDeck(n, e) || Math.abs(e - field.east) <= 30 && Math.abs(n - field.north) <= field.half
     const speed = Math.min(1, Math.hypot(...s.velocityNED) / 85)
     set('tires', s.onGround && !s.gearCollapsed ? speed * (paved ? 0.23 : 0.54) : 0, 58 + speed * (paved ? 72 : 130))
     const near = Math.hypot(n - field.north, e - field.east) < field.half + 400

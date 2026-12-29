@@ -77,6 +77,9 @@ export class InputManager {
   private radarLockPrev = false
   private radarUnlockPrev = false
   private speedBrakePrev = false
+  private parkingBrakePrev = false
+  private tailhookPrev = false
+  private catapultPrev = false
   private tgpTogglePrev = false
   private tgpLockPrev = false
   private tgpUnlockPrev = false
@@ -189,13 +192,13 @@ export class InputManager {
 
   private onKeyDown = (e: KeyboardEvent) => {
     if (e.ctrlKey && (e.code === 'KeyW' || e.code === 'KeyS' || e.code === 'KeyR')) e.preventDefault()
-    const podKey = this.podKeys().includes(e.code)
-    if (podKey) {
+    const panelKey = this.panelKeys().includes(e.code)
+    if (panelKey) {
       // The flight panel's sliders and lists still take arrows and page keys.
       const tag = (e.target as HTMLElement | null)?.tagName
       if (tag === 'INPUT' || tag === 'SELECT' || tag === 'TEXTAREA') return
     }
-    if (podKey || [preferences.keys.sightMode, preferences.keys.padlockHold, preferences.keys.visualTargetCycle,
+    if (panelKey || [preferences.keys.sightMode, preferences.keys.padlockHold, preferences.keys.visualTargetCycle,
       preferences.keys.sayAgain, preferences.keys.kneeboard].includes(e.code)) {
       e.preventDefault()
       if (e.repeat && !this.keys.has(e.code)) return
@@ -205,9 +208,10 @@ export class InputManager {
 
   private onKeyUp = (e: KeyboardEvent) => { this.handleKey(e.code, false) }
 
-  private podKeys(): string[] {
+  /** Keys whose defaults the flight panel's sliders and lists also use. */
+  private panelKeys(): string[] {
     const k = preferences.keys
-    return [k.tgpSnap, k.podControl, k.podRecenter, k.podZoomIn, k.podZoomOut, k.podHelp, k.laserToggle]
+    return [k.tgpSnap, k.podControl, k.podRecenter, k.podZoomIn, k.podZoomOut, k.podHelp, k.laserToggle, k.parkingBrake, k.tailhook, k.catapult]
   }
 
   /** Test seam: feed a key event without a DOM. */
@@ -335,6 +339,9 @@ export class InputManager {
     const tgpUnlock   = this.keys.has(preferences.keys.tgpUnlock)
     const speedBrake  = this.keys.has(preferences.keys.speedBrake)      || this.padDown(gb.speedBrake)
     const brakeHeld   = this.keys.has(preferences.keys.brake)           || this.padDown(gb.wheelBrake)
+    const parkingBrake = this.keys.has(preferences.keys.parkingBrake)
+    const tailhook = this.keys.has(preferences.keys.tailhook)
+    const catapult = this.keys.has(preferences.keys.catapult)
     const wmEngage = this.keys.has(preferences.keys.wingmanEngage)
     const wmCover  = this.keys.has(preferences.keys.wingmanCover)
     const wmRtb    = this.keys.has(preferences.keys.wingmanRTB)
@@ -402,6 +409,9 @@ export class InputManager {
     this.padZoomOutPrev = padZoomOut
     const tgpUnlockEdge = tgpUnlock && !this.tgpUnlockPrev
     const speedBrakeToggle = speedBrake && !this.speedBrakePrev
+    const parkingBrakeToggle = parkingBrake && !this.parkingBrakePrev
+    const tailhookToggle = tailhook && !this.tailhookPrev
+    const catapultAction = catapult && !this.catapultPrev
     const wmEngageEdge = wmEngage && !this.wmEngagePrev
     const wmCoverEdge = wmCover && !this.wmCoverPrev
     const wmRtbEdge = wmRtb && !this.wmRtbPrev
@@ -424,6 +434,9 @@ export class InputManager {
     this.tgpLockPrev = tgpLock
     this.tgpUnlockPrev = tgpUnlock
     this.speedBrakePrev = speedBrake
+    this.parkingBrakePrev = parkingBrake
+    this.tailhookPrev = tailhook
+    this.catapultPrev = catapult
     this.wmEngagePrev = wmEngage
     this.wmCoverPrev = wmCover
     this.wmRtbPrev = wmRtb
@@ -501,6 +514,9 @@ export class InputManager {
       toggleGear: gearEdge,
       cycleFlaps: flapsEdge,
       brakeHeld,
+      parkingBrakeToggle,
+      tailhookToggle,
+      catapultAction,
       speedBrakeToggle,
       radarAirGroundToggle: radarAirGndEdge,
       radarSelectNext: radarSelectEdge,

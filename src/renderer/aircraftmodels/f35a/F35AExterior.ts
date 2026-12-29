@@ -170,7 +170,7 @@ export class F35AExterior extends ProceduralAirframe {
     b.surface('VerticalTail', [
       { s: 0, le: 2.85, c: 3.05, t: 0.13 },
       { s: 2.35, le: 4.9, c: 1.3, t: 0.05 },
-    ], { pos: [1.1, 0.58, 0], vertical: true, angle: 0.44, chordPts: 10, controls: [{ role: 'rudder', s0: 0.2, s1: 2.0, from: 0.7, to: 1 }] })
+    ], { pos: [1.1, 0.58, 0], vertical: true, angle: 0.44, chordPts: 10, controls: [{ role: 'rudder', s0: 0.2, s1: 2.0, from: 0.7, to: 1, brakeDeg: 20 }] })
 
     b.navLights([5.3, 0.02, 2.4], [0, 0.65, 5.2])
 

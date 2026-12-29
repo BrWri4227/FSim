@@ -1,4 +1,4 @@
-import { ProceduralAirframe } from '../core/AirframeKit'
+import { ProceduralAirframe, type HullStation } from '../core/AirframeKit'
 import type { JetVariant } from '../core/jetVariant'
 
 export interface MiG29AExteriorOptions { landingGearDown?: boolean; canopyOpen?: boolean; variant?: JetVariant }
@@ -17,7 +17,7 @@ export class MiG29AExterior extends ProceduralAirframe {
     }, 'mig29', options.variant)
     const b = this.b, m = this.mats
 
-    b.hullParts([
+    const body: HullStation[] = [
       { z: -9.4, w: 0.02, top: 0.02, bot: 0.02, y: -0.18 },
       { z: -8.7, w: 0.26, top: 0.26, bot: 0.26, y: -0.14 },
       { z: -7.6, w: 0.43, top: 0.43, bot: 0.42, y: -0.06 },
@@ -29,7 +29,8 @@ export class MiG29AExterior extends ProceduralAirframe {
       { z: 4.5, w: 1.1, top: 0.35, bot: 0.24, y: 0.12, n: 3 },
       { z: 6.6, w: 0.42, top: 0.25, bot: 0.2, y: 0.08 },
       { z: 7.35, w: 0.12, top: 0.1, bot: 0.1, y: 0.06 },
-    ], [
+    ]
+    b.hullParts(body, [
       { name: 'Radome', toZ: -7.35, mat: m.radome },
       { name: 'Fuselage', toZ: 99 },
     ])
@@ -40,6 +41,10 @@ export class MiG29AExterior extends ProceduralAirframe {
       { z: 2.0, y: 0.35, w: 0.42, top: 0.32, bot: 0.15 },
       { z: 5.0, y: 0.25, w: 0.2, top: 0.15, bot: 0.1 },
     ])
+
+    // Speed brake: a panel above and one below the tail, between the engines.
+    b.airbrake('AirbrakeUpper', { over: [body], z: [5.2, 6.8], halfW: [0.44, 0.24], face: 'top', openDeg: 56 })
+    b.airbrake('AirbrakeLower', { over: [body], z: [5.2, 6.8], halfW: [0.42, 0.24], face: 'bottom', openDeg: 60 })
 
     b.intake('Nacelle', [
       { z: -2.7, x: 1.0, y: -0.46, w: 0.38, top: 0.42, bot: 0.34, n: 5, rake: 0.7 },

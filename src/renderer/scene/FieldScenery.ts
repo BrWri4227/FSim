@@ -1,3 +1,5 @@
+import { CARRIER } from './Carrier'
+import { buildCarrier } from './structures/carrier'
 import { BRIDGE, DAM, RIG } from '../mission/Excursion'
 import type { TimeOfDayPreset } from './TimeOfDay'
 import { makeGlowSprite } from './Scenery'
@@ -73,6 +75,7 @@ export class FieldScenery {
       ['Lake Bridge', BRIDGE, buildBridge, 4500],
       ['South Dam', DAM, buildDam, 4000],
       ['Ocean Platform', RIG, buildRig, 3500],
+      ['Carrier', CARRIER, buildCarrier, 3500],
     ] as const
     for (const [name, at, model, detailM] of all) {
       const kit = new StructureKit()

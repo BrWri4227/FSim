@@ -1,3 +1,4 @@
+import { deckHeightAt } from './Carrier'
 import { HOME, SATELLITES } from './Fields'
 import { erodedFbm, fbm, noise, ridgedMultifractal } from './TerrainNoise'
 
@@ -165,10 +166,11 @@ export function forestDensity(northM: number, eastM: number, elevM: number, slop
 
 /**
  * Terrain elevation (m MSL) at an NED position, clamped to the waterline so
- * gameplay treats the sea surface as the floor.
+ * gameplay treats the sea surface as the floor. Above the carrier, its deck is
+ * the floor.
  */
 export function getTerrainHeightAtNED(positionNED: readonly [number, number, number]): number {
-  return Math.max(WATER_LEVEL_M, sampleTerrainHeightM(positionNED[0], positionNED[1]))
+  return deckHeightAt(positionNED) ?? Math.max(WATER_LEVEL_M, sampleTerrainHeightM(positionNED[0], positionNED[1]))
 }
 
 /**

@@ -2,6 +2,7 @@ import { describe, expect, it } from 'vitest'
 import * as THREE from 'three'
 import { FieldScenery } from '../FieldScenery'
 import { StructureKit } from './StructureKit'
+import { buildCarrier } from './carrier'
 import { StructureMaterial } from './StructureMaterial'
 import { BRIDGE_SHAPE, bridgeCableY, buildBridge, buildDam, buildRig } from './landmarks'
 import { buildFireStation, buildFuelTank, buildHangar, buildOps, buildRadarMast, buildShelter, buildTower } from './airbaseBuildings'
@@ -18,7 +19,7 @@ const hits = (g: THREE.Object3D, from: [number, number, number], dir: [number, n
 
 describe('scenery structures', () => {
   it.each([
-    ['bridge', buildBridge], ['dam', buildDam], ['platform', buildRig],
+    ['bridge', buildBridge], ['dam', buildDam], ['platform', buildRig], ['carrier', buildCarrier],
     ['hangar', (k: StructureKit) => buildHangar(k, 100, 60, 20)],
     ['shelter', (k: StructureKit) => buildShelter(k, 26, 35, 11)],
     ['tower', (k: StructureKit) => buildTower(k, 38)],

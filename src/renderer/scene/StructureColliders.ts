@@ -18,6 +18,8 @@ import {
   buildFireStation, buildFloodPole, buildFuelTank, buildHangar, buildOps, buildRadarMast, buildShelter, buildTower,
 } from './structures/airbaseBuildings'
 import { buildBridge, buildDam, buildRig } from './structures/landmarks'
+import { buildCarrier } from './structures/carrier'
+import { CARRIER } from './Carrier'
 import { getTerrainHeightAtNED, sampleTerrainHeightM } from './TerrainHeight'
 
 export type { Solid }
@@ -97,6 +99,7 @@ function areas(): Area[] {
     area([building(BRIDGE.north, BRIDGE.east, 0, buildBridge)]),
     area([building(DAM.north, DAM.east, 0, buildDam)]),
     area([building(RIG.north, RIG.east, 0, buildRig)]),
+    area([building(CARRIER.north, CARRIER.east, 0, buildCarrier)]),
   ]
 }
 

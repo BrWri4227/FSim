@@ -92,10 +92,17 @@ export function casLaunchIssue(scenario: ScenarioDescriptor): string | null {
   return sound ? null : 'This mission has a faulty start position, so it cannot be flown.'
 }
 
+/** The aircraft that can fly a mission. */
+export function missionRoster(scenario: Pick<ScenarioDescriptor, 'aircraftIds'>): readonly AircraftSpec[] {
+  const ids = scenario.aircraftIds
+  return ids ? AIRCRAFT_ROSTER.filter(spec => ids.includes(spec.id)) : AIRCRAFT_ROSTER
+}
+
 export class LoadoutScreen {
   private el: HTMLDivElement
   private contentEl: HTMLDivElement
   private selectedSpec: AircraftSpec = AIRCRAFT_ROSTER[0]!
+  private roster(): readonly AircraftSpec[] { return missionRoster(this.scenario) }
   private onLaunch: LaunchCallback
   private glocEnabled = true
   private autoRudder = true
@@ -161,6 +168,7 @@ export class LoadoutScreen {
     const savedSpec = (wantedId ? getAircraftById(wantedId) : null) ??
       (this.draft ? getAircraftById(this.scenario.cas?.recommended.aircraftId ?? '') : null)
     if (savedSpec) this.selectedSpec = savedSpec
+    if (!this.roster().includes(this.selectedSpec)) this.selectedSpec = this.roster()[0]!
     this.timeOfDay = this.draft?.timeOfDay ?? this.scenario.timeOfDay ?? saved.lastTimeOfDay
     this.weatherPreset = this.draft?.weather ?? this.scenario.weather ?? saved.lastWeatherPreset
     this.loadSavedLoadout()
@@ -353,7 +361,7 @@ export class LoadoutScreen {
     // Aircraft cards
     const grid = document.createElement('div')
     grid.style.cssText = 'display:grid;grid-template-columns:repeat(auto-fill,minmax(min(190px,100%),1fr));gap:12px;width:100%'
-    for (const spec of AIRCRAFT_ROSTER) {
+    for (const spec of this.roster()) {
       const card = document.createElement('div')
       const selected = spec === this.selectedSpec
       card.style.cssText = `border:1px solid ${selected ? '#00ff88' : '#226644'};padding:12px;cursor:pointer;background:${selected ? '#0f2a1a' : '#0a150a'};min-width:140px`

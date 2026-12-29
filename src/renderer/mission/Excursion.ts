@@ -1,4 +1,5 @@
 import { readJSON, writeJSON } from '../persistence/Storage'
+import { CARRIER } from '../scene/Carrier'
 import { FIELDS } from '../scene/Fields'
 import { sampleTerrainHeightM, WATER_LEVEL_M } from '../scene/TerrainHeight'
 import type { AircraftState } from '../types/aircraft'
@@ -61,7 +62,8 @@ export const BRIDGE = { ...LAKE, north: 14400, name: 'Lake Bridge' }
 export const DAM = { ...LAKE, north: 12500, name: 'South Dam' }
 export const RIG = { name: 'Ocean Platform', north: 39000, east: 43000 }
 const PASS = { name: 'High Pass', north: -31000, east: -8500 }
-export const places: Point[] = [...FIELDS, BRIDGE, DAM, RIG, PASS, LAKE]
+const SHIP: Point = { name: CARRIER.name, north: CARRIER.north, east: CARRIER.east }
+export const places: Point[] = [...FIELDS, BRIDGE, DAM, RIG, SHIP, PASS, LAKE]
 export const routes: Record<Settings['route'], Point[]> = {
   None: [],
   'Coastal crossing': [BRIDGE, FIELDS[1]!, RIG, FIELDS[4]!],

@@ -1,6 +1,7 @@
 import { plan } from '../mission/Excursion'
 import type { FlightResult, MissionOutcome } from '../types/mission'
 import { formatTime, loadLogbook, summariseCareer, type BestResult, type CasBestResult } from '../persistence'
+import { trapGrade } from '../mission/CarrierApproach'
 import { landingReview } from '../mission/Practice'
 import { markText, viewReplay } from './ReplayViewer'
 import { damageBar, inspectAirframe } from '../mission/DamageReport'
@@ -147,7 +148,7 @@ export class DebriefScreen {
         metric ? `Touchdown sink ${stats.landing.sinkMS.toFixed(1)} m/s` :
           `Touchdown sink ${Math.round(mToFt(stats.landing.sinkMS) * 60)} ft/min`,
         `Gear           ${stats.landing.gearIntact ? 'intact' : 'COLLAPSED'}`,
-        `Grade          ${landingGrade(stats.landing.sinkMS)}`,
+        `Grade          ${stats.landing.carrier ? trapGrade(stats.landing.wire) : landingGrade(stats.landing.sinkMS)}`,
         landingReview(stats.landing),
       ].join('\n')))
     }

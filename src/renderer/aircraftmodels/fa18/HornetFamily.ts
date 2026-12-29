@@ -1,5 +1,12 @@
-import { ProceduralAirframe } from '../core/AirframeKit'
+import * as THREE from 'three'
+import { HOOK } from '../../physics/CarrierOps'
+import { BAR_STOWED_RAD, type DeckPart } from '../../scene/DeckGearRig'
+import { ProceduralAirframe, type HullStation } from '../core/AirframeKit'
 import type { JetVariant } from '../core/jetVariant'
+
+/** The hook's black and white bands. */
+const hookPaint = (white: boolean): THREE.Material =>
+  new THREE.MeshStandardMaterial({ color: white ? 0xd8d8d4 : 0x1c1d1f, roughness: 0.6 })
 
 export interface HornetExteriorOptions { landingGearDown?: boolean; canopyOpen?: boolean; variant?: JetVariant }
 
@@ -7,7 +14,8 @@ export interface HornetExteriorOptions { landingGearDown?: boolean; canopyOpen?:
  * F/A-18 Hornet family. The legacy Hornet (C) and Super Hornet (E) share the
  * layout — long LEX, intakes tucked under it, 20°-canted twin fins mid-body,
  * close-set engines — but the E is ~7 % longer with a bigger wing, a squarer
- * LEX and caret intakes.
+ * LEX and caret intakes. The C has a speed brake between its fins; the E brakes
+ * by splaying its rudders, raising its ailerons and lowering its flaps.
  * References: McDonnell Douglas F/A-18 Hornet 3-view line drawing (Commons),
  * FA-18F Super Hornet photographs (Danish Air Show 2014, Commons).
  */
@@ -16,7 +24,7 @@ abstract class HornetExterior extends ProceduralAirframe {
     const b = this.b, m = this.mats
     const k = super_ ? 1.07 : 1 // longitudinal stretch
 
-    b.hullParts([
+    const body: HullStation[] = [
       { z: -9.0 * k, w: 0.02, top: 0.02, bot: 0.02, y: -0.15 },
       { z: -8.3 * k, w: 0.3, top: 0.3, bot: 0.3, y: -0.12 },
       { z: -7.3 * k, w: 0.47, top: 0.48, bot: 0.46, y: -0.08 },
@@ -28,7 +36,8 @@ abstract class HornetExterior extends ProceduralAirframe {
       { z: 3.0, w: 1.1, top: 0.52, bot: 0.56, n: 3 },
       { z: 5.5, w: 1.05, top: 0.48, bot: 0.5, n: 3 },
       { z: 7.2 * k, w: 0.9, top: 0.42, bot: 0.44, n: 2.6 },
-    ], [
+    ]
+    b.hullParts(body, [
       { name: 'Radome', toZ: -7.0 * k, mat: m.radome },
       { name: 'Fuselage', toZ: 99 },
     ])
@@ -76,13 +85,15 @@ abstract class HornetExterior extends ProceduralAirframe {
       { z: -2.7 * k, y: 0.52, w: 0.22, top: 0.22, bot: 0.05 },
       { z: -2.4 * k, y: 0.55, w: 0.06, top: 0.05, bot: 0.04 },
     ], [-5.6 * k])
-    b.hull('Spine', [
+    const spine: HullStation[] = [
       { z: -3.35 * k, y: 0.35, w: 0.2, top: 0.2, bot: 0.1 },
       { z: -2.8 * k, y: 0.35, w: 0.36, top: 0.5, bot: 0.2 },
       { z: 0.5, y: 0.35, w: 0.42, top: 0.4, bot: 0.2 },
       { z: 4.5, y: 0.3, w: 0.3, top: 0.28, bot: 0.15 },
       { z: 6.4, y: 0.25, w: 0.1, top: 0.08, bot: 0.06 },
-    ])
+    ]
+    b.hull('Spine', spine)
+    if (!super_) b.airbrake('SpeedBrake', { over: [spine, body], z: [3.1, 4.8], halfW: [0.44, 0.4], face: 'top', openDeg: 60 })
 
     const tip = super_ ? 6.7 : 5.72
     b.surface('Wing', super_ ? [
@@ -96,8 +107,8 @@ abstract class HornetExterior extends ProceduralAirframe {
     ], { pos: [0, -0.05, 0], controls: super_ ? [
       { role: 'lef', s0: 1.05, s1: 3.0, from: 0, to: 0.15 },
       { role: 'lef', s0: 3.05, s1: tip, from: 0, to: 0.15 },
-      { role: 'flap', s0: 1.1, s1: 3.0, from: 0.78, to: 1 },
-      { role: 'aileron', s0: 3.1, s1: tip - 0.3, from: 0.75, to: 1 },
+      { role: 'flap', s0: 1.1, s1: 3.0, from: 0.78, to: 1, brakeDeg: 15 },
+      { role: 'aileron', s0: 3.1, s1: tip - 0.3, from: 0.75, to: 1, brakeDeg: -18 },
     ] : [
       { role: 'lef', from: 0, to: 0.15 },
       { role: 'flap', s0: 1.1, s1: 3.0, from: 0.78, to: 1 },
@@ -117,9 +128,17 @@ abstract class HornetExterior extends ProceduralAirframe {
     b.surface('VerticalTail', [
       { s: 0, le: 2.5 * k, c: 3.75, t: 0.16 },
       { s: finH, le: 4.95 * k, c: 1.4, t: 0.05 },
-    ], { pos: [0.85, 0.45, 0], vertical: true, angle: 0.35, controls: [{ role: 'rudder', s0: 0.3, s1: 1.8, from: 0.7, to: 1 }] })
+    ], { pos: [0.85, 0.45, 0], vertical: true, angle: 0.35, controls: [{ role: 'rudder', s0: 0.3, s1: 1.8, from: 0.7, to: 1, brakeDeg: super_ ? 20 : 0 }] })
 
-    b.box('Tailhook', [0.08, 0.08, 1.4], [0, -0.42, 6.6 * k], m.gear, [0.12, 0, 0])
+    // Tailhook, hinged at its front end (see DeckGearRig).
+    const hook = new THREE.Group()
+    hook.name = 'TailhookPivot'
+    hook.position.set(0, -HOOK.downM, HOOK.aftM * k)
+    hook.userData.deckPart = 'hook' satisfies DeckPart
+    this.add(hook)
+    b.box('Tailhook', [0.09, 0.09, HOOK.lengthM], [0, 0, HOOK.lengthM / 2], hookPaint(true), [0, 0, 0], hook)
+    b.box('TailhookBand', [0.095, 0.095, 0.3], [0, 0, HOOK.lengthM * 0.55], hookPaint(false), [0, 0, 0], hook)
+    b.box('TailhookPoint', [0.16, 0.14, 0.2], [0, 0.03, HOOK.lengthM], m.gear, [0, 0, 0], hook)
     b.box('DorsalAntenna', [0.04, 0.22, 0.32], [0, 0.76, 1.2], m.accent, [-0.3, 0, 0])
     b.navLights([tip - 0.05, -0.02, super_ ? 3.6 : 3.0], [0, 0.44, 7.15 * k])
 
@@ -129,6 +148,18 @@ abstract class HornetExterior extends ProceduralAirframe {
       nose: { z: -5.6 * k, topY: -0.5, r: 0.23, w: 0.12, twin: true },
       main: { z: 0.95, x: super_ ? 1.6 : 1.55, topY: -0.45, attachX: 1.0, r: 0.39, w: 0.2, fold: 'aft' },
     }, options.landingGearDown ?? true)
+    // Launch bar, folded up the front of the nose leg until it is lowered to the shuttle.
+    const noseLeg = this.getObjectByName('NoseGearLeg')
+    if (noseLeg) {
+      const bar = new THREE.Group()
+      bar.name = 'LaunchBarPivot'
+      bar.position.set(0, (super_ ? -1.6 : -1.53) + 0.26 + 0.5, -0.09)
+      bar.rotation.x = BAR_STOWED_RAD
+      bar.userData.deckPart = 'bar' satisfies DeckPart
+      noseLeg.add(bar)
+      for (const x of [-0.05, 0.05]) b.box('LaunchBar', [0.035, 0.05, 0.8], [x, 0, -0.4], m.gear, [0, 0, 0], bar)
+      b.box('LaunchBarHead', [0.2, 0.07, 0.1], [0, 0, -0.82], m.gear, [0, 0, 0], bar)
+    }
 
     this.complete(options)
   }
