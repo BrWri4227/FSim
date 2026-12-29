@@ -18,6 +18,7 @@ import { getTrailFields, layGunSmoke, PathEmitter } from '../scene/TrailSmoke'
 import type { CombatEventSink } from '../combat/CombatEvents'
 import { ExplosionManager, impactSurface, type Family } from '../scene/ExplosionEffect'
 import { getTerrainHeightAtNED } from '../scene/TerrainHeight'
+import { structureHit } from '../scene/StructureColliders'
 import { shellBurst } from '../scene/ShellBurst'
 import { dragCoefficient, stepProjectile } from '../physics/Ballistics'
 import { reportNearMiss } from './NearMiss'
@@ -325,6 +326,9 @@ export class GunSystem {
       const prevPos = round.positionNED
       const stepSec = this.justFired.get(round) ?? dt
       updateGunRound(round, stepSec)
+      // A building stops the round there, so nothing behind it can be hit.
+      const wall = structureHit(prevPos, round.positionNED)
+      if (wall) round.positionNED = wall.pointNED
 
       let aircraftHit = false
       // Hit check — swept segment (prevPos -> new position) vs a sphere around each enemy.
@@ -399,8 +403,9 @@ export class GunSystem {
       if (!aircraftHit && round.ageSec <= 5) {
         const [n, e, down] = round.positionNED
         const height = getTerrainHeightAtNED(round.positionNED)
-        if (-down <= height) {
-          this.impacts.spawn(new THREE.Vector3(e, height, -n), this.impactFamily, impactSurface(n, e))
+        if (wall || -down <= height) {
+          const y = wall ? -down : height
+          this.impacts.spawn(new THREE.Vector3(e, y, -n), this.impactFamily, wall ? 'skin' : impactSurface(n, e))
           round.active = false
           const releaseId = this.roundBurst.get(round)!
           if (!impactReported.has(releaseId)) {
@@ -410,7 +415,7 @@ export class GunSystem {
               shooterId: round.shooterEntityId,
               weaponId: round.spec.id,
               weaponClass: 'GUN',
-              impactNED: [n, e, -height],
+              impactNED: [n, e, -y],
               releaseId,
             })
           }
@@ -432,11 +437,13 @@ export class GunSystem {
   private updateSpent(dt: number): void {
     for (let i = this.spent.length - 1; i >= 0; i--) {
       const { round, burstAtSec } = this.spent[i]!
-      const next = stepProjectile(round.positionNED, round.velocityNED, dragCoefficient(round.spec), dt)
+      const from = round.positionNED
+      const next = stepProjectile(from, round.velocityNED, dragCoefficient(round.spec), dt)
       round.positionNED = next.positionNED
       round.velocityNED = next.velocityNED
       round.ageSec += dt
-      const landed = -round.positionNED[2] <= getTerrainHeightAtNED(round.positionNED)
+      const landed = structureHit(from, round.positionNED) !== null ||
+        -round.positionNED[2] <= getTerrainHeightAtNED(round.positionNED)
       if (!landed && round.ageSec < burstAtSec) continue
       if (!landed) shellBurst(this.scene, round.positionNED)
       this.spent.splice(i, 1)

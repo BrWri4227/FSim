@@ -13,13 +13,15 @@ import { stepRK4, computeDerivedState, computeActualThrustN, updateEngineDynamic
 import { computeFlapAero } from '../physics/FlapModel'
 import { computeMassProperties, computeTotalMass, computeStoreDrag } from '../physics/MassProperties'
 import { getTerrainHeightAtNED } from '../scene/Terrain'
+import { firstContact, solidsNear, type Solid } from '../scene/StructureColliders'
 import { GunDoor } from '../scene/GunPorts'
 import { createPlaceholderAircraftMesh, buildDistantAircraftMesh, buildStoreMesh, disposeStoreMesh, createNozzlePoints, applyDamageTint, setGearAnimT, setFlapsVisible, setStoreMeshRounds } from '../scene/PlaceholderMeshes'
 import { detachStore, isStoreAttached } from '../data/weapons/racks'
 import { getContactHull, groundContact, type ContactHull } from '../scene/ContactHull'
 import { nosewheelYawRate } from '../physics/NosewheelSteering'
 import { createControlSurfaceRig, updateControlSurfaceRig, type ControlSurfaceCommand, type ControlSurfaceRig } from '../scene/ControlSurfaces'
-import { nedToThree, nedQuatToThree, makeStateVec, quatFromEulerZYX, clamp, MESH_BIAS_QUAT, RAD2DEG, DEG2RAD } from '../utils/MathUtils'
+import type { Vec3 } from '../types/common'
+import { nedToThree, nedQuatToThree, quatRotateVec, makeStateVec, quatFromEulerZYX, clamp, MESH_BIAS_QUAT, RAD2DEG, DEG2RAD } from '../utils/MathUtils'
 import { applyHit, computeFlightPenalties, flameOutAllEngines, overallDamage, updateDamage } from '../systems/DamageModel'
 import { AfterburnerEffect } from '../scene/AfterburnerEffect'
 import { VaporConeEffect, vaporConeStrength } from '../scene/VaporConeEffect'
@@ -33,6 +35,9 @@ import { FirstPersonAirframe } from './FirstPersonAirframe'
 import { terrainGradient, terrainImpactSpeedMS, isLethalGroundContact } from '../physics/GroundImpact'
 
 /** Water-clamped surface elevation by north/east, for the contact gradient. */
+/** Hitting a building faster than this (m/s) destroys the jet; slower is a taxi bump. */
+const STRUCTURE_CRASH_SPEED_MS = 10
+
 const surfaceHeightAt = (northM: number, eastM: number): number =>
   getTerrainHeightAtNED([northM, eastM, 0])
 
@@ -371,7 +376,55 @@ export class Aircraft {
   protected integrate(controls: ControlInputs, dt: number): void {
     const n = Math.min(8, Math.max(1, Math.ceil(dt / Aircraft.MAX_PHYSICS_STEP_SEC - 1e-6)))
     const h = dt / n
-    for (let i = 0; i < n; i++) this.integrateStep(controls, h)
+    for (let i = 0; i < n; i++) {
+      const s = this.state
+      const before = {
+        sv: [...s.sv] as typeof s.sv,
+        altitudeM: s.altitudeM, headingDeg: s.headingDeg, pitchDeg: s.pitchDeg, rollDeg: s.rollDeg,
+      }
+      this.integrateStep(controls, h)
+      this.collideWithStructures(before)
+    }
+  }
+
+  /** Standing enemy buildings, on top of the world's own structures. Set by EntityManager. */
+  structureTargets: readonly Solid[] = []
+
+  /**
+   * Any edge of the airframe meeting a building destroys the jet, except at
+   * taxi speed, where it stops against the wall in the pose it had before.
+   */
+  private collideWithStructures(
+    before: Pick<AircraftState, 'sv' | 'altitudeM' | 'headingDeg' | 'pitchDeg' | 'rollDeg'>,
+  ): void {
+    if (this.damage.structuralFailure) return
+    const s = this.state, from = before.sv
+    const p0: Vec3 = [from[0]!, from[1]!, from[2]!], p1 = s.positionNED
+    const movedM = Math.hypot(p1[0] - p0[0], p1[1] - p0[1], p1[2] - p0[2])
+    const solids = solidsNear(p1, this.contactHull.reachM + movedM, this.structureTargets)
+    if (solids.length === 0) return
+
+    const q0: [number, number, number, number] = [from[6]!, from[7]!, from[8]!, from[9]!]
+    const touching = this.contactHull.outline.some(p => {
+      const a = quatRotateVec(q0, [p[0], p[1], p[2]]), b = quatRotateVec(s.attitudeQuat, [p[0], p[1], p[2]])
+      return firstContact(
+        [p0[0] + a[0], p0[1] + a[1], p0[2] + a[2]], [p1[0] + b[0], p1[1] + b[1], p1[2] + b[2]], solids) !== null
+    })
+    if (!touching) return
+
+    const speedMS = Math.hypot(from[3]!, from[4]!, from[5]!)
+    if (speedMS > STRUCTURE_CRASH_SPEED_MS) {
+      this.damage.structuralFailure = true
+      return
+    }
+    // Pushing against the wall from a standstill does no more harm.
+    if (speedMS > 1) this.damage.zones.FUSELAGE = Math.min(1, this.damage.zones.FUSELAGE + speedMS * 0.02)
+    Object.assign(s, before)
+    for (const i of [3, 4, 5, 10, 11, 12]) s.sv[i] = 0
+    s.positionNED = p0
+    s.velocityNED = [0, 0, 0]
+    s.attitudeQuat = q0
+    s.angularRateBody = [0, 0, 0]
   }
 
   private integrateStep(controls: ControlInputs, dt: number): void {

@@ -7,6 +7,7 @@ import { blastTargets } from '../combat/HitResolver'
 import { hittableFromGround } from '../combat/Hittable'
 import { defaultRng, type Rng } from '../combat/rng'
 import { getTerrainHeightAtNED } from '../scene/TerrainHeight'
+import { structureHit } from '../scene/StructureColliders'
 import { ExplosionManager, impactSurface } from '../scene/ExplosionEffect'
 import { RoundRenderer } from '../scene/RoundRenderer'
 import { getTrailFields, layMissileSmoke, PathEmitter } from '../scene/TrailSmoke'
@@ -135,17 +136,18 @@ export class RocketSystem {
       const r = this.rockets[i]!
       const n = stepRocket(r.spec, r.positionNED, r.velocityNED, r.ageSec, dt)
       r.ageSec += dt
-      r.positionNED = n.p
+      const wall = structureHit(r.positionNED, n.p)
+      r.positionNED = wall ? wall.pointNED : n.p
       r.velocityNED = n.v
       const ground = getTerrainHeightAtNED(r.positionNED)
-      const onGround = -r.positionNED[2] <= ground
+      const onGround = wall !== null || -r.positionNED[2] <= ground
       if (!onGround && r.ageSec < 25) continue
       r.body?.removeFromParent()
       if (!onGround) {
         this.rockets.splice(i, 1)
         continue
       }
-      const at: Vec3 = [r.positionNED[0], r.positionNED[1], -ground]
+      const at: Vec3 = [r.positionNED[0], r.positionNED[1], wall ? r.positionNED[2] : -ground]
       if (r.ageSec >= r.spec.armingSec) {
         for (const { target, distanceM } of blastTargets(at, r.spec.lethalRadiusM, hittables, { horizontal: true })) {
           const gt = groundTargets[hittables.indexOf(target)]
@@ -179,7 +181,7 @@ export class RocketSystem {
       this.rockets.splice(i, 1)
       const pos = nedToThree(at)
       if (r.spec.marking) this.marks.push({ p: at, ageSec: 0, owed: 0 })
-      else this.explosions.spawn(pos, 'missile', impactSurface(at[0], at[1]))
+      else this.explosions.spawn(pos, 'missile', wall ? 'skin' : impactSurface(at[0], at[1]))
     }
 
     this.stepMarks(dt)

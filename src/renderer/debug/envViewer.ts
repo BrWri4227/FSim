@@ -2,6 +2,7 @@ import * as THREE from 'three'
 import { SceneManager } from '../scene/SceneManager'
 import { TIME_OF_DAY_PRESETS, type TimeOfDayPreset } from '../scene/TimeOfDay'
 import { sampleTerrainHeightM } from '../scene/Terrain'
+import { FieldScenery } from '../scene/FieldScenery'
 
 /**
  * Dev-only environment viewer (renderer dev server: /debug/env-viewer.html).
@@ -21,6 +22,12 @@ const VIEWS: Record<string, ViewPreset> = {
   forest:    { label: 'Forest low level', x: 2000,  z: 30000,  agl: 60,   yaw: 240, pitch: -8 },
   mountains: { label: 'Mountain range',   x: 2000,  z: 30000,  agl: 520,  yaw: 180, pitch: -4 },
   coast:     { label: 'Coastline',        x: 37000, z: -29500, agl: 80,   yaw: 20,  pitch: -6 },
+  bridge:    { label: 'Lake Bridge',      x: 16250, z: -13650, agl: 130,  yaw: 62,  pitch: -4 },
+  dam:       { label: 'South Dam',        x: 16950, z: -13250, agl: 95,   yaw: 145, pitch: -5 },
+  rig:       { label: 'Ocean Platform',   x: 42790, z: -38800, agl: 130,  yaw: 48,  pitch: -12 },
+  tower:     { label: 'Tower and ops',    x: 505,   z: 330,    agl: 28,   yaw: 125, pitch: -6 },
+  hangars:   { label: 'Hangars',          x: 450,   z: -20,    agl: 22,   yaw: 65,  pitch: -5 },
+  satellite: { label: 'Cape Coast',       x: 33560, z: -30800, agl: 35,   yaw: 55,  pitch: -9 },
   cruise:    { label: 'Cruise 6 km',      x: 0,     z: 0,      agl: 6000, yaw: 20,  pitch: -18 },
 }
 
@@ -36,6 +43,7 @@ for (const t of TIME_OF_DAY_PRESETS) todSel.add(new Option(t, t))
 const tod = (params.get('tod') ?? 'DAY') as TimeOfDayPreset
 todSel.value = tod
 const sm = new SceneManager(canvas, tod, 'HIGH')
+let fields = new FieldScenery(sm.scene, tod)
 const cam = sm.camera
 let yaw = 0
 let pitch = 0
@@ -62,7 +70,12 @@ if (params.has('x')) {
 }
 
 viewSel.onchange = () => applyView(viewSel.value)
-todSel.onchange = () => sm.applyTimeOfDay(todSel.value as TimeOfDayPreset)
+todSel.onchange = () => {
+  const preset = todSel.value as TimeOfDayPreset
+  sm.applyTimeOfDay(preset)
+  fields.dispose()
+  fields = new FieldScenery(sm.scene, preset)
+}
 
 const keys = new Set<string>()
 addEventListener('keydown', e => keys.add(e.code))
@@ -97,6 +110,7 @@ function frame(now: number): void {
   if (keys.has('KeyQ')) cam.position.y -= speed
   cam.updateMatrixWorld()
 
+  fields.update(now / 1000)
   sm.updateSky(cam, dt)
   sm.updateSunFollow(cam.position)
   sm.render(cam)

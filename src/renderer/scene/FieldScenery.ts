@@ -3,17 +3,28 @@ import type { TimeOfDayPreset } from './TimeOfDay'
 import { makeGlowSprite } from './Scenery'
 import * as THREE from 'three'
 import { FIELDS, HOME, type Field } from './Fields'
+import { windNEDAt } from '../physics/WeatherState'
+import { StructureKit, Surface } from './structures/StructureKit'
+import { StructureMaterial } from './structures/StructureMaterial'
+import { buildBridge, buildDam, buildRig, RIG_SHAPE } from './structures/landmarks'
+import { aimWindsock, buildFuelTank, buildHangar, buildTower, buildWindsock } from './structures/airbaseBuildings'
 
 const pose = new THREE.Object3D()
 const tint = new THREE.Color()
 
-/** One instanced batch per airfield, in its local east/up/south frame. */
+/** Satellite airfields, perimeter roads and the landmarks. */
 export class FieldScenery {
   readonly group = new THREE.Group()
   private readonly lamps = new THREE.Points(new THREE.BufferGeometry(), new THREE.PointsMaterial({
     size: 4, map: makeGlowSprite(), transparent: true, depthWrite: false, sizeAttenuation: false,
     vertexColors: true, blending: THREE.AdditiveBlending,
   }))
+  private readonly structureMat = new StructureMaterial()
+  private readonly lampAt: number[] = []
+  private readonly lampColor: number[] = []
+  /** Gas flare on the ocean platform. */
+  private readonly flame = new THREE.Group()
+  private readonly socks: THREE.Object3D[] = []
   private readonly lots: THREE.InstancedMesh[] = []
   private readonly traffic = new THREE.InstancedMesh(new THREE.BoxGeometry(), new THREE.MeshStandardMaterial(), 60)
 
@@ -21,9 +32,10 @@ export class FieldScenery {
     const night = time === 'DAY' ? 0 : time === 'NIGHT' ? 1 : 0.5
     this.lamps.material.size = 1.8 + 1.4 * night
     this.lamps.material.opacity = 0.24 + 0.46 * night
+    this.structureMat.setNight(night)
     for (const field of FIELDS) this.build(field)
     this.landmarks()
-    const positions: number[] = [], colors: number[] = []
+    const positions = this.lampAt, colors = this.lampColor
     for (const field of FIELDS) {
       if (field === HOME) continue
       for (const side of [-1, 1]) {
@@ -46,34 +58,58 @@ export class FieldScenery {
     scene.add(this.group)
   }
 
+  /** Mount a kit and add its lamps to the shared night glow. */
+  private mount(kit: StructureKit, name: string, x: number, y: number, z: number, detailM: number): void {
+    kit.mount(this.group, name, x, y, z, this.structureMat, detailM)
+    for (const g of kit.glows) {
+      this.lampAt.push(x + g.x, y + g.y, z + g.z)
+      tint.setHex(g.color)
+      this.lampColor.push(tint.r, tint.g, tint.b)
+    }
+  }
+
   private landmarks(): void {
-    const batch = new THREE.InstancedMesh(new THREE.BoxGeometry(), new THREE.MeshStandardMaterial(), 140)
-    let i = 0
-    function box(x: number, y: number, n: number, w: number, h: number, depth: number, color: number) {
-      pose.position.set(x, y, -n)
-      pose.scale.set(w, h, depth)
-      pose.updateMatrix()
-      batch.setMatrixAt(i, pose.matrix)
-      batch.setColorAt(i++, tint.setHex(color))
+    const all = [
+      ['Lake Bridge', BRIDGE, buildBridge, 4500],
+      ['South Dam', DAM, buildDam, 4000],
+      ['Ocean Platform', RIG, buildRig, 3500],
+    ] as const
+    for (const [name, at, model, detailM] of all) {
+      const kit = new StructureKit()
+      model(kit)
+      this.mount(kit, name, at.east, 0, -at.north, detailM)
     }
-    box(BRIDGE.east, 74, BRIDGE.north, 3200, 9, 35, 0x565c62)
-    for (let x = -1500; x <= 1500; x += 125) {
-      box(BRIDGE.east + x, 35, BRIDGE.north, 15, 76, 26, 0xb3afa3)
-      box(BRIDGE.east + x, 80, BRIDGE.north, 77, 4, 2, 0xfbeaaf)
+    const [x, y, z] = RIG_SHAPE.flare.tip
+    this.flame.position.set(RIG.east + x, y + 2, z - RIG.north)
+    for (const [radius, height, color, opacity] of [[2.6, 15, 0xff5a10, 0.6], [1.5, 9, 0xffc850, 0.9]] as const) {
+      const profile = [[0.25, 0], [0.8, 0.12], [1, 0.28], [0.8, 0.5], [0.4, 0.78], [0, 1]] as const
+      const g = new THREE.LatheGeometry(profile.map(([r, h]) => new THREE.Vector2(r * radius, h * height)), 14)
+      this.flame.add(new THREE.Mesh(g, new THREE.MeshBasicMaterial({
+        color, transparent: true, opacity, depthWrite: false, toneMapped: false,
+      })))
     }
-    for (const side of [-1, 1]) {
-      box(BRIDGE.east + side * 500, 145, BRIDGE.north, 22, 140, 14, 0xb74229)
-      for (const edge of [-1, 1]) box(RIG.east + side * 50, 33, RIG.north + edge * 42, 12, 65, 12, 0xfcb438)
+    this.lampAt.push(this.flame.position.x, y + 7, this.flame.position.z)
+    this.lampColor.push(1, 0.5, 0.15)
+    this.group.add(this.flame)
+  }
+
+  /** Buildings of a satellite field, east of its runway. */
+  private buildings(field: Field): void {
+    const kit = new StructureKit()
+    const tints = [0xa3adb0, 0xb3ab96, 0x93a49a]
+    for (let i = 0; i < 5; i++) {
+      kit.at(212, 0, (i - 2) * 75, () => buildHangar(kit, 56, 53, 14, tints[i % 3]))
     }
-    box(DAM.east, 42, DAM.north, 2100, 88, 65, 0x949797)
-    for (let x = -700; x <= 700; x += 100) box(DAM.east + x, 52, DAM.north, 24, 105, 88, 0x70767a)
-    box(RIG.east, 67, RIG.north, 132, 12, 113, 0xcd582d)
-    box(RIG.east, 123, RIG.north, 21, 110, 21, 0xffcf69)
-    box(RIG.east + 32, 84, RIG.north, 34, 25, 65, 0xe9eeee)
-    batch.count = i
-    batch.castShadow = batch.receiveShadow = true
-    this.lots.push(batch)
-    this.group.add(batch)
+    kit.at(130, 0, -285, () => buildTower(kit, 30))
+    for (const x of [200, 226]) kit.at(x, 0, -290, () => buildFuelTank(kit, 7, 9))
+    kit.cylinder(-48, 0, field.half - 150, 0.1, 0.08, 6, 8, [0xe4e4de, Surface.PLAIN])
+    this.mount(kit, field.name + ' buildings', field.east, field.elevation, -field.north, 2500)
+    this.lampAt.push(field.east + 130, field.elevation + 31, -field.north - 285)
+    this.lampColor.push(1, 0.1, 0.05)
+    const sock = buildWindsock(this.structureMat)
+    sock.position.set(field.east - 48, field.elevation + 5.8, -field.north + field.half - 150)
+    this.group.add(sock)
+    this.socks.push(sock)
   }
 
   private build(field: Field): void {
@@ -103,15 +139,7 @@ export class FieldScenery {
         box(97, 0, side * (length / 2 + 95), 24, 0.14, length - 180, 0x545759)
         box(60, 0, side * (length - 45), 80, 0.14, 25, 0x545759)
       }
-      for (let z = -150; z <= 150; z += 75) {
-        box(212, 6, z, 53, 12, 56, 0x929a9a)
-        box(212, 12.6, z, 55, 1.4, 58, 0x515961)
-        box(185, 5, z, 1.2, 10, 44, 0x394552)
-      }
-      box(130, 12, -285, 10, 24, 10, 0xe5d8c3)
-      box(130, 25, -285, 18, 5, 18, 0x223949)
-      box(130, 28, -285, 19, 1, 19, 0xce5a32)
-      box(130, 33, -285, 0.5, 10, 0.5, paint)
+      this.buildings(field)
     }
     // The west perimeter road lies entirely on the flat pad.
     const x = field === HOME ? -1150 : -470
@@ -133,6 +161,11 @@ export class FieldScenery {
   }
 
   update(time: number): void {
+    const flicker = 1 + 0.16 * Math.sin(time * 11) + 0.1 * Math.sin(time * 23.7)
+    const [windN, windE] = windNEDAt(0)
+    this.flame.scale.set(2 - flicker, flicker, 2 - flicker)
+    this.flame.rotation.set(Math.min(0.9, Math.hypot(windN, windE) / 14), windN || windE ? Math.atan2(windE, -windN) : 0, 0, 'YXZ')
+    for (const sock of this.socks) aimWindsock(sock, windN, windE)
     let index = 0
     for (const f of FIELDS) {
       for (let i = 0; i < 6; i++) {
@@ -156,6 +189,9 @@ export class FieldScenery {
     this.lamps.geometry.dispose()
     this.lamps.material.map?.dispose()
     this.lamps.material.dispose()
+    this.group.traverse(o => { if (o instanceof THREE.Mesh) o.geometry.dispose() })
+    for (const m of this.flame.children) ((m as THREE.Mesh).material as THREE.Material).dispose()
+    this.structureMat.dispose()
     for (const batch of [...this.lots, this.traffic]) {
       batch.dispose()
       batch.geometry.dispose()

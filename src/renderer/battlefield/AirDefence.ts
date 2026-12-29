@@ -48,6 +48,7 @@ import { isAirframeLost } from '../types/damage'
 import { dragCoefficient, stepProjectile } from '../physics/Ballistics'
 import { quatConjugate, quatFromEulerZYX, quatRotateVec } from '../utils/MathUtils'
 import { getTerrainHeightAtNED } from '../scene/TerrainHeight'
+import { structureHit } from '../scene/StructureColliders'
 import { gunHitZoneFromBodyOffset } from '../weapons/GunSystem'
 import { reportNearMiss } from '../weapons/NearMiss'
 import { RoundRenderer } from '../scene/RoundRenderer'
@@ -661,7 +662,8 @@ export class AirDefence {
       const r = this.rounds[i]!
       const prev = r.positionNED
       const next = stepProjectile(r.positionNED, r.velocityNED, r.dragK, dt)
-      r.positionNED = next.positionNED
+      const wall = structureHit(prev, next.positionNED)
+      r.positionNED = wall ? wall.pointNED : next.positionNED
       r.velocityNED = next.velocityNED
       r.ageSec += dt
 
@@ -701,12 +703,12 @@ export class AirDefence {
         this.nearMissed.add(r)
       }
 
-      if (r.ageSec >= r.spec.selfDestructSec) {
+      if (!wall && r.ageSec >= r.spec.selfDestructSec) {
         if (this.scene) flakBurst(this.scene, r.positionNED)
         this.rounds.splice(i, 1)
         continue
       }
-      if (-r.positionNED[2] <= this.heightAt(r.positionNED)) {
+      if (wall || -r.positionNED[2] <= this.heightAt(r.positionNED)) {
         this.rounds.splice(i, 1)
       }
     }

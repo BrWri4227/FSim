@@ -12,8 +12,15 @@ import {
   type PavementKind,
   type Rect,
   type Structure,
+  type StructureKind,
   RWY_HALF_LEN,
 } from './airbase/AirbaseLayout'
+import { StructureKit, Surface } from './structures/StructureKit'
+import { StructureMaterial } from './structures/StructureMaterial'
+import {
+  aimWindsock, buildFireStation, buildFloodPole, buildFuelTank, buildHangar, buildOps, buildRadarAntenna,
+  buildRadarMast, buildShelter, buildTower, buildWindsock,
+} from './structures/airbaseBuildings'
 
 /**
  * The home airbase, rendered from AirbaseLayout.
@@ -58,6 +65,7 @@ export class Scenery {
   /** Points materials whose size/opacity follow the time of day. */
   private glowMats: THREE.PointsMaterial[] = []
   private floodMat: THREE.MeshBasicMaterial | null = null
+  private readonly structureMat = new StructureMaterial()
   private night = 0
 
   private strobePoints: THREE.Points | null = null
@@ -204,121 +212,66 @@ export class Scenery {
     }
   }
 
+  /**
+   * Buildings are baked in clusters: few draws, but each cluster still culls
+   * and drops its fine detail on its own.
+   */
   private buildStructures(): void {
-    const mats = {
-      concrete: new THREE.MeshStandardMaterial({ color: 0x8f8f86, roughness: 0.85 }),
-      shelter: new THREE.MeshStandardMaterial({ color: 0x7b7c6e, roughness: 0.9, side: THREE.DoubleSide }),
-      metal: new THREE.MeshStandardMaterial({ color: 0x5f6b73, roughness: 0.6, metalness: 0.3 }),
-      roof: new THREE.MeshStandardMaterial({ color: 0x4a5258, roughness: 0.7, metalness: 0.2 }),
-      dark: new THREE.MeshStandardMaterial({ color: 0x15171a, roughness: 0.9 }),
-      glass: new THREE.MeshStandardMaterial({ color: 0x1d3550, roughness: 0.15, metalness: 0.6 }),
-      red: new THREE.MeshStandardMaterial({ color: 0x9b2a22, roughness: 0.6 }),
-      white: new THREE.MeshStandardMaterial({ color: 0xd8d8d0, roughness: 0.5, metalness: 0.2 }),
-      pole: new THREE.MeshStandardMaterial({ color: 0x777d80, roughness: 0.6, metalness: 0.4 }),
+    const cluster = (name: string, kinds: readonly StructureKind[], detailM: number) => {
+      const members = this.layout.structures.filter(s => kinds.includes(s.kind))
+      const centres = members.map(rectCentre)
+      const n = centres.reduce((t, c) => t + c.n, 0) / centres.length
+      const e = centres.reduce((t, c) => t + c.e, 0) / centres.length
+      const kit = new StructureKit()
+      members.forEach((s, i) => {
+        const c = centres[i]!
+        kit.at(c.e - e, 0, n - c.n, () => this.model(kit, s, c))
+      })
+      kit.mount(this.group, name, e, this.elev, -n, this.structureMat, detailM)
+      const glows = kit.glows.map(g => new THREE.Vector3(e + g.x, this.elev + g.y, g.z - n))
+      if (glows.length === 0) return
+      const points = this.glow(glows, 0xffffff, true, 0.8)
+      const colors = points.geometry.getAttribute('color') as THREE.BufferAttribute
+      const c = new THREE.Color()
+      kit.glows.forEach((g, i) => { c.setHex(g.color); colors.setXYZ(i, c.r, c.g, c.b) })
+      this.group.add(points)
     }
-    const parts = new Map<THREE.Material, THREE.BufferGeometry[]>()
-    const add = (mat: THREE.Material, g: THREE.BufferGeometry) => {
-      const list = parts.get(mat) ?? []
-      list.push(g)
-      parts.set(mat, list)
-    }
-    const box = (mat: THREE.Material, n: number, e: number, y0: number, dN: number, dE: number, h: number) => {
-      const g = new THREE.BoxGeometry(dE, h, dN)
-      g.translate(e, this.elev + y0 + h / 2, -n)
-      add(mat, g)
-    }
+    cluster('hangars', ['hangar'], 2500)
+    cluster('shelters', ['shelter'], 2500)
+    cluster('tower and operations', ['tower', 'ops'], 2500)
+    cluster('fire station and fuel farm', ['fireStation', 'fuelTank'], 2500)
+    cluster('masts', ['radar', 'floodPole', 'windsock'], 2500)
+  }
 
-    for (const s of this.layout.structures) {
-      const { n, e, dN, dE } = rectCentre(s)
-      switch (s.kind) {
-        case 'hangar': {
-          const wall = s.h * 0.7
-          box(mats.metal, n, e + 1, 0, dN, dE - 2, wall)
-          add(mats.roof, archAlongE(s, this.elev + wall, dN / 2, s.h - wall, null))
-          // Open door: a dark interior face set just inside the west wall.
-          box(mats.dark, n, s.e0 + 1.2, 0, dN * 0.85, 0.3, wall * 0.9)
-          break
-        }
-        case 'shelter':
-          // Arched concrete shell, open at the door end, closed at the back.
-          add(mats.shelter, archAlongE(s, this.elev, dN / 2, s.h, 1.2))
-          add(mats.concrete, archEndWall(s, this.elev, dN / 2, s.h, s.e1 - 1, 1))
-          // Thick headwall around the door.
-          add(mats.concrete, archFrame(s, this.elev, dN / 2, s.h, s.e0, 1.5, 0.8))
-          break
-        case 'tower': {
-          const cabH = 5
-          box(mats.concrete, n, e, 0, dN, dE, 6)
-          box(mats.concrete, n, e, 6, dN * 0.55, dE * 0.55, s.h - 6 - cabH - 1)
-          box(mats.concrete, n, e, s.h - cabH - 1.3, dN + 2, dE + 2, 0.3)          // catwalk
-          box(mats.glass, n, e, s.h - cabH - 1, dN, dE, cabH)
-          box(mats.roof, n, e, s.h - 1, dN + 1, dE + 1, 0.8)
-          break
-        }
-        case 'ops':
-          box(mats.concrete, n, e, 0, dN, dE, s.h)
-          box(mats.glass, n, s.e0 - 0.05, 3, dN * 0.9, 0.2, 1.6)
-          box(mats.glass, n, s.e0 - 0.05, 6.5, dN * 0.9, 0.2, 1.6)
-          box(mats.roof, n, e, s.h, dN + 0.6, dE + 0.6, 0.5)
-          break
-        case 'fireStation':
-          box(mats.concrete, n, e, 0, dN, dE, s.h)
-          box(mats.roof, n, e, s.h, dN + 0.6, dE + 0.6, 0.5)
-          for (const k of [-1, 0, 1]) box(mats.red, n + k * dN * 0.3, s.e0 - 0.05, 0, dN * 0.24, 0.2, s.h * 0.65)
-          break
-        case 'fuelTank': {
-          const r = dN / 2
-          const g = new THREE.CylinderGeometry(r, r, s.h, 24)
-          g.translate(e, this.elev + s.h / 2, -n)
-          add(mats.white, g)
-          const cap = new THREE.ConeGeometry(r, 1.5, 24)
-          cap.translate(e, this.elev + s.h + 0.75, -n)
-          add(mats.white, cap)
-          break
-        }
-        case 'radar': {
-          const g = new THREE.CylinderGeometry(0.4, 0.9, s.h, 8)
-          g.translate(e, this.elev + s.h / 2, -n)
-          add(mats.pole, g)
-          const antenna = new THREE.Group()
-          antenna.position.set(e, this.elev + s.h + 1.6, -n)
-          const dish = new THREE.Mesh(new THREE.BoxGeometry(12, 3, 0.5), mats.white)
-          dish.position.z = 0.8
-          dish.rotation.x = -0.25
-          antenna.add(dish)
-          this.group.add(antenna)
-          this.radarAntenna = antenna
-          break
-        }
-        case 'floodPole': {
-          const g = new THREE.CylinderGeometry(0.25, 0.35, s.h, 8)
-          g.translate(e, this.elev + s.h / 2, -n)
-          add(mats.pole, g)
-          box(mats.pole, n, e, s.h - 0.6, 1.5, 3, 0.6)
-          break
-        }
-        case 'windsock': {
-          const g = new THREE.CylinderGeometry(0.08, 0.1, s.h, 6)
-          g.translate(e, this.elev + s.h / 2, -n)
-          add(mats.pole, g)
-          const pivot = new THREE.Group()
-          pivot.position.set(e, this.elev + s.h - 0.2, -n)
-          const sockMat = new THREE.MeshStandardMaterial({ color: 0xff6a00, roughness: 0.8, side: THREE.DoubleSide })
-          const cone = new THREE.Mesh(new THREE.CylinderGeometry(0.2, 0.45, 3.5, 12, 1, true), sockMat)
-          // Cone axis along +z of the pivot: wide end at the pole, narrow end downwind.
-          cone.rotation.x = Math.PI / 2
-          cone.position.z = 1.75
-          pivot.add(cone)
-          this.group.add(pivot)
-          this.windsock = pivot
-          break
-        }
+  private model(kit: StructureKit, s: Structure, { n, e, dN, dE }: ReturnType<typeof rectCentre>): void {
+    switch (s.kind) {
+      case 'hangar': buildHangar(kit, dN, dE, s.h); break
+      case 'shelter': buildShelter(kit, dN, dE, s.h); break
+      case 'tower': buildTower(kit, s.h); break
+      case 'ops': buildOps(kit, dN, dE, s.h); break
+      case 'fireStation': buildFireStation(kit, dN, dE, s.h); break
+      case 'fuelTank': buildFuelTank(kit, dN / 2, s.h); break
+      case 'floodPole': {
+        // Lamps point at the middle of the apron.
+        const apron = rectCentre(this.layout.floodlitAreas[0]!)
+        buildFloodPole(kit, s.h, Math.atan2(apron.n - n, apron.e - e))
+        break
       }
-    }
-
-    for (const [mat, geos] of parts) {
-      const mesh = this.merged(geos, mat)
-      if (mesh) { mesh.castShadow = true; mesh.receiveShadow = true }
+      case 'radar': {
+        buildRadarMast(kit, s.h)
+        const antenna = new StructureKit()
+        buildRadarAntenna(antenna)
+        this.radarAntenna = antenna.mount(this.group, 'radar antenna', e, this.elev + s.h + 2.4, -n, this.structureMat, Infinity)
+        break
+      }
+      case 'windsock': {
+        kit.cylinder(0, 0, 0, 0.1, 0.08, s.h, 8, [0xe4e4de, Surface.PLAIN])
+        const pivot = buildWindsock(this.structureMat)
+        pivot.position.set(e, this.elev + s.h - 0.2, -n)
+        this.group.add(pivot)
+        this.windsock = pivot
+        break
+      }
     }
   }
 
@@ -351,6 +304,7 @@ export class Scenery {
   /** Night factor drives glow size/opacity and the apron floodlight pool. */
   setTimeOfDay(preset: TimeOfDayPreset): void {
     this.night = NIGHT_FACTOR[preset] ?? 0
+    this.structureMat.setNight(this.night)
     for (const m of this.glowMats) {
       const scale = (m.userData.sizeScale as number | undefined) ?? 1
       m.size = (2.5 + 3 * this.night) * scale
@@ -403,13 +357,7 @@ export class Scenery {
 
     if (this.windsock) {
       const [wn, we] = windNEDAt(0)
-      const speed = Math.hypot(wn, we)
-      // Points downwind; full extension at ~15 kt, hanging limp in calm air.
-      const lift = Math.min(1, speed / 7.7) * (Math.PI / 2 - 0.1)
-      const yaw = speed > 0.05 ? Math.atan2(we, -wn) : 0  // three: x=E, z=-N; pivot +z axis toward the wind's direction
-      this.windsock.rotation.set(0, 0, 0)
-      this.windsock.rotateY(yaw)
-      this.windsock.rotateX(Math.PI / 2 - 0.1 - lift)
+      aimWindsock(this.windsock, wn, we)
     }
   }
 
@@ -458,58 +406,6 @@ export class Scenery {
     this.group.add(mesh)
     return mesh
   }
-}
-
-// ── Geometry builders ────────────────────────────────────────────────────────
-
-/** Elliptical arch profile across N (u) and up (v), as a closed shape. */
-function archShape(halfW: number, rise: number, thickness: number | null): THREE.Shape {
-  const shape = new THREE.Shape()
-  const steps = 20
-  shape.moveTo(-halfW, 0)
-  for (let i = 1; i <= steps; i++) {
-    const a = Math.PI - (i / steps) * Math.PI
-    shape.lineTo(Math.cos(a) * halfW, Math.sin(a) * rise)
-  }
-  if (thickness === null) {
-    shape.lineTo(-halfW, 0)
-    return shape
-  }
-  const iw = halfW - thickness, ir = rise - thickness
-  shape.lineTo(iw, 0)
-  for (let i = 1; i < steps; i++) {
-    const a = (i / steps) * Math.PI
-    shape.lineTo(Math.cos(a) * iw, Math.sin(a) * ir)
-  }
-  shape.lineTo(-iw, 0)
-  shape.lineTo(-halfW, 0)
-  return shape
-}
-
-/** Extrude an arch along E across the structure's footprint. */
-function archAlongE(s: Structure, baseY: number, halfW: number, rise: number, thickness: number | null): THREE.BufferGeometry {
-  const depth = s.e1 - s.e0
-  const g = new THREE.ExtrudeGeometry(archShape(halfW, rise, thickness), { depth, bevelEnabled: false, curveSegments: 1 })
-  // Shape (u, v) extruded along +z → rotate so +z becomes +x (East), u lies along z.
-  g.rotateY(Math.PI / 2)
-  g.translate(s.e0, baseY, -(s.n0 + s.n1) / 2)
-  return g
-}
-
-/** Solid arch end wall `thick` metres deep starting at `eStart`. */
-function archEndWall(s: Structure, baseY: number, halfW: number, rise: number, eStart: number, thick: number): THREE.BufferGeometry {
-  const g = new THREE.ExtrudeGeometry(archShape(halfW, rise, null), { depth: thick, bevelEnabled: false, curveSegments: 1 })
-  g.rotateY(Math.PI / 2)
-  g.translate(eStart, baseY, -(s.n0 + s.n1) / 2)
-  return g
-}
-
-/** Thick headwall: the arch ring, `ring` metres wide, `thick` deep, at the door. */
-function archFrame(s: Structure, baseY: number, halfW: number, rise: number, eStart: number, ring: number, thick: number): THREE.BufferGeometry {
-  const g = new THREE.ExtrudeGeometry(archShape(halfW + ring * 0.5, rise + ring * 0.5, ring), { depth: thick, bevelEnabled: false, curveSegments: 1 })
-  g.rotateY(Math.PI / 2)
-  g.translate(eStart - thick, baseY, -(s.n0 + s.n1) / 2)
-  return g
 }
 
 /** Soft radial falloff for light glows (no canvas needed). */

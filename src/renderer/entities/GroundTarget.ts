@@ -6,6 +6,7 @@ import { nedToThree } from '../utils/MathUtils'
 import { SPAWN_FIRE_DELAY_SEC } from '../mission/spawnRules'
 import type { PoseVisitor } from '../scene/DrawPoses'
 import { getTerrainHeightAtNED } from '../scene/TerrainHeight'
+import { shelterSolids, type Solid } from '../scene/StructureColliders'
 import { buildGroundTargetModel } from '../scene/GroundTargetModels'
 
 let _gtCounter = 0
@@ -71,6 +72,13 @@ export class GroundTarget {
     this.mesh = this.buildMesh()
     scene.add(this.mesh)
     this.updateMesh()
+  }
+
+  private solidsCache: Solid[] | null = null
+  /** The arched shelter jets can fly into. Only meaningful for a STRUCTURE, which never moves. */
+  get solids(): Solid[] {
+    const { lengthM, widthM, heightM } = this.spec.meshSize
+    return this.solidsCache ??= shelterSolids(this.state.positionNED, this.state.headingDeg, lengthM, widthM, heightM)
   }
 
   private buildMesh(): THREE.Group {

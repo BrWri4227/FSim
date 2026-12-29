@@ -8,6 +8,7 @@ import {
   SHORE_ELEV_M,
   TREELINE_M,
 } from './TerrainHeight'
+import { landmarkFootprint } from './structures/landmarks'
 import { applyTerrainLighting } from './TerrainShading'
 
 /**
@@ -216,7 +217,7 @@ function* buildCell(spec: CellSpec, out: { data: CellData | null }): Generator<v
       const N = -z
       const E = x
       const h = sampleTerrainHeightM(N, E)
-      if (h < SHORE_ELEV_M + 6 || h > TREELINE_M) continue
+      if (h < SHORE_ELEV_M + 6 || h > TREELINE_M || landmarkFootprint(N, E)) continue
       // Upper bound with a flat slope first; only pay for the slope samples
       // when this point could hold a tree.
       const fMax = Math.max(forestDensity(N, E, h, 0), LONE_TREE_DENSITY)
