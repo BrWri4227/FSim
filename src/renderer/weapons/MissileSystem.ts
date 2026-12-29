@@ -20,6 +20,7 @@ import { ThrusterEffect } from '../scene/ThrusterEffect'
 import { getTrailFields, layDetonationCloud, layMissileSmoke, PathEmitter, type TrailFields } from '../scene/TrailSmoke'
 import { missileDragAccel, LAUNCH_IMPULSE_MS, MIN_CONTROL_SPEED_MS, INDUCED_DRAG_FRACTION } from './MissileKinematics'
 import { getTerrainHeightAtNED } from '../scene/Terrain'
+import { structureHit } from '../scene/StructureColliders'
 import { reportNearMiss } from './NearMiss'
 import { defaultRng, type Rng } from '../combat/rng'
 import type { CombatEventSink, ExtraHit, WeaponClass } from '../combat/CombatEvents'
@@ -560,6 +561,10 @@ export class MissileSystem {
       m.velocityNED = v3add(m.velocityNED, v3scale(totalAccel, dt)) as [number,number,number]
       const prevPos = m.positionNED
       m.positionNED = v3add(m.positionNED, v3scale(m.velocityNED, dt)) as [number,number,number]
+      // A building stops the missile, so the fuzes below only look as far as the wall.
+      const wall = structureHit(prevPos, m.positionNED)
+      if (wall) m.positionNED = wall.pointNED
+      const flownSec = wall ? wall.fraction * dt : dt
       // Physical contact is independent of guidance lock.
       const airCandidates = target ? [target] : enemies
       for (const target of airCandidates) {
@@ -568,7 +573,7 @@ export class MissileSystem {
         const velocity = hittable.velocityNED
         const position = hittable.positionNED
         const start: [number, number, number] = [position[0] - velocity[0] * dt, position[1] - velocity[1] * dt, position[2] - velocity[2] * dt]
-        const fuse = proximityFuse(prevPos, m.velocityNED, { ...hittable, positionNED: start }, dt, m.spec.proxFuseRadiusM)
+        const fuse = proximityFuse(prevPos, m.velocityNED, { ...hittable, positionNED: start }, flownSec, m.spec.proxFuseRadiusM)
         if (!hittable.isDestroyed() && fuse.detonate) {
           m.positionNED = fuse.impactNED
           const lethality = computeLethality(fuse.missDistanceM, m.spec.lethalRadiusM)
@@ -637,7 +642,7 @@ export class MissileSystem {
           const gt = groundTargets[g]!
           if (gt.state.destroyed) continue
           if (gt.entityId === m.shooterEntityId) continue
-          const fuse = proximityFuse(prevPos, m.velocityNED, groundHittables[g]!, dt, groundFuse)
+          const fuse = proximityFuse(prevPos, m.velocityNED, groundHittables[g]!, flownSec, groundFuse)
           if (fuse.missDistanceM >= groundFuse) continue
           hitGT = gt
           missDistanceM = fuse.missDistanceM
@@ -657,7 +662,7 @@ export class MissileSystem {
 
       // Ground-impact splash — terrain-aware collision
       const terrainZ = getTerrainHeightAtNED(m.positionNED)
-      if (-m.positionNED[2] <= terrainZ + 0.5 && m.ageSec > 0.6) {
+      if ((wall || -m.positionNED[2] <= terrainZ + 0.5) && m.ageSec > 0.6) {
         const splash = blastTargets(m.positionNED, m.spec.lethalRadiusM, groundHittables, { horizontal: true })
         for (const { target: h, distanceM: dHoriz } of splash) {
           if (h.entityId === m.shooterEntityId) continue
@@ -669,7 +674,7 @@ export class MissileSystem {
           this.emitGroundHit(m, gt.entityId, dealt, damage)
         }
         this.emitImpact(m)
-        this.explode(i, m)
+        this.explode(i, m, wall !== null)
         continue
       }
 
@@ -677,12 +682,12 @@ export class MissileSystem {
       const terrainElev = getTerrainHeightAtNED(m.positionNED)
       const outOfEnergy = m.spec.category !== 'AGM_MISSILE' && !m.burnActive &&
         v3len(m.velocityNED) < MIN_CONTROL_SPEED_MS
-      const onTerrain = -m.positionNED[2] < terrainElev + 1
+      const onTerrain = wall !== null || -m.positionNED[2] < terrainElev + 1
       if (outOfEnergy || m.ageSec > m.spec.batteryLifeSec || onTerrain) {
         // Into the ground without the splash above (inside the arming delay,
         // or just over the splash band): still a terrain impact.
         if (onTerrain) this.emitImpact(m)
-        this.explode(i, m)
+        this.explode(i, m, wall !== null)
         continue
       }
 
@@ -753,12 +758,12 @@ export class MissileSystem {
     })
   }
 
-  private explode(i: number, m: MissileState, aircraftHit = false): void {
+  private explode(i: number, m: MissileState, solidHit = false): void {
     const pos = nedToThree(m.positionNED)
     const height = getTerrainHeightAtNED(m.positionNED)
     const atSurface = pos.y <= height + 1
     pos.y = Math.max(height, pos.y)
-    this.explosions.spawn(pos, 'missile', atSurface ? impactSurface(m.positionNED[0], m.positionNED[1]) : aircraftHit ? 'skin' : 'air')
+    this.explosions.spawn(pos, 'missile', atSurface ? impactSurface(m.positionNED[0], m.positionNED[1]) : solidHit ? 'skin' : 'air')
     layDetonationCloud(this.trailFields, pos.x, pos.y, pos.z)
     this.scene.remove(this.meshes[i]!)
     this.thrusters[i]?.dispose()

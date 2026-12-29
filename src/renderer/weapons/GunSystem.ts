@@ -18,6 +18,7 @@ import { getTrailFields, layGunSmoke, PathEmitter } from '../scene/TrailSmoke'
 import type { CombatEventSink } from '../combat/CombatEvents'
 import { ExplosionManager, impactSurface, type Family } from '../scene/ExplosionEffect'
 import { getTerrainHeightAtNED } from '../scene/TerrainHeight'
+import { structureHit } from '../scene/StructureColliders'
 import { reportNearMiss } from './NearMiss'
 /** Float slack so an interval that should land exactly on a tick boundary does. */
 const FIRE_TIMER_EPS = 1e-9
@@ -316,6 +317,9 @@ export class GunSystem {
       const prevPos = round.positionNED
       const stepSec = this.justFired.get(round) ?? dt
       updateGunRound(round, stepSec)
+      // A building stops the round there, so nothing behind it can be hit.
+      const wall = structureHit(prevPos, round.positionNED)
+      if (wall) round.positionNED = wall.pointNED
 
       let aircraftHit = false
       // Hit check — swept segment (prevPos -> new position) vs a sphere around each enemy.
@@ -390,8 +394,9 @@ export class GunSystem {
       if (!aircraftHit && round.ageSec <= 5) {
         const [n, e, down] = round.positionNED
         const height = getTerrainHeightAtNED(round.positionNED)
-        if (-down <= height) {
-          this.impacts.spawn(new THREE.Vector3(e, height, -n), this.impactFamily, impactSurface(n, e))
+        if (wall || -down <= height) {
+          const y = wall ? -down : height
+          this.impacts.spawn(new THREE.Vector3(e, y, -n), this.impactFamily, wall ? 'skin' : impactSurface(n, e))
           round.active = false
           const releaseId = this.roundBurst.get(round)!
           if (!impactReported.has(releaseId)) {
@@ -401,7 +406,7 @@ export class GunSystem {
               shooterId: round.shooterEntityId,
               weaponId: round.spec.id,
               weaponClass: 'GUN',
-              impactNED: [n, e, -height],
+              impactNED: [n, e, -y],
               releaseId,
             })
           }

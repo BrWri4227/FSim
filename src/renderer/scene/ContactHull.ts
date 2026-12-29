@@ -26,6 +26,10 @@ export interface ContactHull {
   airframe: Vec3[]
   /** Gear support points at GEAR_SAMPLES evenly spaced positions, stowed (0) to down (last). */
   gearSamples: Vec3[][]
+  /** Points round the airframe's edges (nose, wings, fins, tail), for hitting walls. */
+  outline: Vec3[]
+  /** Farthest outline point from the origin, metres. */
+  reachM: number
   /** Nose wheel to main wheels, metres — the steering lever arm. */
   wheelbaseM: number
 }
@@ -87,7 +91,48 @@ export function buildContactHull(mesh: THREE.Group): ContactHull {
     }
   }
   setGearAnimT(mesh, 1)
-  return { airframe: supportPoints(airframe), gearSamples, wheelbaseM }
+  const outline = outlinePoints(airframe)
+  const reachM = Math.max(0, ...outline.map(p => Math.hypot(p[0], p[1], p[2])))
+  return { airframe: supportPoints(airframe), outline, reachM, gearSamples, wheelbaseM }
+}
+
+/** Spacing of the outline points, metres: nothing solid is narrower than this. */
+const OUTLINE_STEP_M = 0.5
+
+/** The leading and trailing edge at every station across the span, and up the fins on each side. */
+function outlinePoints(points: Vec3[]): Vec3[] {
+  const port = points.filter(p => p[1] < 0), starboard = points.filter(p => p[1] >= 0)
+  return [
+    ...edge(points, 1, 1), ...edge(points, 1, -1),
+    ...edge(port, 2, 1), ...edge(starboard, 2, 1),
+  ]
+}
+
+/**
+ * The most forward (`sign` 1) or aft (-1) vertex in each slice along `axis`.
+ * Big flat panels have no vertices mid-span, so empty slices are filled in.
+ */
+function edge(points: Vec3[], axis: 1 | 2, sign: 1 | -1): Vec3[] {
+  const slices = new Map<number, Vec3>()
+  for (const p of points) {
+    const k = Math.round(p[axis] / OUTLINE_STEP_M)
+    const prev = slices.get(k)
+    if (!prev || p[0] * sign > prev[0] * sign) slices.set(k, p)
+  }
+  const keys = [...slices.keys()].sort((a, b) => a - b)
+  const out: Vec3[] = []
+  keys.forEach((k, i) => {
+    const a = slices.get(k)!
+    out.push(a)
+    const next = keys[i + 1]
+    if (next === undefined) return
+    const b = slices.get(next)!
+    for (let j = k + 1; j < next; j++) {
+      const t = (j - k) / (next - k)
+      out.push([a[0] + (b[0] - a[0]) * t, a[1] + (b[1] - a[1]) * t, a[2] + (b[2] - a[2]) * t])
+    }
+  })
+  return out
 }
 
 /** Vertices of the gear (inGear) or of the visible airframe, in body (fwd, right, down). */

@@ -326,7 +326,7 @@ export function buildAirbaseLayout(): AirbaseLayout {
     structures.push({ kind: 'fuelTank', ...rect(n - 9, n + 9, 631, 649), h: 12, facing: 'W' })
   }
   structures.push({ kind: 'radar', ...rect(-1153, -1147, 637, 643), h: 22, facing: 'W' })
-  light(-1150, 640, 'red', 25)
+  light(-1153.3, 643.3, 'red', 21)  // under the platform corner, clear of the antenna
   structures.push({ kind: 'windsock', ...rect(-L + 150 - 0.3, -L + 150 + 0.3, -W - 30.3, -W - 29.7), h: 6, facing: 'N' })
 
   return {

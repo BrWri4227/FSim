@@ -815,6 +815,10 @@ export class EntityManager {
 
   update(dt: number, player: PlayerAircraft): void {
     this.simTimeSec += dt
+    const buildings = this.groundTargets
+      .filter(gt => gt.spec.category === 'STRUCTURE' && !gt.state.destroyed)
+      .flatMap(gt => gt.solids)
+    for (const jet of [player, ...this.enemies, ...this.wingmen]) jet.structureTargets = buildings
     // Falling stores and debris shed by other aircraft (the player steps its own).
     this.wreckage.update(dt)
     for (const ai of this.enemies) ai.stepJettisoned(dt)

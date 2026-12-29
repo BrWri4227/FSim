@@ -2,6 +2,7 @@ import * as THREE from 'three'
 import type { Vec3 } from '../types/common'
 import type { GroundTarget } from '../entities/GroundTarget'
 import { getTerrainHeightAtNED } from '../scene/TerrainHeight'
+import { structureHit } from '../scene/StructureColliders'
 import { ExplosionManager, impactSurface } from '../scene/ExplosionEffect'
 import { nedToThree, v3add, v3scale, v3len, quatRotateVec } from '../utils/MathUtils'
 import type { CombatEventSink } from '../combat/CombatEvents'
@@ -162,7 +163,10 @@ export class BombSystem {
 
       const totalAccel = v3add(fall, guideAccel)
       b.velocityNED = v3add(b.velocityNED, v3scale(totalAccel, dt)) as Vec3
+      const prevPos = b.positionNED
       b.positionNED = v3add(b.positionNED, v3scale(b.velocityNED, dt)) as Vec3
+      const wall = structureHit(prevPos, b.positionNED)
+      if (wall) b.positionNED = wall.pointNED
       const height = getTerrainHeightAtNED(b.positionNED)
 
       if (b.spec.laserGuided && !b.terminal && (b.laseCheckSec -= dt) <= 0) {
@@ -185,7 +189,7 @@ export class BombSystem {
       const armed = b.ageSec >= (b.spec.armingSec ?? 0)
       // Bombs have contact fuzes: they fly to the ground and splash from there,
       // rather than going off at the edge of their own blast on the way in.
-      if (-b.positionNED[2] <= height) {
+      if (wall || -b.positionNED[2] <= height) {
         // Apply splash damage to nearby ground targets too — unless the fuze
         // never armed, when the bomb just buries itself.
         if (armed && !c) {
@@ -211,7 +215,7 @@ export class BombSystem {
           this.duds++
           const pos = nedToThree(b.positionNED)
           pos.y = Math.max(pos.y, height)
-          this.explosions.spawn(pos, 'cannon', impactSurface(b.positionNED[0], b.positionNED[1]))
+          this.explosions.spawn(pos, 'cannon', wall ? 'skin' : impactSurface(b.positionNED[0], b.positionNED[1]))
           this.scene.remove(b.mesh)
           b.active = false
           this.bombs.splice(i, 1)
@@ -219,7 +223,7 @@ export class BombSystem {
         }
         const pos = nedToThree(b.positionNED)
         pos.y = Math.max(pos.y, height)
-        this.explosions.spawn(pos, 'bomb', impactSurface(b.positionNED[0], b.positionNED[1]))
+        this.explosions.spawn(pos, 'bomb', wall ? 'skin' : impactSurface(b.positionNED[0], b.positionNED[1]))
         this.scene.remove(b.mesh)
         b.active = false
         this.bombs.splice(i, 1)

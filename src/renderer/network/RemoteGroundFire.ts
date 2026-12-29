@@ -16,6 +16,7 @@ import { dragCoefficient, stepProjectile } from '../physics/Ballistics'
 import { ExplosionManager } from '../scene/ExplosionEffect'
 import { RoundRenderer } from '../scene/RoundRenderer'
 import { getTerrainHeightAtNED } from '../scene/TerrainHeight'
+import { structureHit } from '../scene/StructureColliders'
 import type { Vec3 } from '../types/common'
 import { v3add, v3dist, v3dot, v3norm, v3scale, v3sub } from '../utils/MathUtils'
 import { reportNearMiss } from '../weapons/NearMiss'
@@ -204,12 +205,13 @@ export class RemoteGroundFire {
       const r = this.rounds[i]!
       const prev = r.positionNED
       const next = stepProjectile(prev, r.velocityNED, r.dragK, dtSec)
-      r.positionNED = next.positionNED
+      const wall = structureHit(prev, next.positionNED)
+      r.positionNED = wall ? wall.pointNED : next.positionNED
       r.velocityNED = next.velocityNED
       r.ageSec += dtSec
       if (!r.heard) r.heard = reportNearMiss('round', prev, r.positionNED, r.ageSec)
-      if (r.ageSec >= r.selfDestructSec) flakBurst(this.scene, r.positionNED)
-      else if (-r.positionNED[2] > getTerrainHeightAtNED(r.positionNED)) continue
+      if (!wall && r.ageSec >= r.selfDestructSec) flakBurst(this.scene, r.positionNED)
+      else if (!wall && -r.positionNED[2] > getTerrainHeightAtNED(r.positionNED)) continue
       this.rounds.splice(i, 1)
     }
   }

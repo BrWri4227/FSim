@@ -12,6 +12,7 @@ import { evadeMissile, type MissileThreat } from './behaviors/EvadeMissile'
 import { avoidance }      from './behaviors/Avoidance'
 import { takeoff }        from './behaviors/Takeoff'
 import { applyTerrainAvoidance } from './TerrainAvoidance'
+import { obstacleHeightAtNED } from '../scene/StructureColliders'
 
 const DEFENSIVE_RANGE_M = 8000   // start defending when missile is closer than this
 const DEFENSIVE_TIME_MARGIN_S = 18
@@ -67,7 +68,8 @@ export function runAIBrain(
   if (behavior !== 'BVR_ENGAGE' || self.terrainRecovery) self.visualFight = null
   // A takeoff is meant to be near the ground; it flies its own climb-out.
   if (behavior === 'TAKEOFF') return takeoff(self, player, dt)
-  const controls = applyTerrainAvoidance(self, chooseControls(self, player, dt, inboundThreats, behavior))
+  const controls = applyTerrainAvoidance(
+    self, chooseControls(self, player, dt, inboundThreats, behavior), obstacleHeightAtNED)
   if (!controls.fireGun) self.gunBurstLeft = 0
   return controls
 }
