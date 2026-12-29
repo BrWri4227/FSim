@@ -5,6 +5,7 @@ import { PlayerAircraft } from '../entities/PlayerAircraft'
 import { F16C } from '../data/aircraft/f16c'
 import { MIG29 } from '../data/aircraft/mig29'
 import { M61A1 } from '../data/weapons/m61a1'
+import { GAU8 } from '../data/weapons/gau8'
 import { GSH301 } from '../data/weapons/gsh301'
 import { isAirframeLost } from '../types/damage'
 import { neutralControls } from '../input/neutralControls'
@@ -13,6 +14,7 @@ import type { CombatEvent } from '../combat/CombatEvents'
 import { GroundTarget } from '../entities/GroundTarget'
 import { T90 } from '../data/groundTargets/catalog'
 import { getTerrainHeightAtNED } from '../scene/TerrainHeight'
+import { getTrailFields } from '../scene/TrailSmoke'
 import type { GunSpec } from '../types/aircraft'
 import type { Vec3 } from '../types/common'
 import { F22 } from '../data/aircraft/f22'
@@ -501,5 +503,60 @@ describe('rounds leave the gun port', () => {
       }
     }
     expect(drawn).toBeGreaterThan(10)
+  })
+})
+
+describe('self-destructing shells', () => {
+  /** Fire one second at 3,000 m, then list when each burst showed. */
+  function bursts(spec: GunSpec, altitudeM = 3000) {
+    const scene = new THREE.Scene()
+    const shooter = new PlayerAircraft(MIG29, [], scene, true, false)
+    shooter.state.positionNED = [0, 0, -altitudeM]
+    const gun = new GunSystem(spec, scene)
+    const { fire } = getTrailFields(scene)
+    const times: number[] = []
+    for (let i = 0; i < 17 * 60; i++) {
+      if (i < 60) gun.fire(shooter.state, shooter.spec)
+      const before = fire.liveCount
+      gun.update(DT, [])
+      for (let k = before; k < fire.liveCount; k++) times.push(i * DT)
+    }
+    return { times, gun }
+  }
+
+  it('bursts every missed GSh-30-1 shell 7.5 to 14.5 s after firing', () => {
+    const { times, gun } = bursts(GSH301)
+    expect(times).toHaveLength(GSH301.totalRounds - gun.roundsRemaining)
+    expect(Math.min(...times)).toBeGreaterThanOrEqual(7.4)
+    expect(Math.max(...times)).toBeLessThanOrEqual(15.6)
+    expect(gun.activeRoundCount).toBe(0)
+  })
+
+  it('leaves the Vulcan and GAU-8 without bursts', () => {
+    expect(bursts(M61A1).times).toEqual([])
+    expect(bursts(GAU8).times).toEqual([])
+  })
+
+  it('does not burst shells that reached the ground first', () => {
+    expect(bursts(GSH301, getTerrainHeightAtNED([0, 0, 0]) + 60).times).toEqual([])
+  })
+
+  it('cannot hit anything once spent', () => {
+    const scene = new THREE.Scene()
+    const shooter = new PlayerAircraft(MIG29, [], scene, true, false)
+    shooter.state.positionNED = [0, 0, -3000]
+    const gun = new GunSystem(GSH301, scene)
+    gun.fire(shooter.state, shooter.spec)
+    gun.update(DT, [])
+    const round = gun.getRounds()[0]!
+    for (let i = 0; i < 6 * 60; i++) gun.update(DT, [])
+    const target = new PlayerAircraft(F16C, [], scene, true, false)
+    const hits: unknown[] = []
+    gun.setOnTargetHit((...hit) => hits.push(hit))
+    for (let i = 0; i < 60; i++) {
+      target.state.positionNED = [...round.positionNED]
+      gun.update(DT, [target])
+    }
+    expect(hits).toEqual([])
   })
 })

@@ -19,6 +19,8 @@ import type { CombatEventSink } from '../combat/CombatEvents'
 import { ExplosionManager, impactSurface, type Family } from '../scene/ExplosionEffect'
 import { getTerrainHeightAtNED } from '../scene/TerrainHeight'
 import { structureHit } from '../scene/StructureColliders'
+import { shellBurst } from '../scene/ShellBurst'
+import { dragCoefficient, stepProjectile } from '../physics/Ballistics'
 import { reportNearMiss } from './NearMiss'
 /** Float slack so an interval that should land exactly on a tick boundary does. */
 const FIRE_TIMER_EPS = 1e-9
@@ -74,6 +76,11 @@ export class GunSystem {
   private spec: GunSpec | null
   private rounds: GunRoundState[] = []
   private remainingRounds: number
+  /**
+   * Shells past their hitting life, flown on unseen until the fuze destroys
+   * them. For show only: they can no longer hit anything.
+   */
+  private readonly spent: { round: GunRoundState; burstAtSec: number }[] = []
   /** Seconds until the next round is due while the trigger is held; ≤0 means overdue. */
   private fireTimer = 0
   /** Set by fire() for this tick; update() turns it into however many rounds are due. */
@@ -301,6 +308,8 @@ export class GunSystem {
       this.spin = spinUp > 0 ? Math.max(0, this.spin - dt / (spinUp * 2)) : 0
     }
 
+    this.updateSpent(dt)
+
     // One adapter per enemy per update, not per round.
     const targets = enemies.map(hittableFromAircraft)
     const grounds: Hittable[] = this.rounds.length > 0
@@ -413,9 +422,32 @@ export class GunSystem {
         }
       }
 
-      if (!round.active) this.rounds.splice(i, 1)
+      if (!round.active) {
+        this.rounds.splice(i, 1)
+        const fuze = round.spec.selfDestructSec
+        // Timed out in the air, rather than stopped by a target or the ground.
+        if (fuze && !aircraftHit && round.ageSec > 5) {
+          this.spent.push({ round, burstAtSec: fuze[0] + Math.random() * (fuze[1] - fuze[0]) })
+        }
+      }
     }
     this.justFired.clear()
+  }
+
+  private updateSpent(dt: number): void {
+    for (let i = this.spent.length - 1; i >= 0; i--) {
+      const { round, burstAtSec } = this.spent[i]!
+      const from = round.positionNED
+      const next = stepProjectile(from, round.velocityNED, dragCoefficient(round.spec), dt)
+      round.positionNED = next.positionNED
+      round.velocityNED = next.velocityNED
+      round.ageSec += dt
+      const landed = structureHit(from, round.positionNED) !== null ||
+        -round.positionNED[2] <= getTerrainHeightAtNED(round.positionNED)
+      if (!landed && round.ageSec < burstAtSec) continue
+      if (!landed) shellBurst(this.scene, round.positionNED)
+      this.spent.splice(i, 1)
+    }
   }
 
   /** Redraw every live round in the one instanced mesh, the flash and the smoke. Once per frame. */
@@ -462,6 +494,7 @@ export class GunSystem {
 
   dispose(): void {
     this.rounds.length = 0
+    this.spent.length = 0
     this.trigger = null
     this.burstId = null
     this.renderer.dispose()
