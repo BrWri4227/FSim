@@ -177,7 +177,7 @@ describe('the CAS passes on the debrief', () => {
     buttons.forEach((button, i) => {
       button.onclick!()
       expect(vi.mocked(viewReplay)).toHaveBeenLastCalledWith(
-        result.recording, undefined, { marks: result.marks, startTime: releases[i] })
+        result.recording, undefined, { marks: result.marks, shots: result.shots, startTime: releases[i] })
     })
     // The releases are on the recording's clock, which does not start at zero.
     expect(result.recording![0]!.time).toBeGreaterThan(0)

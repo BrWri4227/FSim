@@ -210,7 +210,7 @@ it.each(['Free Flight', 'Single-player mission'])('completes %s death once and r
       sortieStats: { finalize: () => ({}) },
       landingRecord: { goArounds: 0, last: null },
       nav: { distance: 0 },
-      replay: { recording: () => null, snapshot: () => [], marks: () => [] },
+      replay: { recording: () => null, snapshot: () => [], marks: () => [], weapons: { shots: () => ({ paths: [], hits: [] }) } },
     })
     tick()
     tick()

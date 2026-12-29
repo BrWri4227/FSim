@@ -51,7 +51,7 @@ export function createCombatFeedback(bus: CombatEventBus, deps: CombatFeedbackDe
     const w = e.weaponClass
     if (w !== 'GUN' && w !== 'MISSILE') return
     deps.stats.onWeaponHit(w)
-    deps.replay.mark(e.t, 'hit-dealt', w === 'GUN' ? 'Gun hit' : 'Missile hit', undefined, undefined, e.impactNED)
+    deps.replay.mark(e.t, 'hit-dealt', w === 'GUN' ? 'Gun hit' : 'Missile hit')
     deps.slots.combat = { ...deps.slots.combat, lastHitDealt: { weaponClass: w, targetId: e.targetId, t: e.t } }
   })
 

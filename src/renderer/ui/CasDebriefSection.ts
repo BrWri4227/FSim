@@ -10,6 +10,7 @@ import type { CasAttacks, CasDebrief, DeviationKind, PassRecord, PassWeapon } fr
 import type { CasScore } from '../mission/cas/CasScore'
 import { tallySentence, type TargetTally } from '../mission/cas/CasCalls'
 import type { ReplayFrame, ReplayMark } from '../mission/Replay'
+import type { ReplayShots } from '../mission/ReplayShots'
 import { viewReplay } from './ReplayViewer'
 
 export interface CasDebriefRow {
@@ -108,7 +109,7 @@ export function casDebriefRows(cas: CasAttacks, recordingStartSec = 0): CasDebri
 
 /** With a recording, each pass gets a button that opens it at the first release. */
 export function casDebriefSection(
-  cas: CasDebrief, recording?: ReplayFrame[], marks: readonly ReplayMark[] = [],
+  cas: CasDebrief, recording?: ReplayFrame[], marks: readonly ReplayMark[] = [], shots?: ReplayShots,
 ): HTMLDivElement {
   const playable = recording && recording.length > 1 ? recording : null
   const wrap = document.createElement('div')
@@ -137,7 +138,7 @@ export function casDebriefSection(
       view.textContent = 'VIEW'
       view.title = 'Open the replay at the first release of this pass'
       view.style.cssText = 'font:bold 10px monospace;padding:2px 8px;background:#0a2a0a;color:#00ff88;border:1px solid #00ff88;cursor:pointer'
-      view.onclick = () => viewReplay(playable, undefined, { marks, startTime: row.timeSec })
+      view.onclick = () => viewReplay(playable, undefined, { marks, shots, startTime: row.timeSec })
       header.appendChild(view)
     }
     const indent = 'font-size:11px;line-height:1.7;padding-left:16px;'

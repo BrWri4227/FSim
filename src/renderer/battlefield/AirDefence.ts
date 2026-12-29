@@ -696,6 +696,7 @@ export class AirDefence {
           damage: r.spec.roundSeverity,
           impactNED: p,
         })
+        r.positionNED = p
         this.rounds.splice(i, 1)
         continue
       }

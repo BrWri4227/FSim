@@ -10,6 +10,8 @@ import { MESH_BIAS_QUAT, nedQuatToThree, nedToThree } from '../utils/MathUtils'
 import { damageViewFromParts, engineForNozzle, foldWingtipsIntoWings, setLostPartsVisible } from '../scene/DamageVisuals'
 import { disposeTrailFields, getTrailFields, layDamageSmoke, PathEmitter, stepTrailFields } from '../scene/TrailSmoke'
 import { button, element, panel } from './PilotOptions'
+import { ReplayWeapons } from './ReplayWeapons'
+import type { ReplayShots } from '../mission/ReplayShots'
 
 /** Colour of each bookmark kind on the timeline. */
 export const MARK_COLORS: Record<ReplayMarkKind, string> = {
@@ -21,10 +23,14 @@ export const MARK_COLORS: Record<ReplayMarkKind, string> = {
 }
 /** Jumping to a bookmark starts this long before it, so the lead-up is seen. */
 const MARK_PREROLL_SEC = 2
+/** Frames are three simulation steps apart. */
+const END_SLACK_SEC = 0.06
 
 export interface ReplayViewOptions {
   /** Events to bookmark on the timeline. */
   marks?: readonly ReplayMark[]
+  /** Missile and gun paths, and where they hit. */
+  shots?: ReplayShots
   /** Open paused at this sim time (seconds) instead of the start. */
   startTime?: number
 }
@@ -92,7 +98,6 @@ export function viewReplay(frames: ReplayFrame[], onClose?: () => void, options:
     })
     pen.stroke()
   }
-  const impacts = marks.flatMap(m => m.impacts ?? []).sort((a, b) => a.time - b.time)
   let showAim = true
   const toggle = button('AIM OVERLAY ON', () => {
     showAim = !showAim
@@ -106,6 +111,13 @@ export function viewReplay(frames: ReplayFrame[], onClose?: () => void, options:
   const jet = createPlaceholderAircraftMesh(first.aircraft, getAircraftById(first.aircraft)?.nation ?? 'USA')
   world.scene.add(jet)
   foldWingtipsIntoWings(jet)
+  const weapons = new ReplayWeapons(world.scene, options.shots, first.time, frames.at(-1)!.time)
+  const weaponToggle = button('WEAPON PATHS ON', () => {
+    weapons.shown = !weapons.shown
+    weaponToggle.textContent = weapons.shown ? 'WEAPON PATHS ON' : 'WEAPON PATHS OFF'
+    weaponToggle.setAttribute('aria-pressed', String(weapons.shown))
+  })
+  weaponToggle.setAttribute('aria-pressed', 'true')
   const trail = new THREE.Line(new THREE.BufferGeometry().setFromPoints(frames.map(f => nedToThree(f.position))),
     new THREE.LineBasicMaterial({ color: 0x44ffbb }))
   world.scene.add(trail)
@@ -129,6 +141,7 @@ export function viewReplay(frames: ReplayFrame[], onClose?: () => void, options:
     cancelAnimationFrame(raf)
     window.removeEventListener('keydown', escape, true)
     world.scene.remove(jet, trail)
+    weapons.dispose()
     disposeTrailFields(world.scene)
     trail.geometry.dispose()
     trail.material.dispose()
@@ -148,6 +161,7 @@ export function viewReplay(frames: ReplayFrame[], onClose?: () => void, options:
        button('MARK ▶', () => { const m = nearestMark(1); if (m) jumpTo(m.time) })]
     : []
   bar.append(data, ...(frames.some(f => f.aim) ? [trace, toggle] : []), ...(marks.length > 0 ? [strip] : []), rail, play, ...markButtons,
+    ...(weapons.empty ? [] : [weaponToggle]),
     ...['COCKPIT', 'CHASE', 'RUNWAY'].map(name => button(name, () => { view = name })), button('CLOSE', close))
   function draw(now: number): void {
     const wasPlaying = playing
@@ -202,6 +216,9 @@ export function viewReplay(frames: ReplayFrame[], onClose?: () => void, options:
       camera.lookAt(jet.position)
     }
     camera.updateProjectionMatrix()
+    // The last frame can be a few steps before the hit that ended the flight.
+    const time = a.time + t * dtFrame + (+rail.value >= frames.length - 1 ? END_SLACK_SEC : 0)
+    weapons.update(time)
     scenery.update(a.time)
     world.updateSky(camera, wasPlaying ? elapsedSec : 0)
     world.render(camera)
@@ -211,22 +228,7 @@ export function viewReplay(frames: ReplayFrame[], onClose?: () => void, options:
     if (ink) {
       const { width, height } = review
       ink.clearRect(0, 0, width, height)
-      ink.strokeStyle = '#ffd34a'
-      ink.lineWidth = 2
-      const time = a.time + t * dtFrame
-      let lo = 0, hi = impacts.length
-      while (lo < hi) {
-        const mid = (lo + hi) >>> 1
-        if (impacts[mid]!.time < time - 0.4) lo = mid + 1
-        else hi = mid
-      }
-      for (let k = lo; k < impacts.length && impacts[k]!.time <= time; k++) {
-        const point = nedToThree(impacts[k]!.position).project(camera)
-        if (point.z < -1 || point.z > 1) continue
-        ink.beginPath()
-        ink.arc((point.x + 1) * width / 2, (1 - point.y) * height / 2, 5, 0, 2 * Math.PI)
-        ink.stroke()
-      }
+      weapons.drawHits(ink, camera, time, width, height)
       if (showAim && a.aim) {
         ink.fillStyle = '#ffc763'
         ink.font = 'bold 15px monospace'

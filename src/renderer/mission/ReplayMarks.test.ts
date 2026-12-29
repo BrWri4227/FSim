@@ -95,12 +95,3 @@ describe('post-flight damage inspection', () => {
     expect(damageBar(2)).toBe('█'.repeat(10))
   })
 })
-
-it('keeps timed world positions when multiple hits merge into a burst bookmark', () => {
-  const replay = new Replay('f16c', 'Day' as never)
-  replay.mark(1, 'hit-dealt', 'Gun hit', undefined, undefined, [3, 4, 5])
-  replay.mark(1.1, 'hit-dealt', 'Gun hit', undefined, undefined, [6, 7, 8])
-  expect(replay.marks()[0]?.impacts).toEqual([
-    { time: 1, position: [3, 4, 5] }, { time: 1.1, position: [6, 7, 8] },
-  ])
-})

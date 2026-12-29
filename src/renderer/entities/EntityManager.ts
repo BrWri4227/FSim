@@ -17,6 +17,7 @@ import type { PlayerAircraft } from './PlayerAircraft'
 import type { AircraftState } from '../types/aircraft'
 import { NetworkAircraft } from './NetworkAircraft'
 import type { PoseVisitor } from '../scene/DrawPoses'
+import type { ShotSide, ShotVisitor } from '../mission/ReplayShots'
 import { JettisonedStores } from '../scene/JettisonedStores'
 import { getAircraftExplosions } from '../scene/AircraftExplosion'
 import { getAGLM } from '../scene/Terrain'
@@ -1020,6 +1021,34 @@ export class EntityManager {
     for (const r of this.airDefence.getRounds()) v.body(r)
     for (const r of this.remoteGroundFire.getRounds()) v.body(r)
     this.wreckage.visitMovers(v)
+  }
+
+  /**
+   * Every missile and gun round in the air, for the replay. Other players' gun
+   * rounds are missing: they are not sent.
+   */
+  visitShots(player: PlayerAircraft, v: ShotVisitor): void {
+    const teamSide = (team: Team | null | undefined): ShotSide => team === this.localTeam ? 'friendly' : 'enemy'
+    const missiles = (system: MissileSystem, side: ShotSide): void => {
+      for (const m of system.getMissiles()) v(m.id, 'missile', side, m)
+    }
+    const unitSide = (id: string): ShotSide => teamSide(this.groundTargets.find(gt => gt.entityId === id)?.team)
+    const jet = (a: PlayerAircraft | AIAircraft, side: ShotSide): void => {
+      for (const r of a.gun.getRounds()) v(r, 'round', side, r, r.tracer)
+      missiles(a.missiles, side)
+    }
+    jet(player, 'own')
+    for (const ai of this.enemies) jet(ai, 'enemy')
+    for (const wm of this.wingmen) jet(wm, 'friendly')
+    for (const o of this.orphanMissiles) missiles(o.system, o.side === 'WINGMAN' ? 'friendly' : 'enemy')
+    missiles(this.debugMissiles, 'enemy')
+    for (const m of this.samMissiles.getMissiles()) v(m.id, 'missile', unitSide(m.shooterEntityId), m)
+    for (const r of this.airDefence.getRounds()) v(r, 'round', teamSide(r.side), r, r.tracer)
+    for (const r of this.remoteGroundFire.getRounds()) v(r, 'round', teamSide(r.side), r, r.tracer)
+    for (const m of this.remoteGroundFire.getMissiles()) v(m.id, 'missile', unitSide(m.shooterEntityId), m)
+    for (const [id, remote] of this.remotePlayers) {
+      for (const m of remote.getNetMissiles()) v(m.id, 'missile', teamSide(this.teamOf(id)), m)
+    }
   }
 
   /** Missile systems not on a live jet: ground launchers, debug shots and those whose launcher is gone. */
