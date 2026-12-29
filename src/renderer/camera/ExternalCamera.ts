@@ -1,7 +1,7 @@
 import { preferences } from '../input/PilotPreferences'
 import { getTerrainHeightAtNED } from '../scene/TerrainHeight'
 import * as THREE from 'three'
-import type { PlayerAircraft } from '../entities/PlayerAircraft'
+import type { ViewedState } from './ViewedJet'
 import { nedToThree, quatRotateVec } from '../utils/MathUtils'
 import { ChaseFrame } from './ChaseFrame'
 import { clamp } from '../utils/MathUtils'
@@ -29,11 +29,12 @@ export class ExternalCamera {
 
   setLookBack(held: boolean): void { this.lookBack = held }
 
-  constructor() {
-    window.addEventListener('mousedown', this.onMouseDown)
+  /** `surface` is where a drag or a scroll has to start; the replay passes its own screen. */
+  constructor(private readonly surface: Pick<HTMLElement, 'addEventListener' | 'removeEventListener'> = window) {
+    surface.addEventListener('mousedown', this.onMouseDown)
     window.addEventListener('mousemove', this.onMouseMove)
     window.addEventListener('mouseup',   this.onMouseUp)
-    window.addEventListener('wheel',     this.onWheel, { passive: true })
+    surface.addEventListener('wheel',     this.onWheel, { passive: true })
   }
 
   /** Called by CameraManager so the inactive camera ignores mouse input. */
@@ -59,7 +60,7 @@ export class ExternalCamera {
     this.distance = clamp(this.distance + e.deltaY * 0.05, 8, 200)
   }
 
-  update(camera: THREE.PerspectiveCamera, player: PlayerAircraft, dt = 0.016): void {
+  update(camera: THREE.PerspectiveCamera, player: { readonly state: ViewedState }, dt = 0.016): void {
     const target = nedToThree(player.state.positionNED)
     const smooth = !preferences.reducedMotion
     this.radius = smooth ? THREE.MathUtils.lerp(this.radius, this.distance, 1 - Math.exp(-9 * dt)) : this.distance
@@ -103,9 +104,9 @@ export class ExternalCamera {
   }
 
   dispose(): void {
-    window.removeEventListener('mousedown', this.onMouseDown)
+    this.surface.removeEventListener('mousedown', this.onMouseDown)
     window.removeEventListener('mousemove', this.onMouseMove)
     window.removeEventListener('mouseup',   this.onMouseUp)
-    window.removeEventListener('wheel',     this.onWheel)
+    this.surface.removeEventListener('wheel',     this.onWheel)
   }
 }
