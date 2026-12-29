@@ -44,10 +44,12 @@ export class Su57Exterior extends ProceduralAirframe {
       { z: 6.0, x: 1.45, y: -0.34, w: 0.6, top: 0.55, bot: 0.55, n: 2.3 },
       { z: 7.9, x: 1.45, y: -0.34, w: 0.57, top: 0.55, bot: 0.55 },
     ])
+    this.nozzleHingeM = 0.75
     this.nozzleAnchors.push(
       b.nozzle('LeftEngineNozzle', [-1.45, -0.34, 8.75], { rIn: 0.58, rOut: 0.52, len: 0.95, petals: 16 }),
       b.nozzle('RightEngineNozzle', [1.45, -0.34, 8.75], { rIn: 0.58, rOut: 0.52, len: 0.95, petals: 16 }),
     )
+    for (const [side, at] of [['Left', this.nozzleAnchors[0]!], ['Right', this.nozzleAnchors[1]!]] as const) b.nozzleCollar(`${side}VectorCollar`, at, this.nozzleHingeM, 0.55)
     for (const side of [-1, 1] as const) {
       b.hull(side < 0 ? 'LeftTailBoom' : 'RightTailBoom', [
         { z: 3.5, x: side * 2.2, y: -0.02, w: 0.08, top: 0.06, bot: 0.08, n: 3 },

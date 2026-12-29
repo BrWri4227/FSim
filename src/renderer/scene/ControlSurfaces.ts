@@ -45,18 +45,58 @@ interface Panel {
   angle: number
 }
 
+/** Full nozzle travel; the same 17° the flight model gives thrust vectoring. */
+const NOZZLE_TRAVEL = 17 * DEG
+
+/** Stored as `userData.vectorNozzle` on everything that swings with a vectoring nozzle. */
+interface VectorNozzleTag {
+  axes: 'pitch' | '3d'
+  /** Hinge to exit plane at rest, pointing aft, in the parent's frame. */
+  arm: THREE.Vector3
+  hinge: THREE.Vector3
+  /** Starboard direction in the parent's frame. */
+  lateral: THREE.Vector3
+}
+
+interface VectorNozzle {
+  obj: THREE.Object3D
+  tag: VectorNozzleTag
+  /** Jet deflection shown (rad): up, and to starboard. */
+  up: number
+  right: number
+}
+
+/**
+ * Let `obj`, whose origin is on a nozzle's exit plane, swing about a hinge
+ * `hingeM` ahead of it. `frame` is its parent's: 'model' has the nose along −Z,
+ * 'group' (the roster mesh, which holds the flame anchors) along +X.
+ */
+export function tagVectorNozzle(obj: THREE.Object3D, axes: 'pitch' | '3d', hingeM: number, frame: 'model' | 'group'): void {
+  const arm = frame === 'model' ? new THREE.Vector3(0, 0, hingeM) : new THREE.Vector3(-hingeM, 0, 0)
+  const lateral = frame === 'model' ? new THREE.Vector3(1, 0, 0) : new THREE.Vector3(0, 0, 1)
+  const tag: VectorNozzleTag = { axes, arm, hinge: obj.position.clone().sub(arm), lateral }
+  obj.userData.vectorNozzle = tag
+}
+
 export interface ControlSurfaceRig {
   panels: Panel[]
+  nozzles: VectorNozzle[]
 }
 
 export function createControlSurfaceRig(root: THREE.Object3D): ControlSurfaceRig {
   const panels: Panel[] = []
+  const nozzles: VectorNozzle[] = []
   root.traverse(obj => {
     const tag = obj.userData.controlSurface as ControlSurfaceTag | undefined
     if (tag) panels.push({ mesh: obj, tag, flight: 0, flap: 0, angle: 0 })
+    const nozzle = obj.userData.vectorNozzle as VectorNozzleTag | undefined
+    if (nozzle) nozzles.push({ obj, tag: nozzle, up: 0, right: 0 })
   })
-  return { panels }
+  return { panels, nozzles }
 }
+
+const UP = new THREE.Vector3(0, 1, 0)
+const _pitchQ = new THREE.Quaternion()
 
 const clamp = (v: number, lo: number, hi: number) => Math.min(hi, Math.max(lo, v))
 
@@ -101,6 +141,16 @@ export function updateControlSurfaceRig(rig: ControlSurfaceRig, c: ControlSurfac
     p.flap += clamp(target.flap - p.flap, -RATE_FLAP * t, RATE_FLAP * t)
     p.angle = clamp(p.flight + p.flap, target.min, target.max)
     p.mesh.rotation.x = p.tag.sign * p.angle
+  }
+  // Pull turns the jet up, pushing the tail down; right rudder turns it to starboard.
+  // Roll is left out because the flight model has no differential vectoring.
+  for (const n of rig.nozzles) {
+    const up = clamp(c.pitch, -1, 1) * NOZZLE_TRAVEL
+    const right = n.tag.axes === '3d' ? clamp(c.yaw, -1, 1) * NOZZLE_TRAVEL : 0
+    n.up += clamp(up - n.up, -RATE_FLIGHT * t, RATE_FLIGHT * t)
+    n.right += clamp(right - n.right, -RATE_FLIGHT * t, RATE_FLIGHT * t)
+    n.obj.quaternion.setFromAxisAngle(UP, n.right).multiply(_pitchQ.setFromAxisAngle(n.tag.lateral, -n.up))
+    n.obj.position.copy(n.tag.arm).applyQuaternion(n.obj.quaternion).add(n.tag.hinge)
   }
 }
 

@@ -14,6 +14,7 @@ import { Su35SExterior } from '../aircraftmodels/su35s/Su35SExterior'
 import { Su57Exterior } from '../aircraftmodels/su57/Su57Exterior'
 import { ProceduralAirframe } from '../aircraftmodels/core/AirframeKit'
 import { addGunPort } from './GunPorts'
+import { tagVectorNozzle } from './ControlSurfaces'
 import { FA18CExterior, FA18EExterior } from '../aircraftmodels/fa18/HornetFamily'
 
 // Per-aircraft procedural geometry. Fuselage nose points along local +X.
@@ -273,7 +274,7 @@ function placeNozzle(g: THREE.Group, positions: [number, number, number][]): voi
  * Wrap a v2 procedural exterior (nose along −Z) for the roster mesh convention.
  * Rotating −90° about Y maps −Z → +X so MESH_BIAS_QUAT orients the nose to NED North.
  */
-function buildV2Exterior(ext: ProceduralAirframe): THREE.Group {
+function buildV2Exterior(ext: ProceduralAirframe, vectoring?: 'pitch' | '3d'): THREE.Group {
   const nozzles = ext.nozzleAnchors
   const g = new THREE.Group()
   ext.rotation.y = -Math.PI / 2
@@ -291,6 +292,15 @@ function buildV2Exterior(ext: ProceduralAirframe): THREE.Group {
 
   // Model (x,y,z) → g-local (−z, y, x) after the −90° Y wrap.
   placeNozzle(g, nozzles.map(([x, y, z]) => [-z, y, x] as [number, number, number]))
+
+  if (vectoring) {
+    // The nozzles, the F-22's painted flaps and the flame anchors all sit on the
+    // exit plane, so each turns about the same hinge.
+    for (const child of ext.children) {
+      if (/(EngineNozzle|VectorFlap(Upper|Lower))$/.test(child.name)) tagVectorNozzle(child, vectoring, ext.nozzleHingeM, 'model')
+    }
+    for (const anchor of createNozzlePoints(g)) tagVectorNozzle(anchor, vectoring, ext.nozzleHingeM, 'group')
+  }
 
   g.rotation.y = Math.PI / 2
   return g
@@ -401,7 +411,7 @@ export function createPlaceholderAircraftMesh(aircraftId: string, nation: 'USA' 
     }
     exterior.add(anchor)
   }
-  return buildV2Exterior(exterior)
+  return buildV2Exterior(exterior, getAircraftById(aircraftId)?.thrustVectoring)
 }
 
 /** All engine nozzle anchor points on an aircraft mesh (1 or 2). */

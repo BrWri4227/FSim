@@ -469,7 +469,7 @@ export interface ControlSurfaceSpec {
 
 /**
  * Stored on every hinged panel as `userData.controlSurface`. Deflection is
- * physical: positive moves the panel's bulk down (horizontal surfaces: TE
+ * physical: positive moves the panel's free edge down (horizontal surfaces: TE
  * down, LE droop) or to starboard (fins: rudder TE right). `sign` converts
  * that to the panel's local rotation.x, which is about its hinge line.
  */
@@ -763,12 +763,13 @@ export class AirframeBuilder {
         skin.quaternion.copy(qInv)
         skin.position.copy(p0).negate().applyQuaternion(qInv)
 
-        // Which way does +rotation.x move the panel's bulk, seen from the airframe?
+        // Which way does +rotation.x move the panel's free edge, seen from the
+        // airframe? Taken along the chord: on a swept all-moving tail the middle of
+        // the panel can lie ahead of the hinge line even though most chord is behind it.
         this.root.updateWorldMatrix(true, true)
-        geo.computeBoundingBox()
-        const centroid = geo.boundingBox!.getCenter(new THREE.Vector3()).applyMatrix4(skin.matrix)
+        const free = new THREE.Vector3(0, 0, (c.from + c.to) / 2 > c.hinge ? 1 : -1).applyQuaternion(qInv)
         const rel = new THREE.Matrix4().copy(this.root.matrixWorld).invert().multiply(pivot.matrixWorld)
-        const motion = new THREE.Vector3(0, -centroid.z, centroid.y).applyMatrix3(new THREE.Matrix3().setFromMatrix4(rel))
+        const motion = new THREE.Vector3(0, -free.z, free.y).applyMatrix3(new THREE.Matrix3().setFromMatrix4(rel))
         const sign: 1 | -1 = o.vertical ? (motion.x > 0 ? 1 : -1) : (motion.y < 0 ? 1 : -1)
         pivot.userData.controlSurface = { role: c.role, side, sign } satisfies ControlSurfaceTag
       }
@@ -798,6 +799,20 @@ export class AirframeBuilder {
     const inner = new THREE.CircleGeometry(o.rOut * 0.86, 24)
     this.add(`${name}Interior`, inner, this.m.nozzleInner, [0, 0, -o.len * 0.55], [0, 0, 0], mesh)
     return exit
+  }
+
+  /**
+   * Fixed ball joint behind a round vectoring nozzle, centred on its hinge, so no
+   * hole opens between the engine and the nozzle when it swings. Only the band the
+   * nozzle can uncover is built; the duct behind it stays clear.
+   */
+  nozzleCollar(name: string, exit: Vec3, hingeM: number, radius: number): void {
+    const band = 55 * Math.PI / 180, aft = 5 * Math.PI / 180
+    const geo = new THREE.SphereGeometry(radius, 24, 4, 0, Math.PI * 2, Math.PI / 2 - aft, band + aft)
+    geo.rotateX(Math.PI / 2) // pole axis +Y → +Z (aft)
+    // The baked nozzle material multiplies in vertex colours.
+    geo.setAttribute('color', new THREE.Float32BufferAttribute(new Float32Array(geo.getAttribute('position').count * 3).fill(0.55), 3))
+    this.add(name, geo, this.m.nozzle, [exit[0], exit[1], exit[2] - hingeM])
   }
 
   /** Rectangular 2-D nozzle (F-22). Origin on the exit plane. */
@@ -1109,6 +1124,8 @@ export class AirframeBuilder {
 export abstract class ProceduralAirframe extends THREE.Group {
   /** Exhaust exit points (model space), port first. */
   readonly nozzleAnchors: Vec3[] = []
+  /** Distance (m) from the exit plane forward to the hinge vectoring nozzles turn on. */
+  nozzleHingeM = 0.7
   /** Height of the origin above the ground with gear down (tyre contact). */
   gearDownClearance = 1.5
   readonly b: AirframeBuilder
