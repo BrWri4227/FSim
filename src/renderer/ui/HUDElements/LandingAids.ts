@@ -1,12 +1,22 @@
 import { plan } from '../../mission/Excursion'
-import { DEFAULT_APPROACH_AOA_DEG, type AircraftState } from '../../types/aircraft'
+import { DEFAULT_APPROACH_AOA_DEG, DEFAULT_ONSPEED_BAND_DEG, type AircraftState } from '../../types/aircraft'
 import { mToFt } from '../../utils/Units'
 
 const HUD_GREEN = '#00ff44'
 const HUD_AMBER = '#ffb000'
 
-/** Half-width (deg) of the on-speed band around the jet's approach AoA. */
-const ONSPEED_BAND_DEG = 1.5
+/** Past the on-speed band, the donut stays lit with a chevron for this much more AoA (deg). */
+const SLIGHTLY_OFF_DEG = 0.5
+
+/** Which indexer lamps are lit. Donut plus chevron means slightly slow or fast. */
+export function aoaCue(alphaDeg: number, onSpeedDeg = DEFAULT_APPROACH_AOA_DEG, bandDeg = DEFAULT_ONSPEED_BAND_DEG) {
+  const off = alphaDeg - onSpeedDeg
+  return {
+    slow: off > bandDeg,   // high AoA — lower the nose
+    onSpeed: Math.abs(off) <= bandDeg + SLIGHTLY_OFF_DEG,
+    fast: off < -bandDeg,  // low AoA — raise the nose
+  }
+}
 
 /**
  * Landing aids: an AoA indexer (shown gear-down) and a radar-altitude readout
@@ -19,12 +29,13 @@ export function drawLandingAids(
   uiScale: number,
   state: AircraftState,
   aglM: number,
-  approachAoADeg = DEFAULT_APPROACH_AOA_DEG,
+  approachAoADeg?: number,
+  onSpeedBandDeg?: number,
 ): void {
   ctx.save()
 
   if (state.gearDown) {
-    drawAoAIndexer(ctx, cx - 132 * uiScale, cy, state.alphaDeg, approachAoADeg)
+    drawAoAIndexer(ctx, cx - 132 * uiScale, cy, state.alphaDeg, aoaCue(state.alphaDeg, approachAoADeg, onSpeedBandDeg))
   }
 
   if (aglM >= 0 && aglM < 460) {
@@ -34,21 +45,17 @@ export function drawLandingAids(
   ctx.restore()
 }
 
-function drawAoAIndexer(ctx: CanvasRenderingContext2D, x: number, y: number, alphaDeg: number, onSpeedDeg: number): void {
-  const slow = alphaDeg > onSpeedDeg + ONSPEED_BAND_DEG   // high AoA — add power
-  const fast = alphaDeg < onSpeedDeg - ONSPEED_BAND_DEG   // low AoA — reduce power
-  const onSpeed = !slow && !fast
-
+function drawAoAIndexer(ctx: CanvasRenderingContext2D, x: number, y: number, alphaDeg: number, { slow, onSpeed, fast }: ReturnType<typeof aoaCue>): void {
   ctx.lineWidth = 2
   ctx.font = 'bold 10px monospace'
   ctx.textAlign = 'center'
 
-  // Top chevron ▲ — slow / high AoA
+  // Chevrons point the way the nose should go. Top V — slow / high AoA
   ctx.strokeStyle = slow ? HUD_AMBER : '#1c4a2c'
   ctx.beginPath()
-  ctx.moveTo(x - 9, y - 16)
-  ctx.lineTo(x, y - 26)
-  ctx.lineTo(x + 9, y - 16)
+  ctx.moveTo(x - 9, y - 26)
+  ctx.lineTo(x, y - 16)
+  ctx.lineTo(x + 9, y - 26)
   ctx.stroke()
 
   // Centre donut ● — on speed
@@ -57,12 +64,12 @@ function drawAoAIndexer(ctx: CanvasRenderingContext2D, x: number, y: number, alp
   ctx.arc(x, y, 7, 0, Math.PI * 2)
   ctx.stroke()
 
-  // Bottom chevron ▼ — fast / low AoA
+  // Bottom Λ — fast / low AoA
   ctx.strokeStyle = fast ? HUD_AMBER : '#1c4a2c'
   ctx.beginPath()
-  ctx.moveTo(x - 9, y + 16)
-  ctx.lineTo(x, y + 26)
-  ctx.lineTo(x + 9, y + 16)
+  ctx.moveTo(x - 9, y + 26)
+  ctx.lineTo(x, y + 16)
+  ctx.lineTo(x + 9, y + 26)
   ctx.stroke()
 
   ctx.fillStyle = '#88bb88'

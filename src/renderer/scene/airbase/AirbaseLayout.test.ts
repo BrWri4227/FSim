@@ -68,7 +68,6 @@ describe('airbase layout', () => {
 
   it('has the lights a pilot looks for', () => {
     const count = (pred: (l: (typeof layout.lights)[number]) => boolean) => layout.lights.filter(pred).length
-    expect(count(l => l.kind === 'papi')).toBe(8)
     expect(count(l => l.kind === 'strobe')).toBeGreaterThan(10)
     expect(count(l => l.color === 'blue')).toBeGreaterThan(100)
     expect(count(l => l.color === 'red' && Math.abs(l.e - 74) < 0.01)).toBeGreaterThan(0)  // stop bars

@@ -12,7 +12,7 @@
  * farm; to the south-east a loop taxiway serving eight hardened aircraft
  * shelters. Lighting follows ICAO practice closely enough to fly by at night:
  * edge, centreline and touchdown-zone lights, an approach light system with
- * sequenced flashers on 36, PAPI on both ends, blue taxiway edges, red stop
+ * sequenced flashers on 36, PAPI on both ends (drawn by PapiLights), blue taxiway edges, red stop
  * bars at every hold-short, apron floodlights and a rotating beacon.
  */
 import { RUNWAY_HALF_LEN_M } from '../TerrainHeight'
@@ -29,7 +29,6 @@ export interface Marking extends Rect { color: MarkingColor }
 export type LightColor = 'white' | 'red' | 'green' | 'blue' | 'yellow' | 'sodium'
 /**
  * steady: always on. strobe: sequenced flasher (seq = order, 0 first).
- * papi: colour set per frame from the viewer's glide angle (papiDeg = setting).
  */
 export interface AirfieldLight {
   n: number
@@ -37,9 +36,8 @@ export interface AirfieldLight {
   /** Height above ground, metres. */
   h: number
   color: LightColor
-  kind: 'steady' | 'strobe' | 'papi'
+  kind: 'steady' | 'strobe'
   seq?: number
-  papiDeg?: number
 }
 
 export type StructureKind =
@@ -82,7 +80,7 @@ export const SHELTER_PARK_E = SHELTER_E0 + 15
 /** PAPI glide angles, unit nearest the runway first (deg). */
 export const PAPI_SETTINGS_DEG = [3.5, 3.1667, 2.8333, 2.5]
 /** PAPI boxes stand this far past each threshold, on the pilot's left. */
-const PAPI_FROM_THRESHOLD_M = 330
+export const PAPI_FROM_THRESHOLD_M = 330
 
 export interface AirbaseLayout {
   pavements: Pavement[]
@@ -217,13 +215,6 @@ export function buildAirbaseLayout(): AirbaseLayout {
   flashers.forEach((d, i) => light(-L - d, 0, 'white', 2, { kind: 'strobe', seq: i }))
   // Short approach lights on 18.
   for (let d = 60; d <= 420; d += 60) for (let e = -2; e <= 2; e++) light(L + d, e, 'white', 1.2)
-
-  // PAPI: four boxes on the pilot's left, 330 m past each threshold.
-  PAPI_SETTINGS_DEG.forEach((deg, i) => {
-    const off = W + 15 + i * 9
-    light(-L + PAPI_FROM_THRESHOLD_M, -off, 'white', 0.8, { kind: 'papi', papiDeg: deg })  // 36: left = west
-    light(L - PAPI_FROM_THRESHOLD_M, off, 'white', 0.8, { kind: 'papi', papiDeg: deg })    // 18: left = east
-  })
 
   // ── Taxiways ────────────────────────────────────────────────────────────
   const taxi = (name: string, nA: number, eA: number, nB: number, eB: number) => {

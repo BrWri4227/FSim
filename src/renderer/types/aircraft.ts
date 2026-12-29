@@ -164,6 +164,11 @@ export interface AircraftSpec {
    */
   approachAoADeg?: number
   /**
+   * Half-width (deg) of the indexer's on-speed band around that AoA.
+   * Defaults to {@link DEFAULT_ONSPEED_BAND_DEG}.
+   */
+  onSpeedBandDeg?: number
+  /**
    * Takeoff/landing control laws, for jets whose flight control computer
    * switches to gentler gains in the landing configuration. Absent means the
    * jet has no such mode (mechanical controls with stability augmentation) and
@@ -366,3 +371,5 @@ export interface LandingLaws {
 
 /** On-speed approach AoA (deg) for jets that don't specify their own. */
 export const DEFAULT_APPROACH_AOA_DEG = 11
+/** On-speed half-width (deg) for jets that don't specify their own. */
+export const DEFAULT_ONSPEED_BAND_DEG = 1.5
