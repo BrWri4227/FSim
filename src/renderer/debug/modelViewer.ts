@@ -1,6 +1,8 @@
 import * as THREE from 'three'
 import { buildStoreMesh, createPlaceholderAircraftMesh, createNozzlePoints, getGroundClearance, setFlapsVisible, setGearAnimT, setGearVisible } from '../scene/PlaceholderMeshes'
 import { GunDoor } from '../scene/GunPorts'
+import { AfterburnerEffect } from '../scene/AfterburnerEffect'
+import { getAfterburnerProfile } from '../data/afterburnerProfiles'
 import { getAircraftById } from '../data/aircraft/catalog'
 import { createControlSurfaceRig, updateControlSurfaceRig, type ControlSurfaceRig } from '../scene/ControlSurfaces'
 import { AIRCRAFT_IDS } from '../../shared/registry/ids'
@@ -57,7 +59,9 @@ const grid = new THREE.GridHelper(40, 40, 0x7a8288, 0x9aa1a6)
 scene.add(grid)
 
 let model: THREE.Group | null = null
-let rig: ControlSurfaceRig = { panels: [] }
+let rig: ControlSurfaceRig = { panels: [], nozzles: [] }
+/** ?throttle=1 lights the engines. */
+let flames: AfterburnerEffect[] = []
 /** ?gun=1 holds the gun door open. */
 let gunDoor: GunDoor | null = null
 function load(): void {
@@ -68,6 +72,8 @@ function load(): void {
   setFlapsVisible(model, flapsBox.checked)
   rig = createControlSurfaceRig(model)
   gunDoor = new GunDoor(model)
+  for (const f of flames) f.dispose()
+  flames = params.get('throttle') ? createNozzlePoints(model).map((n, i) => new AfterburnerEffect(n, getAfterburnerProfile(id), i * 1.7)) : []
   model.position.y = getGroundClearance(id, gearBox.checked)
   if (storesBox.checked) {
     // Fill every station (fuel tanks where allowed), placed exactly as Aircraft does.
@@ -135,6 +141,7 @@ function frame(): void {
   renderer.setScissorTest(true)
   const t = performance.now() / 1000
   driveControls(t)
+  for (const f of flames) f.update(Number(params.get('throttle')), getAircraftById(select.value)?.engine.afterburnerThrottleMin ?? 1, 1 / 60)
   gunDoor?.update(params.get('gun') === '1', 1 / 60)
   // Gear travel: slider, or a slow down/up cycle. Same pose function the sim uses.
   if (model && gearBox.checked) {

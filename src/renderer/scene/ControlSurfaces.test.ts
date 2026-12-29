@@ -1,20 +1,29 @@
 import { describe, expect, it } from 'vitest'
 import * as THREE from 'three'
-import { createPlaceholderAircraftMesh } from './PlaceholderMeshes'
+import { createNozzlePoints, createPlaceholderAircraftMesh } from './PlaceholderMeshes'
 import { createControlSurfaceRig, updateControlSurfaceRig, RemoteControlEstimator, type ControlSurfaceCommand } from './ControlSurfaces'
 import { quatFromEulerZYX, quatRotateVec } from '../utils/MathUtils'
 
-const ROSTER = ['f15c', 'f16c', 'fa18c', 'fa18e', 'mig29', 'su27', 'su35', 'f22', 'f35a', 'su57']
+const ROSTER = ['f15c', 'f16c', 'fa18c', 'fa18e', 'mig29', 'su27', 'su35', 'f22', 'f35a', 'su57', 'a10c']
 const NEUTRAL: ControlSurfaceCommand = { pitch: 0, roll: 0, yaw: 0, flaps: 0, alphaDeg: 2 }
 
-/** Panel bulk position in the aircraft group frame (nose +X, up +Y, starboard +Z). */
-function centroidIn(root: THREE.Object3D, pivot: THREE.Object3D): THREE.Vector3 {
+/**
+ * Where the inboard corner of a panel's free edge is, in the aircraft group frame
+ * (nose +X, up +Y, starboard +Z): the leading edge of a drooping device, else the
+ * trailing edge. An actual corner, not the panel's middle: on a swept all-moving
+ * tail the middle of its bounding box lies ahead of the hinge and moves the other way.
+ */
+function freeEdgeIn(root: THREE.Object3D, p: ReturnType<typeof createControlSurfaceRig>['panels'][number]): THREE.Vector3 {
   root.updateMatrixWorld(true)
-  const panel = skinOf(pivot)
-  const geo = panel.geometry
-  geo.computeBoundingBox()
-  const c = geo.boundingBox!.getCenter(new THREE.Vector3())
-  return root.worldToLocal(panel.localToWorld(c))
+  const panel = skinOf(p.mesh)
+  const pos = panel.geometry.getAttribute('position')
+  // Panels are built with the chord along z and the span along x, or y for a fin.
+  const span = (i: number) => p.tag.role === 'rudder' ? pos.getY(i) : Math.abs(pos.getX(i))
+  const fwd = p.tag.role === 'lef' || p.tag.role === 'levcon' ? -1 : 1
+  const all = Array.from({ length: pos.count }, (_, i) => i)
+  const inboard = Math.min(...all.map(span))
+  const corner = all.filter(i => span(i) < inboard + 1e-3).reduce((m, i) => fwd * pos.getZ(i) > fwd * pos.getZ(m) ? i : m)
+  return root.worldToLocal(panel.localToWorld(new THREE.Vector3().fromBufferAttribute(pos, corner)))
 }
 
 /** The panel mesh under a tagged pivot. */
@@ -32,7 +41,7 @@ describe('control surfaces', () => {
       const mesh = createPlaceholderAircraftMesh(id, 'USA')
       const rig = createControlSurfaceRig(mesh)
       const roles = new Set(rig.panels.map(p => p.tag.role))
-      expect(roles.has('stabilator')).toBe(true)
+      expect(roles.has('stabilator') || roles.has('elevator')).toBe(true)
       expect(roles.has('rudder')).toBe(true)
       expect(roles.has('aileron') || roles.has('flaperon')).toBe(true)
       for (const p of rig.panels) {
@@ -48,19 +57,26 @@ describe('control surfaces', () => {
       // Aircraft group frame: nose +X, up +Y; the model's starboard (+X) maps to +Z here.
       const at = (cmd: ControlSurfaceCommand) => {
         settle(rig, cmd)
-        return new Map(rig.panels.map(p => [p, centroidIn(mesh, p.mesh)]))
+        return new Map(rig.panels.map(p => [p, freeEdgeIn(mesh, p)]))
       }
       const base = at(NEUTRAL)
 
-      // Pull: stabilator trailing edges go up.
-      const pull = at({ ...NEUTRAL, pitch: 1 })
-      for (const p of rig.panels.filter(q => q.tag.role === 'stabilator')) {
-        expect(pull.get(p)!.y - base.get(p)!.y).toBeGreaterThan(0.01)
+      // Pull: stabilator and elevator trailing edges go up; push takes them down.
+      const pull = at({ ...NEUTRAL, pitch: 1 }), push = at({ ...NEUTRAL, pitch: -1 })
+      for (const p of rig.panels.filter(q => q.tag.role === 'stabilator' || q.tag.role === 'elevator')) {
+        expect(pull.get(p)!.y - base.get(p)!.y, p.mesh.name).toBeGreaterThan(0.1)
+        expect(push.get(p)!.y - base.get(p)!.y, p.mesh.name).toBeLessThan(-0.1)
+      }
+
+      // High AoA: leading-edge devices droop.
+      const droop = at({ ...NEUTRAL, alphaDeg: 20 })
+      for (const p of rig.panels.filter(q => q.tag.role === 'lef' || q.tag.role === 'levcon')) {
+        expect(droop.get(p)!.y - base.get(p)!.y, p.mesh.name).toBeLessThan(-0.01)
       }
 
       // Right roll: right-side roll surfaces TE up, left-side TE down.
       const roll = at({ ...NEUTRAL, roll: 1 })
-      for (const p of rig.panels.filter(q => q.tag.role === 'aileron' || q.tag.role === 'flaperon')) {
+      for (const p of rig.panels.filter(q => q.tag.role === 'aileron' || q.tag.role === 'flaperon' || q.tag.role === 'stabilator')) {
         const dy = roll.get(p)!.y - base.get(p)!.y
         if (p.tag.side > 0) expect(dy).toBeGreaterThan(0.01)
         else expect(dy).toBeLessThan(-0.01)
@@ -84,6 +100,52 @@ describe('control surfaces', () => {
     const rig = createControlSurfaceRig(createPlaceholderAircraftMesh('f16c', 'USA'))
     updateControlSurfaceRig(rig, { ...NEUTRAL, roll: 1 }, 0.05)
     for (const p of rig.panels) expect(Math.abs(p.angle)).toBeLessThanOrEqual(60 * Math.PI / 180 * 0.05 + 1e-9)
+  })
+})
+
+describe('vectoring nozzles', () => {
+  /** Aft direction and position of every flame anchor and nozzle mesh, in the aircraft group frame. */
+  const jetsOf = (id: string, cmd: ControlSurfaceCommand) => {
+    const mesh = createPlaceholderAircraftMesh(id, 'USA')
+    settle(createControlSurfaceRig(mesh), cmd)
+    mesh.updateMatrixWorld(true)
+    const inv = mesh.matrixWorld.clone().invert()
+    const read = (o: THREE.Object3D, aft: THREE.Vector3) => {
+      const m = inv.clone().multiply(o.matrixWorld)
+      return { at: new THREE.Vector3().setFromMatrixPosition(m), dir: aft.transformDirection(m) }
+    }
+    const ducts = ['Left', 'Right'].map(s => mesh.getObjectByName(`${s}EngineNozzle`)!)
+    return {
+      flames: createNozzlePoints(mesh).map(o => read(o, new THREE.Vector3(-1, 0, 0))),
+      ducts: ducts.map(o => read(o, new THREE.Vector3(0, 0, 1))),
+    }
+  }
+  const sin17 = Math.sin(17 * Math.PI / 180)
+
+  it.each(['f22', 'su35', 'su57'])('%s: pull turns the jet up, push turns it down', id => {
+    for (const pitch of [1, -1]) {
+      const { flames, ducts } = jetsOf(id, { ...NEUTRAL, pitch })
+      for (const j of [...flames, ...ducts]) expect(j.dir.y).toBeCloseTo(pitch * sin17, 5)
+    }
+  })
+
+  it.each([['f22', 0], ['su35', sin17], ['su57', sin17]] as const)('%s: right rudder turns the jet to starboard only with 3D nozzles', (id, z) => {
+    const { flames, ducts } = jetsOf(id, { ...NEUTRAL, yaw: 1 })
+    for (const j of [...flames, ...ducts]) expect(j.dir.z).toBeCloseTo(z, 5)
+  })
+
+  it.each(['f22', 'su35', 'su57'])('%s: the flame stays on its nozzle at full deflection', id => {
+    const { flames, ducts } = jetsOf(id, { ...NEUTRAL, pitch: 1, yaw: 1 })
+    flames.forEach((f, i) => {
+      expect(f.at.distanceTo(ducts[i]!.at)).toBeLessThan(1e-5)
+      expect(f.dir.distanceTo(ducts[i]!.dir)).toBeLessThan(1e-5)
+    })
+  })
+
+  it('leaves fixed nozzles alone', () => {
+    for (const id of ['f15c', 'su27', 'f35a']) {
+      expect(createControlSurfaceRig(createPlaceholderAircraftMesh(id, 'USA')).nozzles).toHaveLength(0)
+    }
   })
 })
 

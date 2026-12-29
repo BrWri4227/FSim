@@ -68,10 +68,12 @@ abstract class FlankerExterior extends ProceduralAirframe {
     ])
     const exitZ = su35 ? 9.75 : 9.45
     const noz = su35 ? { rIn: 0.62, rOut: 0.54, len: 1.25, petals: 16 } : { rIn: 0.6, rOut: 0.52, len: 0.9, petals: 16 }
+    this.nozzleHingeM = noz.len * 0.8
     this.nozzleAnchors.push(
       b.nozzle('LeftEngineNozzle', [-1.16, -0.42, exitZ], noz),
       b.nozzle('RightEngineNozzle', [1.16, -0.42, exitZ], noz),
     )
+    if (su35) for (const [side, at] of [['Left', this.nozzleAnchors[0]!], ['Right', this.nozzleAnchors[1]!]] as const) b.nozzleCollar(`${side}VectorCollar`, at, this.nozzleHingeM, 0.59)
 
     for (const side of [-1, 1] as const) {
       b.hull(side < 0 ? 'LeftTailBoom' : 'RightTailBoom', [

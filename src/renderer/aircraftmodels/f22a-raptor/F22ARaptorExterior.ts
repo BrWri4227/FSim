@@ -1,5 +1,6 @@
 import * as THREE from 'three'
 import { hullRing, mirrorGeometryX, ProceduralAirframe, ringLoftGeometry, type HullStation } from '../core/AirframeKit'
+import { bakedJet } from '../core/JetAssets'
 import type { JetVariant } from '../core/jetVariant'
 
 export interface F22ARaptorExteriorOptions { landingGearDown?: boolean; canopyOpen?: boolean; variant?: JetVariant }
@@ -24,6 +25,34 @@ function flapSkin(s: 1 | -1): THREE.BufferGeometry {
   const g = ringLoftGeometry([row(() => -0.85), row(() => hinge), row(f => -0.22 * Math.abs(f))], true, true).toNonIndexed()
   g.computeVertexNormals() // crisp edges
   return g
+}
+
+const splitDucts = new WeakMap<THREE.BufferGeometry, { liner: THREE.BufferGeometry; walls: THREE.BufferGeometry }>()
+
+/**
+ * The baked duct is one mesh, but only its liner moves with the flaps: the side
+ * walls are fixed to the airframe. flat_nozzle() puts the walls outboard of
+ * 0.865 half-widths; every liner triangle reaches further in than that.
+ */
+function splitDuct(duct: THREE.BufferGeometry): { liner: THREE.BufferGeometry; walls: THREE.BufferGeometry } {
+  const done = splitDucts.get(duct)
+  if (done) return done
+  const pos = duct.getAttribute('position'), index = duct.index
+  const liner: number[] = [], walls: number[] = []
+  for (let t = 0; t < (index ?? pos).count; t += 3) {
+    const tri = [t, t + 1, t + 2].map(i => index ? index.getX(i) : i)
+    const isWall = tri.every(i => Math.abs(pos.getX(i)) > 0.85 * NOZZLE.w)
+    ;(isWall ? walls : liner).push(...tri)
+  }
+  const part = (ids: number[]) => {
+    const g = new THREE.BufferGeometry()
+    for (const [name, attr] of Object.entries(duct.attributes)) g.setAttribute(name, attr)
+    g.setIndex(ids)
+    return g
+  }
+  const out = { liner: part(liner), walls: part(walls) }
+  splitDucts.set(duct, out)
+  return out
 }
 
 /**
@@ -86,6 +115,7 @@ export class F22ARaptorExterior extends ProceduralAirframe {
       { z: 7.55, w: 0.08, top: 0.15, bot: 0.15, n: 4 },
       { z: 7.8, w: 0.03, top: 0.05, bot: 0.05, n: 3 },
     ], { sub: 1, radial: 16 })
+    this.nozzleHingeM = 0.6
     this.nozzleAnchors.push(
       b.nozzle2D('LeftEngineNozzle', [-0.6, 0, 7.55], NOZZLE),
       b.nozzle2D('RightEngineNozzle', [0.6, 0, 7.55], NOZZLE),
@@ -149,6 +179,13 @@ export class F22ARaptorExterior extends ProceduralAirframe {
       m.nozzle.color.set(0x5a524a)
       m.nozzle.metalness = 0.3
       m.nozzle.roughness = 0.75
+    }
+    for (const side of ['Left', 'Right']) {
+      const duct = this.getObjectByName(`${side}EngineNozzle`) as THREE.Mesh
+      if (duct.geometry !== bakedJet('f22')?.meshes.get(duct.name)?.geometry) continue
+      const { liner, walls } = splitDuct(duct.geometry)
+      duct.geometry = liner
+      b.add(`${side}VectorSideWalls`, walls, m.nozzle, duct.position.toArray())
     }
   }
 }
