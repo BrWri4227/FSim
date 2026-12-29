@@ -17,6 +17,7 @@ import {
 import { LoadingScreen } from './ui/LoadingScreen'
 import { missionAircraftIds } from './mission/MissionModels'
 import { prepareJetTextures } from './aircraftmodels/core/JetAssets'
+import { prepareMunitionTextures } from './weapons/munitions/Munitions'
 import { AIRCRAFT_ROSTER, getAircraftById } from './data/aircraft/catalog'
 import { EMPTY_SORTIE_STATS } from './mission/SortieStats'
 
@@ -256,7 +257,7 @@ export class App {
     this.loadingScreen = loading
     const peers = args.client?.getRemoteSnapshots().map(s => s.profile.aircraftId) ?? []
     const jets = missionAircraftIds(scenario, args.spec.id, peers)
-    void loading.painted().then(() => prepareJetTextures(jets)).then(() => {
+    void loading.painted().then(() => Promise.all([prepareJetTextures(jets), prepareMunitionTextures()])).then(() => {
       if (this.loadingScreen !== loading) return
       this.buildFlight(args, loading, scenario)
     })

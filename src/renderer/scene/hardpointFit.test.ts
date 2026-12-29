@@ -13,7 +13,7 @@ import type { HardpointDef } from '../types/aircraft'
  * (posBodyM[0], −posBodyM[2], posBodyM[1]).
  */
 
-const STORE_RADIUS = 0.25 // largest store (fuel tank) — worst case for ground clearance
+const STORE_RADIUS = 0.30 // largest store (fuel tank) — worst case for ground clearance
 
 function airframe(id: string): { root: THREE.Group; meshes: THREE.Mesh[]; rails: THREE.Vector3[] } {
   const root = createPlaceholderAircraftMesh(id, 'USA')

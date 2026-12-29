@@ -1,11 +1,15 @@
 import * as THREE from 'three'
 import { buildStoreMesh, createPlaceholderAircraftMesh, createNozzlePoints, getGroundClearance, setFlapsVisible, setGearAnimT, setGearVisible } from '../scene/PlaceholderMeshes'
+import { GunDoor } from '../scene/GunPorts'
 import { getAircraftById } from '../data/aircraft/catalog'
 import { createControlSurfaceRig, updateControlSurfaceRig, type ControlSurfaceRig } from '../scene/ControlSurfaces'
 import { AIRCRAFT_IDS } from '../../shared/registry/ids'
 import { preloadJetAssets } from '../aircraftmodels/core/JetAssets'
+import { preloadMunitionAssets } from '../weapons/munitions/Munitions'
+import { fuelTankFor } from '../data/weapons/fuelTanks'
+import { stationStore } from '../data/weapons/stationLoadout'
 
-await preloadJetAssets('/models/')
+await Promise.all([preloadJetAssets('/models/'), preloadMunitionAssets('/models/')])
 
 /**
  * Dev-only aircraft model viewer (renderer dev server: /debug/model-viewer.html?id=f16c).
@@ -54,6 +58,8 @@ scene.add(grid)
 
 let model: THREE.Group | null = null
 let rig: ControlSurfaceRig = { panels: [] }
+/** ?gun=1 holds the gun door open. */
+let gunDoor: GunDoor | null = null
 function load(): void {
   if (model) scene.remove(model)
   const id = select.value
@@ -61,12 +67,16 @@ function load(): void {
   setGearVisible(model, gearBox.checked)
   setFlapsVisible(model, flapsBox.checked)
   rig = createControlSurfaceRig(model)
+  gunDoor = new GunDoor(model)
   model.position.y = getGroundClearance(id, gearBox.checked)
   if (storesBox.checked) {
     // Fill every station (fuel tanks where allowed), placed exactly as Aircraft does.
     for (const hp of getAircraftById(id)?.hardpoints ?? []) {
       const category = hp.compatibleTypes.includes('FUEL_TANK') ? 'FUEL_TANK' : hp.compatibleTypes[0]!
-      const store = buildStoreMesh(category, hp.pylonM)
+      // ?W3=mk82*3 hangs a particular load on a station.
+      const spec = getAircraftById(id)!, asked = params.get(hp.id)
+      const load = asked ? stationStore(spec, hp.id, asked).store : undefined
+      const store = load ? buildStoreMesh(load.category, hp.pylonM, load.weaponId, load.mount?.capacity) : asked === 'none' ? null : buildStoreMesh(category, hp.pylonM, category === 'FUEL_TANK' ? fuelTankFor(spec.nation).id : undefined)
       if (!store) continue
       const [nx, ny, nz] = hp.posBodyM
       store.position.set(nx, -nz, ny)
@@ -125,6 +135,7 @@ function frame(): void {
   renderer.setScissorTest(true)
   const t = performance.now() / 1000
   driveControls(t)
+  gunDoor?.update(params.get('gun') === '1', 1 / 60)
   // Gear travel: slider, or a slow down/up cycle. Same pose function the sim uses.
   if (model && gearBox.checked) {
     const gt = cycleGearBox.checked ? 0.5 - 0.5 * Math.cos(t * 0.8) : Number(gearTSlider.value)

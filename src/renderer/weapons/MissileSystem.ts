@@ -25,7 +25,8 @@ import { defaultRng, type Rng } from '../combat/rng'
 import type { CombatEventSink, ExtraHit, WeaponClass } from '../combat/CombatEvents'
 import { blastTargets, proximityFuse } from '../combat/HitResolver'
 import { hittableFromAircraft, hittableFromGround, type Hittable } from '../combat/Hittable'
-import { buildMissileModel, createMissileModelMaterials, missileModelIds } from './MissileModels'
+import { buildMissileModel, missileModelIds } from './MissileModels'
+import { getFlyingMunitionMaterials } from './munitions/Munitions'
 
 // Reusable temporaries for mesh orientation — avoids per-frame Vector3 allocations
 const _missileDir    = new THREE.Vector3()
@@ -64,7 +65,7 @@ interface CountermeasureProvider {
 
 /**
  * Flying-missile mesh for `weaponId` (nose at +Z). `paintMat` is the shared
- * vertex-coloured airframe material and `glassMat` the seeker dome — see
+ * munition paint and `glassMat` the seeker dome — see
  * getSharedMissileMaterials. `userData.tailZ` is the nozzle exit plane.
  */
 export function buildMissileMesh(paintMat: THREE.Material, glassMat: THREE.Material, weaponId = 'aim120b'): THREE.Group {
@@ -88,15 +89,10 @@ export function missileWarmupModels(paintMat: THREE.Material, glassMat: THREE.Ma
   return root
 }
 
-let sharedMissileMats: [THREE.MeshStandardMaterial, THREE.MeshStandardMaterial] | undefined
-
 /** [paint, seeker glass] shared by every flying missile. */
 export function getSharedMissileMaterials(): [THREE.MeshStandardMaterial, THREE.MeshStandardMaterial] {
-  if (!sharedMissileMats) {
-    const m = createMissileModelMaterials()
-    sharedMissileMats = [m.paint, m.glass]
-  }
-  return sharedMissileMats
+  const m = getFlyingMunitionMaterials()
+  return [m.paint, m.glass]
 }
 
 /** Launcher radar track supporting a missile on `entityId`, or undefined when there is none. */

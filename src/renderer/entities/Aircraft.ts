@@ -13,6 +13,7 @@ import { stepRK4, computeDerivedState, computeActualThrustN, updateEngineDynamic
 import { computeFlapAero } from '../physics/FlapModel'
 import { computeMassProperties, computeTotalMass, computeStoreDrag } from '../physics/MassProperties'
 import { getTerrainHeightAtNED } from '../scene/Terrain'
+import { GunDoor } from '../scene/GunPorts'
 import { createPlaceholderAircraftMesh, buildDistantAircraftMesh, buildStoreMesh, disposeStoreMesh, createNozzlePoints, applyDamageTint, setGearAnimT, setFlapsVisible, setStoreMeshRounds } from '../scene/PlaceholderMeshes'
 import { detachStore, isStoreAttached } from '../data/weapons/racks'
 import { getContactHull, groundContact, type ContactHull } from '../scene/ContactHull'
@@ -157,6 +158,7 @@ export class Aircraft {
   private readonly vaporCone: VaporConeEffect
   /** Hinged stabilators, rudders, ailerons, flaps and LE flaps on the external mesh. */
   private controlSurfaceRig: ControlSurfaceRig
+  private readonly gunDoor: GunDoor
   private storeMeshes = new Map<string, THREE.Group>()  // hardpointId → store mesh
   /** Where the airframe and gear can touch the ground (built once per type). */
   private contactHullCache: ContactHull | null = null
@@ -241,6 +243,7 @@ export class Aircraft {
     this.mesh = createPlaceholderAircraftMesh(spec.id, spec.nation)
     scene.add(this.mesh)
     this.controlSurfaceRig = createControlSurfaceRig(this.mesh)
+    this.gunDoor = new GunDoor(this.mesh)
 
     this.lodMesh = buildDistantAircraftMesh(spec.id, spec.nation)
     // LOD mesh starts hidden; swapped in at distance
@@ -870,6 +873,9 @@ export class Aircraft {
     return { pitch: this.shapedAxes.pitch, roll: this.shapedAxes.roll, yaw: this.shapedAxes.yaw }
   }
 
+  /** Whether this jet's gun is firing now, for its gun door. */
+  protected gunFiring(): boolean { return false }
+
   /** What the external control surfaces follow: the shaped FCS command axes. */
   protected surfaceCommand(_dt: number): ControlSurfaceCommand {
     // Visual load relief at high dynamic pressure. Keep full travel at rest.
@@ -1003,6 +1009,7 @@ export class Aircraft {
     setFlapsVisible(this.mesh, this.state.flaps > 0)
 
     if (!useLOD) updateControlSurfaceRig(this.controlSurfaceRig, this.surfaceCommand(dt), dt)
+    this.gunDoor.update(this.gunFiring() && !this.state.ejected, dt)
 
     // Keep attached adapters and empty pods, and hide each fired round.
     for (const store of this.state.loadedStores) {

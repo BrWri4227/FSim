@@ -13,6 +13,7 @@ import { Su27Exterior } from '../aircraftmodels/su27/Su27Exterior'
 import { Su35SExterior } from '../aircraftmodels/su35s/Su35SExterior'
 import { Su57Exterior } from '../aircraftmodels/su57/Su57Exterior'
 import { ProceduralAirframe } from '../aircraftmodels/core/AirframeKit'
+import { addGunPort } from './GunPorts'
 import { FA18CExterior, FA18EExterior } from '../aircraftmodels/fa18/HornetFamily'
 
 // Per-aircraft procedural geometry. Fuselage nose points along local +X.
@@ -371,14 +372,15 @@ export function createPlaceholderAircraftMesh(aircraftId: string, nation: 'USA' 
   const exterior = createExterior(aircraftId as DetailedJetId)
   const offset = getAircraftById(aircraftId)?.gunMuzzleBodyM
   if (offset) {
-    const anchor = new THREE.Object3D()
+    const port = addGunPort(exterior, aircraftId)
+    const anchor = port ?? new THREE.Object3D()
     anchor.name = 'cannon-muzzle'
-    const port = exterior.getObjectByName('GunPort')
     const bulge = exterior.getObjectByName('GunBulge')
     const cached = cannonStations.get(aircraftId)
-    if (cached) anchor.position.copy(cached)
-    else if (port || bulge) {
-      const bounds = new THREE.Box3().setFromObject((port ?? bulge)!)
+    if (port) { /* already placed */ }
+    else if (cached) anchor.position.copy(cached)
+    else if (bulge) {
+      const bounds = new THREE.Box3().setFromObject(bulge)
       bounds.getCenter(anchor.position)
       anchor.position.z = bounds.min.z
     } else {
@@ -389,7 +391,7 @@ export function createPlaceholderAircraftMesh(aircraftId: string, nation: 'USA' 
       const hit = ray.intersectObject(exterior, true)[0]
       anchor.position.set(offset[1], hit ? hit.point.y + 0.02 : -offset[2], -offset[0])
     }
-    if (!cached) cannonStations.set(aircraftId, anchor.position.clone())
+    if (!port && !cached) cannonStations.set(aircraftId, anchor.position.clone())
     if (!port && !bulge) {
       const lip = new THREE.Mesh(new THREE.SphereGeometry(0.11, 10, 6), new THREE.MeshStandardMaterial({ color: 0x302e2c }))
       lip.scale.set(1, 0.5, 1.5)
@@ -533,17 +535,60 @@ export const GEAR_RETRACT_RISE_M = 1.8
 // ── Store mesh builder ──────────────────────────────────────────────────────
 
 import type { WeaponCategory } from '../types/aircraft'
-import { buildMissileModel, createMissileModelMaterials, defaultMissileModelFor, hasMissileModel, isSharedMissileGeometry, missileModelLength, missileModelRadius } from '../weapons/MissileModels'
+import { defaultMissileModelFor, hasMissileModel, missileModelFor } from '../weapons/MissileModels'
+import { buildMunition, createMunitionMaterials, isSharedMunitionGeometry, munitionShape, pylonMesh, rackMesh, railMesh, type MunitionMaterials } from '../weapons/munitions/Munitions'
+import { MUNITIONS, RAIL_H, rackPlaces, TUBES, type MunitionId } from '../weapons/munitions/MunitionShapes'
 
-/** Body radius of each store mesh (m), for sizing the pylon above it. */
-const STORE_RADIUS: Partial<Record<WeaponCategory, number>> = {
-  IR_MISSILE: 0.09, ARH_MISSILE: 0.12, AGM_MISSILE: 0.2, LGB: 0.22, BOMB: 0.22, FUEL_TANK: 0.25, GUN_POD: 0.175,
+/** The model for a store that is not a missile; unknown ids get their category's usual one. */
+function storeModel(category: WeaponCategory, weaponId: string | undefined): MunitionId | null {
+  const own = weaponId !== undefined && Object.hasOwn(MUNITIONS, weaponId) ? weaponId as MunitionId : undefined
+  switch (category) {
+    case 'IR_MISSILE': case 'ARH_MISSILE': case 'AGM_MISSILE':
+      return missileModelFor(hasMissileModel(weaponId) ? weaponId! : defaultMissileModelFor(category)!)
+    case 'BOMB': return own ?? 'mk82'
+    case 'LGB': return own ?? 'gbu12'
+    case 'FUEL_TANK': return own ?? 'tank370'
+    case 'ROCKET_POD': return 'lau131'
+    case 'TGP_POD': return 'litening'
+    case 'GUN_POD': return 'gunpod'
+    default: return null
+  }
 }
 
+const isMissile = (c: WeaponCategory) => c === 'IR_MISSILE' || c === 'ARH_MISSILE' || c === 'AGM_MISSILE'
+/** Tanks hang forward of their station, clear of the flaps and gear. */
+const TANK_FORWARD_M = 0.4
+
+/** One store on its own: the munition, with a launch rail if it is a missile. Built nose +Z. */
+function hangStore(category: WeaponCategory, id: MunitionId, weaponId: string | undefined, m: MunitionMaterials): THREE.Group {
+  const g = new THREE.Group()
+  const model = buildMunition(id, m)
+  if (category === 'FUEL_TANK') model.position.z = TANK_FORWARD_M
+  g.add(model)
+  if (isMissile(category)) {
+    const rail = railMesh(m, munitionShape(id).radius, munitionShape(id).length * 0.62)
+    rail.position.z = 0.05
+    g.add(rail)
+  }
+  if (category === 'ROCKET_POD') {
+    // The rockets show in the tubes, and leave them one at a time.
+    const round = weaponId === 'hydra70_wp' ? 'hydra70_wp' : 'hydra70_he'
+    TUBES.forEach(([x, y], i) => {
+      const rocket = buildMunition(round, m)
+      rocket.position.set(x, y, 0.17)
+      rocket.userData.stationRound = i
+      g.add(rocket)
+    })
+  }
+  return g
+}
+
+/** Everything in a store is modelled nose +Z; a jet's stations run along +X. */
+const alongStation = (g: THREE.Group): THREE.Group => { const out = new THREE.Group(); g.rotation.y = Math.PI / 2; out.add(g); return out }
+
 /**
- * Build a recognisable store mesh for the given weapon category; missiles use
- * the per-weapon model from MissileModels when `weaponId` names one.
- * The long axis of the store runs along +X (forward), same as aircraft fuselage.
+ * Build the mesh for a store: the munition itself, its rail, pylon and rack.
+ * The long axis runs along +X (forward), same as the aircraft fuselage.
  * `pylonM` (the hardpoint's centre-to-structure distance) adds a pylon from the
  * top of the store up to the wing or belly it hangs from.
  * Returns null for EMPTY.
@@ -551,122 +596,37 @@ const STORE_RADIUS: Partial<Record<WeaponCategory, number>> = {
 export function buildStoreMesh(
   category: WeaponCategory, pylonM?: number, weaponId?: string, capacity = 1,
 ): THREE.Group | null {
-  if (capacity > 1 && category !== 'ROCKET_POD') return buildRackMesh(category, pylonM, weaponId, capacity)
-  const g = new THREE.Group()
-  let storeR: number | undefined
-  switch (category) {
-    case 'IR_MISSILE':
-    case 'ARH_MISSILE':
-    case 'AGM_MISSILE': {
-      const id = hasMissileModel(weaponId) ? weaponId! : defaultMissileModelFor(category)!
-      // Own materials per store: damage tint mutates them per aircraft.
-      const model = buildMissileModel(id, createMissileModelMaterials())
-      model.rotation.y = Math.PI / 2 // model nose +Z → store forward +X
-      g.add(model)
-      storeR = missileModelRadius(id)
-      if (category !== 'AGM_MISSILE') {
-        // Launch rail (LAU-7/-127 style) along the top of the missile.
-        const len = missileModelLength(id) * 0.55
-        const railMat = new THREE.MeshStandardMaterial({ color: 0x6e7479, metalness: 0.35, roughness: 0.6 })
-        const rail = new THREE.Mesh(new THREE.BoxGeometry(len, 0.07, 0.08), railMat)
-        rail.name = 'Rail'
-        rail.position.set(0.05, storeR + 0.035, 0)
-        rail.castShadow = true
-        g.add(rail)
-        storeR += 0.07
-      }
-      break
-    }
-    case 'LGB':
-    case 'BOMB': {
-      const bodyMat = new THREE.MeshStandardMaterial({ color: 0x334433, metalness: 0.3, roughness: 0.75 })
-      const body = new THREE.Mesh(new THREE.CylinderGeometry(0.22, 0.22, 2.8, 8), bodyMat)
-      body.rotation.z = -Math.PI / 2
-      body.castShadow = true
-      const nose = new THREE.Mesh(new THREE.ConeGeometry(0.22, 0.6, 8), bodyMat)
-      nose.rotation.z = -Math.PI / 2
-      nose.position.x = 1.7
-      nose.castShadow = true
-      // Tail fin group
-      const finMat = new THREE.MeshStandardMaterial({ color: 0x556655, metalness: 0.3, roughness: 0.7 })
-      for (let i = 0; i < 4; i++) {
-        const fin = new THREE.Mesh(new THREE.BoxGeometry(0.6, 0.015, 0.35), finMat)
-        fin.rotation.x = i * (Math.PI / 2)
-        fin.position.x = -1.1
-        g.add(fin)
-      }
-      g.add(body, nose)
-      break
-    }
-    case 'FUEL_TANK': {
-      const mat = new THREE.MeshStandardMaterial({ color: 0x999988, metalness: 0.4, roughness: 0.6 })
-      const body = new THREE.Mesh(new THREE.CylinderGeometry(0.25, 0.25, 4.5, 10), mat)
-      body.rotation.z = -Math.PI / 2
-      body.castShadow = true
-      const nose = new THREE.Mesh(new THREE.ConeGeometry(0.25, 0.8, 10), mat)
-      nose.rotation.z = -Math.PI / 2
-      nose.position.x = 2.65
-      nose.castShadow = true
-      g.add(body, nose)
-      break
-    }
-    case 'ROCKET_POD':
-    case 'TGP_POD': {
-      const material = new THREE.MeshStandardMaterial({ color: 0x555c62, roughness: 0.7 })
-      const geometry = category === 'TGP_POD'
-        ? new THREE.CapsuleGeometry(0.13, 1.05, 4, 8)
-        : new THREE.CylinderGeometry(0.15, 0.15, 1.2, 10)
-      const pod = new THREE.Mesh(geometry, material)
-      pod.rotation.z = -Math.PI / 2
-      pod.castShadow = true
-      g.add(pod)
-      storeR = 0.13
-      break
-    }
-    case 'GUN_POD': {
-      const mat = new THREE.MeshStandardMaterial({ color: 0x445544, metalness: 0.4, roughness: 0.65 })
-      const body = new THREE.Mesh(new THREE.BoxGeometry(2.2, 0.35, 0.35), mat)
-      body.castShadow = true
-      g.add(body)
-      break
-    }
-    case 'EMPTY':
-    default:
-      return null
-  }
-  const r = storeR ?? STORE_RADIUS[category] ?? 0.15
+  const id = storeModel(category, weaponId)
+  if (!id) return null
+  // Own materials per store: damage tint mutates them per aircraft.
+  const m = createMunitionMaterials()
+  if (capacity > 1 && category !== 'ROCKET_POD') return buildRackMesh(category, id, pylonM, capacity, m)
+  const g = hangStore(category, id, weaponId, m)
+  const r = munitionShape(id).radius + (isMissile(category) ? RAIL_H : 0)
   if (pylonM !== undefined && pylonM > r) {
-    // Pylon runs from inside the store body up into the structure above it.
-    const h = pylonM - r + 0.08
-    const pylonMat = new THREE.MeshStandardMaterial({ color: 0x7a8085, metalness: 0.3, roughness: 0.7 })
-    const pylon = new THREE.Mesh(new THREE.BoxGeometry(category === 'FUEL_TANK' ? 1.6 : 1.1, h, 0.07), pylonMat)
-    pylon.name = 'Pylon'
-    pylon.position.set(0.1, r - 0.04 + h / 2, 0)
-    pylon.castShadow = true
+    const pylon = pylonMesh(m, r, pylonM, category === 'FUEL_TANK' ? 1.6 : 1.1, !isMissile(category))
+    pylon.position.z = 0.1
     g.add(pylon)
   }
-  return g
+  const out = alongStation(g)
+  // Rounds are counted among the store's own children.
+  if (category === 'ROCKET_POD') for (const c of [...g.children]) if (typeof c.userData.stationRound === 'number') out.attach(c)
+  return out
 }
 
-/** Keep the fictional rack visible and remove only individual round meshes. */
-function buildRackMesh(category: WeaponCategory, pylonM: number | undefined, weaponId: string | undefined, capacity: number): THREE.Group {
-  const group = new THREE.Group()
-  const height = Math.max(pylonM ?? 0, 0.12)
-  const material = new THREE.MeshStandardMaterial({ color: 0x737a7d, roughness: 0.65 })
-  const adapter = new THREE.Mesh(new THREE.BoxGeometry(0.8, height, 0.16), material)
-  adapter.position.y = height / 2
-  adapter.name = 'Rack'
-  adapter.castShadow = true
-  group.add(adapter)
-  for (let index = 0; index < capacity; index++) {
-    const round = buildStoreMesh(category, undefined, weaponId)
-    if (!round) continue
-    const middle = capacity === 3 && index === 1
-    round.position.set(0, middle ? -0.40 : -0.22, (index - (capacity - 1) / 2) * (capacity === 3 ? 0.29 : 0.58))
-    round.userData.stationRound = index
-    group.add(round)
-  }
-  return group
+/** A multiple rack: the rack stays, and each round is its own child so it can go. */
+function buildRackMesh(category: WeaponCategory, id: MunitionId, pylonM: number | undefined, capacity: number, m: MunitionMaterials): THREE.Group {
+  const kind = category === 'AGM_MISSILE' ? 'maverick' : isMissile(category) ? 'missile' : 'bomb'
+  const r = munitionShape(id).radius + (isMissile(category) ? RAIL_H : 0)
+  const out = alongStation(rackMesh(m, kind, capacity, r, pylonM ?? 0, kind === 'missile' ? 1.3 : 1.7))
+  rackPlaces(kind, capacity).forEach((place, i) => {
+    const round = alongStation(hangStore(category, id, undefined, m))
+    round.position.set(0, place.y, -place.x)
+    round.rotation.x = place.roll * Math.PI / 180
+    round.userData.stationRound = i
+    out.add(round)
+  })
+  return out
 }
 
 export function setStoreMeshRounds(group: THREE.Group, remaining: number): void {
@@ -680,7 +640,7 @@ export function disposeStoreMesh(group: THREE.Group): void {
   const materials = new Set<THREE.Material>()
   group.traverse(object => {
     if (!(object instanceof THREE.Mesh)) return
-    if (!isSharedMissileGeometry(object.geometry)) geometry.add(object.geometry)
+    if (!isSharedMunitionGeometry(object.geometry)) geometry.add(object.geometry)
     for (const material of Array.isArray(object.material) ? object.material : [object.material]) materials.add(material)
   })
   for (const owned of geometry) owned.dispose()

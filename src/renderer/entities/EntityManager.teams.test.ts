@@ -58,14 +58,20 @@ describe('EntityManager team partitioning', () => {
     jet.applyNetworkState({ ...frame, stores: netStores([store]) })
     const rack = jet.mesh.getObjectByName('Rack') as THREE.Mesh
     expect(rack).toBeInstanceOf(THREE.Mesh)
-    const group = rack.parent!
+    const rounds = () => {
+      let n = 0
+      jet.mesh.traverse(o => { if (typeof o.userData.stationRound === 'number' && o.visible) n++ })
+      return n
+    }
+    expect(rounds()).toBe(3)
     let disposed = false
-    rack.geometry.addEventListener('dispose', () => { disposed = true })
+    // The shape is shared by every rack; the materials are this store's own.
+    ;(rack.material as THREE.Material).addEventListener('dispose', () => { disposed = true })
 
     spendStoreRound(store)
     jet.applyNetworkState({ ...frame, stores: netStores([store]) })
     expect(jet.mesh.getObjectByName('Rack')).toBe(rack)
-    expect(group.children.filter(child => typeof child.userData.stationRound === 'number' && child.visible)).toHaveLength(2)
+    expect(rounds()).toBe(2)
     expect(disposed).toBe(false)
 
     jet.applyNetworkState({ ...frame, stores: [] })

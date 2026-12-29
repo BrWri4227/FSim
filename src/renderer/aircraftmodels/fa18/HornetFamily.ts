@@ -120,7 +120,6 @@ abstract class HornetExterior extends ProceduralAirframe {
     ], { pos: [0.85, 0.45, 0], vertical: true, angle: 0.35, controls: [{ role: 'rudder', s0: 0.3, s1: 1.8, from: 0.7, to: 1 }] })
 
     b.box('Tailhook', [0.08, 0.08, 1.4], [0, -0.42, 6.6 * k], m.gear, [0.12, 0, 0])
-    b.box('GunPort', [0.12, 0.06, 0.25], [0, 0.215, -8.0 * k], m.intake, [0.25, 0, 0])
     b.box('DorsalAntenna', [0.04, 0.22, 0.32], [0, 0.76, 1.2], m.accent, [-0.3, 0, 0])
     b.navLights([tip - 0.05, -0.02, super_ ? 3.6 : 3.0], [0, 0.44, 7.15 * k])
 
