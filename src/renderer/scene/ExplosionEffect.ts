@@ -5,7 +5,8 @@ import { FIELDS } from './Fields'
 import { buildAirbaseLayout } from './airbase/AirbaseLayout'
 import { layImpactResidue, stepScorchMarks } from './ImpactResidue'
 
-export type Family = 'cannon' | 'missile' | 'bomb'
+/** `heavyCannon` is the A-10's GAU-8: far bigger strikes than any other gun's. */
+export type Family = 'cannon' | 'heavyCannon' | 'missile' | 'bomb'
 export type Surface = 'air' | 'skin' | 'water' | 'pavement' | 'soil'
 const pavement = buildAirbaseLayout().pavements
 export function impactSurface(n: number, e: number): Surface {
@@ -160,6 +161,12 @@ export class ExplosionManager {
   spawn(worldPos: THREE.Vector3, family: Family = 'missile', surface: Surface = 'air'): void {
     // Spray, dust, smoke and scorch outlast the flash, each on its own clock.
     layImpactResidue(this.scene, worldPos, family, surface)
+    if (family === 'heavyCannon') {
+      // 65 rounds a second would drain the burst pool: these flash and spark
+      // in the shared particle fields instead, so every round shows.
+      explosionAudioHook?.(worldPos, family, surface)
+      return
+    }
     const pool = ensureExplosionPool(this.scene)
     let slot = pool.find(s => !s.active)
     if (!slot) {

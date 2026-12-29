@@ -1,5 +1,6 @@
 import * as THREE from 'three'
 import { M61A1 } from '../data/weapons/m61a1'
+import { GAU8 } from '../data/weapons/gau8'
 import type { GunSpec, AircraftState } from '../types/aircraft'
 import type { GunRoundState } from '../types/weapons'
 import type { Aircraft } from '../entities/Aircraft'
@@ -15,7 +16,7 @@ import { RoundRenderer } from '../scene/RoundRenderer'
 import { MuzzleFlash } from '../scene/MuzzleFlash'
 import { getTrailFields, layGunSmoke, PathEmitter } from '../scene/TrailSmoke'
 import type { CombatEventSink } from '../combat/CombatEvents'
-import { ExplosionManager, impactSurface } from '../scene/ExplosionEffect'
+import { ExplosionManager, impactSurface, type Family } from '../scene/ExplosionEffect'
 import { getTerrainHeightAtNED } from '../scene/TerrainHeight'
 import { reportNearMiss } from './NearMiss'
 /** Float slack so an interval that should land exactly on a tick boundary does. */
@@ -67,6 +68,8 @@ function gauss(rng: Rng): number {
 
 export class GunSystem {
   private impacts: ExplosionManager
+  /** How this gun's rounds look and sound where they strike. */
+  private readonly impactFamily: Family
   private spec: GunSpec | null
   private rounds: GunRoundState[] = []
   private remainingRounds: number
@@ -116,6 +119,7 @@ export class GunSystem {
   constructor(spec: GunSpec | null, scene: THREE.Scene, aircraftMesh?: THREE.Group) {
     this.impacts = new ExplosionManager(scene)
     this.spec = spec
+    this.impactFamily = spec?.id === GAU8.id ? 'heavyCannon' : 'cannon'
     this.scene = scene
     this.remainingRounds = spec?.totalRounds ?? 0
     this.renderer = new RoundRenderer(scene, {
@@ -324,7 +328,7 @@ export class GunSystem {
           // Where the round passed closest to the target, in the target's body frame.
           const centre = contact.targetNED
           const p = contact.impactNED
-          this.impacts.spawn(nedToThree(p), 'cannon', 'skin')
+          this.impacts.spawn(nedToThree(p), this.impactFamily, 'skin')
           const offsetNED: [number, number, number] = [p[0] - centre[0], p[1] - centre[1], p[2] - centre[2]]
           const zone = gunHitZoneFromBodyOffset(quatRotateVec(quatConjugate(enemy.state.attitudeQuat), offsetNED))
           const severity = gunAirSeverity(round.spec)
@@ -358,7 +362,7 @@ export class GunSystem {
           const kind = round.kind === 'API' ? gunGroundDamageKind(round.spec.roundDiameterM) : 'GUN_HEI'
           const raw = gunRoundGroundDamage(round.spec.roundDiameterM)
           const dealt = gt.applyDamage(raw, kind)
-          this.impacts.spawn(nedToThree(contact.impactNED), 'cannon', 'skin')
+          this.impacts.spawn(nedToThree(contact.impactNED), this.impactFamily, 'skin')
           this.eventSink?.({
             kind: 'HIT',
             shooterId: round.shooterEntityId,
@@ -387,7 +391,7 @@ export class GunSystem {
         const [n, e, down] = round.positionNED
         const height = getTerrainHeightAtNED(round.positionNED)
         if (-down <= height) {
-          this.impacts.spawn(new THREE.Vector3(e, height, -n), 'cannon', impactSurface(n, e))
+          this.impacts.spawn(new THREE.Vector3(e, height, -n), this.impactFamily, impactSurface(n, e))
           round.active = false
           const releaseId = this.roundBurst.get(round)!
           if (!impactReported.has(releaseId)) {

@@ -25,6 +25,14 @@ describe('impact sound over distance', () => {
     expect(impactSoundParams(800, 'missile')!.thump).toBe(0)
   })
 
+  it('makes a GAU-8 strike heavier than other cannon, short of a missile', () => {
+    const heavy = impactSoundParams(400, 'heavyCannon')!
+    expect(heavy.gain).toBeGreaterThan(impactSoundParams(400, 'cannon')!.gain)
+    expect(heavy.gain).toBeLessThan(impactSoundParams(400, 'missile')!.gain)
+    expect(heavy.thump).toBeGreaterThan(0)
+    expect(impactSoundParams(2500, 'heavyCannon')).not.toBeNull()
+  })
+
   it('is muffled and quieter behind the canopy, but the felt thump stays', () => {
     const outside = impactSoundParams(150, 'missile', 'soil', false)!
     const inside = impactSoundParams(150, 'missile', 'soil', true)!

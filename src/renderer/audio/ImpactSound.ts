@@ -3,7 +3,7 @@
  * how dull. Kept free of Web Audio so the scaling can be tested on its own.
  */
 
-export type ImpactFamily = 'cannon' | 'missile' | 'bomb'
+export type ImpactFamily = 'cannon' | 'heavyCannon' | 'missile' | 'bomb'
 export type ImpactSurfaceKind = 'air' | 'skin' | 'water' | 'pavement' | 'soil'
 
 /** Speed of sound near the ground, m/s. */
@@ -32,6 +32,7 @@ interface FamilyProfile {
 
 const PROFILES: Record<ImpactFamily, FamilyProfile> = {
   cannon: { rangeM: 1800, level: 0.32, halfM: 120, dullM: 450, rate: 1.3, thumpM: 0 },
+  heavyCannon: { rangeM: 4000, level: 0.7, halfM: 350, dullM: 800, rate: 1, thumpM: 500 },
   missile: { rangeM: 8000, level: 0.95, halfM: 350, dullM: 900, rate: 1, thumpM: 600 },
   bomb: { rangeM: 12000, level: 1.15, halfM: 600, dullM: 1500, rate: 0.82, thumpM: 1100 },
 }

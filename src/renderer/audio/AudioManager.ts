@@ -126,6 +126,8 @@ const SHOOT_COOLDOWN_MS = 4000
 const MAX_EXPLOSION_VOICES = 6
 /** Cannon strikes are small and many: their own, larger voice budget. */
 const MAX_CANNON_IMPACT_VOICES = 10
+/** GAU-8 strikes run together into a hammering; this many are heard a second at most. */
+const HEAVY_CANNON_MIN_INTERVAL_MS = 55
 /** A burst passing the canopy is a run of cracks, not one per round. */
 const NEAR_MISS_ROUND_MIN_INTERVAL_MS = 45
 
@@ -155,6 +157,7 @@ export class AudioManager {
   private explosionVoices = 0
   private cannonImpactVoices = 0
   private lastNearMissRoundMs = 0
+  private lastHeavyCannonMs = -Infinity
   private launchPanSide = 1
   private prevEngineFailed = false
   private bingoFuelCalled = false
@@ -629,6 +632,16 @@ export class AudioManager {
   playExplosionAt(distanceM: number, family: ImpactFamily = 'missile', surface: ImpactSurfaceKind = 'air', pan?: number): void {
     const p = impactSoundParams(distanceM, family, surface, this.inside)
     if (!p) return
+    if (family === 'heavyCannon') {
+      // Spaced out rather than capped by voices: the sound of a distant burst is
+      // seconds in the air, and a cap would spend itself on the first few rounds.
+      const now = performance.now()
+      if (now - this.lastHeavyCannonMs < HEAVY_CANNON_MIN_INTERVAL_MS) return
+      this.lastHeavyCannonMs = now
+      this.synthWhoosh(jitter(p.gain, p.gain * 0.2), 0.26, pan ?? jitter(0, 0.25), p.delaySec, p.lowpassHz * 0.5)
+      if (p.thump > 0) this.subThump(p.thump * 0.35, p.delaySec)
+      return
+    }
     const cannon = family === 'cannon'
     if (cannon ? this.cannonImpactVoices >= MAX_CANNON_IMPACT_VOICES : this.explosionVoices >= MAX_EXPLOSION_VOICES) return
     const voiceSec = p.delaySec + (cannon ? 0.3 : 1.8)
