@@ -150,8 +150,8 @@ export class F22ARaptorExterior extends ProceduralAirframe {
       { s: 6.78, le: 2.68, c: 1.3, t: 0.05 },
     ], { pos: [0, 0.05, 0], chordPts: 10, controls: [
       { role: 'lef', s0: 1.6, s1: 6.7, from: 0, to: 0.12 },
-      { role: 'flaperon', s0: 1.8, s1: 4.2, from: 0.8, to: 1 },
-      { role: 'aileron', s0: 4.3, s1: 6.3, from: 0.8, to: 1 },
+      { role: 'flaperon', s0: 1.8, s1: 4.2, from: 0.8, to: 1, brakeDeg: 20 },
+      { role: 'aileron', s0: 4.3, s1: 6.3, from: 0.8, to: 1, brakeDeg: -20 },
     ] })
     b.surface('Stabilator', [
       { s: 1.45, le: 5.7, c: 2.95, t: 0.12 },
@@ -161,7 +161,7 @@ export class F22ARaptorExterior extends ProceduralAirframe {
       { s: -0.45, le: 3.74, c: 4.08, t: 0.16 }, // root, inside the body
       { s: 0, le: 4.1, c: 3.75, t: 0.15 },
       { s: 3.2, le: 6.65, c: 1.4, t: 0.05 },
-    ], { pos: [1.55, 0.45, 0], vertical: true, angle: 0.49, chordPts: 10, controls: [{ role: 'rudder', s0: 0.2, s1: 2.6, from: 0.7, to: 1 }] })
+    ], { pos: [1.55, 0.45, 0], vertical: true, angle: 0.49, chordPts: 10, controls: [{ role: 'rudder', s0: 0.2, s1: 2.6, from: 0.7, to: 1, brakeDeg: 20 }] })
 
     b.navLights([6.7, 0.07, 3.6], [0, 0, 7.83])
 

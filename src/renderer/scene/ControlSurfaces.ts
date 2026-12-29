@@ -22,6 +22,7 @@ const FLAP_DEG = [0, 20, 35] as const
 /** Actuator slew rates (rad/s). Flaps are slow screw-jacks; flight controls are fast hydraulics. */
 const RATE_FLIGHT = 60 * DEG
 const RATE_FLAP = 12 * DEG
+const RATE_BRAKE = 30 * DEG
 
 export interface ControlSurfaceCommand {
   /** −1 push … +1 pull. */
@@ -32,6 +33,9 @@ export interface ControlSurfaceCommand {
   yaw: number
   flaps: 0 | 1 | 2
   alphaDeg: number
+  speedBrake: boolean
+  /** Some speed brakes open less far with the gear down. */
+  gearDown?: boolean
 }
 
 interface Panel {
@@ -41,6 +45,8 @@ interface Panel {
   flight: number
   /** Flap share (rad), driven at the slower flap rate so flaps visibly run out. */
   flap: number
+  /** Speed-brake share (rad). */
+  brake: number
   /** Total physical deflection (rad) currently shown. */
   angle: number
 }
@@ -88,7 +94,7 @@ export function createControlSurfaceRig(root: THREE.Object3D): ControlSurfaceRig
   const nozzles: VectorNozzle[] = []
   root.traverse(obj => {
     const tag = obj.userData.controlSurface as ControlSurfaceTag | undefined
-    if (tag) panels.push({ mesh: obj, tag, flight: 0, flap: 0, angle: 0 })
+    if (tag) panels.push({ mesh: obj, tag, flight: 0, flap: 0, brake: 0, angle: 0 })
     const nozzle = obj.userData.vectorNozzle as VectorNozzleTag | undefined
     if (nozzle) nozzles.push({ obj, tag: nozzle, up: 0, right: 0 })
   })
@@ -102,14 +108,15 @@ const clamp = (v: number, lo: number, hi: number) => Math.min(hi, Math.max(lo, v
 
 /**
  * Commanded physical deflection (rad) for one panel, split into the flight
- * control share and the flap share (only flaps and flaperons have one), plus
- * the travel limits of the sum.
+ * control share, the flap share (only flaps and flaperons have one) and the
+ * speed-brake share, plus the travel limits of the sum.
  */
-export function targetDeflection(tag: ControlSurfaceTag, c: ControlSurfaceCommand): { flight: number; flap: number; min: number; max: number } {
+export function targetDeflection(tag: ControlSurfaceTag, c: ControlSurfaceCommand): { flight: number; flap: number; brake: number; min: number; max: number } {
   // Right roll: right-side surfaces TE up, left-side TE down.
   const rollTE = -tag.side * c.roll
   const flap = (FLAP_DEG[c.flaps] ?? 0) * DEG
-  const out = (flight: number, flapShare: number, min: number, max: number) => ({ flight: flight * DEG, flap: flapShare, min: min * DEG, max: max * DEG })
+  const brake = c.speedBrake ? ((c.gearDown ? tag.brakeGearDownDeg : undefined) ?? tag.brakeDeg ?? 0) * DEG : 0
+  const out = (flight: number, flapShare: number, min: number, max: number) => ({ flight: flight * DEG, flap: flapShare, brake, min: min * DEG, max: max * DEG })
   switch (tag.role) {
     case 'stabilator':
       // Pull = TE up; tailerons add differential for roll.
@@ -130,6 +137,8 @@ export function targetDeflection(tag: ControlSurfaceTag, c: ControlSurfaceComman
       return out(1.2 * (c.alphaDeg - 2), 0, -2, 25)
     case 'levcon':
       return out(0.8 * (c.alphaDeg - 3), 0, -3, 18)
+    case 'airbrake':
+      return out(0, 0, -90, 90)
   }
 }
 
@@ -139,7 +148,8 @@ export function updateControlSurfaceRig(rig: ControlSurfaceRig, c: ControlSurfac
     const target = targetDeflection(p.tag, c)
     p.flight += clamp(target.flight - p.flight, -RATE_FLIGHT * t, RATE_FLIGHT * t)
     p.flap += clamp(target.flap - p.flap, -RATE_FLAP * t, RATE_FLAP * t)
-    p.angle = clamp(p.flight + p.flap, target.min, target.max)
+    p.brake += clamp(target.brake - p.brake, -RATE_BRAKE * t, RATE_BRAKE * t)
+    p.angle = clamp(p.flight + p.flap + p.brake, target.min, target.max)
     p.mesh.rotation.x = p.tag.sign * p.angle
   }
   // Pull turns the jet up, pushing the tail down; right rudder turns it to starboard.

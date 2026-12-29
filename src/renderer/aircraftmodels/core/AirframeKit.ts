@@ -66,6 +66,8 @@ export interface AirframeMaterials {
   gear: THREE.MeshStandardMaterial
   /** Gear-bay interior. */
   bay: THREE.MeshStandardMaterial
+  /** Inner face of the speed brakes. Never baked: the bake sees them shut, so black. */
+  brake: THREE.MeshStandardMaterial
   tire: THREE.MeshStandardMaterial
   metal: THREE.MeshStandardMaterial
   lightRed: THREE.MeshBasicMaterial
@@ -111,6 +113,7 @@ export function createAirframeMaterials(l: AirframeLivery): AirframeMaterials {
     frame: std(0x2b3033, 0.7, 0.3),
     gear: std(l.gear ?? 0xd9dcdb, 0.45, 0.55),
     bay: std(0x23272a, 0.85, 0.25),
+    brake: std(l.accent, 0.7, 0.1),
     tire: std(0x141414, 0.95, 0.0),
     metal: std(0x8d9396, 0.35, 0.8),
     lightRed: new THREE.MeshBasicMaterial({ color: 0xff2a1a }),
@@ -448,7 +451,7 @@ export interface SurfaceOptions {
  * `stabilator` is an all-moving tail that also rolls (tailerons); `elevator` is
  * a hinged pitch-only panel on a fixed tailplane.
  */
-export type ControlRole = 'stabilator' | 'elevator' | 'aileron' | 'flaperon' | 'flap' | 'rudder' | 'lef' | 'levcon'
+export type ControlRole = 'stabilator' | 'elevator' | 'aileron' | 'flaperon' | 'flap' | 'rudder' | 'lef' | 'levcon' | 'airbrake'
 
 /**
  * A movable panel cut out of a lifting surface. The panel covers chord
@@ -465,6 +468,13 @@ export interface ControlSurfaceSpec {
   to: number
   /** Hinge chord fraction (default: `from` for trailing-edge panels, `to` for leading-edge ones). */
   hinge?: number
+  /**
+   * Extra deflection (deg) with the speed brake out, on jets that brake with their
+   * flight controls: + is trailing edge down, or outboard on a fin.
+   */
+  brakeDeg?: number
+  /** Split along the chord line into upper and lower halves that open this far (deg) as a speed brake. */
+  splitDeg?: number
 }
 
 /**
@@ -478,6 +488,79 @@ export interface ControlSurfaceTag {
   /** +1 starboard, −1 port, 0 centreline. */
   side: -1 | 0 | 1
   sign: 1 | -1
+  /** Physical deflection (deg) added with the speed brake out. */
+  brakeDeg?: number
+  /** The same with the gear down, where the ground limits it. */
+  brakeGearDownDeg?: number
+}
+
+/** A speed-brake panel lying on the skin of one or more hulls, hinged along its front edge. */
+export interface AirbrakeSpec {
+  /** Hulls under the panel; it follows whichever stands proudest. */
+  over: HullStation[][]
+  /** Front (hinge) and rear edge. */
+  z: [number, number]
+  /** Half-width at the front and rear edge. */
+  halfW: [number, number]
+  /** Centre of the panel (default 0). */
+  x?: number
+  face: 'top' | 'bottom'
+  openDeg: number
+  gearDownDeg?: number
+  /** The panel is half of a wedge that splits at the hull's centre height, not a door on its skin. */
+  wedge?: boolean
+  /** Where the actuator is rooted, as a share of the panel's length (default 0.3). */
+  ramAt?: number
+}
+
+/** Height of a hull's top or bottom skin at (x, z), or null where the hull is not there. */
+function skinHeight(st: Required<HullStation>[], x: number, z: number, up: boolean): number | null {
+  const i = st.findIndex((s, k) => k < st.length - 1 && z >= s.z - 1e-6 && z <= st[k + 1]!.z + 1e-6)
+  if (i < 0) return null
+  const s = lerpStation(st[i]!, st[i + 1]!, (z - st[i]!.z) / Math.max(1e-6, st[i + 1]!.z - st[i]!.z))
+  const f = Math.abs(x - s.x) / s.w, e = up ? s.n : s.nb
+  return f >= 1 ? null : s.y + (up ? s.top : -s.bot) * Math.pow(1 - Math.pow(f, e), 1 / e)
+}
+
+/**
+ * A thin panel between two matching point grids (rows run aft from the hinge).
+ * `shell` is the outer face with the edges round it, `liner` the inner face.
+ */
+function slabGeometry(outer: THREE.Vector3[][], inner: THREE.Vector3[][]): { shell: THREE.BufferGeometry; liner: THREE.BufferGeometry } {
+  const m = outer.length - 1, n = outer[0]!.length - 1
+  const quads = (out: { pos: number[]; idx: number[] }, q: [number, number, number, number]) => out.idx.push(q[0], q[1], q[2], q[0], q[2], q[3])
+  const grid = (g: THREE.Vector3[][], flip: boolean) => {
+    const out = { pos: g.flat().flatMap(v => v.toArray()), idx: [] as number[] }
+    for (let j = 0; j < m; j++) for (let i = 0; i < n; i++) {
+      const a = j * (n + 1) + i, b = a + 1, c = b + n + 1, d = c - 1
+      quads(out, flip ? [a, d, c, b] : [a, b, c, d])
+    }
+    return out
+  }
+  const face = grid(outer, false), back = grid(inner, true)
+  const rim: [number, number][] = [
+    ...Array.from({ length: n + 1 }, (_, i): [number, number] => [0, i]), ...Array.from({ length: m + 1 }, (_, j): [number, number] => [j, n]),
+    ...Array.from({ length: n + 1 }, (_, i): [number, number] => [m, n - i]), ...Array.from({ length: m + 1 }, (_, j): [number, number] => [m - j, 0]),
+  ]
+  for (let k = 0; k < rim.length - 1; k++) {
+    const [j0, i0] = rim[k]!, [j1, i1] = rim[k + 1]!
+    if (j0 === j1 && i0 === i1) continue // corner
+    const base = face.pos.length / 3
+    for (const v of [outer[j1]![i1]!, outer[j0]![i0]!, inner[j0]![i0]!, inner[j1]![i1]!]) face.pos.push(v.x, v.y, v.z)
+    quads(face, [base, base + 1, base + 2, base + 3])
+  }
+  // Rows run aft and columns outboard, so the grid faces down until turned to face away from the inner one.
+  const [a, b, d] = [outer[0]![0]!, outer[0]![1]!, outer[1]![0]!]
+  const away = b.clone().sub(a).cross(d.clone().sub(a)).dot(a.clone().sub(inner[0]![0]!)) > 0
+  const build = ({ pos, idx }: { pos: number[]; idx: number[] }) => {
+    if (!away) for (let i = 0; i < idx.length; i += 3) [idx[i + 1], idx[i + 2]] = [idx[i + 2]!, idx[i + 1]!]
+    const g = new THREE.BufferGeometry()
+    g.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3))
+    g.setIndex(idx)
+    g.computeVertexNormals()
+    return g
+  }
+  return { shell: build(face), liner: build(back) }
 }
 
 function nacaHalf(x: number): number {
@@ -735,46 +818,135 @@ export class AirframeBuilder {
       out.push(base)
 
       for (const c of specs) {
-        let geo = loft(c.s0, c.s1, c.from, c.to)
         const hingePt = (s: number) => {
           const st = surfaceStationAt(stations, s)
           return new THREE.Vector3(st.s, st.h ?? 0, st.le + c.hinge * st.c).applyMatrix4(frame)
         }
         const p0 = hingePt(c.s0), p1 = hingePt(c.s1)
-        if (mirror) { geo = mirrorGeometryX(geo); p0.x = -p0.x; p1.x = -p1.x }
-        const axis = p1.clone().sub(p0).normalize()
-        const q = new THREE.Quaternion().setFromUnitVectors(new THREE.Vector3(1, 0, 0), axis)
-        const qInv = q.clone().invert()
-
-        // hinge frame (on the hinge line, +X along it) → pivot (rotation.x =
-        // deflection) → skin, which undoes the hinge frame so the geometry
-        // stays in the surface frame and neutral bounds match the fixed part.
+        if (mirror) { p0.x = -p0.x; p1.x = -p1.x }
+        const own = (g: THREE.BufferGeometry) => mirror ? mirrorGeometryX(g) : g
         const nth = specs.filter(o => o.role === c.role).indexOf(c)
         const roleName = c.role.charAt(0).toUpperCase() + c.role.slice(1) + (nth > 0 ? nth + 1 : '')
-        const hinge = new THREE.Group()
-        hinge.name = `${label}${name}${roleName}Hinge`
-        hinge.position.copy(p0)
-        hinge.quaternion.copy(q)
-        base.add(hinge)
-        const pivot = new THREE.Group()
-        pivot.name = `${label}${name}${roleName}Pivot`
-        hinge.add(pivot)
-        const skin = this.add(`${label}${name}${roleName}`, geo, mat, undefined, undefined, pivot)
-        skin.quaternion.copy(qInv)
-        skin.position.copy(p0).negate().applyQuaternion(qInv)
+        const panel = `${label}${name}${roleName}`
+        const { pivot, seat } = this.hinged(panel, base, p0, p1)
+        // Taken along the chord: on a swept all-moving tail the middle of the panel
+        // can lie ahead of the hinge line even though most chord is behind it.
+        const sign = this.hingeSign(pivot, new THREE.Vector3(0, 0, (c.from + c.to) / 2 > c.hinge ? 1 : -1).applyQuaternion(seat.quaternion), o.vertical ?? false)
+        const tag: ControlSurfaceTag = { role: c.role, side, sign }
+        if (c.brakeDeg) tag.brakeDeg = c.brakeDeg * (o.vertical ? side : 1)
+        pivot.userData.controlSurface = tag
+        if (!c.splitDeg) {
+          const skin = this.add(panel, own(loft(c.s0, c.s1, c.from, c.to)), mat, undefined, undefined, pivot)
+          skin.quaternion.copy(seat.quaternion)
+          skin.position.copy(seat.position)
+          continue
+        }
 
-        // Which way does +rotation.x move the panel's free edge, seen from the
-        // airframe? Taken along the chord: on a swept all-moving tail the middle of
-        // the panel can lie ahead of the hinge line even though most chord is behind it.
-        this.root.updateWorldMatrix(true, true)
-        const free = new THREE.Vector3(0, 0, (c.from + c.to) / 2 > c.hinge ? 1 : -1).applyQuaternion(qInv)
-        const rel = new THREE.Matrix4().copy(this.root.matrixWorld).invert().multiply(pivot.matrixWorld)
-        const motion = new THREE.Vector3(0, -free.z, free.y).applyMatrix3(new THREE.Matrix3().setFromMatrix4(rel))
-        const sign: 1 | -1 = o.vertical ? (motion.x > 0 ? 1 : -1) : (motion.y < 0 ? 1 : -1)
-        pivot.userData.controlSurface = { role: c.role, side, sign } satisfies ControlSurfaceTag
+        // Two halves, each hinged on its own front corner inside the moving panel.
+        seat.name = `${panel}Halves`
+        pivot.add(seat)
+        for (const up of [1, -1]) {
+          const half = `${panel}${up > 0 ? 'Upper' : 'Lower'}`
+          const span = surfaceStationsBetween(stations, c.s0, c.s1)
+          const rows = (y: (st: SurfaceStation, x: number) => number) => Array.from({ length: 7 }, (_, k) => {
+            const x = c.from + (c.to - c.from) * k / 6
+            return span.map(st => new THREE.Vector3(st.s, (st.h ?? 0) + y(st, x), st.le + x * st.c).applyMatrix4(frame))
+          })
+          const outer = rows((st, x) => up * st.t * nacaHalf(x) * (up > 0 ? 1 : lower))
+          const { shell, liner } = slabGeometry(outer, rows(() => 0))
+          const h0 = outer[0]![0]!.clone(), h1 = outer[0]![span.length - 1]!.clone()
+          if (mirror) { h0.x = -h0.x; h1.x = -h1.x }
+          const own2 = this.hinged(half, seat, h0, h1)
+          this.add(half, own(shell), mat, own2.seat.position.toArray(), undefined, own2.pivot).quaternion.copy(own2.seat.quaternion)
+          this.add(`${half}Liner`, own(liner), this.m.brake, own2.seat.position.toArray(), undefined, own2.pivot).quaternion.copy(own2.seat.quaternion)
+          own2.pivot.userData.controlSurface = {
+            role: 'airbrake', side, brakeDeg: -up * c.splitDeg,
+            sign: this.hingeSign(own2.pivot, new THREE.Vector3(0, 0, 1).applyQuaternion(own2.seat.quaternion), false),
+          } satisfies ControlSurfaceTag
+        }
       }
     }
     return out
+  }
+
+  /**
+   * Hinge frame (on the hinge line, +X along it) → pivot (rotation.x = deflection).
+   * `seat` holds the transform that undoes the hinge frame, so a panel's geometry
+   * stays in the parent's frame and its neutral bounds match the fixed part.
+   */
+  private hinged(name: string, parent: THREE.Object3D, p0: THREE.Vector3, p1: THREE.Vector3): { pivot: THREE.Group; seat: THREE.Group } {
+    const q = new THREE.Quaternion().setFromUnitVectors(new THREE.Vector3(1, 0, 0), p1.clone().sub(p0).normalize())
+    const hinge = new THREE.Group()
+    hinge.name = `${name}Hinge`
+    hinge.position.copy(p0)
+    hinge.quaternion.copy(q)
+    parent.add(hinge)
+    const pivot = new THREE.Group()
+    pivot.name = `${name}Pivot`
+    hinge.add(pivot)
+    const seat = new THREE.Group()
+    seat.quaternion.copy(q).invert()
+    seat.position.copy(p0).negate().applyQuaternion(seat.quaternion)
+    return { pivot, seat }
+  }
+
+  /** Which way +rotation.x moves a free edge lying toward `free` (pivot frame), seen from the airframe. */
+  private hingeSign(pivot: THREE.Object3D, free: THREE.Vector3, vertical: boolean): 1 | -1 {
+    this.root.updateWorldMatrix(true, true)
+    const rel = new THREE.Matrix4().copy(this.root.matrixWorld).invert().multiply(pivot.matrixWorld)
+    const motion = new THREE.Vector3(0, -free.z, free.y).applyMatrix3(new THREE.Matrix3().setFromMatrix4(rel))
+    return vertical ? (motion.x > 0 ? 1 : -1) : (motion.y < 0 ? 1 : -1)
+  }
+
+  /** Speed-brake panel with its bay and actuator. ControlSurfaces opens it. */
+  airbrake(name: string, o: AirbrakeSpec): void {
+    const up = o.face === 'top', out = up ? 1 : -1, cx = o.x ?? 0
+    const hulls = o.over.map(s => smoothStations(s, 4))
+    const [z0, z1] = o.z, len = z1 - z0
+    // A row on every station of the hulls keeps the panel off their facets.
+    const zs = [...new Set([...Array.from({ length: 5 }, (_, i) => z0 + len * i / 4), ...hulls.flat().map(s => s.z).filter(z => z > z0 + 0.02 && z < z1 - 0.02)])].sort((a, b) => a - b)
+    const COLS = 8
+    // Where two hulls meet in a crease the panel spans it, as a stiff plate would.
+    const bridged = (row: THREE.Vector3[]) => row.map((v, i) => {
+      let y = v.y * out
+      for (let a = 0; a < i; a++) for (let b = i + 1; b < row.length; b++) y = Math.max(y, out * (row[a]!.y + (row[b]!.y - row[a]!.y) * (i - a) / (b - a)))
+      return new THREE.Vector3(v.x, y * out, v.z)
+    })
+    const grid = (lift: number, trim: number) => zs.map(z => bridged(Array.from({ length: COLS + 1 }, (_, i) => {
+      const w = o.halfW[0] + (o.halfW[1] - o.halfW[0]) * (z - z0) / len - trim
+      const x = cx + w * (2 * i / COLS - 1)
+      const ys = hulls.map(h => skinHeight(h, x, z, up)).filter(y => y !== null)
+      if (!ys.length) throw new Error(`${name}: no hull under x ${x.toFixed(2)}, z ${z.toFixed(2)}`)
+      return new THREE.Vector3(x, (up ? Math.max(...ys) : Math.min(...ys)) + out * lift, z)
+    })))
+    const outer = grid(o.wedge ? 0 : 0.03, 0)
+    let inner: THREE.Vector3[][]
+    if (o.wedge) {
+      const mid = hulls[0]![0]!.y
+      inner = outer.map(row => row.map(v => new THREE.Vector3(v.x, mid + out * 0.004, v.z)))
+    } else {
+      inner = grid(0.008, 0)
+      // Only its face is ever seen.
+      const floor = slabGeometry(grid(0, 0.03), grid(0.004, 0.03))
+      this.add(`${name}Bay`, floor.liner, this.m.bay)
+    }
+    const { shell, liner } = slabGeometry(outer, inner)
+    // On the outer skin at the centreline: every other point of the front edge then swings aft, clear of the body.
+    const hinge = outer[0]![COLS / 2]!
+    const pivot = new THREE.Group()
+    pivot.name = `${name}Pivot`
+    pivot.position.copy(hinge)
+    this.root.add(pivot)
+    const seat: Vec3 = [-hinge.x, -hinge.y, -hinge.z]
+    this.add(name, shell, this.m.skin, seat, undefined, pivot)
+    this.add(`${name}Liner`, liner, this.m.brake, seat, undefined, pivot)
+    // The actuator is fixed to the panel and laid out as it stands when open; shut, it lies inside the body.
+    const open = new THREE.Vector3(0, o.wedge ? inner[0]![0]!.y - hinge.y : 0, len * (o.ramAt ?? 0.3)).applyAxisAngle(new THREE.Vector3(1, 0, 0), out * o.openDeg * Math.PI / 180)
+    const top = new THREE.Vector3(0, inner[Math.floor(zs.length * 0.55)]![COLS / 2]!.y - hinge.y, zs[Math.floor(zs.length * 0.55)]! - z0)
+    this.rod(`${name}Ram`, open.toArray(), top.toArray(), 0.035, this.m.metal, pivot, 0.022)
+    const tag: ControlSurfaceTag = { role: 'airbrake', side: cx > 0 ? 1 : cx < 0 ? -1 : 0, sign: 1, brakeDeg: -out * o.openDeg }
+    if (o.gearDownDeg) tag.brakeGearDownDeg = -out * o.gearDownDeg
+    pivot.userData.controlSurface = tag
   }
 
   /**

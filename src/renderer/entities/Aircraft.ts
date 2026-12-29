@@ -934,7 +934,8 @@ export class Aircraft {
     // Visual load relief at high dynamic pressure. Keep full travel at rest.
     const relief = clamp((this.state.iasKts - 300) / 400, 0, 1)
     return { pitch: this.fcsAxes.pitch * (1 - relief * 0.22), roll: this.fcsAxes.roll * (1 - relief * 0.35),
-      yaw: this.fcsAxes.yaw * (1 - relief * 0.28), flaps: this.state.flaps, alphaDeg: this.state.alphaDeg }
+      yaw: this.fcsAxes.yaw * (1 - relief * 0.28), flaps: this.state.flaps, alphaDeg: this.state.alphaDeg,
+      speedBrake: this.state.speedBrake, gearDown: this.state.gearDown }
   }
 
   setCockpitViewActive(active: boolean): void {

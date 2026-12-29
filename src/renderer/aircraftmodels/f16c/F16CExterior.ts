@@ -1,4 +1,4 @@
-import { ProceduralAirframe } from '../core/AirframeKit'
+import { ProceduralAirframe, type HullStation } from '../core/AirframeKit'
 import type { JetVariant } from '../core/jetVariant'
 
 export interface F16CExteriorOptions { landingGearDown?: boolean; canopyOpen?: boolean; variant?: JetVariant }
@@ -6,7 +6,8 @@ export interface F16CExteriorOptions { landingGearDown?: boolean; canopyOpen?: b
 /**
  * F-16C Block 50 — 15.06 m long, 9.45 m span over empty tip rails, 4.88 m tall.
  * Reference: USAF 3-view line drawing (Wikimedia Commons). Blended wing-body,
- * ogive strakes, chin intake, frameless bubble canopy, single fin, ventral fins.
+ * ogive strakes, chin intake, frameless bubble canopy, single fin, ventral
+ * fins, and split speed brakes closing the shelves the tailplanes turn on.
  */
 export class F16CExterior extends ProceduralAirframe {
   constructor(options: F16CExteriorOptions = {}) {
@@ -70,8 +71,24 @@ export class F16CExterior extends ProceduralAirframe {
     if (this.detail) this.launchRails()
     else b.rail('WingtipRail', [4.68, -0.08, 2.45], 2.7)
 
+    for (const side of [-1, 1] as const) {
+      const label = side < 0 ? 'Left' : 'Right', x = side * 0.74
+      const end: HullStation = { z: 5.75, x, y: -0.2, w: 0.18, top: 0.13, bot: 0.13, n: 6 }
+      b.hull(`${label}TailShelf`, [
+        { z: 2.6, x: side * 0.62, y: -0.14, w: 0.06, top: 0.05, bot: 0.05, n: 3 },
+        { z: 3.6, x: side * 0.7, y: -0.18, w: 0.17, top: 0.11, bot: 0.11, n: 4 },
+        { z: 4.6, x, y: -0.2, w: 0.18, top: 0.13, bot: 0.13, n: 6 },
+        end,
+      ], { radial: 24 })
+      const wedge = [end, { ...end, z: 6.65, top: 0.02, bot: 0.02 }]
+      for (const face of ['top', 'bottom'] as const) {
+        b.airbrake(`${label}Speedbrake${face === 'top' ? 'Upper' : 'Lower'}`, {
+          over: [wedge], z: [5.76, 6.64], halfW: [0.172, 0.172], x, face, openDeg: 60, gearDownDeg: 43, wedge: true, ramAt: 0.1,
+        })
+      }
+    }
     b.surface('Tailplane', [
-      { s: 0.62, le: 4.5, c: 2.45, t: 0.11 },
+      { s: 0.95, le: 4.704, c: 2.223, t: 0.1 },
       { s: 2.8, le: 5.85, c: 0.95, t: 0.04 },
     ], { pos: [0, -0.1, 0], angle: -0.17, controls: [{ role: 'stabilator', from: 0, to: 1, hinge: 0.35 }] })
 
