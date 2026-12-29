@@ -59,6 +59,34 @@ describe('ground handling', () => {
     expect(agl).toBeCloseTo(getGroundClearance('f16c', true), 1)
   })
 
+  it('holds against taxi power with the parking brake set, and rolls once released', () => {
+    const p = onRunway()
+    const speed = () => Math.hypot(p.state.velocityNED[0], p.state.velocityNED[1])
+    const start = [...p.state.positionNED]
+    p.update(dt, neutralControls({ parkingBrakeToggle: true }), [])
+    expect(p.state.parkingBrake).toBe(true)
+    for (let i = 0; i < 60; i++) p.update(dt, neutralControls({}), [])
+    for (let i = 0; i < 10 * 60; i++) p.update(dt, neutralControls({ throttle: 0.3 }), [])
+    expect(speed()).toBeLessThan(0.05)
+    expect(Math.hypot(p.state.positionNED[0] - start[0]!, p.state.positionNED[1] - start[1]!)).toBeLessThan(0.5)
+    p.update(dt, neutralControls({ throttle: 0.3, parkingBrakeToggle: true }), [])
+    expect(p.state.parkingBrake).toBe(false)
+    for (let i = 0; i < 10 * 60; i++) p.update(dt, neutralControls({ throttle: 0.3 }), [])
+    expect(speed()).toBeGreaterThan(1)
+  })
+
+  it('cannot set the parking brake in the air, and releases it on leaving the ground', () => {
+    const p = onRunway()
+    p.update(dt, neutralControls({ parkingBrakeToggle: true }), [])
+    p.state.sv[2] -= 500  // airborne
+    p.state.onGround = false
+    p.state.sv[3] = 120; p.state.velocityNED = [120, 0, 0]
+    p.update(dt, neutralControls({ throttle: 0.8 }), [])
+    expect(p.state.parkingBrake).toBe(false)
+    p.update(dt, neutralControls({ throttle: 0.8, parkingBrakeToggle: true }), [])
+    expect(p.state.parkingBrake).toBe(false)
+  })
+
   it('gear takes three seconds to travel, and only moves in the air', () => {
     const p = onRunway()
     p.state.sv[2] -= 500  // airborne

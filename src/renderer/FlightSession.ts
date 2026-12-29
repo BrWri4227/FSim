@@ -559,6 +559,7 @@ export class FlightSession {
       'GEAR': () => { this.switches.toggleGear = true },
       'FLAPS': () => { this.switches.cycleFlaps = true },
       'SPEED BRAKE': () => { this.switches.speedBrakeToggle = true },
+      'PARKING BRAKE': () => { this.switches.parkingBrakeToggle = true },
     })
     this.cameraManager.profile = this.desk.camera
     threeCanvas.addEventListener('wheel', this.onThrottleWheel, { passive: false })
@@ -1412,6 +1413,7 @@ export class FlightSession {
     delete this.switches.toggleGear
     delete this.switches.cycleFlaps
     delete this.switches.speedBrakeToggle
+    delete this.switches.parkingBrakeToggle
     // Wingman radio commands — issued before update so the wingman responds this tick.
     if (controls.wingmanEngage) this.entityManager.commandWingmen('ENGAGE')
     if (controls.wingmanCover)  this.entityManager.commandWingmen('COVER')

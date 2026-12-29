@@ -5,7 +5,7 @@
 import { describe, it, expect, vi } from 'vitest'
 import { InputManager } from './InputManager'
 import { GamepadManager, PAD, type GamepadLike } from './GamepadManager'
-import { DEFAULT_GAMEPAD_BINDINGS as GB } from './ControlMapping'
+import { DEFAULT_BINDINGS, DEFAULT_GAMEPAD_BINDINGS as GB } from './ControlMapping'
 import { preferences } from './PilotPreferences'
 import type { ControlInputs } from '../types/aircraft'
 
@@ -116,6 +116,15 @@ describe('InputManager — controller buttons', () => {
     const im = harness(() => press([GB.wheelBrake]))
     im.beginFrame()
     expect(im.getControls(DT).brakeHeld).toBe(true)
+  })
+})
+
+describe('InputManager — parking brake', () => {
+  it('toggles once per key press, however long it is held', () => {
+    const im = harness(() => null)
+    im.handleKey(DEFAULT_BINDINGS.parkingBrake, true)
+    expect(im.getControls(DT).parkingBrakeToggle).toBe(true)
+    expect(im.getControls(DT).parkingBrakeToggle).toBe(false)
   })
 })
 

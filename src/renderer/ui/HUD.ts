@@ -657,7 +657,8 @@ export class HUD {
         items.push({ label: state.flaps === 1 ? 'FLAP TO' : 'FLAP LDG', color: blownBack ? '#ffaa00' : '#00ff44' })
       }
       if (state.speedBrake) items.push({ label: 'SB', color: '#00ff44' })
-      if (state.brakeHeld) items.push({ label: 'BRK', color: '#00ff44' })
+      if (state.parkingBrake) items.push({ label: 'PARK BRK', color: '#ffaa00' })
+      else if (state.brakeHeld) items.push({ label: 'BRK', color: '#00ff44' })
 
       if (items.length > 0) {
         ctx.save()
@@ -1469,6 +1470,11 @@ export class HUD {
     ctx.fillStyle = HUD_GREEN
     ctx.textAlign = 'center'
     ctx.fillText(label, cx, ctx.canvas.height - Math.max(10, edgePadY))
+    // The modelled panels have no parking brake light, so it reads here.
+    if (this.player.state.parkingBrake) {
+      ctx.fillStyle = HUD_AMBER
+      ctx.fillText('PARK BRK', cx, ctx.canvas.height - Math.max(10, edgePadY) - 18)
+    }
     ctx.restore()
   }
 

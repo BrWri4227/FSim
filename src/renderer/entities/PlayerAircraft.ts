@@ -360,6 +360,11 @@ export class PlayerAircraft extends Aircraft {
     else if (controls.jettisonTanks) this.jettisonFuelTanks()
 
     controls = this.applyAutopilot(controls, dt)
+    // The parking brake latches the wheel brakes. It releases on leaving the
+    // ground, so the jet can never touch down with the wheels locked.
+    if (!this.state.onGround) this.state.parkingBrake = false
+    else if (controls.parkingBrakeToggle) this.state.parkingBrake = !this.state.parkingBrake
+    if (this.state.parkingBrake) controls = { ...controls, brakeHeld: true }
     this.integrate(controls, dt)
     this.overGStressed = applyOverG(
       this.damage, this.state.gCurrent, this.spec, this.overG, dt, this.state.invincible, this.state.angularRateBody[0],
@@ -1012,6 +1017,7 @@ export class PlayerAircraft extends Aircraft {
     // A fresh jet holds no track, so no aim point carries over.
     this.targetingPod.unlock()
     this.state.gearCollapsed = false
+    this.state.parkingBrake = false
     this.state.lastTouchdownSinkMS = null
     this.mesh.visible = true
   }

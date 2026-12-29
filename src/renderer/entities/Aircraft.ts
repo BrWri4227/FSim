@@ -240,7 +240,7 @@ export class Aircraft {
       totalMassKg: spec.mass.emptyMassKg + spec.mass.fuelCapacityKg,
       onGround: false, ejected: false, invincible: false,
       gearDown: false, gearPosition: 0, gearCollapsed: false, lastTouchdownSinkMS: null,
-      flaps: 0, speedBrake: false, brakeHeld: false, fuelDumping: false,
+      flaps: 0, speedBrake: false, brakeHeld: false, parkingBrake: false, fuelDumping: false,
       sv,
     }
 

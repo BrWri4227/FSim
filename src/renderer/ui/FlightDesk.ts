@@ -162,7 +162,8 @@ export class FlightDesk {
     ctx.fillRect(x - 3, y - 3, 6, 6)
     ctx.fillText('N ↑   ' + stepM / 1000 + ' km grid', 8, 15)
     this.status.textContent = (this.nav.route[0]?.name ?? 'Click to set waypoint') + '  ·  ' +
-      (s.gearDown ? 'Gear down' : 'Gear up') + '  ·  Flaps ' + s.flaps + (s.speedBrake ? '  ·  Speed brake' : '')
+      (s.gearDown ? 'Gear down' : 'Gear up') + '  ·  Flaps ' + s.flaps + (s.speedBrake ? '  ·  Speed brake' : '') +
+      (s.parkingBrake ? '  ·  Parking brake' : '')
   }
   dispose(): void { this.root.remove() }
 }

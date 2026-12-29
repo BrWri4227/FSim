@@ -36,7 +36,7 @@ export function restore(raw: unknown): Preferences {
   // collision left unresolved drops all of the saved keys.
   const occupied = new Set(actions.filter(action => x.keys?.[action] !== undefined).map(action => keys[action]))
   for (const action of ['sightMode', 'padlockHold', 'visualTargetCycle', 'sayAgain', 'kneeboard',
-    'podControl', 'podRecenter', 'podZoomIn', 'podZoomOut', 'podHelp', 'tgpSnap', 'laserToggle'] as const) {
+    'podControl', 'podRecenter', 'podZoomIn', 'podZoomOut', 'podHelp', 'tgpSnap', 'laserToggle', 'parkingBrake'] as const) {
     if (x.keys?.[action] !== undefined || !occupied.has(keys[action])) continue
     const free = ['F6', 'F7', 'F8', 'F9', 'F10', 'PageUp', 'PageDown', 'ArrowUp', 'ArrowDown', 'ArrowLeft', 'ArrowRight',
       'NumpadAdd', 'NumpadSubtract', 'NumpadMultiply', 'NumpadDivide', ...Object.values(defaults)].find(code =>
@@ -70,7 +70,7 @@ export function rememberLabel(event: KeyboardEvent): void {
   if (event.key.length === 1 && event.key.trim()) labels.set(event.code, event.key.toUpperCase())
 }
 const actionLabels: Partial<Record<Action, string>> = {
-  precision: 'Precision (hold)', gear: 'Landing gear', brake: 'Wheel brakes (hold)',
+  precision: 'Precision (hold)', gear: 'Landing gear', brake: 'Wheel brakes (hold)', parkingBrake: 'Parking brake',
   gLimiter: 'G-limiter override', cmdsMode: 'CMDS mode', cmdsProgram: 'CMDS program',
   wingmanRTB: 'Return to base', wingmanEngage: 'Engage', wingmanCover: 'Cover me', wingmanRejoin: 'Rejoin',
   apMaster: 'Autopilot master', apHdg: 'Heading hold', apAlt: 'Altitude hold', apVs: 'Vertical speed hold',
