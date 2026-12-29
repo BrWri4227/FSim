@@ -15,6 +15,7 @@ import {
   type StructureKind,
   RWY_HALF_LEN,
 } from './airbase/AirbaseLayout'
+import { PapiLights } from './PapiLights'
 import { StructureKit, Surface } from './structures/StructureKit'
 import { StructureMaterial } from './structures/StructureMaterial'
 import {
@@ -30,7 +31,7 @@ import {
  * calls; lights are instanced fixtures plus an additive point sprite per light
  * that keeps a constant pixel size, so the runway reads from 10 km out at
  * night the way real lights do. A handful of things animate: the approach
- * flashers, the PAPI (coloured from the viewer's actual glide angle), the
+ * flashers, the PAPI (see PapiLights, which covers every field), the
  * rotating beacon, the radar antenna and the windsock.
  */
 
@@ -70,9 +71,8 @@ export class Scenery {
 
   private strobePoints: THREE.Points | null = null
   private strobeCount = 0
-  private papi: Array<{ light: AirfieldLight; pos: THREE.Vector3 }> = []
-  private papiPoints: THREE.Points | null = null
-  private papiFixtures: THREE.InstancedMesh | null = null
+  /** PAPI of every field, the satellites included. */
+  private readonly papi = new PapiLights()
   private beaconPoints: THREE.Points | null = null
   private radarAntenna: THREE.Object3D | null = null
   private windsock: THREE.Object3D | null = null
@@ -89,6 +89,7 @@ export class Scenery {
     this.buildLights()
     this.buildStructures()
     this.buildFloodlight()
+    this.group.add(this.papi.group)
     this.setTimeOfDay('DAY')
     scene.add(this.group)
   }
@@ -143,7 +144,6 @@ export class Scenery {
     const strobes: AirfieldLight[] = []
     for (const l of this.layout.lights) {
       if (l.kind === 'strobe') strobes.push(l)
-      else if (l.kind === 'papi') this.papi.push({ light: l, pos: this.lightPos(l) })
       else {
         const approach = Math.abs(l.n) > RWY_HALF_LEN + 2
         const key = `${l.color}|${approach}`
@@ -195,21 +195,6 @@ export class Scenery {
       this.group.add(this.strobePoints)
     }
 
-    // PAPI: per-unit colour, set every frame.
-    if (this.papi.length > 0) {
-      const box = new THREE.BoxGeometry(2.5, 1.2, 2.5)
-      const mat = new THREE.MeshBasicMaterial({ color: 0xffffff, toneMapped: false })
-      this.papiFixtures = new THREE.InstancedMesh(box, mat, this.papi.length)
-      const m = new THREE.Matrix4()
-      const c = new THREE.Color(LIGHT_HEX.red)
-      this.papi.forEach(({ pos }, i) => {
-        this.papiFixtures!.setMatrixAt(i, m.makeTranslation(pos.x, pos.y, pos.z))
-        this.papiFixtures!.setColorAt(i, c)
-      })
-      this.group.add(this.papiFixtures)
-      this.papiPoints = this.glow(this.papi.map(p => p.pos), 0xffffff, true, 1.3)
-      this.group.add(this.papiPoints)
-    }
   }
 
   /**
@@ -305,6 +290,7 @@ export class Scenery {
   setTimeOfDay(preset: TimeOfDayPreset): void {
     this.night = NIGHT_FACTOR[preset] ?? 0
     this.structureMat.setNight(this.night)
+    this.papi.setNight(this.night)
     for (const m of this.glowMats) {
       const scale = (m.userData.sizeScale as number | undefined) ?? 1
       m.size = (2.5 + 3 * this.night) * scale
@@ -328,20 +314,7 @@ export class Scenery {
       colors.needsUpdate = true
     }
 
-    if (this.papiPoints && this.papiFixtures) {
-      const colors = this.papiPoints.geometry.getAttribute('color') as THREE.BufferAttribute
-      const white = new THREE.Color(LIGHT_HEX.white)
-      const red = new THREE.Color(LIGHT_HEX.red)
-      this.papi.forEach(({ light, pos }, i) => {
-        const dx = cameraPos.x - pos.x, dz = cameraPos.z - pos.z
-        const elevDeg = Math.atan2(cameraPos.y - pos.y, Math.hypot(dx, dz)) * 180 / Math.PI
-        const c = elevDeg > (light.papiDeg ?? 3) ? white : red
-        colors.setXYZ(i, c.r, c.g, c.b)
-        this.papiFixtures!.setColorAt(i, c)
-      })
-      colors.needsUpdate = true
-      if (this.papiFixtures.instanceColor) this.papiFixtures.instanceColor.needsUpdate = true
-    }
+    this.papi.update(cameraPos)
 
     if (this.beaconPoints) {
       const colors = this.beaconPoints.geometry.getAttribute('color') as THREE.BufferAttribute
@@ -363,6 +336,7 @@ export class Scenery {
 
   dispose(): void {
     this.scene.remove(this.group)
+    this.papi.dispose()
     const seen = new Set<unknown>()
     this.group.traverse(obj => {
       const mesh = obj as THREE.Mesh

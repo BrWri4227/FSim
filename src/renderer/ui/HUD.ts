@@ -783,7 +783,8 @@ export class HUD {
     if (camera) this.drawTGPMarker(ctx, camera, W, H)
 
     // Landing aids — AoA indexer (gear down) + radar altitude (low)
-    drawLandingAids(ctx, cx, cy, uiScale, state, getAGLM(state.positionNED), player.spec.approachAoADeg)
+    drawLandingAids(ctx, cx, cy, uiScale, state, getAGLM(state.positionNED),
+      player.spec.approachAoADeg, player.spec.onSpeedBandDeg)
 
     // Kill feed sits below the FLIR's maximum extent so it is never covered
     // when a player turns the targeting pod on.

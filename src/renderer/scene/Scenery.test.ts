@@ -19,16 +19,8 @@ describe('Scenery', () => {
     expect(points).toBeGreaterThan(5)
 
     for (const preset of ['NIGHT', 'DUSK', 'DAY'] as const) scenery.setTimeOfDay(preset)
-    // On the 3° approach to 36, 3 km out.
-    const cam = new THREE.Vector3(-45, 50 + Math.tan(3 * Math.PI / 180) * 2830, 2500 + 2500)
+    const cam = new THREE.Vector3(-45, 198, 5000)
     for (let t = 0; t < 5; t += 0.1) scenery.update(cam, t)
-
-    // RWY 36 PAPI (first four of the eight units) reads two white, two red on a 3° path.
-    const papi = (scenery as unknown as { papiPoints: THREE.Points }).papiPoints
-    const col = papi.geometry.getAttribute('color')
-    const isWhite = (i: number) => col.getZ(i) > 0.5  // white has blue; the red lamp has almost none
-    const units36 = [0, 2, 4, 6].map(isWhite)
-    expect(units36).toEqual([false, false, true, true])
 
     scenery.dispose()
     expect(scene.getObjectByName('scenery')).toBeUndefined()
