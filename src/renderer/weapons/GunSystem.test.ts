@@ -15,6 +15,8 @@ import { T90 } from '../data/groundTargets/catalog'
 import { getTerrainHeightAtNED } from '../scene/TerrainHeight'
 import type { GunSpec } from '../types/aircraft'
 import type { Vec3 } from '../types/common'
+import { F22 } from '../data/aircraft/f22'
+import { quatRotateVec, v3dot, v3scale, v3sub } from '../utils/MathUtils'
 
 const DT = 1 / 60
 
@@ -451,5 +453,53 @@ describe('GunSystem burst identity', () => {
     rig.gun.dispose()
     expect(rig.gun.openReleaseId).toBeNull()
     expect(unresolved()).toBe('')
+  })
+})
+
+describe('rounds leave the gun port', () => {
+  /** How far ahead of the muzzle, and off the bore line, a point is. */
+  const fromMuzzle = (gun: GunSystem, jet: PlayerAircraft, p: Vec3) => {
+    const m = gun.muzzlePosition(jet.state, jet.spec)
+    const d = v3sub(p, m), bore = quatRotateVec(jet.state.attitudeQuat, [1, 0, 0])
+    const ahead = v3dot(d, bore)
+    return { ahead, off: Math.hypot(...v3sub(d, v3scale(bore, ahead))) }
+  }
+
+  it('has a round just fired where the time since it was due puts it', () => {
+    const scene = new THREE.Scene()
+    const jet = new PlayerAircraft(F22, [], scene, true, false)
+    const gun = new GunSystem({ ...M61A1, dispersionMrad: 0 }, scene, jet.mesh)
+    gun.fire(jet.state, jet.spec)
+    gun.update(DT, [])
+    // Due during this step, so less than one step of muzzle velocity ahead.
+    const rounds = gun.getRounds().map(r => fromMuzzle(gun, jet, r.positionNED))
+    expect(rounds.length).toBeGreaterThan(0)
+    for (const { ahead, off } of rounds) {
+      expect(ahead).toBeGreaterThan(-0.1)
+      expect(ahead).toBeLessThan(M61A1.muzzleVelocityMS * DT + 0.1)
+      expect(off).toBeLessThan(0.1)
+    }
+    expect(Math.min(...rounds.map(r => r.ahead))).toBeLessThan(M61A1.muzzleVelocityMS * 60 / M61A1.rateOfFireRPM)
+  })
+
+  it('never draws a streak behind the muzzle', () => {
+    const scene = new THREE.Scene()
+    const jet = new PlayerAircraft(F22, [], scene, true, false)
+    const gun = new GunSystem(M61A1, scene, jet.mesh)
+    const mesh = scene.children.filter((o): o is THREE.InstancedMesh => o.name === 'round-renderer').at(-1)!
+    const m = new THREE.Matrix4()
+    let drawn = 0
+    for (let i = 0; i < 10; i++) {
+      gun.fire(jet.state, jet.spec)
+      gun.update(DT, [])
+      gun.updateMeshes()
+      for (let j = 0; j < mesh.count; j++) {
+        mesh.getMatrixAt(j, m)
+        const tail = new THREE.Vector3(0, -1, 0).applyMatrix4(m)
+        expect(fromMuzzle(gun, jet, [-tail.z, tail.x, -tail.y]).ahead).toBeGreaterThan(-0.01)
+        drawn++
+      }
+    }
+    expect(drawn).toBeGreaterThan(10)
   })
 })

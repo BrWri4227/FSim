@@ -19,15 +19,11 @@ interface PortSpec {
   depthM: number
   /** Hinge of the door over it, or none for a fixed port. */
   hingeX?: number
-  /** Where the flash is drawn, from the muzzle: up and forward (m). */
-  flash?: readonly [number, number]
 }
 
 const hornet = (k: number): PortSpec => {
   const z = -6.96 * k
-  return { outline: [[0, z], [0.06, z + 0.12], [0.085, z + 0.32], [0.07, z + 0.5], [-0.07, z + 0.5], [-0.085, z + 0.32], [-0.06, z + 0.12]], depthM: 0.17,
-    // Down the nose, clear of the gunsight: over the port it would fill the head-up display.
-    flash: [-0.22, 1.15 * k] }
+  return { outline: [[0, z], [0.06, z + 0.12], [0.085, z + 0.32], [0.07, z + 0.5], [-0.07, z + 0.5], [-0.085, z + 0.32], [-0.06, z + 0.12]], depthM: 0.17 }
 }
 
 const PORTS: Readonly<Record<string, PortSpec>> = {
@@ -267,7 +263,6 @@ export function addGunPort(jet: ProceduralAirframe, aircraftId: string): THREE.O
   const muzzle = new THREE.Object3D()
   muzzle.name = 'cannon-muzzle'
   muzzle.position.copy(built.muzzle)
-  muzzle.userData.flashOffset = new THREE.Vector3(0, spec.flash?.[0] ?? 0, -(spec.flash?.[1] ?? 0))
   return muzzle
 }
 

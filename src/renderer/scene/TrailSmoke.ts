@@ -253,6 +253,26 @@ export function layFuelDump(f: TrailFields, em: PathEmitter, x: number, y: numbe
   }
 }
 
+/** Gun gas: thin grey wisps left where the gun fired. */
+export function layGunSmoke(f: TrailFields, em: PathEmitter, x: number, y: number, z: number): void {
+  if (f.frozen) return
+  const n = em.step(x, y, z, 0.9)
+  for (let k = 0; k < n; k++) {
+    const shade = rnd(0.72, 0.85)
+    f.smoke.spawn({
+      x: em.out[k * 3]!, y: em.out[k * 3 + 1]!, z: em.out[k * 3 + 2]!,
+      vx: rnd(-0.4, 0.4), vy: rnd(0, 0.6), vz: rnd(-0.4, 0.4),
+      life: rnd(0.4, 0.8),
+      fadeIn: 0.05,
+      size0: 0.7,
+      size1: rnd(1.8, 2.6),
+      r: shade, g: shade, b: shade,
+      alpha: 0.07,
+      drag: 1.5,
+    })
+  }
+}
+
 /** Wingtip vortex streamer: thin white threads that vanish within a second. */
 export function layWingtipVapor(f: TrailFields, em: PathEmitter, x: number, y: number, z: number, strength: number): void {
   if (f.frozen) return

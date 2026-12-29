@@ -145,4 +145,6 @@ export interface GunRoundState {
   spec: import('./aircraft').GunSpec
   /** Armour-piercing (API) or high-explosive (HEI) round; HEI when unset. */
   kind?: 'API' | 'HEI'
+  /** Drawn brighter than the rounds around it. */
+  tracer?: boolean
 }
