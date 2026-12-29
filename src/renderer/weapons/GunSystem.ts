@@ -142,6 +142,8 @@ export class GunSystem {
     if (anchor && aircraftMesh) {
       const local = aircraftMesh.worldToLocal(anchor.getWorldPosition(new THREE.Vector3()))
       this.modelMuzzle = [local.x, local.z, -local.y]
+      const offset = anchor.userData.flashOffset as THREE.Vector3 | undefined
+      if (offset) flashSprite.position.copy(offset)
       anchor.add(flashSprite)
     } else {
       scene.add(flashSprite)
@@ -167,6 +169,11 @@ export class GunSystem {
   /** Rounds still in the air. */
   get activeRoundCount(): number {
     return this.rounds.length
+  }
+
+  /** Rounds are leaving the gun: trigger held with ammunition left. */
+  get firing(): boolean {
+    return this.burstId !== null
   }
 
   /** The burst further rounds may still join; null with the trigger up. */

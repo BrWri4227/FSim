@@ -1,7 +1,8 @@
 /**
- * Rebuilds src/renderer/public/models/ from the jets in code.
- *   node scripts/bake-jets.mjs            the pilot and every jet
+ * Rebuilds src/renderer/public/models/ from the jets and munitions in code.
+ *   node scripts/bake-jets.mjs            the pilot, every jet and the munitions
  *   node scripts/bake-jets.mjs f15c f22   only these jets
+ *   node scripts/bake-jets.mjs munitions  only the missiles, bombs, pods, tanks and racks
  * Needs Blender 5.x; set BLENDER_PATH if it is not in the default folder.
  */
 import { spawn, spawnSync } from 'node:child_process'
@@ -20,8 +21,8 @@ if (!existsSync(blender)) throw new Error(`Blender not found at ${blender}; set 
 
 const ALL = ['f15c', 'f16c', 'fa18c', 'fa18e', 'mig29', 'su27', 'su35', 'f22', 'f35a', 'su57', 'a10c']
 const asked = process.argv.slice(2)
-for (const id of asked) if (!ALL.includes(id)) throw new Error(`unknown jet ${id}; one of ${ALL.join(', ')}`)
-const ids = asked.length ? asked : ALL
+for (const id of asked) if (id !== 'munitions' && !ALL.includes(id)) throw new Error(`unknown jet ${id}; one of ${ALL.join(', ')}, or munitions`)
+const ids = asked.length ? asked.filter(id => id !== 'munitions') : ALL
 /** Each bake uses several cores and about 1.5 GB. */
 const AT_ONCE = 3
 
@@ -61,15 +62,30 @@ function bake(script, args, label) {
 
 const size = (dir, files) => files.map(f => `${f} ${(statSync(join(dir, f)).size / 1024).toFixed(0)} KB`).join(', ')
 const work = mkdtempSync(join(tmpdir(), 'fsim-jets-'))
-try {
+
+/** Bundle one of the exporters and run it. */
+function exportModels(script, args) {
+  const bundle = join(work, `${script}.mjs`)
+  buildSync({ entryPoints: [join(scripts, script)], outfile: bundle, bundle: true, platform: 'node', format: 'esm', logLevel: 'warning' })
+  if (spawnSync(process.execPath, [bundle, ...args], { stdio: 'inherit' }).status !== 0) throw new Error(`${script} failed`)
+}
+
+async function bakeMunitions() {
+  const src = join(work, 'munitions'), out = join(models, 'munitions')
+  mkdirSync(src, { recursive: true })
+  mkdirSync(out, { recursive: true })
+  exportModels('exportMunitions.ts', [src])
+  const release = await slot()
+  try { await bake('bake_munitions.py', [src, out], 'munitions') } finally { release() }
+  console.log(`  ${size(out, ['paint.webp', 'normal.webp', 'orm.webp'])}`)
+}
+
+async function bakeJets() {
   // The sculpt takes the longest and rarely changes, so its scene is kept between runs.
   const recipe = createHash('sha1')
   for (const f of ['common.py', 'pilot.py', 'bake_pilot.py']) recipe.update(readFileSync(join(scripts, f)))
   const blend = join(tmpdir(), `fsim-pilot-${recipe.digest('hex').slice(0, 12)}.blend`)
-  const bundle = join(work, 'export.mjs')
-  buildSync({ entryPoints: [join(scripts, 'exportJet.ts')], outfile: bundle, bundle: true, platform: 'node', format: 'esm', logLevel: 'warning' })
-  const exported = spawnSync(process.execPath, [bundle, work, ...ids], { stdio: 'inherit' })
-  if (exported.status !== 0) throw new Error('export failed')
+  exportModels('exportJet.ts', [work, ...ids])
 
   if (!existsSync(blend) || !existsSync(join(models, 'pilot/pilot.glb'))) {
     mkdirSync(join(models, 'pilot'), { recursive: true })
@@ -85,6 +101,11 @@ try {
       console.log(`  ${size(out, [`${id}.glb`, 'paint.webp', 'normal.webp', 'orm.webp'])}`)
     }
   }))
+}
+
+try {
+  if (!asked.length || asked.includes('munitions')) await bakeMunitions()
+  if (ids.length) await bakeJets()
 } finally {
   rmSync(work, { recursive: true, force: true })
 }

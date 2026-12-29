@@ -9,6 +9,8 @@ import { blastTargets } from '../combat/HitResolver'
 import { hittableFromGround, type Hittable } from '../combat/Hittable'
 import type { BombSpec } from '../data/weapons/bombs'
 import { bombAcceleration, clusterRadiusM, predictBombImpact } from './BombBallistics'
+import { buildMunition, getFlyingMunitionMaterials } from './munitions/Munitions'
+import type { MunitionId } from './munitions/MunitionShapes'
 import { AUTO_LASE_SEC, steerAccel } from './laserGuidance'
 import { defaultRng, type Rng } from '../combat/rng'
 
@@ -24,7 +26,7 @@ interface BombInstance {
   terminal: boolean
   /** Time until the next look at how long a laser bomb has left. */
   laseCheckSec: number
-  mesh: THREE.Mesh
+  mesh: THREE.Object3D
   active: boolean
 }
 
@@ -34,13 +36,13 @@ export type SpotSeeker = (positionNED: Vec3, velocityNED: Vec3) => Vec3 | null
 /** How often a falling laser bomb's time to impact is predicted again (s). */
 const LASE_CHECK_SEC = 0.25
 
+/** How each bomb looks once dropped; a Paveway's wings have sprung open. */
+const FALLING: Record<string, MunitionId> = { mk82: 'mk82', gbu12: 'gbu12_open', gbu38: 'gbu38', cbu87: 'cbu87' }
 
 export class BombSystem {
   private bombs: BombInstance[] = []
   private scene: THREE.Scene
   private explosions: ExplosionManager
-  private bombMat = new THREE.MeshPhongMaterial({ color: 0x303a30, shininess: 30 })
-  private bombGeo = new THREE.CylinderGeometry(0.14, 0.14, 2.2, 8)
   /** Where RELEASE, HIT and IMPACT drafts go; null emits nothing. */
   private eventSink: CombatEventSink | null = null
   /** Who dropped these bombs, as the events report it. */
@@ -64,7 +66,6 @@ export class BombSystem {
   constructor(scene: THREE.Scene) {
     this.scene = scene
     this.explosions = new ExplosionManager(scene)
-    this.bombGeo.rotateX(Math.PI / 2)  // long axis along +Z
   }
 
   /**
@@ -97,7 +98,7 @@ export class BombSystem {
       shooterPos[1] + hpNED[1],
       shooterPos[2] + hpNED[2],
     ]
-    const mesh = new THREE.Mesh(this.bombGeo, this.bombMat)
+    const mesh = buildMunition(FALLING[spec.id] ?? 'mk82', getFlyingMunitionMaterials())
     this.scene.add(mesh)
     const releaseId = `${this.eventShooterId}:BOMB:${++this.releaseCount}`
     this.bombs.push({
@@ -354,8 +355,6 @@ export class BombSystem {
 
   dispose(): void {
     this.clear()
-    this.bombGeo.dispose()
-    this.bombMat.dispose()
     this.explosions.dispose()
   }
 }

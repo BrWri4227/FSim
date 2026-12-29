@@ -1,4 +1,4 @@
-import type * as THREE from 'three'
+import * as THREE from 'three'
 import type { Vec3 } from '../types/common'
 import type { GroundTarget } from '../entities/GroundTarget'
 import type { RocketSpec } from '../data/weapons/rockets'
@@ -11,6 +11,7 @@ import { ExplosionManager, impactSurface } from '../scene/ExplosionEffect'
 import { RoundRenderer } from '../scene/RoundRenderer'
 import { getTrailFields, layMissileSmoke, PathEmitter } from '../scene/TrailSmoke'
 import { nedToThree } from '../utils/MathUtils'
+import { buildMunition, getFlyingMunitionMaterials } from './munitions/Munitions'
 import { rocketLaunchVelocity, stepRocket } from './RocketBallistics'
 
 /**
@@ -20,7 +21,7 @@ import { rocketLaunchVelocity, stepRocket } from './RocketBallistics'
  * coasts ballistically. On the ground an HE rocket does blast damage with
  * falloff (ROCKET kind in the damage table); a WP rocket barely hurts anything
  * but leaves a tall white plume that stands for about a minute as a mark.
- * Bodies are drawn through a pooled renderer.
+ * The motor's glare is drawn through a pooled renderer, behind the rocket's model.
  */
 interface Rocket {
   releaseId: string
@@ -29,6 +30,8 @@ interface Rocket {
   velocityNED: Vec3
   ageSec: number
   trail: PathEmitter
+  /** Its model, once it has been drawn. */
+  body?: THREE.Object3D
 }
 
 interface Mark {
@@ -36,6 +39,11 @@ interface Mark {
   ageSec: number
   owed: number
 }
+
+/** Nose and tail of the model from the rocket's position (m). */
+const HALF_LENGTH_M = 0.69
+const _behind: Vec3 = [0, 0, 0]
+const _ahead = new THREE.Vector3()
 
 /** How long a white-phosphorus mark keeps smoking (s). */
 export const WP_MARK_SEC = 60
@@ -132,6 +140,7 @@ export class RocketSystem {
       const ground = getTerrainHeightAtNED(r.positionNED)
       const onGround = -r.positionNED[2] <= ground
       if (!onGround && r.ageSec < 25) continue
+      r.body?.removeFromParent()
       if (!onGround) {
         this.rockets.splice(i, 1)
         continue
@@ -183,7 +192,15 @@ export class RocketSystem {
     for (const r of this.rockets) {
       const p = r.positionNED
       if (r.ageSec < r.spec.burnSec + 0.3) layMissileSmoke(trails, r.trail, p[1], -p[2], -p[0], 0, 0, 0)
-      this.renderer.push(r.positionNED, r.velocityNED, 1.4)
+      const v = r.velocityNED, speed = Math.hypot(v[0], v[1], v[2]) || 1
+      if (!r.body) {
+        r.body = buildMunition(r.spec.marking ? 'hydra70_wp' : 'hydra70_he', getFlyingMunitionMaterials())
+        this.scene.add(r.body)
+      }
+      r.body.position.set(p[1], -p[2], -p[0])
+      r.body.lookAt(_ahead.set(v[1], -v[2], -v[0]).add(r.body.position))
+      for (let k = 0; k < 3; k++) _behind[k] = p[k]! - v[k]! / speed * HALF_LENGTH_M
+      this.renderer.push(_behind, v, 1.4)
     }
     this.renderer.end()
   }
@@ -229,6 +246,7 @@ export class RocketSystem {
   }
 
   clear(): void {
+    for (const r of this.rockets) r.body?.removeFromParent()
     this.rockets.length = 0
     this.marks.length = 0
   }

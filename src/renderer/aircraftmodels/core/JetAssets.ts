@@ -115,7 +115,7 @@ export function installPilotAssets(next: BakedPilot | null): boolean {
 }
 
 /** fetch() refuses file:// in the packaged game; XHR does not. */
-function bytes(url: string): Promise<ArrayBuffer> {
+export function bytes(url: string): Promise<ArrayBuffer> {
   return new Promise((resolve, reject) => {
     const xhr = new XMLHttpRequest()
     xhr.open('GET', url)
@@ -133,7 +133,7 @@ function bytes(url: string): Promise<ArrayBuffer> {
   })
 }
 
-const FLAT = [128, 128, 255] as const
+export const FLAT = [128, 128, 255] as const
 
 /** Load the baked sets. Any type whose files are missing keeps its code-built exterior. */
 export async function preloadJetAssets(base = './models/', ids: readonly DetailedJetId[] = DETAILED_JETS): Promise<DetailedJetId[]> {

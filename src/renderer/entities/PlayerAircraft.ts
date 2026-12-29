@@ -1045,6 +1045,8 @@ export class PlayerAircraft extends Aircraft {
     this.state.invincible = false
   }
 
+  protected override gunFiring(): boolean { return this.gun.firing }
+
   override visitMovers(v: PoseVisitor): void {
     super.visitMovers(v)
     for (const r of this.gun.getRounds()) v.body(r)
