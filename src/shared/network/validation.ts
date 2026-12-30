@@ -1,11 +1,11 @@
 import type {
   AirHit, GroundHit, GroundManifestUnit, CombatBatch, HitEvent, MatchConfig, NetAIEntity, NetGroundFire, NetPlayerProfile, NetPlayerState,
-  NetRadarState,
+  NetRadarState, NetWeaponFx, NetWeaponImpact,
 } from './MultiplayerTypes'
 import { DEFAULT_TEAM, MAX_NET_AI_ENTITIES, MAX_NET_RADAR_TRACKS, MAX_NET_STORES, MAX_NET_DAMAGE_PARTS, isTeam } from './MultiplayerTypes'
 // Wire ids only: the registry is pure literals, so the standalone server stays
 // independent of renderer assets.
-import { isAircraftId } from '../registry/ids'
+import { isAircraftId, WEAPON_IDS } from '../registry/ids'
 import { GROUND_UNIT_RULES, isGroundDamageKind } from '../combat/groundRules'
 
 export const MAX_MESSAGE_BYTES = 64 * 1024
@@ -273,6 +273,39 @@ export function isValidGroundFire(frame: unknown): frame is NetGroundFire {
       return isEntityId(unitId) && isEntityId(targetId) && typeof engaging === 'boolean'
     }) &&
     Array.isArray(bursts) && bursts.length <= MAX_NET_GROUND_BURSTS && bursts.every(isNetGunBurst)
+}
+
+/** Releases, or impacts, in one `weapon-fx`. */
+export const MAX_WEAPON_FX = 16
+/** Far outside the world, far faster than a rocket and far longer than a message is held: beyond these is junk. */
+const MAX_FX_COORDINATE_M = 1e7
+const MAX_FX_SPEED_MS = 3000
+const MAX_FX_AGE_SEC = 10
+const WEAPON_ID_SET: ReadonlySet<unknown> = new Set(WEAPON_IDS)
+
+const isFxPoint = (v: unknown): boolean => isVec3(v) && v.every(x => Math.abs(x) <= MAX_FX_COORDINATE_M)
+
+/** All or nothing: known weapons, each id once in a list, and no empty list. */
+export function isValidWeaponFx(fx: unknown): fx is NetWeaponFx {
+  if (typeof fx !== 'object' || fx === null) return false
+  const { release, impact } = fx as Record<string, unknown>
+  if (release === undefined && impact === undefined) return false
+  const isList = (list: unknown, isEntry: (entry: Record<string, unknown>) => boolean): boolean => {
+    const seen = new Set<unknown>()
+    return isBoundedList(list, MAX_WEAPON_FX, (entry): entry is NetWeaponImpact => {
+      if (typeof entry !== 'object' || entry === null) return false
+      const { id, weaponId, positionNED, ageSec } = entry as Record<string, unknown>
+      if (!isEntityId(id) || seen.has(id)) return false
+      seen.add(id)
+      return WEAPON_ID_SET.has(weaponId) && isFxPoint(positionNED) &&
+        (ageSec === undefined || (typeof ageSec === 'number' && ageSec >= 0 && ageSec <= MAX_FX_AGE_SEC)) &&
+        isEntry(entry as Record<string, unknown>)
+    })
+  }
+  return (release === undefined || isList(release, ({ velocityNED, aimNED }) =>
+    isVec3(velocityNED) && Math.hypot(...velocityNED) <= MAX_FX_SPEED_MS &&
+    (aimNED === undefined || isFxPoint(aimNED)))) &&
+    (impact === undefined || isList(impact, () => true))
 }
 
 function isNetGroundAmmo(v: unknown): boolean {

@@ -312,6 +312,29 @@ export interface NetGroundAmmo {
   gun?: number
 }
 
+/** Where a bomb or a rocket ended, as its shooter's game reports it. */
+export interface NetWeaponImpact {
+  /** The sender's own release id: unique among his weapons only. */
+  id: string
+  weaponId: string
+  positionNED: [number, number, number]
+  /** How long it waited in the sender's game for its message (s). None when unset. */
+  ageSec?: number
+}
+
+/** A bomb or a rocket as it left the jet. */
+export interface NetWeaponRelease extends NetWeaponImpact {
+  velocityNED: [number, number, number]
+  /** The point it steers for, for a weapon that flies to coordinates. */
+  aimNED?: [number, number, number]
+}
+
+/** What a pilot's bombs and rockets did since his last message, for the others to draw. */
+export interface NetWeaponFx {
+  release?: NetWeaponRelease[]
+  impact?: NetWeaponImpact[]
+}
+
 export interface NetFlareState {
   positionNED: [number, number, number]
   velocityNED: [number, number, number]
@@ -486,6 +509,8 @@ export type ClientMessage =
   | { type: 'return-to-lobby' }
   /** Joined players report their own hits. The server authorizes each source. */
   | { type: 'combat-batch'; batch: CombatBatch }
+  /** The sender's bombs and rockets, for show only: their damage travels in the batch. */
+  | ({ type: 'weapon-fx' } & NetWeaponFx)
   /**
    * "I was shot down." The victim reports its own death because damage is
    * client-authoritative — only the victim knows its damage state crossed the
@@ -619,6 +644,8 @@ export type ServerMessage =
   | { type: 'ai-state'; entities: NetAIEntity[] }
   /** Relayed from the simulator, to draw and warn of; hits travel as `combat-hits`. */
   | ({ type: 'ground-fire'; epoch: number } & Omit<NetGroundFire, 'ammo'>)
+  /** Relayed from a pilot, to draw only. */
+  | ({ type: 'weapon-fx'; playerId: string } & NetWeaponFx)
   /** An AI was destroyed. `killerScore` is the killer's new authoritative total. */
   | {
       type: 'ai-death'

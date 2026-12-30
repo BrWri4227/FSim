@@ -1714,3 +1714,71 @@ describe('GameServer — reconnect grace period', () => {
     a.close(); late.close()
   })
 })
+
+describe('weapon-fx', () => {
+  const release = (id: string, north = 0) =>
+    ({ id, weaponId: 'mk82', positionNED: [north, 0, -5000], velocityNED: [200, 0, 0] })
+  const impact = (id: string) => ({ id, weaponId: 'mk82', positionNED: [9000, 0, 0] })
+
+  /** Two pilots, the sender in the air unless told otherwise. */
+  async function pilots(airborne = true) {
+    const server = await startServer()
+    const [sender, other] = [await connect(server.port), await connect(server.port)]
+    sender.send(JSON.stringify(joinMsg(PROFILE)))
+    const id = (await nextMessageOfType(sender, 'welcome'))['playerId'] as string
+    other.send(JSON.stringify(joinMsg(PROFILE)))
+    await nextMessageOfType(other, 'welcome')
+    const state = (over: object = {}) => sender.send(JSON.stringify({ type: 'state', state: { ...playerState([0, 0, -5000]), ...over } }))
+    if (airborne) state()
+    return {
+      sender, other, id, state,
+      send: (fx: object) => sender.send(JSON.stringify({ type: 'weapon-fx', ...fx })),
+      /** What the other pilot was passed on of everything sent so far. */
+      async relayed() {
+        await drain(sender)
+        return (await drain(other)).filter(m => m['type'] === 'weapon-fx')
+      },
+    }
+  }
+
+  it('relays a release within 500 m of the jet and drops one beyond it', async () => {
+    const p = await pilots()
+    p.send({ playerId: 'peer_x', release: [release('near', 500), release('far', 501)] })
+    p.send({ release: [release('far', 501)] })
+    p.send({ release: [release('far', 501)], impact: [impact('b1')] })
+    expect(await p.relayed()).toEqual([
+      { type: 'weapon-fx', playerId: p.id, release: [release('near', 500)] },
+      { type: 'weapon-fx', playerId: p.id, impact: [impact('b1')] },
+    ])
+    expect((await drain(p.sender)).filter(m => m['type'] === 'weapon-fx')).toEqual([])
+  })
+
+  it('drops the 21st weapon message of a second', async () => {
+    const p = await pilots()
+    for (let i = 1; i <= 21; i++) p.send({ impact: [impact(`b${i}`)] })
+    expect((await p.relayed()).map(m => (m['impact'] as Array<{ id: string }>)[0]!.id))
+      .toEqual(Array.from({ length: 20 }, (_, i) => `b${i + 1}`))
+    expect(p.sender.readyState).toBe(WebSocket.OPEN)
+    // His other messages still count.
+    p.state()
+    await nextMessageOfType(p.other, 'state')
+  })
+
+  it('an impact is relayed for a pilot who is down, a release only for one who flies', async () => {
+    const p = await pilots(false)
+    p.send({ release: [release('b1')], impact: [impact('b2')] })
+    p.state({ ejected: true })
+    p.send({ impact: [impact('b3')] })
+    expect(await p.relayed()).toEqual([
+      { type: 'weapon-fx', playerId: p.id, impact: [impact('b2')] },
+      { type: 'weapon-fx', playerId: p.id, impact: [impact('b3')] },
+    ])
+  })
+
+  it('a broken weapon message is refused whole', async () => {
+    const p = await pilots()
+    p.send({ release: [release('b1'), { ...release('b2'), weaponId: 'nuke' }], impact: [impact('b3')] })
+    p.send({})
+    expect(await p.relayed()).toEqual([])
+  })
+})

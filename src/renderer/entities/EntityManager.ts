@@ -27,7 +27,7 @@ import { GroundTarget } from './GroundTarget'
 import { AirDefence, type AirTarget } from '../battlefield/AirDefence'
 import { RemoteGroundFire } from '../network/RemoteGroundFire'
 import { RemoteOrdnance } from '../network/RemoteOrdnance'
-import type { NetGroundAmmo, NetGroundFire } from '../network/MultiplayerTypes'
+import type { NetGroundAmmo, NetGroundFire, NetWeaponFx } from '../network/MultiplayerTypes'
 import {
   MAX_NET_GROUND_AMMO, MAX_NET_GROUND_BURSTS, MAX_NET_GROUND_MISSILES, MAX_NET_GROUND_TRACKS,
 } from '../../shared/network/validation'
@@ -1032,6 +1032,7 @@ export class EntityManager {
     for (const r of this.airDefence.getRounds()) v.body(r)
     for (const r of this.remoteGroundFire.getRounds()) v.body(r)
     for (const r of this.remoteOrdnance.getRounds()) v.body(r)
+    for (const c of this.remoteOrdnance.getCopies()) v.body(c)
     this.wreckage.visitMovers(v)
   }
 
@@ -1291,6 +1292,12 @@ export class EntityManager {
     }
     remote.applyNetworkState(state)
     this.remoteOrdnance.gunState(playerId, aircraftSpec, state, remote.interpolationDelayMs / 1000)
+  }
+
+  /** Show a remote player's bombs and rockets; one who is not in the world has none. */
+  applyWeaponFx(playerId: string, fx: NetWeaponFx): void {
+    const remote = this.remotePlayers.get(playerId)
+    if (remote) this.remoteOrdnance.weaponFx(playerId, fx, remote.interpolationDelayMs / 1000)
   }
 
   removeRemotePlayer(playerId: string): void {

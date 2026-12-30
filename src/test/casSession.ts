@@ -13,6 +13,7 @@ import { A10C } from '../renderer/data/aircraft/a10c'
 import { EntityManager, LOCAL_PLAYER_SOURCE_ID } from '../renderer/entities/EntityManager'
 import { PlayerAircraft } from '../renderer/entities/PlayerAircraft'
 import { CombatBatcher } from '../renderer/network/CombatBatcher'
+import { WeaponFxBatcher } from '../renderer/network/WeaponFxBatcher'
 import type { MultiplayerClient } from '../renderer/network/MultiplayerClient'
 import { neutralControls } from '../renderer/input/neutralControls'
 import { applyPlayerSpawn } from '../renderer/mission/ScenarioSpawner'
@@ -119,7 +120,7 @@ export async function launchSortie(scenario: ScenarioDescriptor, options: Sortie
   const onMultiplayerFailed = vi.fn()
   const session = client ? {
     multiplayer: client, onMultiplayerFailed, unsubscribeDisconnect: null,
-    combatBatcher: new CombatBatcher(), battlefield: null, manifestSentFor: null, simEpochHeld: null, openingOrigin: null,
+    combatBatcher: new CombatBatcher(), weaponFxBatcher: new WeaponFxBatcher(), battlefield: null, manifestSentFor: null, simEpochHeld: null, openingOrigin: null,
     sharedMatch: null, matchResult: 'aborted', flownThisLeg: false, sharedLeg: 0, legBanditsFor: '', objectivesReported: new Set(),
     trackedAIIds: new Set(), _aiIdSwap: new Set(), trackedRemoteIds: new Set(), _remoteIdSwap: new Set(),
     aiSendAccumSec: 0, aiCmSync: new Map(), reportedAIDeaths: new Set(), aiLastDamageBy: new Map(), groundFireSent: false,

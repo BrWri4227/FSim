@@ -12,6 +12,7 @@ import type {
   MatchConfig,
   MatchState,
   NetPlayerState,
+  NetWeaponFx,
   ServerInfo,
   ServerMessage,
   Team,
@@ -44,10 +45,12 @@ import {
   isValidObjectiveMet,
   isValidPlayerState,
   isValidProfile,
+  isValidWeaponFx,
   nedDistanceM,
   sanitizeAIEntity,
   sanitizeProfile,
 } from '../shared/network/validation'
+import { quantizeWeaponFx } from '../shared/network/serialization'
 
 /**
  * Transport-agnostic LAN / online session server.
@@ -115,6 +118,7 @@ interface PeerRecord {
   msgWindowStart: number
   msgCount: number
   combatBatchCount: number
+  weaponFxCount: number
   /** Server-authoritative score, so every client shows the same standings. */
   kills: number
   deaths: number
@@ -133,6 +137,7 @@ function scoreOf({ kills, deaths, groundKills }: PeerRecord): NetScore {
  */
 const DEATH_DEBOUNCE_MS = 3000
 const COMBAT_BATCH_RATE_LIMIT = 20
+const WEAPON_FX_RATE_LIMIT = 20
 
 export function createGameServer(opts: GameServerOptions): Promise<GameServer> {
   const host = opts.host ?? '0.0.0.0'
@@ -495,6 +500,7 @@ export function createGameServer(opts: GameServerOptions): Promise<GameServer> {
       peer.msgWindowStart = now
       peer.msgCount = 0
       peer.combatBatchCount = 0
+      peer.weaponFxCount = 0
     }
     peer.msgCount++
     return peer.msgCount <= msgRateLimit
@@ -545,6 +551,7 @@ export function createGameServer(opts: GameServerOptions): Promise<GameServer> {
       msgWindowStart: Date.now(),
       msgCount: 0,
       combatBatchCount: 0,
+      weaponFxCount: 0,
       kills: 0,
       deaths: 0,
       groundKills: 0,
@@ -852,6 +859,17 @@ export function createGameServer(opts: GameServerOptions): Promise<GameServer> {
       if (msg['type'] === 'objective-met') {
         if (!peer.profile || !isValidObjectiveMet(msg) || msg['startedAtMs'] !== match.startedAtMs) return
         advanceMission(m => m.objectiveMet(peerId, msg['leg'] as number, msg['objectiveId'] as string, Date.now()))
+        return
+      }
+
+      if (msg['type'] === 'weapon-fx') {
+        if (!peer.profile || ++peer.weaponFxCount > WEAPON_FX_RATE_LIMIT || !isValidWeaponFx(msg)) return
+        const claimed: NetWeaponFx = msg
+        // A weapon leaves from its jet. It may land anywhere, and after its pilot is down.
+        const from = peer.state?.positionNED
+        const release = claimed.release?.filter(r => from && nedDistanceM(r.positionNED, from) <= HIT_RANGE_SLACK_M)
+        const fx = quantizeWeaponFx({ release, impact: claimed.impact })
+        if (fx.release || fx.impact) broadcast({ type: 'weapon-fx', playerId: peerId, ...fx }, peerId)
         return
       }
 

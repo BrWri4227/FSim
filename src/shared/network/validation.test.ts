@@ -20,6 +20,8 @@ import {
   sanitizeProfile,
   isValidGroundFire,
   isValidObjectiveMet,
+  isValidWeaponFx,
+  MAX_WEAPON_FX,
 } from './validation'
 
 function makeState(pos: [number, number, number], overrides: Partial<NetPlayerState> = {}): NetPlayerState {
@@ -458,5 +460,44 @@ describe('network validation', () => {
       expect(nedDistanceM([0, 0, 0], [3, 4, 0])).toBe(5)
       expect(nedDistanceM([0, 0, -1000], [0, 0, -1500])).toBe(500)
     })
+  })
+})
+
+describe('isValidWeaponFx', () => {
+  const release = (id: unknown = 'player:BOMB:1', over: object = {}) =>
+    ({ id, weaponId: 'mk82', positionNED: [0, 0, -1000], velocityNED: [200, 0, 0], ageSec: 0.1, ...over })
+  const impact = (id: unknown = 'player:BOMB:1', over: object = {}) => ({ id, weaponId: 'mk82', positionNED: [0, 0, 0], ...over })
+  const many = <T>(count: number, entry: (id: string) => T) => Array.from({ length: count }, (_, i) => entry(`b${i}`))
+
+  it('accepts 16 weapon entries of a kind and refuses 17', () => {
+    expect(MAX_WEAPON_FX).toBe(16)
+    expect(isValidWeaponFx({ release: many(16, release), impact: many(16, impact) })).toBe(true)
+    expect(isValidWeaponFx({ release: many(17, release), impact: many(1, impact) })).toBe(false)
+    expect(isValidWeaponFx({ release: many(1, release), impact: many(17, impact) })).toBe(false)
+  })
+
+  it('needs one list, with something in it', () => {
+    expect(isValidWeaponFx({ release: [release()] })).toBe(true)
+    expect(isValidWeaponFx({ impact: [impact()] })).toBe(true)
+    // The same weapon may leave and land in one message.
+    expect(isValidWeaponFx({ release: [release()], impact: [impact()] })).toBe(true)
+    for (const fx of [null, 'x', {}, { release: [] }, { impact: [] }, { release: [release()], impact: [] }]) {
+      expect(isValidWeaponFx(fx)).toBe(false)
+    }
+  })
+
+  it('one bad entry refuses the whole message', () => {
+    for (const bad of [
+      null, release('b0'), release(''), release('x'.repeat(97)), release(7),
+      ...[
+        { weaponId: 'nuke' }, { weaponId: undefined }, { positionNED: [0, 0] }, { positionNED: [0, NaN, 0] },
+        { positionNED: [0, 0, 1e9] }, { velocityNED: [Infinity, 0, 0] }, { velocityNED: undefined }, { velocityNED: [0, 1e5, 0] },
+        { aimNED: [0, 0, '0'] }, { ageSec: -1 }, { ageSec: NaN }, { ageSec: 1e9 },
+      ].map(over => release('b1', over)),
+    ]) expect(isValidWeaponFx({ release: [release('b0'), bad] })).toBe(false)
+    for (const bad of [impact('b0'), impact('b1', { weaponId: 'toString' }), impact('b1', { positionNED: null })]) {
+      expect(isValidWeaponFx({ impact: [impact('b0'), bad] })).toBe(false)
+    }
+    expect(isValidWeaponFx({ release: [release('b0', { aimNED: [0, 0, 0], ageSec: undefined })] })).toBe(true)
   })
 })

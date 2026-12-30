@@ -32,6 +32,7 @@ import { AWACS } from './avionics/AWACS'
 import { MultiplayerClient } from './network/MultiplayerClient'
 import type { CombatEvent, ExtraHit } from './combat/CombatEvents'
 import { CombatBatcher } from './network/CombatBatcher'
+import { WeaponFxBatcher } from './network/WeaponFxBatcher'
 import { BattlefieldSync, type GroundLoss } from './network/BattlefieldSync'
 import { scenarioRules } from '../shared/combat/groundRules'
 import type { AirHit, MultiplayerConfig } from './network/MultiplayerTypes'
@@ -199,6 +200,7 @@ export class FlightSession {
   private multiplayerConfig: MultiplayerConfig
   private multiplayer: MultiplayerClient | null = null
   private readonly combatBatcher = new CombatBatcher()
+  private readonly weaponFxBatcher = new WeaponFxBatcher()
   /** Confirmed ground changes of the current match; a new match starts a new one. */
   private battlefield: { startedAtMs: number; sync: BattlefieldSync } | null = null
   /** `startedAtMs` of the match whose ground unit list this game has sent. */
@@ -878,8 +880,11 @@ export class FlightSession {
     }
     // initMultiplayer has resolved by here, so `multiplayer` is settled.
     const multiplayer = this.isMultiplayerLive()
-    // Gun rounds that were fired while he sat in the lobby are long gone.
-    if (multiplayer) this.multiplayer!.consumeGroundFire()
+    // What was fired while he sat in the lobby is long gone.
+    if (multiplayer) {
+      this.multiplayer!.consumeGroundFire()
+      this.multiplayer!.consumeWeaponFx()
+    }
     // Most bandits are down and gone between two of publishAI's frames.
     this.entityManager.onEnemyLost = id => this.reportAIDeath(id)
     // In a session the server names who runs the AI only after this pilot's first
@@ -1196,6 +1201,15 @@ export class FlightSession {
         this.noteDamage(e.shooterId, e.weaponClass, false)
       }
     })
+    this.combatEvents.on('RELEASE', e => this.reportWeaponFx(e))
+    this.combatEvents.on('IMPACT', e => this.reportWeaponFx(e))
+  }
+
+  /** The local pilot's bombs and rockets, for the others to see. */
+  private reportWeaponFx(e: Extract<CombatEvent, { kind: 'RELEASE' | 'IMPACT' }>): void {
+    if (e.shooterId !== LOCAL_PLAYER_SOURCE_ID || !this.isMultiplayerLive()) return
+    const { bombs, rockets } = this.player
+    this.weaponFxBatcher.add(e, e.weaponClass === 'BOMB' ? bombs.getBombs() : rockets.getRockets())
   }
 
   /** Remember what hurt the jet, for the death report. `wasLost`: it was destroyed before this hit. */
@@ -2481,12 +2495,15 @@ export class FlightSession {
     }
     const batch = this.combatBatcher.flush(dt)
     if (batch) this.multiplayer.sendCombatBatch(batch)
+    const weaponFx = this.weaponFxBatcher.flush(dt)
+    if (weaponFx) this.multiplayer.sendWeaponFx(weaponFx)
 
     if (!this.localNetworkId) return
     const groundLosses = this.syncBattlefield(this.multiplayer)
     // Once the field is in place: a new match rebuilds it with full magazines.
     if (tookOver) this.entityManager.restoreGroundAmmo(this.multiplayer.getGroundAmmo())
     this.receiveGroundFire(this.multiplayer)
+    for (const { playerId, ...fx } of this.multiplayer.consumeWeaponFx()) this.entityManager.applyWeaponFx(playerId, fx)
     // One machine runs the air defences. A fresh field comes with them off.
     // Before and after a match the server has no units, and could pass on no hit of theirs.
     this.entityManager.setGroundDefenceEnabled(

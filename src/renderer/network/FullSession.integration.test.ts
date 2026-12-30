@@ -26,6 +26,7 @@ import { isAirframeLost } from '../types/damage'
 import type { Vec3 } from '../types/common'
 import { MatchEndScreen } from '../ui/MatchEndScreen'
 import { CombatBatcher } from './CombatBatcher'
+import { WeaponFxBatcher } from './WeaponFxBatcher'
 import type { MultiplayerClient } from './MultiplayerClient'
 import { DEFAULT_MATCH_SCENARIO_ID, type Team } from './MultiplayerTypes'
 
@@ -91,7 +92,7 @@ async function fly(client: MultiplayerClient): Promise<Flight> {
   let left = false
   const session: FlightSession = Object.assign(Object.create(FlightSession.prototype), {
     multiplayer: client, multiplayerConfig: { mode: 'join' }, scenario, player, entityManager: manager,
-    combatEvents: manager.combatEvents, combatBatcher: new CombatBatcher(), sortieStats: new SortieStats(),
+    combatEvents: manager.combatEvents, combatBatcher: new CombatBatcher(), weaponFxBatcher: new WeaponFxBatcher(), sortieStats: new SortieStats(),
     hud, audioManager: { play() {}, dispose() {} }, replay: { mark() {} },
     cameraManager: { setOverrideFocus() {}, setPadlockTarget() {}, dispose() {} },
     sceneManager: { scene, dispose() {} },
