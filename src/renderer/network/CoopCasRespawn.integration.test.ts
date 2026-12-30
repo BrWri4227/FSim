@@ -57,6 +57,9 @@ async function lose(pilots: readonly CoopPilot[], pilot: CoopPilot, ejected = fa
   pilot.player.state.ejected = true
   await until(pilots, () => pilot.flight.respawning, 'his loss was not noticed')
 }
+/** Their brief has begun: a pilot lost before that has it read in his next jet. */
+const briefed = (pilots: readonly CoopPilot[]) =>
+  until(pilots, () => pilots.every(p => p.flight.briefing.delivered.length > 0), 'the brief was not read')
 /** The wait is over, without waiting for it. */
 function back(pilot: CoopPilot) {
   pilot.flight.completeRespawn()
@@ -133,6 +136,7 @@ describe('the same tasking again', () => {
   it('a respawned pilot has the current tasking without a spoken brief', async () => {
     const { pilots } = await coopCas(OPEN_FIELD)
     const [a, b] = pilots as [CoopPilot, CoopPilot]
+    await briefed(pilots)
     a.bomb([TANK_A])
     await fell(pilots, TANK_A)
     await lose(pilots, a)
@@ -160,6 +164,7 @@ describe('the same tasking again', () => {
     const { pilots, host } = await coopCas(OPEN_FIELD)
     const [a, b] = pilots as [CoopPilot, CoopPilot]
     const mark = () => host.getMatchState().mission!.mark
+    await briefed(pilots)
     await lose(pilots, a)
     back(a)
     // He comes back heading in: that run gets its mark.

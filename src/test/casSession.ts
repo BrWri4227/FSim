@@ -141,6 +141,7 @@ export async function launchSortie(scenario: ScenarioDescriptor, options: Sortie
     disposed: false, completionScheduled: false, respawning: false, missionAccomplished: false,
     simTimeSec: 0, practiceClockSec: 0, previousThrottle: null, switches: {}, localNetworkId: null,
     startedOnRunway: Boolean(scenario.playerSpawn.onRunway), hasBeenAirborne: false, landingRecord: { last: null },
+    briefUnheard: false,
     taskingNav: null, taskingPoints: [], kneeboard: null, pilotOutHandled: false, ejection: null,
     radioText: '', radioUntil: 0, requestIndex: -1,
     wasRadarShootCueActive: false, seenInboundMissileIds: new Set<string>(),
