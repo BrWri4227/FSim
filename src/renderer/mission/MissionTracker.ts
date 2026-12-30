@@ -62,6 +62,8 @@ export class MissionTracker {
   /** Friendly vehicles of every leg started so far: an earlier leg's stay protected. */
   private readonly friendlies = new Set<string>()
   private friendlyDestroyed = false
+  /** The server keeps the progress, and this tracker only shows it. */
+  private shared = false
 
   constructor(scenario: ScenarioDescriptor, spawnCounts: { enemies: number; groundTargets: number }) {
     this.scenario = scenario
@@ -133,6 +135,26 @@ export class MissionTracker {
     this.retainFriendlies()
   }
 
+  /** A co-op mission: the server's leg and every objective it holds as met. From then on nothing latches here. */
+  setShared(leg: number, done: readonly string[]): void {
+    this.shared = true
+    this.phaseIndex = leg
+    this.latched.clear()
+    for (const id of done) this.latched.add(id)
+  }
+
+  /**
+   * The objectives of the leg this pilot has met himself and the team still needs
+   * from him. A landing always counts: every pilot lands for himself.
+   */
+  personalObjectivesMet(state: MissionTickState): string[] {
+    return this.activeObjectives
+      .filter(o => o.type === 'land' ||
+        ((o.type === 'takeoff' || o.type === 'reach_waypoint') && !this.latched.has(o.id)))
+      .filter(o => this.isObjectiveComplete(o, state))
+      .map(o => o.id)
+  }
+
   private retainFriendlies(): void {
     const task = this.scenario.cas?.tasks.find(t => t.id === this.currentPhase?.id)
     for (const unit of task?.roster ?? []) if (unit.role === 'FRIENDLY') this.friendlies.add(unit.id)
@@ -188,6 +210,7 @@ export class MissionTracker {
   }
 
   private latchObjectives(state: MissionTickState): void {
+    if (this.shared) return
     // Only the current leg is live: a later phase's "destroy 2" must not be
     // satisfied by kills scored before its bandits even existed.
     for (const obj of this.activeObjectives) {

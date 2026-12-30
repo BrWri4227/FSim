@@ -18,7 +18,7 @@ export const VERSUS_HALF_SEPARATION_M = 15000
 /** Spacing between wingmen on a start line. */
 export const SLOT_SPACING_M = 800
 /** Each slot sits a little higher than the last, so a line abreast never shares a block. */
-const SLOT_STACK_M = 100
+export const SLOT_STACK_M = 100
 const VERSUS_ALT_M = 5000
 const SPAWN_SPEED_MS = 250
 /** Respawns sit within this of the start line, sideways and along-track. */
@@ -65,7 +65,7 @@ export function spawnSlot(localId: string, peerIds: readonly string[]): number {
 }
 
 /** Slot 0 centre, then alternating right/left: 0, +1, -1, +2, -2 … */
-function lateralOffset(slot: number): number {
+export function lateralOffset(slot: number): number {
   if (slot === 0) return 0
   const rank = Math.ceil(slot / 2)
   return (slot % 2 === 1 ? 1 : -1) * rank * SLOT_SPACING_M
@@ -75,7 +75,7 @@ function yawQuat(headingRad: number): [number, number, number, number] {
   return [Math.cos(headingRad / 2), 0, 0, Math.sin(headingRad / 2)]
 }
 
-function pose(n: number, e: number, d: number, headingRad: number, speed: number): SpawnPose {
+export function levelPose(n: number, e: number, d: number, headingRad: number, speed: number): SpawnPose {
   return {
     positionNED: [n, e, d],
     velocityNED: [speed * Math.cos(headingRad), speed * Math.sin(headingRad), 0],
@@ -94,7 +94,7 @@ function sideOf(team: Team): { north: number; heading: number } {
 function ringPose(angle: number, altM: number): SpawnPose {
   const n = FFA_RING_RADIUS_M * Math.cos(angle)
   const e = FFA_RING_RADIUS_M * Math.sin(angle)
-  return pose(n, e, -altM, angle + Math.PI, SPAWN_SPEED_MS)
+  return levelPose(n, e, -altM, angle + Math.PI, SPAWN_SPEED_MS)
 }
 
 function nearestDistance(p: Vec3, others: readonly Vec3[]): number {
@@ -113,7 +113,7 @@ export function initialSpawn(input: MultiplayerSpawnInput): SpawnPose {
     // East is to the right when facing north, left when facing south. Mirror
     // so slot 1 is always on the leader's right.
     const east = lateralOffset(input.slot) * Math.cos(side.heading)
-    return pose(side.north, east, -(VERSUS_ALT_M + input.slot * SLOT_STACK_M), side.heading, SPAWN_SPEED_MS)
+    return levelPose(side.north, east, -(VERSUS_ALT_M + input.slot * SLOT_STACK_M), side.heading, SPAWN_SPEED_MS)
   }
 
   // Co-op: a formation on the scenario start, so AI placed relative to the
@@ -126,7 +126,7 @@ export function initialSpawn(input: MultiplayerSpawnInput): SpawnPose {
   // Right of track is (−sin h, cos h) in (N, E).
   const n = n0 - Math.sin(heading) * lat
   const e = e0 + Math.cos(heading) * lat
-  return pose(n, e, d0 - input.slot * SLOT_STACK_M, heading, speed)
+  return levelPose(n, e, d0 - input.slot * SLOT_STACK_M, heading, speed)
 }
 
 /**
@@ -145,7 +145,7 @@ export function respawnPose(
     const r = rng() * COOP_RESPAWN_RADIUS_M
     const [n, e, d] = base.positionNED
     const [vn, ve] = base.velocityNED
-    return pose(n + r * Math.cos(ang), e + r * Math.sin(ang), d, Math.atan2(ve, vn), Math.hypot(vn, ve))
+    return levelPose(n + r * Math.cos(ang), e + r * Math.sin(ang), d, Math.atan2(ve, vn), Math.hypot(vn, ve))
   }
 
   if (input.freeForAll) {
@@ -170,7 +170,7 @@ export function respawnPose(
     const nearest = nearestDistance([n, e, d], enemyPositionsNED)
     if (nearest > bestScore) {
       bestScore = nearest
-      best = pose(n, e, d, side.heading, SPAWN_SPEED_MS)
+      best = levelPose(n, e, d, side.heading, SPAWN_SPEED_MS)
     }
   }
   return best!

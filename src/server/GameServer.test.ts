@@ -972,6 +972,144 @@ describe('GameServer match', () => {
     })
   })
 
+  describe('co-op missions', () => {
+    type Match = Record<string, unknown> & { startedAtMs: number; mission: Record<string, unknown> }
+
+    async function choose(host: WebSocket, listener: WebSocket, scenarioId: string, limits = {}) {
+      const config = { mode: 'TDM', scoreLimit: 25, timeLimitSec: 0, scenarioId, ...limits }
+      host.send(JSON.stringify({ type: 'set-match-config', config }))
+      await nextMessageOfType(listener, 'match-config')
+    }
+
+    /** The host runs the battlefield; `other` joined RED and is on BLUE by now. */
+    async function mission(scenarioId: string, limits = {}) {
+      const srv = await startServer()
+      const pilots = await twoSides(srv.port)
+      const { host, other } = pilots
+      await choose(host, other, scenarioId, limits)
+      host.send(JSON.stringify({ type: 'start-match' }))
+      const match = (await nextMessageOfType(other, 'match-state'))['match'] as Match
+      const epoch = await takeOff(host, [host, other])
+      const { startedAtMs } = match
+      const report = (objectiveId: string, leg = 0, at = startedAtMs): void =>
+        other.send(JSON.stringify({ type: 'objective-met', startedAtMs: at, leg, objectiveId }))
+      const bandits = async (...teams: Array<'BLUE' | 'RED'>) => {
+        const entities = teams.map((team, i) => aiEntity(`ai_${i + 1}`, team, [0, 0, -5000]))
+        host.send(JSON.stringify({ type: 'ai-state', epoch, entities }))
+        await nextMessageOfType(other, 'ai-state')
+      }
+      const aiDown = (aiId: string): void =>
+        host.send(JSON.stringify({ type: 'ai-death', epoch, aiId, killerId: null }))
+      const manifest = (...phases: Array<string | null>) => {
+        const units = phases.map((phaseId, i) => ({
+          id: `gt:${scenarioId}:${phaseId ?? 'main'}:${i}`, unitType: 'ural', team: 'RED', positionNED: [0, 0, 0], phaseId,
+        }))
+        host.send(JSON.stringify({ type: 'ground-manifest', epoch, units }))
+        return units
+      }
+      const bomb = (unit: { id: string }): void => host.send(JSON.stringify({
+        type: 'combat-batch',
+        batch: { ground: [{ targetId: unit.id, kind: 'BOMB', raw: 150, rounds: 1, startedAtMs }] },
+      }))
+      /** Match states until one passes, so a test does not count frames. */
+      const until = async (socket: WebSocket, passes: (m: Match) => boolean): Promise<Match> => {
+        for (;;) {
+          const next = (await nextMessageOfType(socket, 'match-state'))['match'] as Match
+          if (passes(next)) return next
+        }
+      }
+      return { ...pilots, srv, match, report, bandits, aiDown, manifest, bomb, until }
+    }
+
+    it('a mission starts on its first leg and a late joiner is told where it is', async () => {
+      const m = await mission('iron_hand')
+      expect(m.match.mission).toMatchObject({ leg: 0, done: [], bandits: 0 })
+      m.report('ih_push')
+      await m.until(m.other, () => true)
+      // The breather before the next leg is as long as a test waits for one message.
+      await new Promise(resolve => setTimeout(resolve, 1000))
+      await m.until(m.other, s => s.mission['leg'] === 1)
+      for (const unit of m.manifest('sead', 'sead', 'strike')) if (unit.phaseId === 'sead') m.bomb(unit)
+      await m.until(m.other, s => s.mission['groundKills'] === 2)
+
+      const late = await connect(m.srv.port)
+      late.send(JSON.stringify(joinMsg(RED)))
+      const welcome = await nextMessageOfType(late, 'welcome')
+      expect(welcome['match']).toMatchObject({ mission: { leg: 1, done: ['ih_push', 'ih_sams'] } })
+      expect(welcome['assignedTeam']).toBe('BLUE')
+      late.close(); m.host.close(); m.other.close()
+    })
+
+    it('ignores an objective from an earlier match', async () => {
+      const m = await mission('iron_hand')
+      m.report('ih_push', 0, m.match.startedAtMs - 1)
+      await expectNo('match-state', m.other, m.host)
+      m.host.close(); m.other.close()
+    })
+
+    it('counts a bandit that crashed, but not a lost wingman', async () => {
+      const m = await mission('strike_package')
+      await m.bandits('BLUE', 'RED')
+      m.aiDown('ai_1')
+      m.aiDown('ai_2')
+      const next = (await nextMessageOfType(m.other, 'match-state'))['match']
+      expect(next).toMatchObject({ mission: { airKills: 1, done: ['kill_cap'] }, teamScores: { BLUE: 0, RED: 0 } })
+      m.host.close(); m.other.close()
+    })
+
+    it('ends the mission for everyone with the same outcome', async () => {
+      const m = await mission('strike_package')
+      const units = m.manifest(null, null)
+      units.forEach(m.bomb)
+      await m.bandits('RED')
+      m.aiDown('ai_1')
+      const ended = await Promise.all([m.host, m.other].map(s => m.until(s, x => x['phase'] === 'ENDED')))
+      for (const end of ended) expect(end).toMatchObject({ outcome: 'success', winner: 'BLUE' })
+      m.host.close(); m.other.close()
+    })
+
+    it('fails the mission when time runs out', async () => {
+      const m = await mission('iron_hand', { timeLimitSec: 1 })
+      const end = await m.until(m.other, s => s['phase'] === 'ENDED')
+      expect(end).toMatchObject({ outcome: 'failure', winner: null })
+      m.host.close(); m.other.close()
+    })
+
+    it('puts everyone on BLUE', async () => {
+      const srv = await startServer()
+      const { host, other, otherId } = await twoSides(srv.port)
+      host.send(JSON.stringify({
+        type: 'set-match-config', config: { mode: 'FFA', scoreLimit: 25, timeLimitSec: 0, scenarioId: 'iron_hand' },
+      }))
+      expect((await nextMessageOfType(other, 'match-config'))['config']).toMatchObject({ mode: 'TDM' })
+      // The pilot who is moved is told as well.
+      const moved = await nextMessageOfType(other, 'peer-profile-update')
+      expect(moved).toMatchObject({ playerId: otherId, profile: { team: 'BLUE' } })
+
+      await nextMessageOfType(host, 'peer-profile-update')
+      other.send(JSON.stringify({ type: 'profile-update', profile: RED }))
+      expect((await nextMessageOfType(host, 'peer-profile-update'))['profile']).toMatchObject({ team: 'BLUE' })
+      expect((await nextMessageOfType(other, 'peer-profile-update'))['profile']).toMatchObject({ team: 'BLUE' })
+      host.close(); other.close()
+    })
+
+    it('lost jets never end a mission', async () => {
+      const m = await mission('iron_hand', { scoreLimit: 1 })
+      m.other.send(JSON.stringify({ type: 'death', killerId: null }))
+      await expectNo('match-state', m.other, m.host)
+      m.report('ih_push')
+      expect(await m.until(m.host, () => true)).toMatchObject({ phase: 'LIVE', teamScores: { BLUE: 0, RED: 0 } })
+      m.host.close(); m.other.close()
+    })
+
+    it('forgets the mission back in the lobby', async () => {
+      const m = await mission('iron_hand')
+      m.host.send(JSON.stringify({ type: 'request-rematch' }))
+      expect(await m.until(m.other, s => s['phase'] === 'LOBBY')).not.toHaveProperty('mission')
+      m.host.close(); m.other.close()
+    })
+  })
+
   it('ignores an AI death for something that was never alive', async () => {
     const srv = await startServer()
     const { host, other, otherId } = await twoSides(srv.port)

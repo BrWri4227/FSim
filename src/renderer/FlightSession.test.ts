@@ -94,7 +94,7 @@ describe('FlightSession remote lifecycle', () => {
     const getNotice = vi.fn().mockReturnValueOnce('Pilot reconnected. Score restored.').mockReturnValue('')
     const session: FlightSession = Object.assign(Object.create(FlightSession.prototype), {
       multiplayer: { getNotice }, player: { state: { positionNED: [0, 0, -1000] } },
-      scenario: { id: 'dogfight' }, relayState: () => undefined,
+      scenario: { id: 'dogfight' }, relayState: () => undefined, sharedProgress: () => undefined,
     })
     expect(session['practiceLines']()).toContain('Pilot reconnected. Score restored.')
     expect(session['practiceLines']()).toEqual([])
@@ -366,7 +366,7 @@ describe('combat radio', () => {
       radioVoice: { play }, hud: { showCaption, notifyKill: vi.fn(), notifyKillScored: vi.fn() },
       awayTimer: null, simTimeSec: 10, radioText: '', radioUntil: 0, requestIndex: -1,
       player: { state: { positionNED: [0, 0, -1000] } }, scenario: { id: 'dogfight' },
-      relayState: () => undefined, ...over,
+      relayState: () => undefined, sharedProgress: () => undefined, ...over,
     })
     return { session, play, showCaption }
   }

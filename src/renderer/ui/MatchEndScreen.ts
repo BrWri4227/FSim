@@ -1,3 +1,4 @@
+import { missionTitle } from './missionResult'
 import { pilotText } from './pilotText'
 import type { MatchState, Team } from '../network/MultiplayerTypes'
 import { sortStandings, type ScoreboardRow } from './HUDElements/Scoreboard'
@@ -21,6 +22,8 @@ export interface MatchEndOptions {
   /** Ground War: the board and the MVP line count ground kills. */
   groundScoring?: boolean
   sessionNotice?: string
+  /** A co-op mission's objectives, each marked as met or not. */
+  objectives?: readonly string[]
 }
 
 const TEAM_COLOR: Record<Team, string> = {
@@ -71,6 +74,10 @@ export class MatchEndScreen {
       const r = match.relay
       title.textContent = `RELAY  ${r.gate}/6  |  ${r.seconds.toFixed(1)} s together  +  ${r.bonus} handoff`
     }
+    if (match.outcome) {
+      title.textContent = missionTitle(match.outcome)
+      title.style.color = match.outcome === 'success' ? '#00ff88' : '#ffaa44'
+    }
     this.el.appendChild(title)
     // A departure or expired seat can end a relay before the HUD paints again.
     if (opts.sessionNotice) {
@@ -88,7 +95,9 @@ export class MatchEndScreen {
       pilotText(`${match.teamScores.RED} RED`, TEAM_COLOR.RED),
     )
     // Team scores mean nothing in a free-for-all; the board below says it all.
-    if (!ffa && !match.relay) this.el.appendChild(score)
+    if (!ffa && !match.relay && !match.outcome) this.el.appendChild(score)
+
+    if (opts.objectives) this.el.appendChild(this.section('OBJECTIVES', opts.objectives.join('\n')))
 
     const mvp = pickMVP(standings, ground)
     if (mvp) {
@@ -118,7 +127,7 @@ export class MatchEndScreen {
     buttons.style.cssText = 'display:flex;gap:10px;flex-wrap:wrap;justify-content:center;margin-top:6px'
     if (isHost) {
       buttons.appendChild(this.button('REMATCH', actions.onRematch, true))
-      if (!ffa) buttons.appendChild(this.button('SHUFFLE TEAMS + REMATCH', actions.onShuffleAndRematch))
+      if (!ffa && !match.outcome) buttons.appendChild(this.button('SHUFFLE TEAMS + REMATCH', actions.onShuffleAndRematch))
     } else {
       const waiting = document.createElement('div')
       waiting.textContent = 'Waiting for the host to start the next match…'

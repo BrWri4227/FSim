@@ -23,6 +23,7 @@ import { loadSettings, saveSettings, MAX_SAVED_SERVERS, type SavedServer } from 
 import { MAX_CALLSIGN_LENGTH, sanitizeCallsign } from '../../shared/network/validation'
 import { MULTIPLAYER_SCENARIOS, getMultiplayerScenario } from '../mission/scenarios'
 import { matchConfigForScenario, scenarioRules } from '../../shared/combat/groundRules'
+import { lobbyRules, type LobbyRules } from './lobbyRules'
 
 export interface LobbyLaunchArgs {
   spec: AircraftSpec
@@ -204,7 +205,11 @@ export class MultiplayerLobbyScreen {
     this.team = client.getProfile().team ?? DEFAULT_TEAM
     this.connected = true
     this.mode = mode
-    this.unsubscribeRoster = client.onRosterChanged(() => this.render())
+    this.unsubscribeRoster = client.onRosterChanged(() => {
+      // The server may have moved this pilot to a mission's only side.
+      this.team = client.getProfile().team ?? this.team
+      this.render()
+    })
     // Without this, a server that stops just empties the roster: the screen
     // still says "Joined", and the player is left guessing where everyone went.
     this.unsubscribeDisconnect = client.onDisconnected(info => {
@@ -811,7 +816,10 @@ export class MultiplayerLobbyScreen {
     teamLbl.textContent = 'Side'
     teamLbl.style.cssText = 'font-size:11px;color:#88bb88;min-width:70px'
     teamRow.appendChild(teamLbl)
-    const coopTeam = this.coopTeam(client)
+    const coopTeam = this.rules(client).side
+    // A mission has one side for everybody; elsewhere the host picks his.
+    const sideLocked = coopTeam !== null &&
+      (!client.isHost() || scenarioRules(this.selectedScenario(client).id).soleSide !== null)
     const ffa = this.isFreeForAll(client)
     if (ffa) {
       const ffaNote = document.createElement('span')
@@ -819,13 +827,13 @@ export class MultiplayerLobbyScreen {
       ffaNote.style.cssText = 'font-size:11px;color:#00ff88'
       teamRow.appendChild(ffaNote)
     }
-    if (coopTeam && !client.isHost()) {
+    if (sideLocked) {
       const lockNote = document.createElement('span')
-      lockNote.textContent = `CO-OP — you fly ${coopTeam} with the host`
+      lockNote.textContent = client.isHost() ? `CO-OP — everyone flies ${coopTeam}` : `CO-OP — you fly ${coopTeam} with the host`
       lockNote.style.cssText = `font-size:11px;color:${TEAM_ACCENT[coopTeam]}`
       teamRow.appendChild(lockNote)
     }
-    for (const team of ffa || (coopTeam && !client.isHost()) ? [] : TEAMS) {
+    for (const team of ffa || sideLocked ? [] : TEAMS) {
       const active = this.team === team
       teamRow.appendChild(this.toggleButton(team, active, TEAM_ACCENT[team], () => {
         this.team = team
@@ -841,7 +849,8 @@ export class MultiplayerLobbyScreen {
     pickHeading.textContent = 'Recommended for this mission'
     pickHeading.style.cssText = 'font-size:11px;color:#88bb88;margin-bottom:6px'
     const { row: pickRow } = missionPickButtons(
-      recommendedPicks(scenario),
+      // A pick with changed stations cannot be launched from here: the lobby loads whole presets.
+      recommendedPicks(scenario).filter(pick => pick.exactPreset),
       pick => pick.spec === this.spec && pick.preset === this.preset,
       pick => {
         this.spec = pick.spec
@@ -932,7 +941,7 @@ export class MultiplayerLobbyScreen {
       box.appendChild(row)
     }
 
-    numberRow('Score limit', config.scoreLimit, 1, 500, v => client.setMatchConfig({ ...config, scoreLimit: v }))
+    if (this.rules(client).showScoreLimit) numberRow('Score limit', config.scoreLimit, 1, 500, v => client.setMatchConfig({ ...config, scoreLimit: v }))
     numberRow('Time limit (min)', Math.round(config.timeLimitSec / 60), 0, 120, v =>
       client.setMatchConfig({ ...config, timeLimitSec: v * 60 }))
 
@@ -992,10 +1001,11 @@ export class MultiplayerLobbyScreen {
         `border:1px solid ${active ? '#00ff88' : '#226644'};padding:6px;` +
         `background:${active ? '#0f2a1a' : '#0a150a'};` +
         `cursor:${isHost ? 'pointer' : 'default'};${isHost ? '' : 'opacity:0.55'}`
+      const mission = scenarioRules(scenario.id).kind === 'MISSION'
       card.innerHTML =
         `<div style="font-size:11px;color:${active ? '#00ff88' : '#cceecc'}">${scenario.name}` +
         `<span style="font-size:9px;color:#66886e;margin-left:6px">${scenario.multiplayer === 'coop' ? 'CO-OP' : 'VERSUS'}</span></div>` +
-        `<div style="font-size:9px;color:#66886e;margin-top:2px">${scenario.briefing ?? ''}</div>`
+        `<div style="font-size:9px;color:#66886e;margin-top:2px">${mission ? scenario.description : scenario.briefing ?? ''}</div>`
       if (isHost) {
         card.onclick = () => {
           // Co-op has no free-for-all: switching to one puts the mode back to teams.
@@ -1009,15 +1019,9 @@ export class MultiplayerLobbyScreen {
     box.appendChild(grid)
 
     const note = document.createElement('div')
-    const coopNote = current.multiplayer === 'coop' && current.enemies.length === 0
-      ? ' Co-op: everyone flies on the host\'s side, with no enemies.'
-      : current.multiplayer === 'coop'
-      ? ' Co-op: everyone flies on the host\'s side, and a new wave arrives when the last is down. ' +
-        'Each bandit shot down scores for you, each jet you lose scores for them.'
-      : ''
-    note.textContent = (isHost
+    note.textContent = [isHost
       ? 'Time of day and weather come from the scenario.'
-      : `Flying ${current.name}, chosen by the host.`) + coopNote
+      : `Flying ${current.name}, chosen by the host.`, this.rules(client).note].filter(Boolean).join(' ')
     note.style.cssText = 'font-size:10px;color:#446644;margin-top:6px'
     box.appendChild(note)
 
@@ -1036,14 +1040,8 @@ export class MultiplayerLobbyScreen {
     return this.selectedScenario(client).multiplayer === 'versus' && client.getMatchConfig().mode === 'FFA'
   }
 
-  /**
-   * The side a co-op session fights on: the host's, because the host's AI
-   * fights the other one. Null outside co-op, or before a host is known.
-   */
-  private coopTeam(client: MultiplayerClient): Team | null {
-    if (this.selectedScenario(client).multiplayer !== 'coop') return null
-    const host = this.rosterRows(client).find(r => r.isHost)
-    return host ? host.team : null
+  private rules(client: MultiplayerClient): LobbyRules {
+    return lobbyRules(this.selectedScenario(client), this.rosterRows(client).find(r => r.isHost)?.team ?? null)
   }
 
   private launchPanel(client: MultiplayerClient): HTMLDivElement {
@@ -1094,9 +1092,9 @@ export class MultiplayerLobbyScreen {
     launch.style.cssText =
       'padding:14px clamp(24px,6vw,48px);font:bold clamp(14px,2vw,16px) monospace;background:#0a2a0a;' +
       'color:#00ff88;border:2px solid #00ff88;cursor:pointer;letter-spacing:3px;margin-top:12px;display:block'
-    if (formation && phase !== 'LIVE') {
+    if (this.rules(client).launchNeedsMatch && phase !== 'LIVE') {
       launch.disabled = true
-      launch.textContent = 'WAITING FOR RELAY START'
+      launch.textContent = formation ? 'WAITING FOR RELAY START' : 'WAITING FOR MISSION START'
       launch.style.opacity = '0.5'
     }
     const loadout = buildStationLoadout(this.spec, buildPreset(this.spec, this.preset))
@@ -1110,7 +1108,7 @@ export class MultiplayerLobbyScreen {
       const scenario = this.selectedScenario(client)
       // Co-op: join the host's side, or the host's bandits ignore this pilot
       // and the server refuses this pilot's hits on them as friendly fire.
-      const coopTeam = this.coopTeam(client)
+      const coopTeam = this.rules(client).side
       if (coopTeam && coopTeam !== this.team) {
         this.team = coopTeam
         client.updateProfile({ team: coopTeam })

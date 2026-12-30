@@ -24,6 +24,7 @@ import { newDeckGear, noseGearM } from '../physics/CarrierOps'
 import { startingSpot } from '../scene/airbase/AirbaseLayout'
 import { liftSpawnClearOfTerrain } from '../ai/TerrainAvoidance'
 import { groundPlacements } from './groundPlacement'
+import { runwayPlace } from './missionSpawn'
 
 const DEFAULT_IR_STORES: LoadedStore[] = [
   {
@@ -96,11 +97,18 @@ export function applyPlayerSpawn(player: PlayerAircraft, scenario: ScenarioDescr
   ]
 }
 
-/** Cold-and-dark on the south threshold: gear down, takeoff flaps, idle, stationary, facing north. */
-function applyRunwaySpawn(player: PlayerAircraft): void {
+/**
+ * Cold-and-dark on the south threshold: gear down, takeoff flaps, idle, stationary, facing north.
+ * `slot` is a pilot's place on it in a session; solo the jet stands on the centreline.
+ */
+export function applyRunwaySpawn(player: PlayerAircraft, slot?: number): void {
   const clearanceM = getGroundClearance(player.spec.id, true)
-  const { positionNED } = getRunwaySpawnNED(clearanceM)
-  placeOnGround(player, positionNED, [1, 0, 0, 0], 1)  // level, heading north
+  const { positionNED: [north, east, down] } = getRunwaySpawnNED(clearanceM)
+  const { forwardM, rightM } = slot === undefined ? { forwardM: 0, rightM: 0 } : runwayPlace(slot)
+  const n = north + forwardM
+  const e = east + rightM
+  const d = slot === undefined ? down : -(sampleTerrainHeightM(n, e) + clearanceM)
+  placeOnGround(player, [n, e, d], [1, 0, 0, 0], 1)  // level, heading north
 }
 
 /** On the carrier's deck, by default a short roll behind catapult 1: takeoff flaps, idle. */
@@ -181,6 +189,8 @@ export interface SpawnOptions {
   multiplayer?: boolean
   /** The aircraft alone, for a world whose ground units are already in it. */
   aiOnly?: boolean
+  /** The wingmen alone: a co-op mission's bandits come with its legs. */
+  wingmenOnly?: boolean
   /** Lay out from this pose instead of the player's, who may have moved since. */
   origin?: { positionNED: Vec3; velocityNED: Vec3 }
 }
@@ -224,6 +234,8 @@ export function spawnScenario(
     const spawnPos = liftSpawnClearOfTerrain(offsetToWorld(ps, basis, wingman.offsetM))
     entityManager.spawnWingman(spec, [], spawnPos, [...vel] as Vec3)
   }
+
+  if (options.wingmenOnly) return { enemies: 0, groundTargets: 0 }
 
   if (phase0) {
     const { aiOnly, origin } = options

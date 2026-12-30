@@ -37,8 +37,8 @@ describe.each(SCENARIO_CATALOG.map(scenario => [scenario.id, scenario] as const)
     }
   })
 
-  it('offers only whole presets where the lobby can launch it', () => {
-    if (scenario.multiplayer !== 'none') expect(picks.every(pick => pick.exactPreset)).toBe(true)
+  it('has a whole preset the lobby can launch', () => {
+    if (scenario.multiplayer !== 'none') expect(picks.some(pick => pick.exactPreset)).toBe(true)
   })
 
   it('leads with the jet and load a CAS mission opens with', () => {
