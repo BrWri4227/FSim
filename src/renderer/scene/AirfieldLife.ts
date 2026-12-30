@@ -1,4 +1,5 @@
-import { HOME } from './Fields'
+import { apronCrew } from './GroundCrew'
+import { FIELDS, HOME } from './Fields'
 /**
  * Background activity at the home airbase (roadmap item 19).
  *
@@ -58,6 +59,8 @@ export function runwayOccupied(positions: readonly Vec3[], field = HOME): boolea
 }
 
 export class AirfieldLife {
+  private readonly crews = FIELDS.map(apronCrew)
+  private time = 0
   private group = new THREE.Group()
   private meshes: THREE.Mesh[] = []
   private distance: number[] = []
@@ -78,11 +81,18 @@ export class AirfieldLife {
       this.meshes.push(mesh)
       this.distance.push(v.start * LOOP_M)
     }
+    this.group.add(...this.crews.map(c => c.mesh))
     scene.add(this.group)
     this.update(0)
   }
 
-  update(dt: number): void {
+  update(dt: number, position?: Vec3): void {
+    this.time += dt
+    for (const crew of this.crews) {
+      const p = crew.mesh.position
+      crew.mesh.visible = !position || Math.hypot(position[0] + p.z, position[1] - p.x, position[2] + p.y) < 1500
+      if (crew.mesh.visible) crew.update(this.time)
+    }
     this.meshes.forEach((mesh, i) => {
       this.distance[i]! += VEHICLES[i]!.speed * dt
       const p = pointOnLoop(this.distance[i]!)
@@ -97,6 +107,7 @@ export class AirfieldLife {
   }
 
   dispose(): void {
+    for (const crew of this.crews) crew.mesh.dispose()
     this.scene.remove(this.group)
     this.group.traverse(obj => {
       const mesh = obj as THREE.Mesh
