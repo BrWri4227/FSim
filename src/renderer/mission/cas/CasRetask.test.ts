@@ -39,7 +39,7 @@ import { getScenarioById } from '../scenarios'
 import { briefLines, distanceM } from './Brief'
 import { END_PAUSE_SEC } from './CasBda'
 import { TIMBER_EDGE_CAS } from './CasCatalog'
-import { REARM_SEC } from './CasRearm'
+import { SOLO_SERVICE } from '../GroundService'
 import { CasRetask, RETASK_PAUSE_SEC } from './CasRetask'
 import { MissionTracker, type MissionTickState } from '../MissionTracker'
 
@@ -501,7 +501,7 @@ describe('a rearm already counting at the handoff', () => {
 
   it('runs out and restores the launch load', async () => {
     const s = await timber()
-    const rearm = s.flight.casRearm
+    const rearm = s.flight.groundService
     await s.report()
     expect(s.player.gun.getRoundsRemaining()).toBeLessThan(A10C.gunSpec!.totalRounds)
     park(s)
@@ -511,9 +511,9 @@ describe('a rearm already counting at the handoff', () => {
 
     await s.runSec(RETASK_PAUSE_SEC + 0.1)
     expect(s.spawned()).toHaveLength(SECOND().roster.length)
-    expect(s.flight.casRearm).toBe(rearm)
+    expect(s.flight.groundService).toBe(rearm)
     expect(rearm.line).toMatch(/^REARMING/)
-    await s.runSec(REARM_SEC)
+    await s.runSec(SOLO_SERVICE.rearmSec)
     expect(s.hud.showCaption).toHaveBeenCalledWith('REARMED', 1)
     expect(s.player.gun.getRoundsRemaining()).toBe(A10C.gunSpec!.totalRounds)
     expect(s.flight.casBda.generation).toBe(2)

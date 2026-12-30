@@ -6,6 +6,7 @@ import { neutralControls } from '../input/neutralControls'
 import { PlayerAircraft } from '../entities/PlayerAircraft'
 import { F16C } from '../data/aircraft/f16c'
 import { overallDamage } from '../systems/DamageModel'
+import { createSeededRng } from '../combat/rng'
 import type { AircraftState } from '../types/aircraft'
 import type { FlareContact } from '../types/ir'
 import type { Vec3 } from '../types/common'
@@ -30,8 +31,8 @@ import {
  * used broken forward vectors. These pin the behaviour down so it cannot
  * silently regress to "missiles always hit".
  *
- * Rates are stochastic (seduction is a per-tick roll), so the bounds are loose:
- * they assert the *shape* of the model, not exact numbers.
+ * Seduction is a roll, so each shot is seeded to make a run repeatable. The
+ * bounds stay loose: they assert the *shape* of the model, not exact numbers.
  */
 
 type Quat = [number, number, number, number]
@@ -96,7 +97,16 @@ function intercepted(weaponId: string, defence: Defence, launchRangeM: number, f
 
 function hitRate(weaponId: string, defence: Defence, rangeM: number, trials = 40, fromBehind = false): number {
   let hits = 0
-  for (let i = 0; i < trials; i++) if (intercepted(weaponId, defence, rangeM, fromBehind)) hits++
+  const random = vi.spyOn(Math, 'random')
+  try {
+    for (let i = 0; i < trials; i++) {
+      // Shot i gets the same rolls whatever the weapon, so two weapons are compared on equal luck.
+      random.mockImplementation(createSeededRng(i))
+      if (intercepted(weaponId, defence, rangeM, fromBehind)) hits++
+    }
+  } finally {
+    random.mockRestore()
+  }
   return hits / trials
 }
 
@@ -130,8 +140,8 @@ describe('countermeasure effectiveness', { timeout: 30_000 }, () => {
 
   it('defeats an IR missile with flares alone', () => {
     // Flares are the primary IR defence; they must work without also requiring
-    // a perfect manoeuvre. From behind they are at their best: ~0.46 measured
-    // against an R-73 and ~0.72 against the far more flare-resistant AIM-9X.
+    // a perfect manoeuvre. From behind they are at their best: ~0.57 measured
+    // against an R-73 and ~0.63 against the far more flare-resistant AIM-9X.
     expect(hitRate('r73', 'flares', WVR_TAIL_M, 80, true)).toBeLessThan(0.65)
     expect(hitRate('aim9x', 'flares', WVR_TAIL_M, 80, true)).toBeLessThan(0.87)
   })
@@ -145,11 +155,11 @@ describe('countermeasure effectiveness', { timeout: 30_000 }, () => {
 
   it('makes a better seeker harder to decoy', () => {
     // AIM-9X flare rejection is 0.82 against the R-73's 0.74. With one roll
-    // per flare that gap shows up as a real survivability difference (~0.72
-    // vs ~0.46 hit rate from behind). It used to be swamped by re-rolling the
+    // per flare that gap shows up as a real survivability difference (~0.63
+    // vs ~0.57 hit rate from behind). It used to be swamped by re-rolling the
     // same flares four times a second, which fooled both seekers alike.
-    const r73 = hitRate('r73', 'flares', WVR_TAIL_M, 80, true)
-    const aim9x = hitRate('aim9x', 'flares', WVR_TAIL_M, 80, true)
+    const r73 = hitRate('r73', 'flares', WVR_TAIL_M, 240, true)
+    const aim9x = hitRate('aim9x', 'flares', WVR_TAIL_M, 240, true)
     expect(aim9x).toBeGreaterThan(r73)
   })
 })

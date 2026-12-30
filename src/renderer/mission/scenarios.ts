@@ -252,7 +252,7 @@ export const STRIKE_PACKAGE: ScenarioDescriptor = {
 // waypoints are absolute north/east. There is open sea to the north-east
 // (≈45 km N / 40 km E) and high ground straight north around 50 km.
 //
-// There is no rearming between legs, so hostile counts are kept to what a
+// Landing to rearm takes minutes, so hostile counts are kept to what one
 // mixed load (4 AAMs, 2 AGM-65s and the gun) can actually finish.
 
 /**
@@ -285,7 +285,7 @@ export const DEEP_STRIKE: ScenarioDescriptor = chainedMission({
     'From there the depot is 10 km further on: armour and a hardened shelter, guarded by ' +
     'an SA-10. Destroy at least three of the four targets. Expect fighters to be scrambled ' +
     'to cut you off on the way home. Then return to base and land. Carry AGM-65s and ' +
-    'some air-to-air missiles: there is no rearming between legs.',
+    'some air-to-air missiles; landing to rearm costs you time.',
   playerSpawn: { onRunway: true },
   wingmen: [],
   phases: [
@@ -436,7 +436,7 @@ export const BASE_DEFENSE: ScenarioDescriptor = chainedMission({
     'coming from the north: MiG-29s first, then Su-27s, then a stealthy Su-57 pair that ' +
     'AWACS will see before your radar does. Every wave must die before the next one ' +
     'launches. When the last one is down, land. Carry as many air-to-air missiles as ' +
-    'you can: six bandits and no rearming. Your wingman is lined up behind you on the ' +
+    'you can: six bandits, and landing to rearm leaves the base open. Your wingman is lined up behind you on the ' +
     'right and rolls when you do. Once airborne: 1 engage, 2 cover, 4 rejoin.',
   playerSpawn: { onRunway: true },
   // Staggered element takeoff: 120 m back, right half of the runway.

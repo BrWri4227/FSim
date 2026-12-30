@@ -23,7 +23,7 @@ import { createControlSurfaceRig, updateControlSurfaceRig, type ControlSurfaceCo
 import { createDeckGearRig, updateDeckGearRig, type DeckGearRig } from '../scene/DeckGearRig'
 import type { Vec3 } from '../types/common'
 import { nedToThree, nedQuatToThree, quatRotateVec, makeStateVec, quatFromEulerZYX, clamp, MESH_BIAS_QUAT, RAD2DEG, DEG2RAD } from '../utils/MathUtils'
-import { applyHit, computeFlightPenalties, flameOutAllEngines, overallDamage, updateDamage } from '../systems/DamageModel'
+import { applyHit, computeFlightPenalties, flameOutAllEngines, overallDamage, relightEngines, updateDamage } from '../systems/DamageModel'
 import { AfterburnerEffect } from '../scene/AfterburnerEffect'
 import { VaporConeEffect, vaporConeStrength } from '../scene/VaporConeEffect'
 import { getAfterburnerProfile } from '../data/afterburnerProfiles'
@@ -209,6 +209,8 @@ export class Aircraft {
   /** Gear-down pitch law engaged last tick (for bumpless mode changes). */
   private landingMode = false
   enginesStarted = true
+  /** Engines that were good until the fuel ran out. */
+  private dryEngines: DamageState['engines'][number][] = []
   private engine: EngineDynamicsState = { thrustN: 5000, abLightOffSec: 0 }
 
   /** Maximum available thrust last tick (N): full afterburner, with altitude/Mach lapse and damage included. */
@@ -658,7 +660,10 @@ export class Aircraft {
     // Drop tanks feed first; internal fuel only goes down once they are dry.
     const fromTanks = drawExternalFuel(this.state.loadedStores, burn)
     this.state.fuelKg = Math.max(0, this.state.fuelKg - (burn - fromTanks) - (penalties.fuelLeakMultiplier - 1) * dt)
-    if (this.state.fuelKg <= 0 && !this.damage.engineFailed) flameOutAllEngines(this.damage)
+    if (this.state.fuelKg <= 0 && !this.damage.engineFailed) {
+      this.dryEngines = this.damage.engines.filter(e => !e.failed)
+      flameOutAllEngines(this.damage)
+    }
 
     // Fires, failing engines winding down, and stores that went with a wing.
     updateDamage(this.damage, dt, this.state.invincible)
@@ -670,6 +675,13 @@ export class Aircraft {
       this.state.fuelKg = Math.max(Math.min(this.state.fuelKg, floor), this.state.fuelKg - FUEL_DUMP_RATE_KG_S * dt)
       if (this.state.fuelKg <= floor) this.state.fuelDumping = false
     }
+  }
+
+  /** Fuel is aboard again: start what running dry stopped, but nothing that was shot out. */
+  protected relightDryEngines(): void {
+    // A replaced damage state has engines of its own, so old ones change nothing.
+    relightEngines(this.damage, this.dryEngines)
+    this.dryEngines = []
   }
 
   /** Fuel in drop tanks still on the jet, kg. */
