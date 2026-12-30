@@ -5,6 +5,32 @@
 import { describe, expect, it } from 'vitest'
 import * as THREE from 'three'
 import { Forest } from './Forest'
+import { FIELDS, HOME } from './Fields'
+
+it.each(FIELDS)('keeps generated trees off the runway, apron and perimeter road at $name', field => {
+  const scene = new THREE.Scene()
+  const camera = new THREE.Vector3(field.east, field.elevation + 50, -field.north)
+  const forest = new Forest(scene, { radiusM: field.half + 600, shadows: false, detailM: 1000 }, camera)
+  const pose = new THREE.Matrix4()
+  const intrusions: number[][] = []
+  let total = 0
+  scene.traverse(mesh => {
+    if (!(mesh instanceof THREE.InstancedMesh)) return
+    total += mesh.count
+    for (let i = 0; i < mesh.count; i++) {
+      mesh.getMatrixAt(i, pose)
+      const east = pose.elements[12]! - field.east
+      const north = -pose.elements[14]! - field.north
+      const inside = field === HOME ? east >= -1200 && east <= 700 : Math.abs(east) <= 500
+      if (Math.abs(north) <= field.half + 300 && inside) {
+        intrusions.push([north, east])
+      }
+    }
+  })
+  forest.dispose()
+  expect(total).toBeGreaterThan(0)
+  expect(intrusions).toHaveLength(0)
+})
 
 function trees(detailM = 1e6): THREE.InstancedMesh[] {
   const scene = new THREE.Scene()

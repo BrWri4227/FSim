@@ -170,7 +170,7 @@ function shadeVertex(
     // Farmland on flat, open lowland.
     field = (1 - smoothstep(250, 520, h)) * (1 - smoothstep(0.03, 0.09, slope)) *
       (1 - smoothstep(0.35, 0.75, forest)) * smoothstep(SHORE_ELEV_M + 12, SHORE_ELEV_M + 40, h) *
-      airfieldClearance(N * 0.9, E * 0.8)
+      airfieldClearance(N, E, 0.9, 0.8)
   }
 
   col[k] = c.r
