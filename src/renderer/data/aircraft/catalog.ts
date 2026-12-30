@@ -9,12 +9,13 @@ import { SU27 } from './su27'
 import { SU35 } from './su35'
 import { SU57 } from './su57'
 import { A10C } from './a10c'
+import { B738 } from './b738'
 import type { AircraftSpec } from '../../types/aircraft'
 
 export { sustainedTurnRateRefDegS } from './turnPerformance'
 
 export const AIRCRAFT_ROSTER: AircraftSpec[] = [
-  F22, F35A, F16C, F15C, FA18C, FA18E, MIG29, SU57, SU27, SU35, A10C,
+  F22, F35A, F16C, F15C, FA18C, FA18E, MIG29, SU57, SU27, SU35, A10C, B738,
 ]
 
 /** The lobby offers the same aircraft in the same order as the solo picker. */

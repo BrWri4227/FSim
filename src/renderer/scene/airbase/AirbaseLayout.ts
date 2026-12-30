@@ -332,6 +332,18 @@ export function buildAirbaseLayout(): AirbaseLayout {
 /** Stand and shelter parking spots: origin position and heading (deg). */
 export interface ParkingSpot { name: string; n: number; e: number; headingDeg: number }
 
+/** Clear of the shelter walls by this much at each wingtip. */
+const SHELTER_WING_ROOM_M = 1.5
+
+export function fitsShelter(wingspanM: number): boolean {
+  return wingspanM / 2 + SHELTER_WING_ROOM_M < SHELTER_HALF_W
+}
+
+/** Where an aircraft of this span is parked to start a sortie: shelter 1, or the first open stand if it is too wide. */
+export function startingSpot(wingspanM: number): ParkingSpot {
+  return parkingSpots()[fitsShelter(wingspanM) ? 0 : SHELTERS_N.length]!
+}
+
 export function parkingSpots(): ParkingSpot[] {
   return [
     ...SHELTERS_N.map((n, i) => ({ name: `Shelter ${i + 1}`, n, e: SHELTER_PARK_E, headingDeg: 270 })),

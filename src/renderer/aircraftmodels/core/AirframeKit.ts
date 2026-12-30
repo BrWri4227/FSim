@@ -633,9 +633,13 @@ export interface GearSpec {
     z: number; topY: number; r: number; w: number; twin?: boolean; /** wheel z offset from strut (trailing link) */ trail?: number
     /** Which way the leg swings to stow. Default forward. */
     fold?: 'forward' | 'aft'
+    /** Height of the bay doors, where the belly curves too much to measure under the middle of the bay. */
+    bayY?: number
   }
   main: {
-    z: number; x: number; topY: number; attachX: number; r: number; w: number; twin?: boolean; trail?: number
+    z: number; x: number; topY: number; attachX: number; r: number; w: number; trail?: number
+    /** Two wheels: one behind the other, or side by side on one axle. */
+    twin?: 'tandem' | 'abreast'
     /** Which way the legs swing to stow. Default forward. */
     fold?: 'forward' | 'aft' | 'inward'
     /** Vertical travel of a longitudinal fold pivot, in model metres. */
@@ -1156,7 +1160,7 @@ export class AirframeBuilder {
     const nHalfW = (n.twin ? n.w * 1.6 : n.w * 0.6) + 0.12
     const nz0 = noseFold === 'forward' ? n.z - nLen : n.z - 0.25
     const nz1 = noseFold === 'forward' ? n.z + 0.25 : n.z + nLen
-    this.bay('NoseGear', grp, skinY(0, (nz0 + nz1) / 2, n.topY), spec.groundY, { x0: -nHalfW, x1: nHalfW, z0: nz0, z1: nz1 }, 'z')
+    this.bay('NoseGear', grp, n.bayY ?? skinY(0, (nz0 + nz1) / 2, n.topY), spec.groundY, { x0: -nHalfW, x1: nHalfW, z0: nz0, z1: nz1 }, 'z')
 
     // ── Main legs ────────────────────────────────────────────────────────────
     const g = spec.main
@@ -1177,10 +1181,14 @@ export class AirframeBuilder {
           // wheel stows inside the body rather than out beside it.
           twistZ: -side * Math.atan2(Math.abs(g.x - g.attachX), Math.abs(g.topY - mWheelY)),
         })
-      const strutBot: Vec3 = [wx - side * (g.w / 2 + 0.06), mWheelY + g.r * 0.2, wz]
+      const strutBot: Vec3 = [g.twin === 'abreast' ? wx : wx - side * (g.w / 2 + 0.06), mWheelY + g.r * 0.2, wz]
       this.rod(`${label}MainGearStrut`, rel([side * g.attachX, g.topY, g.z - 0.1]), rel(strutBot), 0.085, m.gear, leg)
       this.rod(`${label}MainGearBrace`, rel([side * (g.attachX * 0.92), g.topY, g.z + (g.flatStow ? 0.17 : 0.7)]), rel([strutBot[0], (strutBot[1] + g.topY) / 2, strutBot[2]]), 0.035, m.gear, leg)
-      if (g.twin) {
+      if (g.twin === 'abreast') {
+        wheel(`${label}MainWheelA`, rel([wx - g.w * 0.75, mWheelY, wz]), g.r, g.w, leg)
+        wheel(`${label}MainWheelB`, rel([wx + g.w * 0.75, mWheelY, wz]), g.r, g.w, leg)
+        this.rod(`${label}MainGearAxle`, rel([wx - g.w * 0.75, mWheelY, wz]), rel([wx + g.w * 0.75, mWheelY, wz]), 0.07, m.metal, leg)
+      } else if (g.twin === 'tandem') {
         wheel(`${label}MainWheelA`, rel([wx, mWheelY, wz - g.r * 1.05]), g.r, g.w, leg)
         wheel(`${label}MainWheelB`, rel([wx, mWheelY, wz + g.r * 1.05]), g.r, g.w, leg)
       } else if (g.flatStow) {

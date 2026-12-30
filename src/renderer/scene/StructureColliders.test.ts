@@ -7,7 +7,7 @@ import { createSeededRng } from '../combat/rng'
 import { firstContact, obstacleHeightAtNED, structureHit } from './StructureColliders'
 import { getTerrainHeightAtNED } from './TerrainHeight'
 import { getContactHull } from './ContactHull'
-import { parkingSpots, buildAirbaseLayout } from './airbase/AirbaseLayout'
+import { parkingSpots, buildAirbaseLayout, fitsShelter } from './airbase/AirbaseLayout'
 import { SATELLITES } from './Fields'
 import { BRIDGE, DAM } from '../mission/Excursion'
 import { AIRCRAFT_ROSTER } from '../data/aircraft/catalog'
@@ -131,6 +131,7 @@ describe('structure shapes', () => {
     for (const spec of AIRCRAFT_ROSTER) {
       const hull = getContactHull(spec.id)
       for (const spot of parkingSpots()) {
+        if (spot.name.startsWith('Shelter') && !fitsShelter(spec.mass.wingspanM)) continue
         const q = quatFromEulerZYX(spot.headingDeg * Math.PI / 180, 0, 0)
         const touching = hull.outline.filter(p => {
           const w = quatRotateVec([q[0], q[1], q[2], q[3]], [p[0], p[1], p[2]])
@@ -154,8 +155,8 @@ describe('jets', () => {
       const { outline, reachM } = getContactHull(spec.id)
       const span = Math.max(...outline.map(p => p[1])) - Math.min(...outline.map(p => p[1]))
       expect(span, spec.id).toBeGreaterThan(8)
-      expect(span, spec.id).toBeLessThan(20)
-      expect(reachM, spec.id).toBeLessThan(14)
+      expect(span, spec.id).toBeLessThan(Math.max(20, spec.mass.wingspanM + 1))
+      expect(reachM, spec.id).toBeLessThan(Math.max(14, spec.mass.wingspanM * 0.65))
     }
   })
 
@@ -191,7 +192,7 @@ describe('jets', () => {
 
   it('taxis every jet out of its shelter untouched', () => {
     const door = buildAirbaseLayout().structures.find(x => x.kind === 'shelter')!.e0
-    for (const spec of AIRCRAFT_ROSTER) {
+    for (const spec of AIRCRAFT_ROSTER.filter(s => fitsShelter(s.mass.wingspanM))) {
       const a = new PlayerAircraft(spec, [], new THREE.Scene(), true, false)
       applyPlayerSpawn(a, RAMP_START)
       const from = a.state.positionNED[1]
@@ -204,6 +205,20 @@ describe('jets', () => {
       expect(a.damage.zones.FUSELAGE, spec.id).toBe(0)
       expect(a.damage.structuralFailure, spec.id).toBe(false)
     }
+  })
+
+  it('parks the airliner on the apron, where its wings clear everything as it taxis off', () => {
+    const a = new PlayerAircraft(AIRCRAFT_ROSTER.find(s => s.id === 'b738')!, [], new THREE.Scene(), true, false)
+    applyPlayerSpawn(a, RAMP_START)
+    const [north, east] = a.state.positionNED
+    const stand = parkingSpots().find(spot => spot.name === 'Stand 1')!
+    expect([north, east]).toEqual([stand.n, stand.e])
+    for (let i = 0; i < 60 * 40; i++) {
+      const slow = Math.hypot(...a.state.velocityNED) < 8
+      a.update(DT, neutralControls({ throttle: slow ? 0.5 : 0 }), [])
+    }
+    expect(a.state.positionNED[1]).toBeLessThan(east - 50)
+    expect(a.damage.structuralFailure).toBe(false)
   })
 
   it('hits a standing enemy shelter', () => {

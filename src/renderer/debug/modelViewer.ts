@@ -1,4 +1,5 @@
 import * as THREE from 'three'
+import { viewScale } from '../camera/ExternalCamera'
 import { buildStoreMesh, createPlaceholderAircraftMesh, createNozzlePoints, getGroundClearance, setFlapsVisible, setGearAnimT, setGearVisible } from '../scene/PlaceholderMeshes'
 import { GunDoor } from '../scene/GunPorts'
 import { AfterburnerEffect } from '../scene/AfterburnerEffect'
@@ -154,13 +155,13 @@ function frame(): void {
   }
   const persp = views[3]!.cam as THREE.PerspectiveCamera
   const az = spinBox.checked ? t * 0.4 : Number(params.get('az') ?? -2.3)
-  const dist = Number(params.get('dist') ?? (params.get('view') ? 24 : 30))
+  const dist = Number(params.get('dist') ?? (params.get('view') ? 24 : 30) * viewScale(getAircraftById(select.value) ?? undefined))
   // ?el=-0.2 looks up at the belly from below.
   const el = Number(params.get('el') ?? 0.3)
-  persp.position.set(Math.sin(az) * dist, dist * el, Math.cos(az) * dist)
-  persp.lookAt(0, el < 0 ? 0 : 1.5, Number(params.get('lookZ') ?? 0))
+  persp.position.set(Math.sin(az) * dist, dist * el, Math.cos(az) * dist + Number(params.get('lookZ') ?? 0))
+  persp.lookAt(0, Number(params.get('lookY') ?? (el < 0 ? 0 : 1.5)), Number(params.get('lookZ') ?? 0))
   const only = params.get('view') // top | side | front | 3/4 → single full-window view
-  const half = only ? 10.5 : 12
+  const half = (only ? 10.5 : 12) * viewScale(getAircraftById(select.value) ?? undefined)
   views.forEach((v, i) => {
     if (only && v.label !== only) return
     const vx = only ? 0 : (i % 2) * (w / 2), vy = only ? 0 : (i < 2 ? h / 2 : 0)

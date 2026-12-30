@@ -1,3 +1,4 @@
+import { fitsShelter } from '../scene/airbase/AirbaseLayout'
 import { CARRIER, LANDING_AREA, onLine } from '../scene/Carrier'
 import type { AircraftSpec } from '../types/aircraft'
 import type { MissionPhase, ScenarioDescriptor } from '../types/mission'
@@ -995,12 +996,25 @@ export function menuRadarNote(scenario: ScenarioDescriptor, spec: Pick<AircraftS
   return !hasOnboardRadar(spec) && scenarioMentionsRadar(scenario) ? NO_RADAR_NOTE : null
 }
 
+/** Ramp Start's words for an aircraft too wide for the shelter. */
+const APRON_START = {
+  description: 'Start on the main apron — taxi out, take off, fly the circuit, land.',
+  briefing:
+    'You are parked on stand 1 of the main apron: you do not fit in a shelter. Steer with ' +
+    'the rudder pedals (Q/E) and hold the brakes as you need them. Follow the yellow line ' +
+    'west to the taxi lane, turn north to the link, then west onto the parallel taxiway A ' +
+    'and south to the A1 connector. Stop at the red stop bar, line up on RWY 36 and take ' +
+    'off. Fly a left-hand circuit and land back on the runway. The PAPI left of the runway ' +
+    'shows two white and two red on a 3° glide path.',
+}
+
 /**
- * The mission as this jet's pilot reads it. A jet with radar gets the very same
- * object back. A radar-less jet gets revised text, and selected A-10C sorties
+ * The mission as this jet's pilot reads it. A jet with radar that fits
+ * the shelter gets the very same object back. A radar-less jet gets revised text, and selected A-10C sorties
  * include a fighter escort. The authored mission can be used again by other jets.
  */
-export function scenarioForAircraft(scenario: ScenarioDescriptor, spec: Pick<AircraftSpec, 'sensors'> & Partial<Pick<AircraftSpec, 'id'>>): ScenarioDescriptor {
+export function scenarioForAircraft(scenario: ScenarioDescriptor, spec: Pick<AircraftSpec, 'sensors'> & Partial<Pick<AircraftSpec, 'id' | 'mass'>>): ScenarioDescriptor {
+  if (scenario.playerSpawn.inShelter && spec.mass && !fitsShelter(spec.mass.wingspanM)) return { ...scenario, ...APRON_START }
   if (hasOnboardRadar(spec) || !scenarioMentionsRadar(scenario)) return scenario
   const escort = spec.id === 'a10c' && [HEAD_ON_BVR.id, CAP_WITH_WINGMAN.id, BASE_DEFENSE.id].includes(scenario.id)
   const briefing = radarFree(scenario.briefing)

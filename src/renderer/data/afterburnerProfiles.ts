@@ -122,6 +122,12 @@ export const AFTERBURNER_PROFILES: Record<string, AfterburnerProfile> = {
     coreBase: US_CORE_BASE, coreTip: US_CORE_TIP, outerBase: US_OUTER_BASE, outerTip: US_OUTER_TIP,
     diamonds: 0, diamondGain: 0, intensity: 0,
   },
+  // CFM56-7B, twin, no afterburner: sizes the nozzle glow only.
+  b738: {
+    nozzleRadiusM: 0.45, aspect: 1, lengthRadii: 1,
+    coreBase: US_CORE_BASE, coreTip: US_CORE_TIP, outerBase: US_OUTER_BASE, outerTip: US_OUTER_TIP,
+    diamonds: 0, diamondGain: 0, intensity: 0,
+  },
 }
 
 /** Fallback for any airframe without its own entry. */

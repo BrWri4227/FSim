@@ -5,6 +5,7 @@ import { F15CExterior } from '../aircraftmodels/f15c/F15CExterior'
 import { F16CExterior } from '../aircraftmodels/f16c/F16CExterior'
 import { getJetVariant, type JetVariant } from '../aircraftmodels/core/jetVariant'
 import type { DetailedJetId } from '../aircraftmodels/core/JetSpecs'
+import { B738Exterior } from '../aircraftmodels/b738/B738Exterior'
 import { A10CExterior } from '../aircraftmodels/a10c/A10CExterior'
 import { F22ARaptorExterior } from '../aircraftmodels/f22a-raptor/F22ARaptorExterior'
 import { F35AExterior } from '../aircraftmodels/f35a/F35AExterior'
@@ -309,7 +310,10 @@ function buildV2Exterior(ext: ProceduralAirframe, vectoring?: 'pitch' | '3d'): T
 // ── Roster builders ─────────────────────────────────────────────────────────
 // Each exterior is a ProceduralAirframe at real-world scale (see aircraftmodels/);
 // nozzle anchors come from the model's own nozzle meshes.
-const EXTERIORS: Record<DetailedJetId, (o: { landingGearDown: boolean; variant: JetVariant }) => ProceduralAirframe> = {
+/** Every type with an exterior. The airliner is built in code only, so it has no Blender bake. */
+export type ExteriorId = DetailedJetId | 'b738'
+
+const EXTERIORS: Record<ExteriorId, (o: { landingGearDown: boolean; variant: JetVariant }) => ProceduralAirframe> = {
   f15c: o => new F15CExterior(o),
   f16c: o => new F16CExterior(o),
   fa18c: o => new FA18CExterior(o),
@@ -321,10 +325,11 @@ const EXTERIORS: Record<DetailedJetId, (o: { landingGearDown: boolean; variant: 
   f35a: o => new F35AExterior(o),
   su57: o => new Su57Exterior(o),
   a10c: o => new A10CExterior(o),
+  b738: o => new B738Exterior(o),
 }
 
 /** A type's exterior on its own, gear down (also used by the Blender export). */
-export function createExterior(id: DetailedJetId, variant: JetVariant = getJetVariant()): ProceduralAirframe {
+export function createExterior(id: ExteriorId, variant: JetVariant = getJetVariant()): ProceduralAirframe {
   return EXTERIORS[id]({ landingGearDown: true, variant })
 }
 
@@ -379,7 +384,7 @@ const cannonStations = new Map<string, THREE.Vector3>()
 
 export function createPlaceholderAircraftMesh(aircraftId: string, nation: 'USA' | 'RUS'): THREE.Group {
   if (!(aircraftId in EXTERIORS)) return buildGeneric(nation)
-  const exterior = createExterior(aircraftId as DetailedJetId)
+  const exterior = createExterior(aircraftId as ExteriorId)
   const offset = getAircraftById(aircraftId)?.gunMuzzleBodyM
   if (offset) {
     const port = addGunPort(exterior, aircraftId)
@@ -441,6 +446,7 @@ const GEAR_CLEARANCE: Record<string, { gearUp: number; gearDown: number }> = {
   f35a:  { gearUp: 0.66, gearDown: 1.68 },
   su57:  { gearUp: 0.92, gearDown: 2.19 },
   a10c:  { gearUp: 1.22, gearDown: 1.80 },
+  b738:  { gearUp: 2.43, gearDown: 3.05 },
 }
 
 /** Ids with a measured gear clearance; exists for rosterCompleteness.test.ts. */
@@ -664,6 +670,7 @@ export function disposeStoreMesh(group: THREE.Group): void {
  * Per-type shapes preserve twin-tail, single-tail, and wide-body distinctions.
  */
 export function buildDistantAircraftMesh(aircraftId: string, nation: 'USA' | 'RUS'): THREE.Group {
+  if (aircraftId === 'b738') return buildDistantAirliner()
   const g = new THREE.Group()
   const baseColor = nation === 'USA' ? 0x5a6678 : 0x778866
   const mat = new THREE.MeshStandardMaterial({
@@ -712,6 +719,38 @@ export function buildDistantAircraftMesh(aircraftId: string, nation: 'USA' | 'RU
     }
   }
 
+  g.rotation.y = Math.PI / 2
+  return g
+}
+
+/** The 737 from far off: white tube, swept wings, two engines and a blue fin. */
+function buildDistantAirliner(): THREE.Group {
+  const g = new THREE.Group()
+  const paint = (color: number) => new THREE.MeshStandardMaterial({ color, metalness: 0.1, roughness: 0.6 })
+  const white = paint(0xe8ebed), grey = paint(0xb6bdc3), blue = paint(0x153f86)
+  const box = (name: string, mat: THREE.Material, size: [number, number, number], at: [number, number, number], parent: THREE.Object3D = g) => {
+    const mesh = new THREE.Mesh(new THREE.BoxGeometry(...size), mat)
+    mesh.name = name
+    mesh.position.set(...at)
+    mesh.castShadow = true
+    parent.add(mesh)
+    return mesh
+  }
+  addCylX(g, white, 1.2, 1.9, 5, 15.5, 0, 0, 10)
+  addCylX(g, white, 1.9, 1.9, 21, 2.5, 0.2, 0, 10)
+  addCylX(g, white, 1.9, 0.3, 11.5, -13.75, 0.5, 0, 10)
+  for (const side of [1, -1] as const) {
+    const label = side > 0 ? 'Right' : 'Left'
+    // Hung from a point on the centreline, so the sweep turns about the root.
+    const wing = new THREE.Group()
+    wing.name = `${label}Wing`
+    wing.rotation.y = side * 0.43
+    g.add(wing)
+    box(`${label}WingPanel`, grey, [3.2, 0.3, 18.5], [-0.4, -0.2, side * 9.6], wing)
+    box(`${label}Nacelle`, blue, [4.2, 1.9, 1.9], [4.4, -1.4, side * 4.83])
+    box(`${label}Tailplane`, grey, [2.2, 0.2, 6.6], [-17, 1.4, side * 3.6])
+  }
+  box('VerticalTail', blue, [4, 7, 0.4], [-17, 5.4, 0])
   g.rotation.y = Math.PI / 2
   return g
 }

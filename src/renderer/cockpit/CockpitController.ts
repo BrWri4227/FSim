@@ -32,6 +32,7 @@ import { MiG29ACockpit } from '../aircraftmodels/mig29a/MiG29ACockpit'
 import { Su27Cockpit } from '../aircraftmodels/su27/Su27Cockpit'
 import { Su35SCockpit } from '../aircraftmodels/su35s/Su35SCockpit'
 import { Su57Cockpit } from '../aircraftmodels/su57/Su57Cockpit'
+import { B738Cockpit } from '../aircraftmodels/b738/B738Cockpit'
 import { A10CCockpit } from '../aircraftmodels/a10c/A10CCockpit'
 import { DetailedCockpit } from '../aircraftmodels/core/DetailedCockpit'
 import { mToFt } from '../utils/Units'
@@ -50,6 +51,7 @@ const DETAILED_COCKPIT_FACTORIES: Record<string, () => AnimatedCockpit> = {
   su35: () => prepareCockpitForSim('su35', new Su35SCockpit()),
   su57: () => prepareCockpitForSim('su57', new Su57Cockpit()),
   a10c: () => prepareCockpitForSim('a10c', new A10CCockpit()),
+  b738: () => prepareCockpitForSim('b738', new B738Cockpit()),
 }
 
 /**
