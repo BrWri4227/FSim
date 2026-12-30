@@ -2,8 +2,9 @@
  * Ground unit and Ground War rules shared by the lobby, the server and the game.
  * Imports nothing outside src/shared, because the server builds only that.
  */
-import { DEFAULT_MATCH_CONFIG, DEFAULT_MATCH_SCENARIO_ID, type MatchConfig } from '../network/MultiplayerTypes'
+import { DEFAULT_MATCH_CONFIG, DEFAULT_MATCH_SCENARIO_ID, type MatchConfig, type Team } from '../network/MultiplayerTypes'
 import type { GroundTargetId } from '../registry/ids'
+import { COOP_MISSIONS } from './coopMissions'
 
 /** How well a ground unit resists each kind of weapon; see renderer/types/groundTarget. */
 export type ArmourClass = 'SOFT' | 'LIGHT' | 'HEAVY' | 'STRUCTURE' | 'SHIP'
@@ -95,8 +96,13 @@ export const GROUND_UNIT_RULES: Readonly<Record<GroundTargetId, Readonly<GroundU
 })
 
 export interface ScenarioRules {
-  /** COOP: everyone on one side against the AI, scored by aircraft lost on each side. */
-  kind: 'STANDARD' | 'GROUND_WAR' | 'COOP'
+  /**
+   * COOP: everyone on one side against the AI, scored by aircraft lost on each side.
+   * MISSION: everyone on one side, flying a mission's legs together to its end.
+   */
+  kind: 'STANDARD' | 'GROUND_WAR' | 'COOP' | 'MISSION'
+  /** The only side anyone flies for, or null where there is a choice. */
+  soleSide: Team | null
   teamsRequired: boolean
   /** Whether a side may hit its own ground units. */
   friendlyGroundHits: boolean
@@ -106,17 +112,23 @@ export interface ScenarioRules {
 }
 
 const STANDARD: ScenarioRules = Object.freeze({
-  kind: 'STANDARD', teamsRequired: false, friendlyGroundHits: true,
+  kind: 'STANDARD', soleSide: null, teamsRequired: false, friendlyGroundHits: true,
   scoreLimit: DEFAULT_MATCH_CONFIG.scoreLimit, timeLimitSec: DEFAULT_MATCH_CONFIG.timeLimitSec,
 })
 
 const COOP: ScenarioRules = Object.freeze({ ...STANDARD, kind: 'COOP' })
 
+const MISSION: ScenarioRules = Object.freeze({
+  ...STANDARD, kind: 'MISSION', soleSide: 'BLUE', timeLimitSec: 45 * 60,
+})
+
 const SPECIAL: Readonly<Record<string, ScenarioRules>> = Object.freeze({
   head_on_bvr: COOP,
   cap_wingman: COOP,
+  ...Object.fromEntries(Object.keys(COOP_MISSIONS).map(id => [id, MISSION])),
+  strike_package: Object.freeze({ ...MISSION, timeLimitSec: 15 * 60 }),
   ground_war: Object.freeze({
-    kind: 'GROUND_WAR', teamsRequired: true, friendlyGroundHits: false,
+    kind: 'GROUND_WAR', soleSide: null, teamsRequired: true, friendlyGroundHits: false,
     scoreLimit: 40, timeLimitSec: 20 * 60,
   }),
 })
