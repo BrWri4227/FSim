@@ -26,6 +26,8 @@ import type { HardpointDef } from '../types/aircraft'
 import type { FlightOptions } from '../FlightSession'
 import type { ScenarioDescriptor } from '../types/mission'
 import { menuRadarNote, scenarioForAircraft } from '../mission/scenarios'
+import { isRecommendedAircraft, recommendedPicks, type RecommendedPick } from '../mission/recommendations'
+import { missionPickButtons } from './missionPicks'
 
 type LaunchCallback = (
   spec: AircraftSpec,
@@ -232,6 +234,24 @@ export class LoadoutScreen {
     this.tankMode = this.deriveTankMode()
   }
 
+  /** Every station holds what the pick would load. */
+  private hasPick(pick: RecommendedPick): boolean {
+    return pick.spec === this.selectedSpec && this.selectedSpec.hardpoints.every(({ id }) =>
+      (this.selectedWeaponByHardpoint.get(id) ?? 'none') === (pick.stations[id] ?? 'none'))
+  }
+
+  /** Take a recommended jet and its stores, in place of whatever is on screen. */
+  private applyPick(pick: RecommendedPick): void {
+    this.keepDraft()
+    this.selectedSpec = pick.spec
+    this.selectedPreset = pick.exactPreset ? pick.preset : null
+    this.previewPreset = null
+    this.launchError = ''
+    this.selectedWeaponByHardpoint = new Map(Object.entries(pick.stations))
+    this.tankMode = this.deriveTankMode()
+    this.render()
+  }
+
   /** Put what is on screen back in the selection's draft, if there is one. */
   private keepDraft(): void {
     if (!this.draft) return
@@ -352,6 +372,15 @@ export class LoadoutScreen {
       this.contentEl.appendChild(backBtn)
     }
 
+    const picks = missionPickButtons(
+      recommendedPicks(this.scenario), pick => this.hasPick(pick), pick => this.applyPick(pick))
+    if (picks.row.children.length > 0) {
+      const pickSection = element('div', '', 'border:1px solid #226644;padding:12px;width:100%;box-sizing:border-box')
+      pickSection.append(
+        element('div', 'RECOMMENDED FOR THIS MISSION', 'margin-bottom:8px;color:#aaffcc'), picks.row)
+      this.contentEl.appendChild(pickSection)
+    }
+
     // Aircraft cards
     const grid = document.createElement('div')
     grid.style.cssText = 'display:grid;grid-template-columns:repeat(auto-fill,minmax(min(190px,100%),1fr));gap:12px;width:100%'
@@ -375,7 +404,7 @@ export class LoadoutScreen {
       }).join('')
       // A jet with no radar flying a mission whose text refers to one says so on its card.
       const radarNote = menuRadarNote(this.scenario, spec)
-      const recommended = spec.id === this.scenario.cas?.recommended.aircraftId
+      const recommended = isRecommendedAircraft(this.scenario, spec.id)
       card.innerHTML = `
         <div style="font-size:15px;font-weight:bold;color:${spec.nation === 'USA' ? '#4488ff' : '#ff4444'}">${spec.displayName}</div>
         <div style="font-size:10px;color:#aaffcc;letter-spacing:1px;margin-top:3px">${identity.role.toUpperCase()}</div>
@@ -568,6 +597,7 @@ export class LoadoutScreen {
       }
     }
     const refreshSummary = (): void => {
+      picks.refresh()
       const { stores, massKg, maxMassKg, errors } = currentLoadout()
       const count = stores.length
       const dragPenalty = stores.reduce((total, store) => total + store.dragPenalty, 0)

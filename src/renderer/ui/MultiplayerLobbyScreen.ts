@@ -17,6 +17,8 @@ import { MULTIPLAYER_ROSTER, getAircraftById, missionRoster } from '../data/airc
 import { deriveAircraftIdentity } from '../data/aircraft/identity'
 import { buildPreset, presetForAircraft, presetsFor, type LoadoutPreset } from '../data/hardpoints/presets'
 import { buildStationLoadout } from '../data/weapons/stationLoadout'
+import { isRecommendedAircraft, recommendedPicks } from '../mission/recommendations'
+import { missionPickButtons } from './missionPicks'
 import { loadSettings, saveSettings, MAX_SAVED_SERVERS, type SavedServer } from '../persistence'
 import { MAX_CALLSIGN_LENGTH, sanitizeCallsign } from '../../shared/network/validation'
 import { MULTIPLAYER_SCENARIOS, getMultiplayerScenario } from '../mission/scenarios'
@@ -834,10 +836,28 @@ export class MultiplayerLobbyScreen {
     }
     box.appendChild(teamRow)
 
+    const scenario = this.selectedScenario(client)
+    const pickHeading = document.createElement('div')
+    pickHeading.textContent = 'Recommended for this mission'
+    pickHeading.style.cssText = 'font-size:11px;color:#88bb88;margin-bottom:6px'
+    const { row: pickRow } = missionPickButtons(
+      recommendedPicks(scenario),
+      pick => pick.spec === this.spec && pick.preset === this.preset,
+      pick => {
+        this.spec = pick.spec
+        this.preset = pick.preset
+        saveSettings({ lastAircraftId: pick.spec.id, lastLoadoutPreset: pick.preset })
+        client.updateProfile({ aircraftId: pick.spec.id })
+        this.render()
+      },
+    )
+    pickRow.style.marginBottom = '8px'
+    box.append(pickHeading, pickRow)
+
     const grid = document.createElement('div')
     grid.style.cssText =
       'display:grid;grid-template-columns:repeat(auto-fill,minmax(min(150px,100%),1fr));gap:8px;margin-bottom:8px'
-    for (const spec of missionRoster(this.selectedScenario(client))) {
+    for (const spec of missionRoster(scenario)) {
       const selected = spec === this.spec
       const card = document.createElement('div')
       card.style.cssText =
@@ -845,7 +865,9 @@ export class MultiplayerLobbyScreen {
         `background:${selected ? '#0f2a1a' : '#0a150a'}`
       card.innerHTML =
         `<div style="font-size:12px;font-weight:bold;color:${spec.nation === 'USA' ? '#4488ff' : '#ff4444'}">${spec.displayName}</div>` +
-        `<div style="font-size:9px;color:#aaffcc;letter-spacing:1px;margin-top:2px">${deriveAircraftIdentity(spec).role.toUpperCase()}</div>`
+        `<div style="font-size:9px;color:#aaffcc;letter-spacing:1px;margin-top:2px">${deriveAircraftIdentity(spec).role.toUpperCase()}</div>` +
+        (isRecommendedAircraft(scenario, spec.id)
+          ? '<div style="font-size:9px;color:#ffe66d;letter-spacing:1px;margin-top:2px">RECOMMENDED</div>' : '')
       card.onclick = () => {
         this.spec = spec
         this.preset = presetForAircraft(spec, this.preset)
