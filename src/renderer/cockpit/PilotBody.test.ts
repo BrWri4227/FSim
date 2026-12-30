@@ -1,10 +1,11 @@
 import { expect, it } from 'vitest'
 import { prepareCockpitForSim } from '../aircraftmodels/core/CockpitSimAdapter'
+import { B738Cockpit } from '../aircraftmodels/b738/B738Cockpit'
 import { F16CCockpit } from '../aircraftmodels/f16c/F16CCockpit'
 import { HornetCockpit } from '../aircraftmodels/fa18/HornetCockpit'
 import { PilotBody } from './PilotBody'
 
-it.each([['f16c', F16CCockpit], ['fa18c', HornetCockpit]] as const)(
+it.each([['b738', B738Cockpit], ['f16c', F16CCockpit], ['fa18c', HornetCockpit]] as const)(
   'moves the pilot with the cockpit controls in %s', (id, Model) => {
     const cockpit = prepareCockpitForSim(id, new Model())
     const root = cockpit.getObjectByName('cockpit_root')!
