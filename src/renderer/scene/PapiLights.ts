@@ -11,11 +11,11 @@ const LAMP_H_M = 0.8
 const EDGE_GAP_M = 15
 const UNIT_GAP_M = 9
 /**
- * Least angle between lamps as drawn (rad), about 8 px on a 900-line screen.
+ * Least angle between lamps as drawn (rad), about 4 px on a 900-line screen.
  * True spacing falls under 2 px by 3 km, where the four lamps blur into one, so
  * far away they are drawn further apart. Colours always use the true position.
  */
-const MIN_GAP_RAD = 0.014
+const MIN_GAP_RAD = 0.007
 /** Lamps are not drawn past this range. */
 const VISIBLE_M = 15000
 
@@ -81,7 +81,7 @@ export class PapiLights {
 
   /** 0 = day, 1 = night. */
   setNight(night: number): void {
-    this.points.material.size = 6 + night
+    this.points.material.size = 3 + 0.5 * night
   }
 
   update(camera: THREE.Vector3): void {
