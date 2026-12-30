@@ -69,6 +69,7 @@ import {
   type SpawnPose,
 } from './mission/multiplayerSpawn'
 import { freeRunwayPlace, legStart } from './mission/missionSpawn'
+import { casRespawn } from './mission/casRespawn'
 import type { Vec3 } from './types/common'
 import { FlareEffect } from './scene/FlareEffect'
 import { ChaffEffect } from './scene/ChaffEffect'
@@ -110,6 +111,7 @@ import { podDragDegrees, wheelNotches } from './input/podPointer'
 import { CasMarks, type CasJet, type CasMarkTeam } from './battlefield/CasMarks'
 import { CasBda, type CasBdaTeam, type CasFieldState } from './mission/cas/CasBda'
 import { GroundService, type Expended, SESSION_SERVICE, SOLO_SERVICE } from './mission/GroundService'
+import type { CasTask } from './mission/cas/CasCatalog'
 import { CasRetask } from './mission/cas/CasRetask'
 import { CasSync, teamReport } from './network/CasSync'
 import { Marks } from './battlefield/Marks'
@@ -1069,14 +1071,7 @@ export class FlightSession {
     else if (this.scenario.cas && !inFlight) sequencer.hold(brief, this.briefApproach())
     else sequencer.start(brief)
     if (task) {
-      this.casMarks = new CasMarks(task, {
-        scene: this.sceneManager.scene,
-        radio: this.radioVoice,
-        onText: start => this.presentJtacCall(start),
-        marks: this.player.marks,
-        inFlight,
-        ...(this.casSync && { team: this.casMarkTeam(this.casSync, this.multiplayer!) }),
-      })
+      this.casMarks = this.marksFor(task, inFlight)
       const first = !this.casBda
       this.casBda ??= new CasBda({
         bus: this.combatEvents,
@@ -1104,6 +1099,17 @@ export class FlightSession {
       this.attackAssessor?.startTask(task, gone)
       this.casRetask ??= new CasRetask()
     }
+  }
+
+  private marksFor(task: CasTask, inFlight: boolean): CasMarks {
+    return new CasMarks(task, {
+      scene: this.sceneManager.scene,
+      radio: this.radioVoice,
+      onText: start => this.presentJtacCall(start),
+      marks: this.player.marks,
+      inFlight,
+      ...(this.casSync && { team: this.casMarkTeam(this.casSync, this.multiplayer!) }),
+    })
   }
 
   /** In a session the server gives the marks. */
@@ -1868,6 +1874,31 @@ export class FlightSession {
     this.startBriefing(this.scenario.cas!.tasks[begin], true)
   }
 
+  /**
+   * Back in the air (D-11), on the tasking the team has open. One that changed
+   * while he was out is news to him, and is read. The one he was flying is not
+   * read again, and goes on: its cues are still up, and what is waiting to be
+   * said to him stays.
+   */
+  private rejoinCasTeam(sync: CasSync, slot: number): void {
+    const last = sync.task
+    this.updateCasTeam()
+    const { tasks, starts } = this.scenario.cas!
+    const task = tasks[sync.task]!
+    this.hasBeenAirborne = true
+    this.applySpawnPose(casRespawn({
+      task, earlierTasks: tasks.slice(0, sync.task), slot,
+      airStart: starts.air, specSpeedMS: this.player.spec.airStartSpeedMS ?? Infinity,
+    }))
+    if (sync.task !== last) return
+    this.briefing?.takeAsRead(task.brief)
+    this.loadSteerpoints()
+    this.casMarks?.dispose()
+    this.casMarks = this.marksFor(task, true)
+    this.casBda?.resume()
+    this.attackAssessor?.resume()
+  }
+
   private readyForTasking(): boolean {
     if (this.respawning || this.player.state.ejected) return false
     // The last one went down with his jet: there is no report to wait for.
@@ -2275,13 +2306,15 @@ export class FlightSession {
     this.hud.acknowledgeDamage(true)
     this.pendingDamageSound = false
     this.feedback = new FlightFeedback()
-    applyPlayerSpawn(this.player, this.scenario)
+    // A CAS pilot comes back in the air, wherever he started.
+    applyPlayerSpawn(this.player, this.casSync
+      ? { ...this.scenario, playerSpawn: this.scenario.cas!.starts.air } : this.scenario)
     const mpSpawn = this.multiplayerSpawnInput()
     if (mpSpawn && this.isSharedMission()) {
       this.spawnForMission(mpSpawn, false)
     } else if (mpSpawn && this.scenario.playerSpawn.onCarrier) {
       this.spawnOnDeck(0)
-    } else if (mpSpawn) {
+    } else if (mpSpawn && !this.casSync) {
       const enemies = this.entityManager.getHostiles().map(a => a.state.positionNED)
       this.applySpawnPose(respawnPose(mpSpawn, enemies))
     }
@@ -2291,6 +2324,7 @@ export class FlightSession {
     this.lastDamageAtMs = 0
     this.shotDownByGround = false
     this.respawning = false
+    if (this.casSync) this.rejoinCasTeam(this.casSync, mpSpawn?.slot ?? 0)
   }
 
   private updateAimingControls(controls: Pick<ControlInputs, 'lookBack' | 'padlockToggle'>): void {

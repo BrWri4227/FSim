@@ -2239,6 +2239,25 @@ describe('every pass, to the end of the sortie', () => {
     vi.useRealTimers()
   })
 
+  it('a pilot back on the same task is judged again, on a fresh run', async () => {
+    const s = await sortie()
+    await s.drop('mk82', s.tank, DIVE)
+    await s.quiet()
+    expect(s.wrong()).toHaveLength(1)
+    s.assessor().silence()
+    await s.drop('mk82', s.tank, DIVE)
+    expect(s.wrong()).toHaveLength(1)
+    await s.quiet()
+
+    s.assessor().resume()
+    await s.drop('mk82', s.tank2, DIVE)
+    await s.quiet()
+
+    expect(s.wrong().length).toBeGreaterThan(1)
+    expect(s.passes().map(pass => pass.passId)).toEqual([1, 2, 3])
+    expect(s.assessor().buildDebrief().tasks.map(task => task.id)).toEqual(['armour'])
+  })
+
   it("keeps the first task's passes after a re-task", async () => {
     vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] })
     const s = await sortie(TIMBER_LOAD, TIMBER_EDGE, { judged: true })

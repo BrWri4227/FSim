@@ -253,6 +253,16 @@ export class CasBda {
     this.leftover = this.field.outstanding > 0
   }
 
+  /**
+   * A lost pilot is back on the same tasking. What was counted, and what is still
+   * to be said to him, stays. What he had in the air belongs to the pass that was
+   * reported as he was lost.
+   */
+  resume(): void {
+    this.lost = false
+    this.leftover = this.field.outstanding > 0
+  }
+
   /** One sim step, after this tick's events. */
   update(nowSec: number, field: CasFieldState): void {
     if (!this.task) return
@@ -369,7 +379,8 @@ export class CasBda {
   }
 
   private destroyed(e: Extract<CombatEvent, { kind: 'DESTROYED' }>): void {
-    if (!this.task || this.closing || this.lost || e.targetKind !== 'GROUND') return
+    // In a team the others work on while he is out, and he will be back.
+    if (!this.task || this.closing || (this.lost && !this.deps.team) || e.targetKind !== 'GROUND') return
     const unit = this.task.roster.find(u => u.id === e.targetId)
     const credited = !this.deps.team || e.killerId === this.deps.shooterId
     if (unit?.role !== 'TARGET') {

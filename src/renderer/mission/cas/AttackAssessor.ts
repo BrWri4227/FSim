@@ -267,7 +267,7 @@ export class AttackAssessor {
   /** When the jet came onto the line it has held since. */
   private onLineSec: number | null = null
   private rangeM = Infinity
-  /** Silenced: there are no more run-ins to warn of until the next tasking. */
+  /** Silenced: there are no more run-ins to warn of until the next tasking or jet. */
   private stoodDown = false
   /** The first verdict's record; once it is made there are no more mistakes to find. */
   private graded: CasDebrief | null = null
@@ -300,17 +300,22 @@ export class AttackAssessor {
     for (const pass of [...this.open.values()]) this.file(pass, null)
     this.silence()
     this.task = task
+    this.resume()
+    this.tasks.push({ id: task.id, name: task.name })
+    this.warned.clear()
+    for (const unit of task.roster) this.roster.set(unit.id, unit)
+    for (const id of task.targetIds) this.targets.add(id)
+    for (const id of gone) if (!this.dead.has(id)) this.dead.set(id, this.nowSec)
+  }
+
+  /** Judge and warn again on a fresh run: a new tasking, or the same one with a new jet. */
+  resume(): void {
     this.run = newRun()
     this.runningIn = false
     this.onLineSec = null
     this.rangeM = Infinity
     this.stoodDown = false
-    this.tasks.push({ id: task.id, name: task.name })
     this.holds.clear()
-    this.warned.clear()
-    for (const unit of task.roster) this.roster.set(unit.id, unit)
-    for (const id of task.targetIds) this.targets.add(id)
-    for (const id of gone) if (!this.dead.has(id)) this.dead.set(id, this.nowSec)
   }
 
   /** One sim step, after this tick's events. */
