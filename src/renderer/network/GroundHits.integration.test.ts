@@ -24,6 +24,7 @@ import type { AircraftSpec } from '../types/aircraft'
 import type { Vec3 } from '../types/common'
 import { BattlefieldSync } from './BattlefieldSync'
 import { CombatBatcher } from './CombatBatcher'
+import { WeaponFxBatcher } from './WeaponFxBatcher'
 import type { MultiplayerClient } from './MultiplayerClient'
 import type { GroundDelta, GroundHit } from './MultiplayerTypes'
 
@@ -179,7 +180,7 @@ function fly(client: MultiplayerClient | null, spec: AircraftSpec = F16C) {
   const session: FlightSession = Object.assign(Object.create(FlightSession.prototype), {
     multiplayer: client, multiplayerConfig: { mode: client ? 'join' : 'single' },
     localNetworkId: client?.getLocalPlayerId() ?? null, scenario: GROUND_WAR, player, entityManager: manager,
-    combatBatcher: batcher, trackedAIIds: new Set(), _aiIdSwap: new Set(), trackedRemoteIds: new Set(),
+    combatBatcher: batcher, weaponFxBatcher: new WeaponFxBatcher(), trackedAIIds: new Set(), _aiIdSwap: new Set(), trackedRemoteIds: new Set(),
     aiSendAccumSec: 0, aiCmSync: new Map(), reportedAIDeaths: new Set(), aiLastDamageBy: new Map(),
     hud: {
       setLocalNetworkId() {}, setScoreboard() {}, notifyKill() {}, notifyKillScored() {}, setLinkQuality() {},

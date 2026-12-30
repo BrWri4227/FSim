@@ -7,6 +7,7 @@ import { FlightSession } from '../renderer/FlightSession'
 import { applyPlayerSpawn } from '../renderer/mission/ScenarioSpawner'
 import { getMultiplayerScenario } from '../renderer/mission/scenarios'
 import { CombatBatcher } from '../renderer/network/CombatBatcher'
+import { WeaponFxBatcher } from '../renderer/network/WeaponFxBatcher'
 import type { AircraftSpec } from '../renderer/types/aircraft'
 import type { MultiplayerClient } from '../renderer/network/MultiplayerClient'
 
@@ -32,7 +33,7 @@ export async function coopGame(client: MultiplayerClient, spec: AircraftSpec = F
     // What the end of a sortie reads.
     simTimeSec: 0, sortieStats: { finalize: () => ({}) }, landingRecord: { goArounds: 0, last: null }, nav: { distance: 0 },
     exitPodControl() {}, endTasking() {},
-    replay: { mark() {}, recording: () => null, landing: null, snapshot: () => null, marks: () => [], weapons: { shots: () => ({ paths: [], hits: [] }) } }, combatBatcher: new CombatBatcher(),
+    replay: { mark() {}, recording: () => null, landing: null, snapshot: () => null, marks: () => [], weapons: { shots: () => ({ paths: [], hits: [] }) } }, combatBatcher: new CombatBatcher(), weaponFxBatcher: new WeaponFxBatcher(),
     sharedMatch: null, matchResult: 'aborted', flownThisLeg: false, sharedLeg: 0, legBanditsFor: '', objectivesReported: new Set(),
     seenInboundMissileIds: new Set(),
     coopWaveTimerSec: FlightSession['COOP_WAVE_DELAY_SEC'],

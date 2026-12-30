@@ -7,6 +7,7 @@ import { FlightSession } from '../renderer/FlightSession'
 import { GROUND_WAR } from '../renderer/mission/groundWar'
 import { spawnScenario } from '../renderer/mission/ScenarioSpawner'
 import { CombatBatcher } from '../renderer/network/CombatBatcher'
+import { WeaponFxBatcher } from '../renderer/network/WeaponFxBatcher'
 import type { MultiplayerClient } from '../renderer/network/MultiplayerClient'
 import { createCombatFeedback } from '../renderer/ui/combatFeedback'
 
@@ -30,7 +31,7 @@ export function groundGame(client: MultiplayerClient) {
   const session: FlightSession = Object.assign(Object.create(FlightSession.prototype), {
     multiplayer: client, multiplayerConfig: { mode: 'join' }, localNetworkId: client.getLocalPlayerId(),
     scenario: GROUND_WAR, player, entityManager: manager, hud, audioManager: audio, replay, transmit, onComplete,
-    combatBatcher: new CombatBatcher(), trackedAIIds: new Set(), _aiIdSwap: new Set(), trackedRemoteIds: new Set(),
+    combatBatcher: new CombatBatcher(), weaponFxBatcher: new WeaponFxBatcher(), trackedAIIds: new Set(), _aiIdSwap: new Set(), trackedRemoteIds: new Set(),
     aiSendAccumSec: 0, aiCmSync: new Map(), reportedAIDeaths: new Set(), aiLastDamageBy: new Map(),
     // What the end of a sortie reads.
     simTimeSec: 0, sessionDeaths: 0, missionTracker: null, sortieStats: { finalize: () => ({}) },

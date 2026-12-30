@@ -1,13 +1,15 @@
-import type { AirHit, CombatBatch, MultiplayerConfig, NetPlayerProfile, NetPlayerState, ServerMessage, ClientMessage, NetScore, MatchConfig, MatchState, JoinRejectionReason, NetAIEntity, GroundDelta, GroundManifestUnit, GroundSnapshotUnit, NetGroundFire, NetGroundAmmo } from './MultiplayerTypes'
+import type { AirHit, CombatBatch, MultiplayerConfig, NetPlayerProfile, NetPlayerState, ServerMessage, ClientMessage, NetScore, MatchConfig, MatchState, JoinRejectionReason, NetAIEntity, GroundDelta, GroundManifestUnit, GroundSnapshotUnit, NetGroundFire, NetGroundAmmo, NetWeaponFx } from './MultiplayerTypes'
 
 import { DEFAULT_MATCH_CONFIG, PROTOCOL_VERSION, lobbyMatchState, isTeam } from './MultiplayerTypes'
 
 /** The server's `death` broadcast, as handed to the session. */
 export type DeathEvent = Extract<ServerMessage, { type: 'death' }>
+/** One pilot's bombs and rockets, as handed to the session. */
+export type WeaponFxEvent = Extract<ServerMessage, { type: 'weapon-fx' }>
 /** The server's `ai-death` broadcast, as handed to the session. */
 export type AIDeathEvent = Extract<ServerMessage, { type: 'ai-death' }>
-import { quantizeGroundFire, quantizePlayerState, missileSetKey } from '../../shared/network/serialization'
-import { isValidCombatBatch } from '../../shared/network/validation'
+import { quantizeGroundFire, quantizePlayerState, quantizeWeaponFx, missileSetKey } from '../../shared/network/serialization'
+import { isValidCombatBatch, isValidWeaponFx } from '../../shared/network/validation'
 import { resolveSessionUrl } from './sessionAddress'
 export { resolveSessionUrl } from './sessionAddress'
 import { APP_BUILD } from '../buildInfo'
@@ -29,6 +31,7 @@ const PING_INTERVAL_MS = 1000
 const RTT_SMOOTHING = 0.3
 const MAX_INBOUND_HITS = 256
 const MAX_INBOUND_BURSTS = 256
+const MAX_INBOUND_WEAPON_FX = 256
 /** Deaths are far rarer than hits, but the queue still needs a ceiling. */
 const MAX_INBOUND_DEATHS = 64
 /** Ground changes wait here while the player is in the lobby. */
@@ -156,6 +159,7 @@ export class MultiplayerClient {
   private remoteAI: NetAIEntity[] = []
   /** The simulator's newest ground fire, until the session takes it. */
   private inboundGroundFire: NetGroundFire | null = null
+  private inboundWeaponFx: WeaponFxEvent[] = []
   /** What the units of this match had left when the battlefield last changed hands. */
   private groundAmmo: NetGroundAmmo[] = []
   private inboundAIDeaths: AIDeathEvent[] = []
@@ -409,6 +413,11 @@ export class MultiplayerClient {
         return
       }
 
+      if (msg.type === 'weapon-fx') {
+        if (this.inboundWeaponFx.length < MAX_INBOUND_WEAPON_FX && isValidWeaponFx(msg)) this.inboundWeaponFx.push(msg)
+        return
+      }
+
       if (msg.type === 'ai-death') {
         if (msg.killerId && msg.killerScore) this.scores.set(msg.killerId, msg.killerScore)
         if (this.inboundAIDeaths.length < MAX_INBOUND_DEATHS) {
@@ -489,6 +498,7 @@ export class MultiplayerClient {
       this.rttMs = null
       this.remoteAI = []
       this.inboundGroundFire = null
+      this.inboundWeaponFx.length = 0
       this.notifyRosterChanged()
 
       // A close we asked for is not news. One we did not is the thing that used
@@ -669,6 +679,16 @@ export class MultiplayerClient {
       type: 'combat-batch',
       batch: { ...batch, ...(ground && { ground }), ...(fromAI && { epoch: this.simEpoch }) },
     })
+  }
+
+  /** Our bombs and rockets, for the others to draw. */
+  sendWeaponFx(fx: NetWeaponFx): void {
+    if (!this.isConnected()) return
+    this.send({ type: 'weapon-fx', ...quantizeWeaponFx(fx) })
+  }
+
+  consumeWeaponFx(): WeaponFxEvent[] {
+    return this.inboundWeaponFx.splice(0)
   }
 
   consumeInboundHits(): AirHit[] {
