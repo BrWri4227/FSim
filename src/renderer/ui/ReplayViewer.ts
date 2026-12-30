@@ -3,7 +3,11 @@ import { nearestField } from '../scene/Fields'
 import { FieldScenery } from '../scene/FieldScenery'
 import * as THREE from 'three'
 import { frameIndexAt, marksWithin, type ReplayFrame, type ReplayMark, type ReplayMarkKind } from '../mission/Replay'
+import { CockpitCamera } from '../camera/CockpitCamera'
+import { ExternalCamera } from '../camera/ExternalCamera'
+import type { ViewedJet } from '../camera/ViewedJet'
 import { SceneManager } from '../scene/SceneManager'
+import type { AircraftState } from '../types/aircraft'
 import { getAircraftById } from '../data/aircraft/catalog'
 import { createNozzlePoints, createPlaceholderAircraftMesh, setGearAnimT } from '../scene/PlaceholderMeshes'
 import { MESH_BIAS_QUAT, nedQuatToThree, nedToThree } from '../utils/MathUtils'
@@ -128,6 +132,19 @@ export function viewReplay(frames: ReplayFrame[], onClose?: () => void, options:
   const nozzleWorld = new THREE.Vector3()
   let shownDamage = -1
   let view = 'CHASE'
+  // The flight's own cameras: right-drag looks around, the wheel moves the chase view in and out.
+  const chase = new ExternalCamera(root)
+  const cockpit = new CockpitCamera(root)
+  const setView = (name: string): void => {
+    view = name
+    chase.setActive(name === 'CHASE')
+    cockpit.setActive(name === 'COCKPIT')
+  }
+  setView(view)
+  // A flight paused behind the replay has cameras too, and must not turn with these.
+  for (const type of ['mousedown', 'wheel']) root.addEventListener(type, e => e.stopPropagation())
+  root.oncontextmenu = e => e.preventDefault()
+  const jetSpec = getAircraftById(first.aircraft) ?? { pilotEyePointM: [0, 0, 0] as [number, number, number], cockpitFovDeg: 65 }
   let playing = options.startTime === undefined
   if (options.startTime !== undefined) rail.value = String(frameIndexAt(frames, options.startTime - MARK_PREROLL_SEC))
   let last = performance.now()
@@ -140,6 +157,8 @@ export function viewReplay(frames: ReplayFrame[], onClose?: () => void, options:
   const close = () => {
     cancelAnimationFrame(raf)
     window.removeEventListener('keydown', escape, true)
+    chase.dispose()
+    cockpit.dispose()
     world.scene.remove(jet, trail)
     weapons.dispose()
     disposeTrailFields(world.scene)
@@ -154,6 +173,10 @@ export function viewReplay(frames: ReplayFrame[], onClose?: () => void, options:
   function escape(e: KeyboardEvent): void {
     e.stopImmediatePropagation()
     if (e.code === 'Escape') close()
+    else if (e.code === 'Tab') {
+      e.preventDefault()
+      setView(view === 'CHASE' ? 'COCKPIT' : 'CHASE')
+    }
   }
   window.addEventListener('keydown', escape, true)
   const markButtons = marks.length > 0
@@ -162,7 +185,8 @@ export function viewReplay(frames: ReplayFrame[], onClose?: () => void, options:
     : []
   bar.append(data, ...(frames.some(f => f.aim) ? [trace, toggle] : []), ...(marks.length > 0 ? [strip] : []), rail, play, ...markButtons,
     ...(weapons.empty ? [] : [weaponToggle]),
-    ...['COCKPIT', 'CHASE', 'RUNWAY'].map(name => button(name, () => { view = name })), button('CLOSE', close))
+    ...['COCKPIT', 'CHASE', 'RUNWAY'].map(name => button(name, () => setView(name))), button('CLOSE', close),
+    element('div', 'Right drag to look around · Scroll to zoom in chase view · Tab for cockpit or chase', 'margin-top:8px;font-size:11px;color:#88bb88'))
   function draw(now: number): void {
     const wasPlaying = playing
     const elapsedSec = Math.min(0.1, Math.max(0, now - last) / 1000)
@@ -177,8 +201,9 @@ export function viewReplay(frames: ReplayFrame[], onClose?: () => void, options:
     const i = Math.floor(+rail.value)
     const a = frames[i]!, b = frames[i + 1] ?? a
     const t = +rail.value - i
-    const q = nedQuatToThree(a.orientation).slerp(nedQuatToThree(b.orientation), t)
-    jet.position.copy(nedToThree(a.position)).lerp(nedToThree(b.position), t)
+    const shown = poseBetween(a, b, t)
+    const q = nedQuatToThree(shown.attitudeQuat)
+    jet.position.copy(nedToThree(shown.positionNED))
     jet.quaternion.copy(q).multiply(MESH_BIAS_QUAT)
     setGearAnimT(jet, a.gear)
     const mask = a.damage ?? 0
@@ -200,28 +225,30 @@ export function viewReplay(frames: ReplayFrame[], onClose?: () => void, options:
     }
     stepTrailFields(world.scene, wasPlaying ? elapsedSec : 0)
     jet.visible = trail.visible = view !== 'COCKPIT'
-    cue.hidden = jet.visible
-    camera.fov = 65
-    if (view === 'COCKPIT') {
-      camera.position.copy(jet.position)
-      camera.quaternion.copy(q)
-    } else {
-      if (view === 'CHASE') camera.position.set(0, 9, 32).applyQuaternion(q).add(jet.position)
-      else {
-        const field = nearestField(a.position[0], a.position[1])
-        camera.position.set(field.east + 110, field.elevation + 32,
-          -field.north + Math.sign(frames[frames.length - 1]!.position[0] - first!.position[0] || 1) * (field.half - 310))
-        camera.fov = THREE.MathUtils.clamp(4500 / camera.position.distanceTo(jet.position), 1, 55)
-      }
+    const viewed: ViewedJet = { spec: jetSpec, state: shown }
+    if (view === 'COCKPIT') cockpit.update(camera, viewed, elapsedSec)
+    else if (view === 'CHASE') chase.update(camera, viewed, elapsedSec)
+    else {
+      const field = nearestField(a.position[0], a.position[1])
+      camera.position.set(field.east + 110, field.elevation + 32,
+        -field.north + Math.sign(frames[frames.length - 1]!.position[0] - first!.position[0] || 1) * (field.half - 310))
+      camera.fov = THREE.MathUtils.clamp(4500 / camera.position.distanceTo(jet.position), 1, 55)
+      camera.near = 0.5
+      camera.up.set(0, 1, 0)
       camera.lookAt(jet.position)
+      camera.updateProjectionMatrix()
     }
-    camera.updateProjectionMatrix()
     // The last frame can be a few steps before the hit that ended the flight.
     const time = a.time + t * dtFrame + (+rail.value >= frames.length - 1 ? END_SLACK_SEC : 0)
     weapons.update(time)
     scenery.update(a.time)
     world.updateSky(camera, wasPlaying ? elapsedSec : 0)
     world.render(camera)
+    // The boresight cross stays on the nose while the pilot looks around.
+    const nose = new THREE.Vector3(0, 0, -1000).applyQuaternion(q).add(camera.position).project(camera)
+    cue.style.display = view === 'COCKPIT' && Math.abs(nose.z) <= 1 ? '' : 'none'
+    cue.style.left = (nose.x + 1) * 50 + '%'
+    cue.style.top = (1 - nose.y) * 50 + '%'
     if (review.width !== review.clientWidth) review.width = review.clientWidth
     if (review.height !== review.clientHeight) review.height = review.clientHeight
     const ink = review.getContext('2d')
@@ -249,6 +276,14 @@ export function viewReplay(frames: ReplayFrame[], onClose?: () => void, options:
   raf = requestAnimationFrame(draw)
 }
 
+
+/** The jet's pose `t` (0..1) of the way from one frame to the next. */
+export function poseBetween(a: ReplayFrame, b: ReplayFrame, t: number): Pick<AircraftState, 'positionNED' | 'attitudeQuat'> {
+  const [aw, ax, ay, az] = a.orientation, [bw, bx, by, bz] = b.orientation
+  const q = new THREE.Quaternion(ax, ay, az, aw).slerp(new THREE.Quaternion(bx, by, bz, bw), t)
+  const at = (i: 0 | 1 | 2): number => a.position[i] + (b.position[i] - a.position[i]) * t
+  return { positionNED: [at(0), at(1), at(2)], attitudeQuat: [q.w, q.x, q.y, q.z] }
+}
 
 /** One bookmark as a line of text: when, what, and how many. */
 export function markText(m: ReplayMark, startTime: number): string {
