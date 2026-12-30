@@ -55,6 +55,22 @@ function bankPast70(p: PlayerAircraft): void {
 const after = (s: Sample[], t0: number) => s.filter(x => x.t >= t0)
 const hdgErr = (a: number, b: number) => Math.abs(((a - b + 540) % 360) - 180)
 
+it.each([0, 1])('speed hold releases a saturated throttle at %i when IAS recovers', limit => {
+  const p = makeJet(F16C)
+  const ap = p.autopilot
+  const pilot = { pitch: 0, roll: 0, throttle: 0.5 }
+  const limits = { maxThrottle: 1 }
+  ap.handlePanel({ master: false, hdg: false, alt: false, vs: false, spd: true,
+    hdgBug: 0, altBug: 0, spdBug: 0 }, p.state, pilot.throttle)
+  ap.targetIasKts = p.state.iasKts + (limit ? 80 : -80)
+  for (let i = 0; i < 300; i++) {
+    pilot.throttle = ap.update(p.state, pilot, limits, DT).throttle!
+  }
+  expect(pilot.throttle).toBe(limit)
+  ap.targetIasKts = p.state.iasKts
+  expect(ap.update(p.state, pilot, limits, DT).throttle).toBeCloseTo(0.5)
+})
+
 describe.each([F16C, SU35, F15C])('autopilot — $id', (spec) => {
   it('master engages HDG + ALT on the current values and holds them', () => {
     const p = makeJet(spec)
@@ -119,6 +135,31 @@ describe.each([F16C, SU35, F15C])('autopilot — $id', (spec) => {
     expect(p.autopilot.disconnectWarnSec).toBeGreaterThan(0)
     fly(p, 0.5, () => ({ pitch: 0.5 }))
     expect(p.autopilot.engaged).toBe(false)
+  })
+
+  it.each([-1, 1])('VS captures the selected altitude in direction %i', direction => {
+    const p = makeJet(spec)
+    fly(p, DT, () => ({ apMaster: true, apAltBug: direction * 4 }))
+    const target = Math.round(mToFt(p.autopilot.targetAltM))
+    fly(p, DT, () => ({ apVs: true, apAltBug: direction * 6 }))
+    expect(p.autopilot.annunciation()).toContain(`ALT ARM ${target}`)
+    const samples = fly(p, 90)
+    expect(p.autopilot.activeModes()).toEqual(['HDG', 'ALT'])
+    expect(Math.max(...samples.map(x => direction * (x.altFt - target)))).toBeLessThan(100)
+    expect(Math.abs(mToFt(p.state.altitudeM) - target)).toBeLessThan(60)
+  })
+
+  it('arms only toward the selection and carries it into FLC', () => {
+    const p = makeJet(spec)
+    fly(p, DT, () => ({ apAltBug: 6 }))
+    const target = p.autopilot.targetAltM
+    fly(p, DT, () => ({ apVs: true, apAltBug: -4 }))
+    expect(p.autopilot.annunciation()).not.toContain('ALT ARM')
+    fly(p, DT, () => ({ apAltBug: 8 }))
+    expect(p.autopilot.annunciation()).toContain('ALT ARM')
+    fly(p, DT, () => ({ apFlc: true }))
+    expect(p.autopilot.flcActive).toBe(true)
+    expect(p.autopilot.targetAltM).toBe(target)
   })
 
   it('VS mode flies the selected vertical speed', () => {
