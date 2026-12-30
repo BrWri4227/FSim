@@ -85,6 +85,24 @@ export function drawExternalFuel(stores: LoadedStore[], kg: number): number {
   return drawn
 }
 
+/** What the tanks on the jet hold when full. */
+export function externalCapacityKg(stores: readonly LoadedStore[]): number {
+  let kg = 0
+  for (const s of stores) if (s.remainingRounds > 0) kg += s.fuelCapacityKg ?? 0
+  return kg
+}
+
+/** Pump up to `kg` into the tanks on the jet, one after the other. */
+export function fillExternalTanks(stores: LoadedStore[], kg: number): void {
+  for (const s of stores) {
+    if (s.remainingRounds <= 0 || s.fuelCapacityKg === undefined) continue
+    const put = Math.min(kg, s.fuelCapacityKg - (s.fuelKg ?? 0))
+    s.fuelKg = (s.fuelKg ?? 0) + put
+    s.massKg += put
+    kg -= put
+  }
+}
+
 /** Top every tank back up (respawn / reload). */
 export function refillExternalTanks(stores: LoadedStore[]): void {
   for (const s of stores) {

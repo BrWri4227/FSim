@@ -30,7 +30,7 @@ import { createAttackRun } from '../../test/casAttackRun'
 import { DT, launchSortie, stubBrowser } from '../../test/casSession'
 import { A10C } from '../data/aircraft/a10c'
 import { buildStationLoadout } from '../data/weapons/stationLoadout'
-import { CasRearm, REARM_SEC } from '../mission/cas/CasRearm'
+import { GroundService, SOLO_SERVICE } from '../mission/GroundService'
 import { Navigator } from '../mission/Excursion'
 import { LandingRecord } from '../mission/Practice'
 import { Replay, type ReplayFrame } from '../mission/Replay'
@@ -112,13 +112,13 @@ async function twoTaskSortie() {
 
   await s.drop('mk82', s.clear)
   await s.quiet()
-  const rearm = s.flight.casRearm as CasRearm
+  const rearm = s.flight.groundService as GroundService
   const jet = { velocityNED: [0, 0, 0] as [number, number, number], ejected: false }
   const touchdown = { offsetM: 0, thresholdM: 500, bounces: 0, goArounds: 0, sinkMS: 1, gearIntact: true }
   rearm.update(DT, {
     jet: { ...jet, positionNED: [0, 0, -300], onGround: false }, aglM: 250, safe: false, touchdown: undefined, open: true,
   })
-  expect(rearm.update(REARM_SEC, {
+  expect(rearm.update(SOLO_SERVICE.rearmSec, {
     jet: { ...jet, positionNED: [0, 0, -52], onGround: true }, aglM: 2, safe: true, touchdown, open: true,
   })).toBe('REARMED')
   await s.drop('mk82', tank!, { ...dive, headingDeg: 90 })

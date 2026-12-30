@@ -8,6 +8,8 @@ import { getContactHull, groundContact } from '../scene/ContactHull'
 import { quatFromEulerZYX } from '../utils/MathUtils'
 import type { ControlInputs } from '../types/aircraft'
 import type { StateVec, Vec3 } from '../types/common'
+import { GroundService } from '../mission/GroundService'
+import { LandingRecord, safeTrap } from '../mission/Practice'
 import { launchAirspeedMS, noseGearM, PULL_BACK_M, type DeckEvent } from './CarrierOps'
 import { resetWeather, setWeather } from './WeatherState'
 
@@ -216,6 +218,27 @@ describe('arrested landing', () => {
     expect(rolled).toBeLessThan(5)
     expect(s.parkingBrake).toBe(false)
     expect(s.onGround).toBe(true)
+  })
+
+  it('is rearmed and refuelled on the deck after a trap', () => {
+    const r = approach('fa18c', { fuel: 0.3 }), s = r.p.state
+    const record = new LandingRecord()
+    const service = new GroundService(r.p)
+    s.loadedStores.forEach(store => { store.remainingRounds = 0 })
+    const tick = () => {
+      record.sample(s, DT)
+      return service.update(DT, { jet: s, aglM: 0, safe: safeTrap(s), touchdown: record.last, open: true })
+    }
+    service.update(DT, { jet: { ...s, onGround: false }, aglM: 200, safe: false, touchdown: undefined, open: true })
+    const captions: string[] = []
+    for (let i = 0; i < 60 * 60 && !captions.includes('REFUELED'); i++) {
+      r.step({ throttle: 0, brakeHeld: true })
+      const caption = tick()
+      if (caption) captions.push(caption)
+    }
+    expect(captions).toEqual(['REARMED', 'REFUELED'])
+    expect(s.loadedStores.every(store => store.remainingRounds > 0)).toBe(true)
+    expect(r.p.totalFuelKg).toBeCloseTo(r.p.launchFuelKg, 0)
   })
 
   it('rolls through and flies away with the hook up', () => {

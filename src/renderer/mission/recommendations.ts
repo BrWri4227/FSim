@@ -73,7 +73,7 @@ export const MISSION_PICKS: Readonly<Record<string, readonly MissionPick[]>> = {
   ],
   base_defense: [
     pick('f22', 'BVR', 'Nine missiles for six bandits, and stealth for the last wave.'),
-    pick('su35', 'BVR', 'A deep magazine for three waves with no rearming.'),
+    pick('su35', 'BVR', 'A deep magazine for three waves without landing to rearm.'),
     pick('f15c', 'BVR', 'Fast off the runway with a full rack.'),
   ],
   barrier_cap: [

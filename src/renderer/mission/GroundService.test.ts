@@ -1,18 +1,18 @@
 /**
- * Rearming at home (D-15) on Open Field with a custom load: the real tick,
+ * Rearming and refuelling after a landing, on Open Field with a custom load: the real tick,
  * weapons, ground contact, landing record, HUD lines and mission verdict.
  */
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 
-vi.mock('../../scene/ExplosionEffect', async importOriginal => ({
-  ...await importOriginal<typeof import('../../scene/ExplosionEffect')>(),
+vi.mock('../scene/ExplosionEffect', async importOriginal => ({
+  ...await importOriginal<typeof import('../scene/ExplosionEffect')>(),
   stepExplosionPool: vi.fn(),
 }))
-vi.mock('../../scene/AircraftExplosion', async importOriginal => ({
-  ...await importOriginal<typeof import('../../scene/AircraftExplosion')>(),
+vi.mock('../scene/AircraftExplosion', async importOriginal => ({
+  ...await importOriginal<typeof import('../scene/AircraftExplosion')>(),
   stepAircraftExplosions: vi.fn(),
 }))
-vi.mock('../../ui/BriefKneeboard', () => ({
+vi.mock('../ui/BriefKneeboard', () => ({
   BriefKneeboard: class {
     update = vi.fn()
     toggle = vi.fn()
@@ -22,27 +22,32 @@ vi.mock('../../ui/BriefKneeboard', () => ({
 }))
 
 import { Scene } from 'three'
-import { DT, launchSortie, settle, stubBrowser, type Sortie } from '../../../test/casSession'
-import { openFieldSortie } from '../../../test/casOpenField'
-import { A10C } from '../../data/aircraft/a10c'
-import { F16C } from '../../data/aircraft/f16c'
-import { hasTargetingPod } from '../../data/weapons/groundStores'
-import { isStoreAttached, spendStoreRound } from '../../data/weapons/racks'
-import { buildStationLoadout, type StationSelection } from '../../data/weapons/stationLoadout'
-import { PlayerAircraft } from '../../entities/PlayerAircraft'
-import { computeTotalMass } from '../../physics/MassProperties'
-import { getGroundClearance } from '../../scene/PlaceholderMeshes'
-import { HOME, SATELLITES, type Field } from '../../scene/Fields'
-import { getTerrainHeightAtNED } from '../../scene/TerrainHeight'
-import type { ControlInputs } from '../../types/aircraft'
-import type { FlightResult } from '../../types/mission'
-import type { LoadedStore } from '../../types/weapons'
-import { casStartScenario } from '../../ui/CasBriefingScreen'
-import { Navigator } from '../Excursion'
-import { LandingRecord } from '../Practice'
-import { OPEN_FIELD } from '../scenarios'
-import { PASS_QUIET_SEC } from './CasBda'
-import { CasRearm, REARM_SEC, REARM_STOP_MS, type RearmSample } from './CasRearm'
+import { DT, launchSortie, settle, stubBrowser, type Sortie } from '../../test/casSession'
+import { openFieldSortie } from '../../test/casOpenField'
+import { A10C } from '../data/aircraft/a10c'
+import { F16C } from '../data/aircraft/f16c'
+import { hasTargetingPod } from '../data/weapons/groundStores'
+import { isStoreAttached, spendStoreRound } from '../data/weapons/racks'
+import { buildStationLoadout, type StationSelection } from '../data/weapons/stationLoadout'
+import { PlayerAircraft } from '../entities/PlayerAircraft'
+import { computeTotalMass } from '../physics/MassProperties'
+import { getGroundClearance } from '../scene/PlaceholderMeshes'
+import { HOME, SATELLITES, type Field } from '../scene/Fields'
+import { CARRIER } from '../scene/Carrier'
+import { getTerrainHeightAtNED } from '../scene/TerrainHeight'
+import { neutralControls } from '../input/neutralControls'
+import { DEFAULT_PREFLIGHT } from '../data/preflight'
+import type { ControlInputs } from '../types/aircraft'
+import type { FlightResult } from '../types/mission'
+import type { LoadedStore } from '../types/weapons'
+import { casStartScenario } from '../ui/CasBriefingScreen'
+import { Navigator } from './Excursion'
+import { LandingRecord } from './Practice'
+import { OPEN_FIELD } from './scenarios'
+import { PASS_QUIET_SEC } from './cas/CasBda'
+import { atServicePoint, GroundService, SERVICE_STOP_MS, SESSION_SERVICE, SOLO_SERVICE, type ServiceSample, type ServiceTimes } from './GroundService'
+
+const REARM_SEC = SOLO_SERVICE.rearmSec
 
 /** A load no preset builds. */
 const LOAD: StationSelection = { W2: 'targeting_pod', W3: 'mk82*3', E3: 'mk82*3', W4: 'hydra70_wp' }
@@ -197,10 +202,10 @@ async function parkedSortie() {
 }
 
 /** The jet and its service alone, fed exact samples. */
-function bench(player = new PlayerAircraft(A10C, stores(), new Scene(), true, false)) {
-  const rearm = new CasRearm(player)
+function bench(player = new PlayerAircraft(A10C, stores(), new Scene(), true, false), times?: ServiceTimes) {
+  const rearm = new GroundService(player, times)
   const touchdown = { offsetM: 0, thresholdM: 500, bounces: 0, goArounds: 0, sinkMS: 1, gearIntact: true }
-  const sample = (over: Partial<RearmSample> = {}, velocityNED: [number, number, number] = [0, 0, 0]): RearmSample => ({
+  const sample = (over: Partial<ServiceSample> = {}, velocityNED: [number, number, number] = [0, 0, 0]): ServiceSample => ({
     jet: { positionNED: [0, 0, -52], velocityNED, onGround: true, ejected: false },
     aglM: 2, safe: true, touchdown, open: true, ...over,
   })
@@ -215,9 +220,9 @@ describe('the limits of a service', () => {
   it('allows exactly the stopping speed and no more', () => {
     const b = bench()
     b.fly()
-    b.rearm.update(DT, b.sample({}, [REARM_STOP_MS + 0.001, 0, 0]))
-    expect(b.rearm.line).toBe('REARM   STOP ON THE RUNWAY')
-    b.rearm.update(DT, b.sample({}, [0.6 * REARM_STOP_MS, -0.8 * REARM_STOP_MS, 0]))
+    b.rearm.update(DT, b.sample({}, [SERVICE_STOP_MS + 0.001, 0, 0]))
+    expect(b.rearm.line).toBe('REARM AND REFUEL   STOP TO BEGIN')
+    b.rearm.update(DT, b.sample({}, [0.6 * SERVICE_STOP_MS, -0.8 * SERVICE_STOP_MS, 0]))
     expect(b.rearm.line).toMatch(/^REARMING 10 S/)
   })
 
@@ -245,7 +250,7 @@ describe('the limits of a service', () => {
     s.player.state.velocityNED = [3, 0, 0]
     s.player.state.sv.splice(3, 3, 3, 0, 0)
     await s.run(1)
-    expect(s.flight.casRearm.line).toBe('REARM   STOP ON THE RUNWAY')
+    expect(s.flight.groundService.line).toBe('REARM AND REFUEL   STOP TO BEGIN')
     await s.brake()
     await s.runSec(REARM_SEC - 2)
     expect(s.restored()).toBe(false)
@@ -253,7 +258,7 @@ describe('the limits of a service', () => {
     expect(s.restored()).toBe(true)
   })
 
-  it('cancels off the runway and starts again back on it', async () => {
+  it('cancels on the grass and starts again back on the pavement', async () => {
     const s = await parkedSortie()
     await s.almostServed()
     const shift = async (eastM: number) => {
@@ -261,11 +266,11 @@ describe('the limits of a service', () => {
       s.player.state.sv[1]! += eastM
       await s.runSec(1)
     }
-    await shift(200)
+    await shift(120)
     expect(s.rearming()).toBe(false)
     await s.runSec(5)
     expect(s.restored()).toBe(false)
-    await shift(-200)
+    await shift(-120)
     await s.runSec(REARM_SEC - 3)
     expect(s.restored()).toBe(false)
     await s.runSec(3)
@@ -291,12 +296,12 @@ describe('the limits of a service', () => {
     expect([s.rearming(), s.restored()]).toEqual([false, false])
   })
 
-  it('gives nothing at another airfield', async () => {
+  it('serves at another airfield too', async () => {
     const s = await parkedSortie()
     s.spend()
     await s.land(SATELLITES[0])
     await s.runSec(REARM_SEC + 2)
-    expect([s.rearming(), s.restored()]).toEqual([false, false])
+    expect(s.restored()).toBe(true)
   })
 
   it('freezes while the game is paused', async () => {
@@ -327,7 +332,7 @@ describe('the limits of a service', () => {
     expect(s.restored()).toBe(false)
   })
 
-  it('is not offered once the mission is won, before or after Continue Flying', async () => {
+  it('is closed while a won mission is decided, and open again after Continue Flying', async () => {
     const s = await parkedSortie()
     await s.almostServed()
     s.impact()
@@ -347,7 +352,7 @@ describe('the limits of a service', () => {
     s.flight.continueFlying()
     await s.land()
     await s.runSec(REARM_SEC + 2)
-    expect([s.rearming(), s.restored()]).toEqual([false, false])
+    expect(s.restored()).toBe(true)
   })
 })
 
@@ -399,15 +404,138 @@ describe('repeated visits', () => {
     expect(s.said().join()).toMatch(/truck destroyed/)
   })
 
-  it('tells the landed pilot to stay on the runway, not to taxi in', async () => {
+  it('tells the landed pilot about the service', async () => {
     const s = await parkedSortie()
     s.spend()
     await s.land()
     await s.runSec(3)
     const tower = s.audioManager.speakUtterance.mock.calls.map(call => String(call[0]))
-    expect(tower).toContain('Home ground. Hold on the runway to rearm.')
-    expect(tower.join()).not.toMatch(/apron/)
+    expect(tower).toContain('Home ground. Welcome back. Stop to rearm and refuel.')
   })
+})
+
+describe('fuel and countermeasures', () => {
+  it('refuels after rearming, at a steady rate, and says when it is done', () => {
+    const b = bench()
+    const full = b.player.launchFuelKg
+    b.player.state.fuelKg = 0
+    b.fly()
+    expect(b.rearm.update(REARM_SEC, b.sample())).toBe('REARMED')
+    expect(b.player.totalFuelKg).toBe(0)
+    b.rearm.update(SOLO_SERVICE.refuelSec / 2, b.sample())
+    expect(b.player.totalFuelKg).toBeCloseTo(full / 2, 6)
+    expect(b.rearm.line).toBe('REFUELING 50%   TAXI WHEN READY')
+    expect(b.rearm.update(SOLO_SERVICE.refuelSec / 2, b.sample())).toBe('REFUELED')
+    expect(b.player.totalFuelKg).toBeCloseTo(full, 6)
+    expect(b.rearm.line).toBeNull()
+  })
+
+  it('lets the pilot leave with part of the fuel, and carries on at the next stop', () => {
+    const b = bench()
+    b.player.state.fuelKg = 0
+    b.fly()
+    b.rearm.update(REARM_SEC, b.sample())
+    b.rearm.update(6, b.sample())
+    const part = b.player.totalFuelKg
+    b.rearm.update(5, b.sample({}, [8, 0, 0]))
+    expect(b.player.totalFuelKg).toBe(part)
+    expect(b.rearm.line).toBeNull()
+    // Off the runway onto the apron, where no landing is judged any more.
+    const apron = b.sample({ safe: false })
+    apron.jet.positionNED = [100, 400, -52]
+    b.rearm.update(6, apron)
+    expect(b.player.totalFuelKg).toBeCloseTo(part * 2, 6)
+  })
+
+  it('gives back the fuel load chosen for the flight, not a full one, and fills the tanks', () => {
+    const [left, right] = F16C.hardpoints.filter(hp => hp.compatibleTypes.includes('FUEL_TANK'))
+    const player = new PlayerAircraft(
+      F16C, buildStationLoadout(F16C, { [left!.id]: 'tank370', [right!.id]: 'tank370' }).stores, new Scene(), true, false,
+      { ...DEFAULT_PREFLIGHT, fuelFraction: 0.5 })
+    const launch = structuredClone(player.state.loadedStores)
+    const b = bench(player)
+    player.state.fuelKg = 300
+    const [kept, gone] = player.state.loadedStores
+    kept!.massKg -= 1100
+    kept!.fuelKg = 0
+    gone!.remainingRounds = 0
+    gone!.jettisoned = true
+    b.fly()
+    b.rearm.update(REARM_SEC, b.sample())
+    expect(b.rearm.update(SOLO_SERVICE.refuelSec, b.sample())).toBe('REFUELED')
+    expect(player.state.fuelKg).toBeCloseTo(F16C.mass.fuelCapacityKg / 2, 6)
+    expect(player.state.loadedStores).toEqual(launch)
+  })
+
+  it('starts engines that ran dry, and not one that was shot out', () => {
+    const player = new PlayerAircraft(A10C, stores(), new Scene(), true, false)
+    player.damage.engines[1]!.failed = true
+    player.state.fuelKg = 0
+    player.state.loadedStores.forEach(store => { store.fuelKg = undefined })
+    player.update(DT, neutralControls({ throttle: 0 }), [])
+    expect(player.damage.engineFailed).toBe(true)
+    player.refuel(100)
+    expect(player.damage.engines.map(e => e.failed)).toEqual([false, true])
+    expect(player.damage.engineFailed).toBe(false)
+  })
+
+  it('restocks flares and chaff, and still counts the ones dropped', () => {
+    const b = bench()
+    const { flareCount, chaffCount } = b.player.cmds
+    b.player.cmds.flareCount -= 7
+    b.player.cmds.chaffCount -= 4
+    b.fly()
+    b.rearm.update(REARM_SEC, b.sample())
+    expect([b.player.cmds.flareCount, b.player.cmds.chaffCount]).toEqual([flareCount, chaffCount])
+    b.player.cmds.flareCount -= 2
+    expect(b.rearm.expended()).toEqual({ gunRoundsFired: 0, flaresUsed: 9, chaffUsed: 4 })
+  })
+
+  it('keeps the count right when the stores are refused', () => {
+    const b = bench()
+    b.player.cmds.flareCount -= 3
+    b.player.state.loadedStores.pop()
+    b.fly()
+    expect(b.rearm.update(REARM_SEC, b.sample())).toBe('REARM REFUSED')
+    expect(b.rearm.expended()).toMatchObject({ gunRoundsFired: 0, flaresUsed: 3 })
+  })
+})
+
+describe('in a session', () => {
+  it('takes half the time', () => {
+    const b = bench(undefined, SESSION_SERVICE)
+    b.player.state.fuelKg = 0
+    b.fly()
+    expect(b.rearm.update(4.9, b.sample())).toBeNull()
+    expect(b.rearm.update(0.1, b.sample())).toBe('REARMED')
+    expect(b.rearm.update(15, b.sample())).toBe('REFUELED')
+  })
+
+  it('drops the service with the jet, and keeps the count of what that jet used', () => {
+    const b = bench()
+    b.fly()
+    b.rearm.update(1, b.sample())
+    b.player.cmds.flareCount -= 5
+    b.rearm.newJet()
+    b.player.respawn()
+    expect(b.rearm.line).toBeNull()
+    // The old landing is still the last one on record.
+    expect(b.rearm.update(REARM_SEC, b.sample())).toBeNull()
+    expect(b.rearm.expended().flaresUsed).toBe(5)
+  })
+})
+
+it('works on pavement and on the ship, and nowhere else', () => {
+  expect(atServicePoint(HOME.north, HOME.east)).toBe(true)
+  expect(atServicePoint(100, 400)).toBe(true) // The apron.
+  expect(atServicePoint(100, 120)).toBe(false) // Grass between the runway and the taxiway.
+  for (const field of SATELLITES) {
+    expect(atServicePoint(field.north, field.east)).toBe(true)
+    expect(atServicePoint(field.north, field.east + 150)).toBe(true)
+    expect(atServicePoint(field.north + 400, field.east + 150)).toBe(false)
+  }
+  expect(atServicePoint(CARRIER.north, CARRIER.east)).toBe(true)
+  expect(atServicePoint(CARRIER.north + 400, CARRIER.east)).toBe(false)
 })
 
 describe('the load put back', () => {

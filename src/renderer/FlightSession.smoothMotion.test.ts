@@ -32,7 +32,7 @@ function fly(controls: Parameters<typeof neutralControls>[0] = {}) {
     poses: new DrawPoses(DT), previousHead: { x: 0, y: 0, z: 0, roll: 0 },
     accumulator: 0, lastTime: 0, frameDt: DT, simTimeSec: 0, previousThrottle: null, localNetworkId: null,
     multiplayer: null, ejection: null, pilotOutHandled: false, wreckFocus: null, casMarks: null, casBda: null,
-    casRearm: null, briefing: null, attackAssessor: null, missionTracker: null, completionScheduled: true,
+    groundService: null, briefing: null, attackAssessor: null, missionTracker: null, completionScheduled: true,
     respawning: false, switches: {}, seenInboundMissileIds: new Set<string>(),
     isMultiplayerLive: () => false, leaveOtherMission: () => false,
     updatePractice: () => {}, updateMissionEnd: () => {}, sampleFlightState: () => {}, updateCoopWaves: () => {}, updateRearm: () => {},
