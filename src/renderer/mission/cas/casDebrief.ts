@@ -57,9 +57,12 @@ export interface CasAttacks {
   remaining: readonly TargetTally[]
 }
 
-/** The sortie as its first verdict left it, frozen. */
+/** The sortie as its first verdict left it, frozen. In a team the passes are the pilot's own and the targets everybody's. */
 export interface CasDebrief extends CasAttacks {
-  score: CasScore
+  /** The pilot's own grade. A team has none: nothing kept as his may be taken from the others' work. */
+  score?: CasScore
+  /** Only in a team: its grade, null when there is none, and the ground units this pilot destroyed. */
+  team?: { score: CasScore | null; groundKills: number }
   /** Sim time: on a win, when the last briefed target died; otherwise the end of the sortie. */
   verdictTimeSec: number
 }

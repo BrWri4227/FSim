@@ -51,7 +51,7 @@ import type {
 import {
   JtacCallPolicy, checkFireCall, directionAndDistance, wrongTargetCall, type DirectionAndDistance, type WrongVehicle,
 } from './JtacCalls'
-import { scoreSortie } from './CasScore'
+import { scoreSortie, type CasScore } from './CasScore'
 
 type CarriedStore = Pick<LoadedStore, 'hardpointId' | 'weaponId' | 'remainingRounds'>
 
@@ -134,6 +134,7 @@ export interface AttackAssessorDeps {
   onNearMiss?: () => void
 }
 
+type SoloDebrief = CasDebrief & { score: CasScore }
 type Release = Extract<CombatEvent, { kind: 'RELEASE' }>
 type Effect = Extract<CombatEvent, { kind: 'HIT' | 'IMPACT' }>
 
@@ -270,7 +271,7 @@ export class AttackAssessor {
   /** Silenced: there are no more run-ins to warn of until the next tasking or jet. */
   private stoodDown = false
   /** The first verdict's record; once it is made there are no more mistakes to find. */
-  private graded: CasDebrief | null = null
+  private graded: SoloDebrief | null = null
   private readonly off: (() => void)[]
 
   constructor(private readonly deps: AttackAssessorDeps) {
@@ -380,7 +381,7 @@ export class AttackAssessor {
    * The record and grade of the first verdict, made once and the same from then
    * on. `endSec` times a sortie that was not won.
    */
-  verdict(outcome: MissionOutcome, endSec: number): CasDebrief {
+  verdict(outcome: MissionOutcome, endSec: number): SoloDebrief {
     if (this.graded) return this.graded
     const attacks = this.buildDebrief()
     // A win is timed by the death that won it, however late the debrief opens.

@@ -264,6 +264,27 @@ export interface NetCasPass extends NetCasResultPass {
   passId: number
 }
 
+/** What ended a CAS mission: every target destroyed, a friendly lost, or the clock. */
+export const CAS_END_REASONS = ['targets', 'friendly', 'time'] as const
+
+/** What the team is graded on, the same for everybody. The passes are in the order of their own text. */
+export interface NetCasResult {
+  startedAtMs: number
+  outcome: 'success' | 'failure'
+  reason: typeof CAS_END_REASONS[number]
+  passes: readonly NetCasResultPass[]
+}
+
+/** A pilot's passes that are new or have changed. */
+export interface NetCasPasses {
+  startedAtMs: number
+  /** Drawn at launch: a pilot who launches again numbers his passes from 1 again. */
+  sortie: number
+  passes: readonly NetCasPass[]
+  /** The mission is over and he has nothing more to tell. */
+  final: boolean
+}
+
 /** Passes the server keeps of one pilot, over all his sorties in a match, and of all together. */
 export const MAX_CAS_PASSES_PER_PILOT = 64
 export const MAX_CAS_PASSES = 256
@@ -630,6 +651,8 @@ export type ClientMessage =
   | ({ type: 'cas-report'; startedAtMs: number } & CasPassFacts)
   /** Co-op CAS: a weapon of the sender's went off too close to a friendly and damaged none. */
   | { type: 'cas-check-fire'; startedAtMs: number }
+  /** Co-op CAS: for the server alone until the mission is over. A later version of a pass replaces the one before. */
+  | ({ type: 'cas-passes' } & NetCasPasses)
   /**
    * Simulator only, once per live match. The ground units everyone fights over;
    * the server takes their health and armour from its own table.
@@ -740,6 +763,8 @@ export type ServerMessage =
   | ({ type: 'cas-report'; startedAtMs: number; playerId: string; remaining?: readonly CasTally[] } & CasPassFacts)
   /** Relayed to the others with no word of whose weapon it was: that is between him and the JTAC. */
   | { type: 'cas-check-fire'; startedAtMs: number }
+  /** Once, to everybody, after a co-op CAS match has ended. */
+  | ({ type: 'cas-result' } & NetCasResult)
   /** An AI was destroyed. `killerScore` is the killer's new authoritative total. */
   | {
       type: 'ai-death'

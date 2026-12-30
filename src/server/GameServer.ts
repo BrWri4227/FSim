@@ -32,7 +32,7 @@ import {
 import { isValidMatchConfig } from '../shared/network/validation'
 import { GROUND_WAR_POINTS, scenarioRules } from '../shared/combat/groundRules'
 import { COOP_MISSIONS } from '../shared/combat/coopMissions'
-import { CasMatch } from './CasMatch'
+import { CasMatch, RESULT_WAIT_MS } from './CasMatch'
 import { CoopMission } from './CoopMission'
 import { GroundLedger } from './GroundLedger'
 import {
@@ -44,6 +44,7 @@ import {
   isValidGroundFire,
   isValidGroundManifest,
   isValidCasMarkRequest,
+  isValidCasPasses,
   isValidCasReport,
   isValidObjectiveMet,
   isValidPlayerState,
@@ -123,6 +124,7 @@ interface PeerRecord {
   combatBatchCount: number
   weaponFxCount: number
   casReportCount: number
+  casPassesCount: number
   /** When a near miss of his was last passed on. */
   casCheckFireAtMs: number
   /** Server-authoritative score, so every client shows the same standings. */
@@ -145,6 +147,7 @@ const DEATH_DEBOUNCE_MS = 3000
 const COMBAT_BATCH_RATE_LIMIT = 20
 const WEAPON_FX_RATE_LIMIT = 20
 const CAS_REPORT_RATE_LIMIT = 2
+const CAS_PASSES_RATE_LIMIT = 4
 const CAS_CHECK_FIRE_GAP_MS = 2000
 
 export function createGameServer(opts: GameServerOptions): Promise<GameServer> {
@@ -199,6 +202,9 @@ export function createGameServer(opts: GameServerOptions): Promise<GameServer> {
   let mission: CoopMission | null = null
   /** The close air support mission being flown; null in any other match. */
   let cas: CasMatch | null = null
+  /** The pilots whose last passes the result still waits for; null while none is owed. */
+  let casAwaited: Set<string> | null = null
+  let casResultTimer: ReturnType<typeof setTimeout> | null = null
   /** The last match's start stamp. Changes are told apart by it, so no two may share one. */
   let lastStartedAtMs = 0
   /** Ground health for the match in progress, loaded from the simulator's unit list. */
@@ -303,7 +309,32 @@ export function createGameServer(opts: GameServerOptions): Promise<GameServer> {
   }
 
   function endMission(outcome: 'success' | 'failure'): void {
+    if (match.phase !== 'LIVE') return
     endMatch(outcome === 'success' ? 'BLUE' : null, null, outcome)
+    if (!cas) return
+    casAwaited = new Set([...peers.values()].filter(p => p.state).map(p => p.id))
+    casResultTimer = setTimeout(sendCasResult, RESULT_WAIT_MS)
+    casResultTimer.unref?.()
+    if (casAwaited.size === 0) sendCasResult()
+  }
+
+  function sendCasResult(): void {
+    if (!cas || !casAwaited || !match.outcome) return
+    dropCasResult()
+    broadcast({
+      type: 'cas-result', startedAtMs: match.startedAtMs, outcome: match.outcome, reason: cas.reason, passes: cas.resultPasses(),
+    })
+  }
+
+  function dropCasResult(): void {
+    if (casResultTimer !== null) clearTimeout(casResultTimer)
+    casResultTimer = null
+    casAwaited = null
+  }
+
+  /** Nothing more will come from this pilot: he has told all, or he is gone. */
+  function casPilotDone(id: string): void {
+    if (casAwaited?.delete(id) && casAwaited.size === 0) sendCasResult()
   }
 
   /** Let the mission take in what happened, and tell everyone when that moved it. */
@@ -373,6 +404,7 @@ export function createGameServer(opts: GameServerOptions): Promise<GameServer> {
     if (relay && pair.length !== 2) return
     clearReservations()
     clearTimeLimit()
+    dropCasResult()
     lastStartedAtMs = Math.max(Date.now(), lastStartedAtMs + 1)
     match = {
       phase: 'LIVE',
@@ -411,6 +443,7 @@ export function createGameServer(opts: GameServerOptions): Promise<GameServer> {
   function returnToLobbyPhase(): void {
     clearReservations()
     clearTimeLimit()
+    dropCasResult()
     clearAI()
     ground.reset()
     match = lobbyMatchState()
@@ -522,6 +555,7 @@ export function createGameServer(opts: GameServerOptions): Promise<GameServer> {
       peer.combatBatchCount = 0
       peer.weaponFxCount = 0
       peer.casReportCount = 0
+      peer.casPassesCount = 0
     }
     peer.msgCount++
     return peer.msgCount <= msgRateLimit
@@ -574,6 +608,7 @@ export function createGameServer(opts: GameServerOptions): Promise<GameServer> {
       combatBatchCount: 0,
       weaponFxCount: 0,
       casReportCount: 0,
+      casPassesCount: 0,
       casCheckFireAtMs: 0,
       kills: 0,
       deaths: 0,
@@ -801,6 +836,7 @@ export function createGameServer(opts: GameServerOptions): Promise<GameServer> {
         peer.state = null
         broadcast({ type: 'state', playerId: peerId, profile: peer.profile, state: null }, peerId)
         electSimulator()
+        casPilotDone(peerId)
         return
       }
 
@@ -919,6 +955,21 @@ export function createGameServer(opts: GameServerOptions): Promise<GameServer> {
         if (now - peer.casCheckFireAtMs < CAS_CHECK_FIRE_GAP_MS) return
         peer.casCheckFireAtMs = now
         broadcast({ type: 'cas-check-fire', startedAtMs: match.startedAtMs }, peerId)
+        return
+      }
+
+      if (msg['type'] === 'cas-passes') {
+        // Told to nobody before the end, and then without his name.
+        if (!cas || !peer.state || (match.phase !== 'LIVE' && !casAwaited?.has(peerId))) return
+        if (++peer.casPassesCount > CAS_PASSES_RATE_LIMIT) return
+        if (!isValidCasPasses(msg) || msg['startedAtMs'] !== match.startedAtMs) return
+        const { sortie, passes, final } = msg
+        const known = passes.every(pass => cas!.isOpen(pass.taskId) &&
+          pass.wrongIds.every(id => ground.get(id)?.role === 'NEUTRAL') &&
+          pass.friendlyIds.every(id => ground.get(id)?.role === 'FRIENDLY'))
+        if (!known) return
+        cas.recordPasses(peerId, sortie, passes)
+        if (final) casPilotDone(peerId)
         return
       }
 
@@ -1097,6 +1148,7 @@ export function createGameServer(opts: GameServerOptions): Promise<GameServer> {
       }
       // After the host, who is preferred, and after the word that the pilot left.
       electSimulator()
+      casPilotDone(peerId)
     })
 
     socket.on('error', () => { /* 'close' handles cleanup */ })
@@ -1156,6 +1208,7 @@ export function createGameServer(opts: GameServerOptions): Promise<GameServer> {
             clearInterval(missionTimer)
             clearReservations()
             clearTimeLimit()
+            dropCasResult()
             for (const peer of peers.values()) {
               try { peer.socket.close(1001, 'The host ended the session.') } catch { /* noop */ }
             }

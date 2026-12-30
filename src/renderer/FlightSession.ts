@@ -45,6 +45,9 @@ import { encodeDamageParts, isAirframeLost, type DamageZone } from './types/dama
 import { CombatEventBus } from './combat/CombatEventBus'
 import { createCombatFeedback } from './ui/combatFeedback'
 import { AttackAssessor, attackSnapshot } from './mission/cas/AttackAssessor'
+import type { CasAttacks, CasDebrief } from './mission/cas/casDebrief'
+import type { CasScore } from './mission/cas/CasScore'
+import { scoreTeam, teamTargets, toNetPass } from './mission/cas/teamDebrief'
 import { createHudTrackSlots, type HudTrackSlots } from './ui/hudSlots'
 import type { MatchState, MissionProgress } from './network/MultiplayerTypes'
 import type { AircraftSpec, ControlInputs } from './types/aircraft'
@@ -265,6 +268,10 @@ export class FlightSession {
   /** What the logbook gets when the pilot leaves the board. Nobody wins or loses the other modes on his own. */
   private matchResult: MissionOutcome = 'aborted'
   private static readonly RESPAWN_DELAY_SEC = 5
+  /** Real seconds a CAS team's debrief waits for its grade. */
+  private static readonly CAS_RESULT_WAIT_SEC = 5
+  /** Real time between two looks at which passes the server has to be told of. */
+  private static readonly CAS_PASSES_EVERY_MS = 1000
   /** Breather between co-op waves. */
   private static readonly COOP_WAVE_DELAY_SEC = 15
   private coopWaveTimerSec = FlightSession.COOP_WAVE_DELAY_SEC
@@ -328,6 +335,13 @@ export class FlightSession {
   private casRetask: CasRetask | null = null
   /** Where this pilot stands beside his team; null outside a co-op CAS mission. */
   private casSync: CasSync | null = null
+  /**
+   * The server has ended the CAS match, and the debrief waits for the team's
+   * grade. `record`: this pilot's attacks as they stood then; from there on
+   * nothing is judged and nothing said.
+   */
+  private casEnd: { outcome: MissionOutcome; record: CasAttacks | null; score: CasScore | null } | null = null
+  private casPassesCheckedAtMs = 0
   /** The target set is destroyed; the debrief waits for the last damage report. */
   private casWon = false
   /** Rearming and refuelling after a landing. */
@@ -980,6 +994,7 @@ export class FlightSession {
 
   /** Put a combat call on the shared radio. Its text follows from presentRadio. */
   private transmit(call: RadioRequest): Promise<RadioOutcome> {
+    if (this.casEnd) return Promise.resolve('cancelled')
     if (this.awayTimer) {
       // Audio is suspended while a multiplayer pilot is away but the fight goes on.
       // Queued calls would all play, long stale, on their return.
@@ -1622,13 +1637,19 @@ export class FlightSession {
     )
     this.updateThreatWarnings()
     // [8] The JTAC (Track 2), after this tick's CombatEvents.
-    this.attackAssessor?.tick(attackSnapshot(
-      this.simTimeSec, this.player, this.entityManager.getGroundTargets(), this.casBda?.openPassId ?? null))
-    if (!this.completionScheduled && !this.missionAccomplished && !this.casBda?.allTargetsDown) {
-      this.briefing?.tick(dt, this.briefApproach())
+    if (!this.casEnd?.record) {
+      this.attackAssessor?.tick(attackSnapshot(
+        this.simTimeSec, this.player, this.entityManager.getGroundTargets(), this.casBda?.openPassId ?? null))
+      if (this.casEnd) this.closeCasRecord(this.casEnd)
     }
-    this.casBda?.update(this.simTimeSec, this.casField())
-    this.casMarks?.transmit()
+    if (!this.casEnd) {
+      if (!this.completionScheduled && !this.missionAccomplished && !this.casBda?.allTargetsDown) {
+        this.briefing?.tick(dt, this.briefApproach())
+      }
+      this.casBda?.update(this.simTimeSec, this.casField())
+      this.casMarks?.transmit()
+      this.tellCasPasses()
+    }
     // [9] Audio and the SHOOT cue.
     this.audioManager.update(this.player, controls, this.entityManager.getHostiles(),
       [...this.entityManager.getAllAircraft(), ...this.entityManager.getWingmen()])
@@ -2494,7 +2515,8 @@ export class FlightSession {
       shots: this.replay.weapons.shots(),
       damage: damageReport(this.player.damage),
       // One pilot's grade is not the team's.
-      cas: this.multiplayerConfig.mode === 'single' ? this.attackAssessor?.verdict(outcome, elapsed) : undefined,
+      cas: this.casSync ? this.casTeamDebrief(this.casSync, elapsed)
+        : this.multiplayerConfig.mode === 'single' ? this.attackAssessor?.verdict(outcome, elapsed) : undefined,
       canContinue,
     })
 
@@ -2709,6 +2731,7 @@ export class FlightSession {
       ffaScore,
     )
 
+    this.takeCasResult(this.multiplayer)
     const ended = this.multiplayer.consumeMatchEnd()
     if (!ended) return
     if (scenarioRules(this.scenario.id).kind === 'CAS') this.finishCasMatch(ended)
@@ -2944,6 +2967,48 @@ export class FlightSession {
     )
   }
 
+  /** Tell the server of this pilot's passes that have closed, or changed since. Nobody else hears of them. */
+  private tellCasPasses(): void {
+    const now = performance.now()
+    if (!this.casSync || !this.isMultiplayerLive() || now - this.casPassesCheckedAtMs < FlightSession.CAS_PASSES_EVERY_MS) return
+    this.casPassesCheckedAtMs = now
+    const open = this.casBda?.openPassId
+    const passes = this.casSync.untold(
+      this.attackAssessor!.buildDebrief().passes.filter(pass => pass.passId !== open).map(toNetPass))
+    if (passes.length > 0) this.multiplayer!.sendCasPasses({ sortie: this.casSync.sortie, passes, final: false })
+  }
+
+  /** The mission is over for this pilot too: his attacks stay as they are, and the server gets the last of them. */
+  private closeCasRecord(end: NonNullable<FlightSession['casEnd']>): void {
+    end.record = this.attackAssessor!.buildDebrief()
+    this.endTasking()
+    const { sortie } = this.casSync!
+    this.multiplayer?.sendCasPasses({ sortie, passes: this.casSync!.untold(end.record.passes.map(toNetPass)), final: true })
+  }
+
+  /** The same passes reach every game, and each works out the same grade. */
+  private takeCasResult(client: MultiplayerClient): void {
+    // Without the timer the debrief is open already.
+    if (!this.casEnd?.record || this.completionTimer === null) return
+    const result = client.consumeCasResult()
+    if (!result) return
+    clearTimeout(this.completionTimer)
+    this.completionTimer = null
+    this.casEnd.score = scoreTeam(result.passes, this.scenario.cas!.parUnits, result.outcome)
+    this.finishMission(this.casEnd.outcome)
+  }
+
+  /** The team's grade, if there is one, and its targets, with this pilot's own passes. */
+  private casTeamDebrief(sync: CasSync, elapsed: number): CasDebrief {
+    const tasks = this.scenario.cas!.tasks.slice(0, sync.open(this.multiplayer!.getMatchState()) + 1)
+    return {
+      ...(this.casEnd?.record ?? this.attackAssessor!.buildDebrief()),
+      ...teamTargets(tasks, this.entityManager.getGroundWrecks().map(wreck => wreck.entityId)),
+      team: { score: this.casEnd?.score ?? null, groundKills: this.entityManager.playerGroundKillCount },
+      verdictTimeSec: elapsed,
+    }
+  }
+
   /** The server has ended a CAS match. Its debrief takes the place of the board. */
   private finishCasMatch({ outcome, mission }: MatchState): void {
     // Whatever this pilot was waiting for is overtaken: a new jet, or his own way out.
@@ -2951,8 +3016,15 @@ export class FlightSession {
     if (this.completionTimer !== null) clearTimeout(this.completionTimer)
     this.completionScheduled = true
     if (mission) this.missionTracker?.setShared(mission.leg, mission.done)
-    // Not `fromMatchEnd`: that skips the debrief on the way to the lobby.
-    this.finishMission(outcome ?? 'aborted')
+    this.player.weaponsSafe = true
+    this.exitPodControl()
+    // The record is closed later this step, with what this step has still to judge.
+    const end = this.casEnd = { outcome: outcome ?? 'aborted', record: null, score: null }
+    this.completionTimer = setTimeout(() => {
+      this.completionTimer = null
+      // Not `fromMatchEnd`: that skips the debrief on the way to the lobby.
+      this.finishMission(end.outcome)
+    }, FlightSession.CAS_RESULT_WAIT_SEC * 1000)
   }
 
   /**
@@ -2980,7 +3052,8 @@ export class FlightSession {
     const client = this.multiplayer!
     const match = client.getMatchState()
     if (this.casSync?.over(match)) {
-      this.leaveToLobby('aborted')
+      // Nobody will grade it now, but how it ended is known.
+      this.leaveToLobby(this.casEnd?.outcome ?? 'aborted')
       return true
     }
     const { phase, startedAtMs } = match

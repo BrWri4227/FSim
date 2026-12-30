@@ -309,9 +309,9 @@ export class App {
     if (solo && result.outcome === 'success' && !result.fromMatchEnd) {
       const { id } = this.selectedScenario
       // A graded mission ranks the grade, at the time of its verdict: flying on does not add to it.
-      if (result.cas) {
+      if (result.cas?.score) {
         casBest = recordCasBest(id, result.aircraftName, result.cas.score.grade, result.cas.verdictTimeSec)
-      } else {
+      } else if (!result.cas) {
         best = recordBest(id, result.aircraftName, result.flightTimeSec)
       }
     }
@@ -385,7 +385,7 @@ export class App {
       flightTimeSec: result.flightTimeSec,
       landingSinkMS: result.landing?.sinkMS ?? null,
       stats: result.stats ?? EMPTY_SORTIE_STATS,
-      ...(result.cas ? { casGrade: result.cas.score.grade } : {}),
+      ...(result.cas?.score ? { casGrade: result.cas.score.grade } : {}),
     })
   }
 }

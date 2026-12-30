@@ -1,8 +1,8 @@
 import type {
   AirHit, CasPassFacts, CasTally, GroundHit, GroundManifestUnit, CombatBatch, HitEvent, MatchConfig, NetAIEntity, NetGroundFire, NetPlayerProfile, NetPlayerState,
-  NetRadarState, NetWeaponFx, NetWeaponImpact,
+  NetCasPass, NetCasPasses, NetCasResult, NetCasResultPass, NetCasWeapon, NetRadarState, NetWeaponFx, NetWeaponImpact,
 } from './MultiplayerTypes'
-import { CAS_PASS_EFFECTS, DEFAULT_TEAM, GROUND_SPAWN_ROLES, type GroundSpawnRole, MAX_NET_AI_ENTITIES, MAX_NET_RADAR_TRACKS, MAX_NET_STORES, MAX_NET_DAMAGE_PARTS, isTeam } from './MultiplayerTypes'
+import { CAS_DEVIATION_KINDS, CAS_END_REASONS, CAS_PASS_EFFECTS, CAS_WEAPON_FAMILIES, DEFAULT_TEAM, MAX_CAS_PASSES, MAX_CAS_PASSES_PER_PILOT, GROUND_SPAWN_ROLES, type GroundSpawnRole, MAX_NET_AI_ENTITIES, MAX_NET_RADAR_TRACKS, MAX_NET_STORES, MAX_NET_DAMAGE_PARTS, isTeam } from './MultiplayerTypes'
 // Wire ids only: the registry is pure literals, so the standalone server stays
 // independent of renderer assets.
 import { isAircraftId, WEAPON_IDS } from '../registry/ids'
@@ -348,6 +348,52 @@ export function isValidWeaponFx(fx: unknown): fx is NetWeaponFx {
     isVec3(velocityNED) && Math.hypot(...velocityNED) <= MAX_FX_SPEED_MS &&
     (aimNED === undefined || isFxPoint(aimNED)))) &&
     (impact === undefined || isList(impact, () => true))
+}
+
+/** Each entry once; empty when there are none. */
+function isDistinctList(v: unknown, max: number, isEntry: (entry: unknown) => boolean): boolean {
+  return Array.isArray(v) && v.length <= max && new Set(v).size === v.length && v.every(isEntry)
+}
+
+function isCasWeapon(v: unknown): v is NetCasWeapon {
+  if (typeof v !== 'object' || v === null) return false
+  const { weaponId, family, count, onThreat, exemptWp } = v as Record<string, unknown>
+  const isCount = (n: unknown): n is number => Number.isInteger(n) && (n as number) >= 0 && (n as number) <= MAX_GUN_ROUNDS
+  return CAS_WEAPON_FAMILIES.includes(family as NetCasWeapon['family']) &&
+    (family === 'gun' ? weaponId === 'gun' : WEAPON_ID_SET.has(weaponId)) &&
+    isCount(count) && isCount(onThreat) && isCount(exemptWp) && onThreat + exemptWp <= count
+}
+
+function isCasResultPass(v: unknown): v is NetCasResultPass {
+  if (typeof v !== 'object' || v === null) return false
+  const { taskId, weapons, deviations, wrongIds, friendlyIds } = v as Record<string, unknown>
+  return typeof taskId === 'string' && taskId.length > 0 && taskId.length <= 64 &&
+    isBoundedList(weapons, WEAPON_IDS.length + 1, isCasWeapon) && new Set(weapons.map(w => w.weaponId)).size === weapons.length &&
+    isDistinctList(deviations, CAS_DEVIATION_KINDS.length, kind =>
+      CAS_DEVIATION_KINDS.includes(kind as NetCasResultPass['deviations'][number])) &&
+    isDistinctList(wrongIds, MAX_GROUND_UNITS, isEntityId) && isDistinctList(friendlyIds, MAX_GROUND_UNITS, isEntityId)
+}
+
+/** Whether the task is open and the units are what he says they are is for the server to look up. */
+export function isValidCasPasses(msg: object): msg is NetCasPasses {
+  const { startedAtMs, sortie, passes, final } = msg as Record<string, unknown>
+  const numbers = new Set<number>()
+  return Number.isFinite(startedAtMs) && Number.isSafeInteger(sortie) && (sortie as number) >= 0 && typeof final === 'boolean' &&
+    ((final && Array.isArray(passes) && passes.length === 0) ||
+      isBoundedList(passes, MAX_CAS_PASSES_PER_PILOT, (entry): entry is NetCasPass => {
+        if (!isCasResultPass(entry)) return false
+        const { passId } = entry as NetCasPass
+        if (!Number.isSafeInteger(passId) || passId < 1 || numbers.has(passId)) return false
+        numbers.add(passId)
+        return true
+      }))
+}
+
+export function isValidCasResult(msg: object): msg is NetCasResult {
+  const { startedAtMs, outcome, reason, passes } = msg as Record<string, unknown>
+  return Number.isFinite(startedAtMs) && (outcome === 'success' || outcome === 'failure') &&
+    CAS_END_REASONS.includes(reason as NetCasResult['reason']) &&
+    Array.isArray(passes) && passes.length <= MAX_CAS_PASSES && passes.every(isCasResultPass)
 }
 
 function isNetGroundAmmo(v: unknown): boolean {

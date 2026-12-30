@@ -463,7 +463,7 @@ function fromTheListing(record: CasDebrief, won: boolean) {
   const collateral = clamp(100 - 20 * times('DANGER_CLOSE') - 25 * vehicles('WRONG_TARGET') -
     50 * vehicles('FRIENDLY_DAMAGED'))
   const overall = Math.round(SCORE_WEIGHTS.restrictions * restrictions +
-    SCORE_WEIGHTS.ordnance * record.score.ordnance + SCORE_WEIGHTS.collateral * collateral)
+    SCORE_WEIGHTS.ordnance * record.score!.ordnance + SCORE_WEIGHTS.collateral * collateral)
   let grade = (['A', 'B', 'C', 'D'] as const).find(g => overall >= GRADE_LIMITS[g]) ?? 'F'
   if (grade === 'A' && all.length > 0) grade = 'B'
   if (times('FRIENDLY_DAMAGED') > 0 && (grade === 'A' || grade === 'B')) grade = 'C'
@@ -499,8 +499,8 @@ describe.each(MATRIX)('%s at %s', (_name, skill, scenario) => {
     expect(s.judgments()).toEqual([])
     expect(record.passes.flatMap(p => p.deviations)).toEqual([])
     expect(record.score).toMatchObject({ grade: 'A', restrictions: 100, ordnance: 100, collateral: 100 })
-    expect(record.score.parUnits).toBe(scenario.cas!.parUnits)
-    expect(record.score.usedUnits).toBeLessThanOrEqual(record.score.parUnits)
+    expect(record.score!.parUnits).toBe(scenario.cas!.parUnits)
+    expect(record.score!.usedUnits).toBeLessThanOrEqual(record.score!.parUnits)
     expect(tally(record.destroyed)).toEqual(requiredTally(scenario))
     expect(record.remaining).toEqual([])
     expect(record.tasks.map(t => t.id)).toEqual(scenario.cas!.tasks.map(t => t.id))
@@ -528,7 +528,7 @@ describe.each(MATRIX)('%s at %s', (_name, skill, scenario) => {
 
     expect(s.result().outcome).toBe(friend ? 'failure' : 'aborted')
     const record = s.debrief()
-    expect(record.score.grade).toBe('F')
+    expect(record.score!.grade).toBe('F')
     expect(record.passes).toHaveLength(friend ? 3 : 2)
     expect(record.passes.map(p => p.startSec)).toEqual(s.releases().map(release => release.t))
     expect(record.passes[0]!.report).toEqual(report)
@@ -561,7 +561,7 @@ describe.each(MATRIX)('%s at %s', (_name, skill, scenario) => {
     expect([...new Set(record.passes.flatMap(p => p.deviations.map(d => d.kind)))].sort())
       .toEqual(allowedKinds(scenario))
     expect(record.remaining).toEqual([])
-    const { restrictions, collateral, overall, grade } = record.score
+    const { restrictions, collateral, overall, grade } = record.score!
     expect({ restrictions, collateral, overall, grade }).toEqual(fromTheListing(record, true))
     expect(grade).not.toBe('A')
   })
@@ -744,7 +744,7 @@ it('lists as many wrong vehicles as the collateral score charges for', async () 
 
   const record = s.debrief()
   expect(record.passes).toHaveLength(1)
-  expect(record.score.collateral).toBe(50)
+  expect(record.score!.collateral).toBe(50)
   expect(casDebriefRows(record)[0]!.mistakes).toContain('Wrong target (2 vehicles)')
 })
 
@@ -785,9 +785,9 @@ it('compares real CAS wins by grade, then by the time the verdict froze', async 
 
   setStorageBackend(createMemoryBackend())
   expect(recordCasBest(OPEN_FIELD.id, 'A-10C', 'B', time / 2).improved).toBe(true)
-  expect(recordCasBest(OPEN_FIELD.id, 'A-10C', record.score.grade, time).improved).toBe(true)
-  expect(recordCasBest(OPEN_FIELD.id, 'A-10C', record.score.grade, time).improved).toBe(false)
-  expect(recordCasBest(OPEN_FIELD.id, 'A-10C', record.score.grade, time / 2).improved).toBe(true)
+  expect(recordCasBest(OPEN_FIELD.id, 'A-10C', record.score!.grade, time).improved).toBe(true)
+  expect(recordCasBest(OPEN_FIELD.id, 'A-10C', record.score!.grade, time).improved).toBe(false)
+  expect(recordCasBest(OPEN_FIELD.id, 'A-10C', record.score!.grade, time / 2).improved).toBe(true)
 })
 
 it('gives an attack assessor to every CAS flight, alone or in a session, and to no other mission', async () => {

@@ -176,10 +176,11 @@ describe('one ending for the team', () => {
     const a = pilots[0]!
     for (const id of OPEN_FIELD.cas!.tasks[0]!.targetIds) a.release('agm65d').hit(id, 187)
     await until(pilots, () => pilots.every(ended), 'the match never ended')
-    // With no grade, nothing is saved as a solo best or logged as one.
+    // With no grade of his own, nothing is saved as a solo best or logged as one.
     for (const p of pilots) {
       expect(result(p).outcome).toBe('success')
-      expect(result(p).cas).toBeUndefined()
+      expect(result(p).cas.team.score.grade).toBe('A')
+      expect(result(p).cas.score).toBeUndefined()
     }
     expect(pilots.map(p => p.flight.attackAssessor.buildDebrief().passes.length)).toEqual([1, 0])
   }, 15_000)

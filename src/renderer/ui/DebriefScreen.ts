@@ -99,7 +99,7 @@ export class DebriefScreen {
 
     const best = options?.personalBest
     const casBest = options?.casBest
-    if (casBest && stats.cas) {
+    if (casBest && stats.cas?.score) {
       const text = (grade: string, sec: number) => `${grade} in ${formatTime(sec)}`
       const run = text(stats.cas.score.grade, stats.cas.verdictTimeSec)
       const was = casBest.previous && text(casBest.previous.grade, casBest.previous.seconds)

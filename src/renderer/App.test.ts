@@ -111,6 +111,19 @@ describe('the personal best a debrief records', () => {
     expect('casGrade' in loadLogbook()[2]!).toBe(false)
   })
 
+  it.each([[true, 'B'], [false, 'B'], [true, null]] as const)('takes nothing from a team\'s grade (in a session: %s, %s)', (inMultiplayer, grade) => {
+    const app = newApp()
+    app['inMultiplayer'] = inMultiplayer
+    const flown = { team: { score: grade && { grade }, groundKills: 1 }, verdictTimeSec: 300 } as CasDebrief
+    app['enterDebrief'](result({ cas: flown }))
+
+    expect(backend.getItem('fsim.v1.casBests')).toBeNull()
+    expect(backend.getItem('fsim.v1.bests')).toBeNull()
+    expect(shown()[3]).toMatchObject({ casBest: null, personalBest: null })
+    expect(loadLogbook()).toHaveLength(1)
+    expect('casGrade' in loadLogbook()[0]!).toBe(false)
+  })
+
   it.each([
     ['a failure', { outcome: 'failure' }, false],
     ['an abort', { outcome: 'aborted' }, false],

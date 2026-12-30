@@ -2372,7 +2372,7 @@ describe('the record of the first verdict', () => {
     expect(lost!.cas!.verdictTimeSec).toBe(lost!.flightTimeSec)
     expect(lost!.cas!.passes).toHaveLength(1)
     expect(lost!.cas!.score).toMatchObject({ grade: 'F', restrictions: 100, ordnance: 100, usedUnits: 1 })
-    expect(lost!.cas!.score.collateral).toBeLessThanOrEqual(50)
+    expect(lost!.cas!.score!.collateral).toBeLessThanOrEqual(50)
   })
 
   it('a late threat effect cannot change the first real penalty or economy', async () => {

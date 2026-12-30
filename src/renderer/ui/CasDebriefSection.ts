@@ -1,7 +1,8 @@
 /**
  * The CAS block of the debrief screen: the grade and part scores, the required
  * targets and weapons of the sortie, then each attack pass with the time of its
- * first release, the weapons it used and the mistakes judged against it.
+ * first release, the weapons it used and the mistakes judged against it. A team
+ * has one grade and one set of targets, above the pilot's own passes.
  */
 import { getMissileSpec } from '../data/weapons/catalog'
 import { BOMB_SPECS } from '../data/weapons/bombs'
@@ -76,9 +77,9 @@ export function casSummaryLines(cas: CasAttacks): string[] {
 }
 
 /** The grade, then the part scores it comes from. */
-export function casGradeLines(score: CasScore): string[] {
+export function casGradeLines(score: CasScore, heading = 'GRADE'): string[] {
   return [
-    `GRADE ${score.grade}`,
+    `${heading} ${score.grade}`,
     `Restrictions: ${score.restrictions}/100`,
     `Ordnance: ${score.ordnance}/100 (${score.usedUnits} used / ${score.parUnits} par)`,
     `Collateral: ${score.collateral}/100`,
@@ -122,10 +123,18 @@ export function casDebriefSection(
     parent.appendChild(el)
   }
   line('CAS DEBRIEF', 'color:#aaffcc;font-size:11px;letter-spacing:2px;margin-bottom:6px')
-  const [grade, ...parts] = casGradeLines(cas.score)
+  const { team } = cas
+  const score = team ? team.score : cas.score
+  const [grade, ...parts] = score ? casGradeLines(score, team && 'TEAM GRADE') : ['NOT GRADED']
   line(grade!, 'font-size:18px;font-weight:bold;letter-spacing:2px;color:#00ff88')
   for (const text of parts) line(text, 'font-size:11px;line-height:1.7;color:#aaffcc')
-  for (const text of casSummaryLines(cas)) line(text, 'font-size:11px;line-height:1.7;color:#aaffcc')
+  const [destroyed, remaining, used] = casSummaryLines(cas)
+  for (const text of [destroyed!, remaining!]) line(text, 'font-size:11px;line-height:1.7;color:#aaffcc')
+  if (team) {
+    line('YOUR PASSES', 'color:#aaffcc;font-size:11px;letter-spacing:2px;margin-top:10px')
+    line(`Your ground kills: ${team.groundKills}`, 'font-size:11px;line-height:1.7;color:#aaffcc')
+  }
+  line(used!, 'font-size:11px;line-height:1.7;color:#aaffcc')
   const rows = casDebriefRows(cas, playable?.[0]?.time ?? 0)
   if (rows.length === 0) line('No attack passes', 'font-size:11px;line-height:1.7;color:#88bb88')
   for (const row of rows) {

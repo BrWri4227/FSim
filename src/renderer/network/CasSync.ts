@@ -1,14 +1,15 @@
 /**
  * A co-op CAS flight beside its team: which tasking the server has open, which
- * one this pilot is on, which mark is his to see, and which match he flies in. It only decides; the
- * session spawns, briefs and leaves. Plain inputs: nothing from three or the
+ * one this pilot is on, which mark is his to see, which match he flies in and which
+ * of his passes the server has still to be told of. It only decides; the
+ * session spawns, briefs, sends and leaves. Plain inputs: nothing from three or the
  * client class.
  */
 import type { TeamReport } from '../mission/cas/CasBda'
 import { addressed, jtacCall, reportSentences } from '../mission/cas/CasCalls'
 import type { CasTask } from '../mission/cas/CasCatalog'
 import { fromHitsSentence } from '../mission/cas/JtacCalls'
-import type { CasMark, CasPassFacts, CasTally, MatchState } from './MultiplayerTypes'
+import type { CasMark, CasPassFacts, CasTally, MatchState, NetCasPass } from './MultiplayerTypes'
 
 /** Seconds from the start of the match in which a pilot still gets the spoken brief. */
 export const LATE_JOIN_SEC = 120
@@ -42,6 +43,10 @@ export class CasSync {
   private current = 0
   /** The last tasking whose units stand in this world. The scenario brings the first. */
   private spawned = 0
+  /** Tells this flight's passes from those of another by the same pilot. */
+  readonly sortie = Math.floor(Math.random() * 2 ** 32)
+  /** Each pass as the server was last told of it. */
+  private readonly told = new Map<number, string>()
 
   /** `targets`: the ids of each tasking's required targets. */
   constructor(private readonly targets: readonly (readonly string[])[]) {}
@@ -88,7 +93,18 @@ export class CasSync {
     return mark && this.current === this.open(match) ? { ...mark, ageSec: mark.ageSec + sinceSec } : null
   }
 
-  private open({ mission }: CasMatchState): number {
+  /** Those of these passes the server does not have as they are. They count as told from now on. */
+  untold(passes: readonly NetCasPass[]): NetCasPass[] {
+    return passes.filter(pass => {
+      const text = JSON.stringify(pass)
+      if (this.told.get(pass.passId) === text) return false
+      this.told.set(pass.passId, text)
+      return true
+    })
+  }
+
+  /** The index of the last tasking the team has been given. */
+  open({ mission }: Pick<MatchState, 'mission'>): number {
     return Math.min(mission?.leg ?? 0, this.targets.length - 1)
   }
 }

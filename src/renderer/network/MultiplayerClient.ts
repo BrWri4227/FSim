@@ -1,4 +1,4 @@
-import type { AirHit, CombatBatch, MultiplayerConfig, NetPlayerProfile, NetPlayerState, ServerMessage, ClientMessage, NetScore, MatchConfig, MatchState, JoinRejectionReason, NetAIEntity, GroundDelta, GroundManifestUnit, GroundSnapshotUnit, NetGroundFire, NetGroundAmmo, NetWeaponFx, CasPassFacts } from './MultiplayerTypes'
+import type { AirHit, CombatBatch, MultiplayerConfig, NetPlayerProfile, NetPlayerState, ServerMessage, ClientMessage, NetScore, MatchConfig, MatchState, JoinRejectionReason, NetAIEntity, GroundDelta, GroundManifestUnit, GroundSnapshotUnit, NetGroundFire, NetGroundAmmo, NetWeaponFx, CasPassFacts, NetCasPasses, NetCasResult } from './MultiplayerTypes'
 
 import { DEFAULT_MATCH_CONFIG, PROTOCOL_VERSION, lobbyMatchState, isTeam } from './MultiplayerTypes'
 
@@ -11,7 +11,7 @@ export type CasReportEvent = Extract<ServerMessage, { type: 'cas-report' }>
 /** The server's `ai-death` broadcast, as handed to the session. */
 export type AIDeathEvent = Extract<ServerMessage, { type: 'ai-death' }>
 import { quantizeGroundFire, quantizePlayerState, quantizeWeaponFx, missileSetKey } from '../../shared/network/serialization'
-import { isValidCasReport, isValidCombatBatch, isValidWeaponFx } from '../../shared/network/validation'
+import { isValidCasReport, isValidCasResult, isValidCombatBatch, isValidWeaponFx } from '../../shared/network/validation'
 import { resolveSessionUrl } from './sessionAddress'
 export { resolveSessionUrl } from './sessionAddress'
 import { APP_BUILD } from '../buildInfo'
@@ -168,6 +168,8 @@ export class MultiplayerClient {
   private inboundCasReports: CasReportEvent[] = []
   /** A teammate's near miss has come in. */
   private inboundCasCheckFire = false
+  /** What the match that has ended is graded on. */
+  private inboundCasResult: NetCasResult | null = null
   /** What the units of this match had left when the battlefield last changed hands. */
   private groundAmmo: NetGroundAmmo[] = []
   private inboundAIDeaths: AIDeathEvent[] = []
@@ -433,6 +435,11 @@ export class MultiplayerClient {
         return
       }
 
+      if (msg.type === 'cas-result') {
+        if (msg.startedAtMs === this.matchState.startedAtMs && isValidCasResult(msg)) this.inboundCasResult = msg
+        return
+      }
+
       if (msg.type === 'cas-check-fire') {
         if (msg.startedAtMs === this.matchState.startedAtMs) this.inboundCasCheckFire = true
         return
@@ -480,6 +487,7 @@ export class MultiplayerClient {
           this.inboundWeaponFx.length = 0
           this.inboundCasReports.length = 0
           this.inboundCasCheckFire = false
+          this.inboundCasResult = null
         }
         // The server zeroes every tally for a new match and for the lobby before
         // it, and sends no scores then.
@@ -525,6 +533,7 @@ export class MultiplayerClient {
       this.inboundWeaponFx.length = 0
       this.inboundCasReports.length = 0
       this.inboundCasCheckFire = false
+      this.inboundCasResult = null
       this.notifyRosterChanged()
 
       // A close we asked for is not news. One we did not is the thing that used
@@ -800,6 +809,19 @@ export class MultiplayerClient {
     const heard = this.inboundCasCheckFire
     this.inboundCasCheckFire = false
     return heard
+  }
+
+  /** Co-op CAS: this pilot's passes, for the server to keep until the end. */
+  sendCasPasses({ sortie, passes, final }: Omit<NetCasPasses, 'startedAtMs'>): void {
+    if (!this.isConnected()) return
+    this.send({ type: 'cas-passes', startedAtMs: this.matchState.startedAtMs, sortie, passes, final })
+  }
+
+  /** The result of the match that has just ended, once it is here. */
+  consumeCasResult(): NetCasResult | null {
+    const out = this.inboundCasResult
+    this.inboundCasResult = null
+    return out
   }
 
   // ── Ground units (server-owned) ────────────────────────────────────────────

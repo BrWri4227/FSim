@@ -5,14 +5,34 @@
  * Imports nothing outside src/shared.
  */
 import { CAS_MARK_BURN_SEC, CAS_MARK_TRANSIT_SEC, type CasTaskRule } from '../shared/combat/groundRules'
-import type { CasMark, GroundManifestUnit, MissionProgress } from '../shared/network/MultiplayerTypes'
+import type {
+  CasMark, GroundManifestUnit, MissionProgress, NetCasPass, NetCasResult, NetCasResultPass,
+} from '../shared/network/MultiplayerTypes'
+import { MAX_CAS_PASSES, MAX_CAS_PASSES_PER_PILOT } from '../shared/network/MultiplayerTypes'
 
 /** From the last target's loss to the end: a pass closes and its report is read. */
 export const SUCCESS_HOLD_MS = 15_000
 /** From a friendly's loss to the end: the check-fire is heard. */
 export const FAILURE_HOLD_MS = 4000
 
+/** From the end to the result: every game's last passes come in. A pilot who hangs is waited for no longer. */
+export const RESULT_WAIT_MS = 2000
+
 export type CasOutcome = 'success' | 'failure'
+
+const inTextOrder = (a: string, b: string): number => a < b ? -1 : a > b ? 1 : 0
+
+/** Only the fields the grade needs, each list sorted: neither names the pilot nor tells what came first. */
+function anonymous({ taskId, weapons, deviations, wrongIds, friendlyIds }: NetCasPass): NetCasResultPass {
+  return {
+    taskId,
+    weapons: weapons.map(({ weaponId, family, count, onThreat, exemptWp }) => ({ weaponId, family, count, onThreat, exemptWp }))
+      .sort((a, b) => inTextOrder(a.weaponId, b.weaponId)),
+    deviations: [...deviations].sort(),
+    wrongIds: [...wrongIds].sort(),
+    friendlyIds: [...friendlyIds].sort(),
+  }
+}
 
 export class CasMatch {
   private task = 0
@@ -25,6 +45,8 @@ export class CasMatch {
   private marksGiven = 0
   private friendlyLost = false
   private verdict: { outcome: CasOutcome; dueMs: number } | null = null
+  /** By player id, then by sortie and pass number. Kept when he leaves: his work was the team's. */
+  private readonly passes = new Map<string, Map<string, NetCasResultPass>>()
 
   constructor(private readonly scenarioId: string, private readonly tasks: readonly CasTaskRule[]) {}
 
@@ -103,6 +125,36 @@ export class CasMatch {
   /** The result once its hold is over. */
   due(nowMs: number): CasOutcome | null {
     return this.verdict && nowMs >= this.verdict.dueMs ? this.verdict.outcome : null
+  }
+
+  /** What the end came from, if it came now. */
+  get reason(): NetCasResult['reason'] {
+    return this.friendlyLost ? 'friendly' : this.verdict ? 'targets' : 'time'
+  }
+
+  /** The latest version of each pass counts. The list must have passed isValidCasPasses. */
+  recordPasses(playerId: string, sortie: number, passes: readonly NetCasPass[]): void {
+    let own = this.passes.get(playerId)
+    if (!own) this.passes.set(playerId, own = new Map())
+    for (const pass of passes) {
+      const key = `${sortie}:${pass.passId}`
+      if (!own.has(key) && (own.size >= MAX_CAS_PASSES_PER_PILOT || this.passCount >= MAX_CAS_PASSES)) continue
+      own.set(key, anonymous(pass))
+    }
+  }
+
+  private get passCount(): number {
+    let count = 0
+    for (const own of this.passes.values()) count += own.size
+    return count
+  }
+
+  /** Everybody's passes, in the order of their text, so that not even their order says whose they are. */
+  resultPasses(): NetCasResultPass[] {
+    return [...this.passes.values()].flatMap(own => [...own.values()])
+      .map(pass => ({ pass, text: JSON.stringify(pass) }))
+      .sort((a, b) => inTextOrder(a.text, b.text))
+      .map(({ pass }) => pass)
   }
 
   /** The verdict when the clock runs out. */

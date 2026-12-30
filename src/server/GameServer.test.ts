@@ -1185,6 +1185,98 @@ describe('GameServer match', () => {
       m.host.close(); m.other.close()
     }, 10_000)
 
+    const pass = (count: number, more = {}) => ({
+      passId: count, taskId: 'armour', weapons: [{ weaponId: 'mk82', family: 'bomb', count, onThreat: 0, exemptWp: 0 }],
+      deviations: [], wrongIds: [], friendlyIds: [], ...more,
+    })
+    const tell = (ws: WebSocket, startedAtMs: number, passes: object[], more = {}) =>
+      ws.send(JSON.stringify({ type: 'cas-passes', startedAtMs, sortie: 1, final: false, passes, ...more }))
+    const loads = (result: Record<string, unknown>) =>
+      (result['passes'] as { weapons: { count: number }[] }[]).map(p => p.weapons[0]!.count)
+    /** A mission that the clock ends after a second. */
+    async function toTheEnd() {
+      const m = await cas({ timeLimitSec: 1 })
+      m.other.send(JSON.stringify({ type: 'state', state: playerState([0, 0, -5000]) }))
+      await drain(m.other)
+      /** Both have been told that it is over. */
+      const over = () => Promise.all([m.host, m.other].map(async ws => {
+        while (((await nextLong(ws))['match'] as { phase: string }).phase !== 'ENDED');
+      }))
+      return { ...m, over, end: () => { m.host.close(); m.other.close() } }
+    }
+
+    it('sends one result to all when every flying pilot has told his last passes', async () => {
+      const m = await toTheEnd()
+      tell(m.host, m.startedAtMs, [pass(1, { friendlyIds: ['gt:cas_open_field:armour:1'], playerId: m.hostId, text: 'mine' })])
+      await expectNo('cas-passes', m.host, m.other)
+      await m.over()
+      const atMs = Date.now()
+      tell(m.host, m.startedAtMs, [], { final: true })
+      await expectNo('cas-result', m.host, m.other)
+      tell(m.other, m.startedAtMs, [pass(2)], { final: true })
+      const [first, second] = [await nextMessageOfType(m.host, 'cas-result'), await nextMessageOfType(m.other, 'cas-result')]
+      expect(Date.now() - atMs).toBeLessThan(1500)
+      expect(second).toEqual(first)
+      const { passId: _one, ...one } = pass(1, { friendlyIds: ['gt:cas_open_field:armour:1'] })
+      const { passId: _two, ...two } = pass(2)
+      expect(first).toEqual({
+        type: 'cas-result', startedAtMs: m.startedAtMs, outcome: 'failure', reason: 'time', passes: [one, two],
+      })
+      // It is out, and it is sent once.
+      tell(m.other, m.startedAtMs, [pass(3)], { final: true })
+      await expectNo('cas-result', m.other, m.host)
+      m.end()
+    }, 10_000)
+
+    it('waits two seconds for a pilot who hangs, and not at all for one who is gone', async () => {
+      const m = await toTheEnd()
+      tell(m.other, m.startedAtMs, [pass(2)])
+      await m.over()
+      const atMs = Date.now()
+      tell(m.host, m.startedAtMs, [pass(1)], { final: true })
+      await new Promise(resolve => setTimeout(resolve, 1000))
+      expect(loads(await nextMessageOfType(m.host, 'cas-result'))).toEqual([1, 2])
+      expect(Date.now() - atMs).toBeGreaterThan(1800)
+      expect(Date.now() - atMs).toBeLessThan(2600)
+      m.end()
+
+      const n = await toTheEnd()
+      tell(n.other, n.startedAtMs, [pass(2)])
+      await n.over()
+      const goneMs = Date.now()
+      tell(n.host, n.startedAtMs, [pass(1)], { final: true })
+      n.other.send(JSON.stringify({ type: 'return-to-lobby' }))
+      expect(loads(await nextMessageOfType(n.host, 'cas-result'))).toEqual([1, 2])
+      expect(Date.now() - goneMs).toBeLessThan(1000)
+      n.end()
+    }, 15_000)
+
+    it('refuses passes of another match, on a closed task, at an unknown unit or in a flood', async () => {
+      const m = await toTheEnd()
+      const [target, friendly] = ['gt:cas_open_field:armour:0', 'gt:cas_open_field:armour:1']
+      tell(m.host, m.startedAtMs - 1, [pass(10)])
+      for (const bad of [{ taskId: 'column' }, { wrongIds: ['ufo'] }]) tell(m.host, m.startedAtMs, [pass(11, bad)])
+      await new Promise(resolve => setTimeout(resolve, 1050))
+      await m.over()
+      // A friendly is no neutral, and a target neither.
+      for (const bad of [{ wrongIds: [friendly] }, { friendlyIds: [target] }]) tell(m.other, m.startedAtMs, [pass(12, bad)])
+      for (let i = 1; i <= 8; i++) tell(m.host, m.startedAtMs, [pass(i)])
+      await new Promise(resolve => setTimeout(resolve, 1000))
+      expect(loads(await nextMessageOfType(m.host, 'cas-result'))).toEqual([1, 2, 3, 4])
+      m.end()
+    }, 10_000)
+
+    it('forgets the passes and the result it owes when the room goes back to the lobby', async () => {
+      const m = await toTheEnd()
+      tell(m.host, m.startedAtMs, [pass(1)])
+      await m.over()
+      m.host.send(JSON.stringify({ type: 'request-rematch' }))
+      tell(m.host, m.startedAtMs, [], { final: true })
+      await new Promise(resolve => setTimeout(resolve, 2300))
+      await expectNo('cas-result', m.host, m.other)
+      m.end()
+    }, 10_000)
+
     it('the last target is told at once and kept open for the reports', async () => {
       const m = await cas()
       m.bomb(0)

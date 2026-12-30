@@ -19,7 +19,9 @@ import {
   sanitizeCallsign,
   sanitizeProfile,
   isValidCasMarkRequest,
+  isValidCasPasses,
   isValidCasReport,
+  isValidCasResult,
   isValidGroundFire,
   isValidGroundManifest,
   isValidObjectiveMet,
@@ -256,6 +258,57 @@ describe('network validation', () => {
     ]) expect(isValidCasReport({ ...report, correction }), JSON.stringify(correction)).toBe(false)
     // Whoever hits nothing is told where to aim, not one who destroyed something.
     expect(isValidCasReport({ ...hit, correction: { direction: 'north', metres: 100 } })).toBe(false)
+  })
+
+  describe('the passes of a CAS pilot', () => {
+    const bomb = { weaponId: 'mk82', family: 'bomb', count: 2, onThreat: 1, exemptWp: 0 }
+    const gun = { weaponId: 'gun', family: 'gun', count: 100_000, onThreat: 0, exemptWp: 0 }
+    const flown = {
+      taskId: 'armour', weapons: [bomb, gun], deviations: ['WRONG_TARGET', 'DANGER_CLOSE'],
+      wrongIds: ['gt:x:1'], friendlyIds: ['gt:x:2'],
+    }
+    const pass = { passId: 1, ...flown }
+    const passes = { startedAtMs: 1, sortie: 0, final: false, passes: [pass] }
+    const result = { startedAtMs: 1, outcome: 'success', reason: 'targets', passes: [flown, flown] }
+    const many = (count: number) => Array.from({ length: count }, (_, i) => ({ ...pass, passId: i + 1 }))
+
+    it('are taken when well formed, and an empty list only as the last word', () => {
+      for (const good of [
+        passes, { ...passes, passes: many(64) }, { ...passes, passes: [], final: true },
+        { ...passes, passes: [{ ...pass, deviations: [], wrongIds: [], friendlyIds: [] }] },
+      ]) expect(isValidCasPasses(good)).toBe(true)
+      for (const bad of [
+        { passes: [] }, { passes: many(65) }, { passes: [pass, pass] }, { passes: 'none' }, { passes: undefined },
+        { final: undefined }, { final: 1 }, { sortie: -1 }, { sortie: 0.5 }, { sortie: undefined }, { startedAtMs: NaN },
+      ]) expect(isValidCasPasses({ ...passes, ...bad }), JSON.stringify(bad)).toBe(false)
+    })
+
+    it('are refused with an unknown weapon or mistake, or a count that cannot be', () => {
+      const bad: object[] = [
+        { passId: 0 }, { passId: 1.5 }, { taskId: '' }, { taskId: 'x'.repeat(65) },
+        { deviations: ['SPLENDID'] }, { deviations: ['DANGER_CLOSE', 'DANGER_CLOSE'] }, { deviations: {} },
+        { wrongIds: [''] }, { wrongIds: ['a', 'a'] }, { friendlyIds: ['x'.repeat(97)] }, { friendlyIds: null },
+        { wrongIds: Array.from({ length: 65 }, (_, i) => String(i)) },
+        { weapons: [] }, { weapons: [bomb, bomb] },
+        ...[
+          { weaponId: 'nuke' }, { weaponId: 'gun' }, { family: 'gun' }, { family: 'toString' }, { count: -1 }, { count: 1.5 },
+          { count: 100_001 }, { onThreat: 3 }, { onThreat: 2, exemptWp: 1 }, { exemptWp: -1 }, { count: null },
+        ].map(change => ({ weapons: [{ ...bomb, ...change }] })),
+      ]
+      for (const change of bad) {
+        expect(isValidCasPasses({ ...passes, passes: [{ ...pass, ...change }] }), JSON.stringify(change)).toBe(false)
+        if ('passId' in change) continue
+        expect(isValidCasResult({ ...result, passes: [{ ...flown, ...change }] }), JSON.stringify(change)).toBe(false)
+      }
+    })
+
+    it('come back as a result with a known outcome and reason', () => {
+      expect(isValidCasResult(result)).toBe(true)
+      expect(isValidCasResult({ ...result, passes: [], outcome: 'failure', reason: 'time' })).toBe(true)
+      for (const bad of [
+        { outcome: 'aborted' }, { reason: 'boredom' }, { startedAtMs: undefined }, { passes: undefined }, { passes: Array(257).fill(flown) },
+      ]) expect(isValidCasResult({ ...result, ...bad }), JSON.stringify(bad).slice(0, 80)).toBe(false)
+    })
   })
 
   describe('isValidGroundFire', () => {

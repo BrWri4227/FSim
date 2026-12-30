@@ -204,7 +204,7 @@ function wholeSession(scenario = CAS_BRIEF_DEV) {
     openChecklist: vi.fn(), onVisibility: vi.fn(), loop: vi.fn(), multiplayerConfig: { mode: 'single' },
     missionAccomplished: false, missionTracker: null, sessionDeaths: 0, onComplete: vi.fn(), paused: false,
     pilotOutHandled: false, ejection: null, pauseMenu: null, respawnOverlay: null, matchEndScreen: null,
-    checklistPanel: null, completionTimer: null, respawnTimer: null, unsubscribeDisconnect: null, wreckFocus: null,
+    checklistPanel: null, completionTimer: null, casSync: null, casEnd: null, respawnTimer: null, unsubscribeDisconnect: null, wreckFocus: null,
     localDisplayName: () => 'Pilot', combatEvents: { emit: vi.fn() },
   })
   return { ...made, flight: lenient(flight) }

@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest'
-import type { GroundManifestUnit, GroundSpawnRole } from '../shared/network/MultiplayerTypes'
+import type { GroundManifestUnit, GroundSpawnRole, NetCasPass } from '../shared/network/MultiplayerTypes'
+import { MAX_CAS_PASSES, MAX_CAS_PASSES_PER_PILOT } from '../shared/network/MultiplayerTypes'
 import { CasMatch, FAILURE_HOLD_MS, SUCCESS_HOLD_MS } from './CasMatch'
 
 const unit = (id: string, role: GroundSpawnRole, phaseId = 'one'): GroundManifestUnit => ({
@@ -72,6 +73,71 @@ describe('the verdict', () => {
     expect(lose(0)).toBe(false)
     expect(cas.due(1e9)).toBeNull()
     expect(cas.progress).toMatchObject({ leg: 0, done: [] })
+  })
+})
+
+describe('what brought the end', () => {
+  it('is the targets, a friendly or the clock', () => {
+    const { cas, lose } = match()
+    expect(cas.reason).toBe('time')
+    lose(0, 't1', 't2')
+    expect(cas.reason).toBe('targets')
+    lose(1, 'us')
+    expect(cas.reason).toBe('friendly')
+  })
+})
+
+describe('the passes for the grade', () => {
+  const pass = (passId: number, overrides: Partial<NetCasPass> = {}): NetCasPass => ({
+    passId, taskId: 'one', weapons: [{ weaponId: 'mk82', family: 'bomb', count: 1, onThreat: 0, exemptWp: 0 }],
+    deviations: [], wrongIds: [], friendlyIds: [], ...overrides,
+  })
+  const counts = (cas: CasMatch) => cas.resultPasses().map(p => p.weapons[0]!.count)
+  const bombs = (passId: number, count: number) => pass(passId, { weapons: [{ ...pass(1).weapons[0]!, count }] })
+
+  it('the last version of a pass is the one that counts', () => {
+    const { cas } = match()
+    cas.recordPasses('a', 7, [pass(1), pass(2)])
+    cas.recordPasses('a', 7, [pass(1, { deviations: ['RESTRICTED_SECTOR'] })])
+    expect(cas.resultPasses().map(p => p.deviations)).toEqual([['RESTRICTED_SECTOR'], []])
+  })
+
+  it('pilots and sorties are kept apart', () => {
+    const { cas } = match()
+    cas.recordPasses('a', 7, [bombs(1, 1)])
+    cas.recordPasses('a', 8, [bombs(1, 2)])
+    cas.recordPasses('b', 7, [bombs(1, 3)])
+    expect(counts(cas)).toEqual([1, 2, 3])
+  })
+
+  it('come out the same whoever flew them, in whatever order, with nothing added', () => {
+    const one = pass(1, { deviations: ['WRONG_TARGET', 'DANGER_CLOSE'], wrongIds: ['z', 'them'] })
+    const two = pass(2, { friendlyIds: ['us'] })
+    const first = match().cas
+    first.recordPasses('a', 1, [one, two])
+    const second = match().cas
+    second.recordPasses('b', 2, [{ ...two, passId: 9 }])
+    second.recordPasses('a', 3, [{ ...one, passId: 4, callsign: 'Pilot1', startSec: 12 } as NetCasPass])
+    const passes = first.resultPasses()
+    expect(second.resultPasses()).toEqual(passes)
+    expect(passes).toEqual([
+      { taskId: 'one', weapons: one.weapons, deviations: [], wrongIds: [], friendlyIds: ['us'] },
+      { taskId: 'one', weapons: one.weapons, deviations: ['DANGER_CLOSE', 'WRONG_TARGET'], wrongIds: ['them', 'z'], friendlyIds: [] },
+    ].sort((x, y) => JSON.stringify(x) < JSON.stringify(y) ? -1 : 1))
+  })
+
+  it('no more are kept of a pilot, or of a match, than the limits; a kept one can still change', () => {
+    const { cas } = match()
+    const many = Array.from({ length: MAX_CAS_PASSES_PER_PILOT }, (_, i) => bombs(i + 1, 1))
+    cas.recordPasses('a', 1, many)
+    cas.recordPasses('a', 1, [bombs(65, 1)])
+    cas.recordPasses('a', 2, [bombs(1, 1)])
+    expect(counts(cas)).toHaveLength(64)
+    for (const id of ['b', 'c', 'd', 'e']) cas.recordPasses(id, 1, many)
+    expect(counts(cas)).toHaveLength(MAX_CAS_PASSES)
+    cas.recordPasses('a', 1, [bombs(3, 2)])
+    expect(counts(cas).filter(count => count === 2)).toHaveLength(1)
+    expect([MAX_CAS_PASSES_PER_PILOT, MAX_CAS_PASSES]).toEqual([64, 256])
   })
 })
 
