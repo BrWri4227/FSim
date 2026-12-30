@@ -2,7 +2,7 @@ import type {
   AirHit, CasPassFacts, CasTally, GroundHit, GroundManifestUnit, CombatBatch, HitEvent, MatchConfig, NetAIEntity, NetGroundFire, NetPlayerProfile, NetPlayerState,
   NetCasPass, NetCasPasses, NetCasResult, NetCasResultPass, NetCasWeapon, NetRadarState, NetWeaponFx, NetWeaponImpact,
 } from './MultiplayerTypes'
-import { CAS_DEVIATION_KINDS, CAS_END_REASONS, CAS_PASS_EFFECTS, CAS_WEAPON_FAMILIES, DEFAULT_TEAM, MAX_CAS_PASSES, MAX_CAS_PASSES_PER_PILOT, GROUND_SPAWN_ROLES, type GroundSpawnRole, MAX_NET_AI_ENTITIES, MAX_NET_RADAR_TRACKS, MAX_NET_STORES, MAX_NET_DAMAGE_PARTS, isTeam } from './MultiplayerTypes'
+import { CAS_DEVIATION_KINDS, CAS_END_REASONS, CAS_PASS_EFFECTS, CAS_WEAPON_FAMILIES, DEFAULT_TEAM, MAX_CAS_LOST_JETS, MAX_CAS_PASSES, MAX_CAS_PASSES_PER_PILOT, GROUND_SPAWN_ROLES, type GroundSpawnRole, MAX_NET_AI_ENTITIES, MAX_NET_RADAR_TRACKS, MAX_NET_STORES, MAX_NET_DAMAGE_PARTS, isTeam } from './MultiplayerTypes'
 // Wire ids only: the registry is pure literals, so the standalone server stays
 // independent of renderer assets.
 import { isAircraftId, WEAPON_IDS } from '../registry/ids'
@@ -390,10 +390,11 @@ export function isValidCasPasses(msg: object): msg is NetCasPasses {
 }
 
 export function isValidCasResult(msg: object): msg is NetCasResult {
-  const { startedAtMs, outcome, reason, passes } = msg as Record<string, unknown>
+  const { startedAtMs, outcome, reason, passes, lostJets } = msg as Record<string, unknown>
   return Number.isFinite(startedAtMs) && (outcome === 'success' || outcome === 'failure') &&
     CAS_END_REASONS.includes(reason as NetCasResult['reason']) &&
-    Array.isArray(passes) && passes.length <= MAX_CAS_PASSES && passes.every(isCasResultPass)
+    Array.isArray(passes) && passes.length <= MAX_CAS_PASSES && passes.every(isCasResultPass) &&
+    Number.isInteger(lostJets) && (lostJets as number) >= 0 && (lostJets as number) <= MAX_CAS_LOST_JETS
 }
 
 function isNetGroundAmmo(v: unknown): boolean {

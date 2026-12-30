@@ -8,7 +8,7 @@ import { CAS_MARK_BURN_SEC, CAS_MARK_TRANSIT_SEC, type CasTaskRule } from '../sh
 import type {
   CasMark, GroundManifestUnit, MissionProgress, NetCasPass, NetCasResult, NetCasResultPass,
 } from '../shared/network/MultiplayerTypes'
-import { MAX_CAS_PASSES, MAX_CAS_PASSES_PER_PILOT } from '../shared/network/MultiplayerTypes'
+import { MAX_CAS_LOST_JETS, MAX_CAS_PASSES, MAX_CAS_PASSES_PER_PILOT } from '../shared/network/MultiplayerTypes'
 
 /** From the last target's loss to the end: a pass closes and its report is read. */
 export const SUCCESS_HOLD_MS = 15_000
@@ -47,6 +47,7 @@ export class CasMatch {
   private verdict: { outcome: CasOutcome; dueMs: number } | null = null
   /** By player id, then by sortie and pass number. Kept when he leaves: his work was the team's. */
   private readonly passes = new Map<string, Map<string, NetCasResultPass>>()
+  private jetsDown = 0
 
   constructor(private readonly scenarioId: string, private readonly tasks: readonly CasTaskRule[]) {}
 
@@ -155,6 +156,15 @@ export class CasMatch {
       .map(pass => ({ pass, text: JSON.stringify(pass) }))
       .sort((a, b) => inTextOrder(a.text, b.text))
       .map(({ pass }) => pass)
+  }
+
+  /** Nobody keeps whose it was. */
+  jetLost(): void {
+    this.jetsDown = Math.min(this.jetsDown + 1, MAX_CAS_LOST_JETS)
+  }
+
+  get lostJets(): number {
+    return this.jetsDown
   }
 
   /** The verdict when the clock runs out. */

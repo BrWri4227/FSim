@@ -8,7 +8,15 @@ import type { MissionOutcome } from '../../types/mission'
 import type { TargetTally } from './CasCalls'
 import type { CasTask } from './CasCatalog'
 import type { CasAttacks, PassRecord } from './casDebrief'
-import { scoreSortie, type CasScore } from './CasScore'
+import { gradeFor, scoreSortie, type CasScore } from './CasScore'
+
+/** Off the team's overall score for each jet it lost. */
+export const LOST_JET_POINTS = 5
+
+/** A team's score; its lost jets are charged to `overall` alone. */
+export interface TeamScore extends CasScore {
+  readonly lostJets: number
+}
 
 /** What the server is told of a pass. */
 export function toNetPass({ passId, taskId, weapons, deviations, wrongIds, friendlyIds }: PassRecord): NetCasPass {
@@ -24,8 +32,13 @@ export function toNetPass({ passId, taskId, weapons, deviations, wrongIds, frien
 }
 
 /** `parUnits` is the mission's own, however many fly it. */
-export function scoreTeam(passes: readonly NetCasResultPass[], parUnits: number, outcome: MissionOutcome): CasScore {
-  return scoreSortie(passes.map(pass => ({ ...pass, deviations: pass.deviations.map(kind => ({ kind })) })), parUnits, outcome)
+export function scoreTeam(
+  passes: readonly NetCasResultPass[], parUnits: number, outcome: MissionOutcome, lostJets: number,
+): TeamScore {
+  const flown = passes.map(pass => ({ ...pass, deviations: pass.deviations.map(kind => ({ kind })) }))
+  const score = scoreSortie(flown, parUnits, outcome)
+  const overall = Math.max(0, score.overall - LOST_JET_POINTS * lostJets)
+  return { ...score, overall, grade: gradeFor(overall, flown, outcome), lostJets }
 }
 
 /** The required targets of these taskings, by type. `gone`: every unit lost, by whomever. */

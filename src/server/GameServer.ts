@@ -323,6 +323,7 @@ export function createGameServer(opts: GameServerOptions): Promise<GameServer> {
     dropCasResult()
     broadcast({
       type: 'cas-result', startedAtMs: match.startedAtMs, outcome: match.outcome, reason: cas.reason, passes: cas.resultPasses(),
+      lostJets: cas.lostJets,
     })
   }
 
@@ -1084,6 +1085,8 @@ export function createGameServer(opts: GameServerOptions): Promise<GameServer> {
           peer.deaths++
           if (killerPeer?.profile) killerPeer.kills++
         }
+        // Through the hold after success too. A pilot in the lobby has no jet to lose.
+        if (match.phase === 'LIVE' && peer.state) cas?.jetLost()
 
         const victimName = peer.profile.callsign ?? peerId
         const killerName = killerPeer?.profile

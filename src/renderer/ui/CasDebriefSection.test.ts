@@ -376,13 +376,13 @@ describe('the grade on the debrief', () => {
 
 describe('the CAS block of a co-op debrief', () => {
   /** A solo sortie's result as a team's: his own passes under a grade that is not his. */
-  async function flown(graded: boolean) {
+  async function flown(graded: boolean, lostJets = 0) {
     const s = await sortie()
     await s.drop('mk82', s.tank, { heightM: 700, diveDeg: 30 })
     await s.quiet()
     const result = await s.leave()
     const { score, ...own } = result.cas!
-    const team = { score: graded ? { ...score!, grade: 'B' as const, ordnance: 45, usedUnits: 7.75 } : null, groundKills: 2 }
+    const team = { score: graded ? { ...score!, grade: 'B' as const, ordnance: 45, usedUnits: 7.75, lostJets } : null, groundKills: 2 }
     const cas = { ...own, destroyed: [{ targetId: 't90', count: 2 }], remaining: [{ targetId: 'ural', count: 1 }], team }
     return { cas, screen: render({ ...result, cas }) }
   }
@@ -394,11 +394,16 @@ describe('the CAS block of a co-op debrief', () => {
   it('shows the team grade above the pilot\'s own passes', async () => {
     const { cas, screen } = await flown(true)
     const parts = cas.team.score!
-    expect(leading(screen, 12)).toEqual([
+    expect(leading(screen, 13)).toEqual([
       'TEAM GRADE B', `Restrictions: ${parts.restrictions}/100`, 'Ordnance: 45/100 (7.75 used / 5 par)',
-      `Collateral: ${parts.collateral}/100`, 'Destroyed: two tanks', 'Remaining: one truck', ...ownPart(cas),
+      `Collateral: ${parts.collateral}/100`, 'Team jets lost: 0', 'Destroyed: two tanks', 'Remaining: one truck', ...ownPart(cas),
     ])
     expect(screen.filter(text => /^GRADE/.test(text))).toEqual([])
+  })
+
+  it('the debrief gives the number of lost jets and names nobody', async () => {
+    const { screen } = await flown(true, 3)
+    expect(screen.filter(text => /jets?/i.test(text))).toEqual(['Team jets lost: 3 (-15)'])
   })
 
   it('says NOT GRADED when there is no team grade', async () => {
@@ -414,7 +419,7 @@ describe('the CAS block of a co-op debrief', () => {
       'GRADE F', 'Restrictions: 100/100', 'Ordnance: 100/100 (0 used / 5 par)', 'Collateral: 100/100',
       'Destroyed: none', 'Remaining: two tanks, one truck', 'Weapons used: none', 'No attack passes',
     ])
-    expect(screen.filter(text => /TEAM|YOUR|NOT GRADED/.test(text))).toEqual([])
+    expect(screen.filter(text => /TEAM|YOUR|NOT GRADED|jets lost/.test(text))).toEqual([])
   })
 })
 

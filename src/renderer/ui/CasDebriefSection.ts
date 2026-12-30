@@ -9,6 +9,7 @@ import { BOMB_SPECS } from '../data/weapons/bombs'
 import { ROCKET_SPECS } from '../data/weapons/rockets'
 import type { CasAttacks, CasDebrief, DeviationKind, PassRecord, PassWeapon } from '../mission/cas/casDebrief'
 import type { CasScore } from '../mission/cas/CasScore'
+import { LOST_JET_POINTS } from '../mission/cas/teamDebrief'
 import { tallySentence, type TargetTally } from '../mission/cas/CasCalls'
 import type { ReplayFrame, ReplayMark } from '../mission/Replay'
 import type { ReplayShots } from '../mission/ReplayShots'
@@ -86,6 +87,10 @@ export function casGradeLines(score: CasScore, heading = 'GRADE'): string[] {
   ]
 }
 
+/** How many, and what they cost; not whose they were. */
+const lostJetsLine = (count: number): string =>
+  `Team jets lost: ${count}${count > 0 ? ` (-${count * LOST_JET_POINTS})` : ''}`
+
 /** `taskName` is null where the sortie had only one tasking. */
 export function passTitle(pass: PassRecord, number: number, taskName: string | null, recordingStartSec: number): string {
   return [
@@ -128,6 +133,7 @@ export function casDebriefSection(
   const [grade, ...parts] = score ? casGradeLines(score, team && 'TEAM GRADE') : ['NOT GRADED']
   line(grade!, 'font-size:18px;font-weight:bold;letter-spacing:2px;color:#00ff88')
   for (const text of parts) line(text, 'font-size:11px;line-height:1.7;color:#aaffcc')
+  if (team?.score) line(lostJetsLine(team.score.lostJets), 'font-size:11px;line-height:1.7;color:#aaffcc')
   const [destroyed, remaining, used] = casSummaryLines(cas)
   for (const text of [destroyed!, remaining!]) line(text, 'font-size:11px;line-height:1.7;color:#aaffcc')
   if (team) {

@@ -46,8 +46,7 @@ import { CombatEventBus } from './combat/CombatEventBus'
 import { createCombatFeedback } from './ui/combatFeedback'
 import { AttackAssessor, attackSnapshot } from './mission/cas/AttackAssessor'
 import type { CasAttacks, CasDebrief } from './mission/cas/casDebrief'
-import type { CasScore } from './mission/cas/CasScore'
-import { scoreTeam, teamTargets, toNetPass } from './mission/cas/teamDebrief'
+import { scoreTeam, teamTargets, toNetPass, type TeamScore } from './mission/cas/teamDebrief'
 import { createHudTrackSlots, type HudTrackSlots } from './ui/hudSlots'
 import type { MatchState, MissionProgress } from './network/MultiplayerTypes'
 import type { AircraftSpec, ControlInputs } from './types/aircraft'
@@ -340,7 +339,7 @@ export class FlightSession {
    * grade. `record`: this pilot's attacks as they stood then; from there on
    * nothing is judged and nothing said.
    */
-  private casEnd: { outcome: MissionOutcome; record: CasAttacks | null; score: CasScore | null } | null = null
+  private casEnd: { outcome: MissionOutcome; record: CasAttacks | null; score: TeamScore | null } | null = null
   private casPassesCheckedAtMs = 0
   /** The target set is destroyed; the debrief waits for the last damage report. */
   private casWon = false
@@ -3000,6 +2999,16 @@ export class FlightSession {
     this.multiplayer?.sendCasPasses({ sortie, passes: this.casSync!.untold(end.record.passes.map(toNetPass)), final: true })
   }
 
+  /** Out of the cockpit while the team flies on: his passes so far are the team's, and so is the jet he lost on the way. */
+  private leaveCasTeam(): void {
+    const client = this.multiplayer
+    // Another match has no use for them.
+    if (!client || !this.casSync || this.casEnd || this.casSync.over(client.getMatchState())) return
+    if (this.player.state.ejected && !this.respawning) client.sendDeath(this.resolveKillerId())
+    const { passes } = this.attackAssessor!.buildDebrief()
+    client.sendCasPasses({ sortie: this.casSync.sortie, passes: this.casSync.untold(passes.map(toNetPass)), final: true })
+  }
+
   /** The same passes reach every game, and each works out the same grade. */
   private takeCasResult(client: MultiplayerClient): void {
     // Without the timer the debrief is open already.
@@ -3008,7 +3017,7 @@ export class FlightSession {
     if (!result) return
     clearTimeout(this.completionTimer)
     this.completionTimer = null
-    this.casEnd.score = scoreTeam(result.passes, this.scenario.cas!.parUnits, result.outcome)
+    this.casEnd.score = scoreTeam(result.passes, this.scenario.cas!.parUnits, result.outcome, result.lostJets)
     this.finishMission(this.casEnd.outcome)
   }
 
@@ -3308,6 +3317,7 @@ export class FlightSession {
 
   dispose(options?: { preserveMultiplayer?: boolean }): LobbyRestoreBundle | undefined {
     this.flushPendingCombat()
+    this.leaveCasTeam()
     // A shot since the last frame still has to be counted, while the role is ours.
     if (this.isSimulator()) this.publishGroundFire()
     this.disposed = true

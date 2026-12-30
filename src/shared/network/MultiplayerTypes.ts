@@ -273,6 +273,8 @@ export interface NetCasResult {
   outcome: 'success' | 'failure'
   reason: typeof CAS_END_REASONS[number]
   passes: readonly NetCasResultPass[]
+  /** Jets the team lost while the mission was on. */
+  lostJets: number
 }
 
 /** A pilot's passes that are new or have changed. */
@@ -288,6 +290,8 @@ export interface NetCasPasses {
 /** Passes the server keeps of one pilot, over all his sorties in a match, and of all together. */
 export const MAX_CAS_PASSES_PER_PILOT = 64
 export const MAX_CAS_PASSES = 256
+/** Far more than any grade survives; the server counts no further. */
+export const MAX_CAS_LOST_JETS = 999
 
 /** How far the team has come in a co-op mission. The server keeps it. */
 export interface MissionProgress {

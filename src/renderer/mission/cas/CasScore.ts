@@ -50,6 +50,16 @@ const part = (points: number): number => Math.min(100, Math.max(0, Math.round(po
 
 const sum = (values: readonly number[]): number => values.reduce((total, value) => total + value, 0)
 
+/** The letter for an overall score, with the caps that these passes and the outcome put on it. */
+export function gradeFor(overall: number, passes: readonly ScoredPass[], outcome: MissionOutcome): CasGrade {
+  const friendlyHit = passes.some(pass => pass.friendlyIds.length > 0)
+  let grade: CasGrade = (['A', 'B', 'C', 'D'] as const).find(g => overall >= GRADE_LIMITS[g]) ?? 'F'
+  if (grade === 'A' && passes.some(pass => pass.deviations.length > 0)) grade = 'B'
+  if (friendlyHit && (grade === 'A' || grade === 'B')) grade = 'C'
+  if (outcome !== 'success') grade = 'F'
+  return grade
+}
+
 export function scoreSortie(passes: readonly ScoredPass[], parUnits: number, outcome: MissionOutcome): CasScore {
   if (!(parUnits > 0 && Number.isFinite(parUnits))) throw new Error('The ordnance par must be a positive number')
   const deviations = passes.flatMap(pass => pass.deviations)
@@ -68,10 +78,8 @@ export function scoreSortie(passes: readonly ScoredPass[], parUnits: number, out
   const overall = Math.round(SCORE_WEIGHTS.restrictions * restrictions +
     SCORE_WEIGHTS.ordnance * ordnance + SCORE_WEIGHTS.collateral * collateral)
 
-  let grade: CasGrade = (['A', 'B', 'C', 'D'] as const).find(g => overall >= GRADE_LIMITS[g]) ?? 'F'
-  if (grade === 'A' && deviations.length > 0) grade = 'B'
-  if (friendlies > 0 && (grade === 'A' || grade === 'B')) grade = 'C'
-  if (outcome !== 'success') grade = 'F'
-
-  return { grade, restrictions, ordnance, collateral, overall, usedUnits: used / 100, parUnits }
+  return {
+    grade: gradeFor(overall, passes, outcome),
+    restrictions, ordnance, collateral, overall, usedUnits: used / 100, parUnits,
+  }
 }

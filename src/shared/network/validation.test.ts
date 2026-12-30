@@ -269,7 +269,7 @@ describe('network validation', () => {
     }
     const pass = { passId: 1, ...flown }
     const passes = { startedAtMs: 1, sortie: 0, final: false, passes: [pass] }
-    const result = { startedAtMs: 1, outcome: 'success', reason: 'targets', passes: [flown, flown] }
+    const result = { startedAtMs: 1, outcome: 'success', reason: 'targets', passes: [flown, flown], lostJets: 3 }
     const many = (count: number) => Array.from({ length: count }, (_, i) => ({ ...pass, passId: i + 1 }))
 
     it('are taken when well formed, and an empty list only as the last word', () => {
@@ -304,9 +304,10 @@ describe('network validation', () => {
 
     it('come back as a result with a known outcome and reason', () => {
       expect(isValidCasResult(result)).toBe(true)
-      expect(isValidCasResult({ ...result, passes: [], outcome: 'failure', reason: 'time' })).toBe(true)
+      expect(isValidCasResult({ ...result, passes: [], outcome: 'failure', reason: 'time', lostJets: 0 })).toBe(true)
       for (const bad of [
         { outcome: 'aborted' }, { reason: 'boredom' }, { startedAtMs: undefined }, { passes: undefined }, { passes: Array(257).fill(flown) },
+        { lostJets: undefined }, { lostJets: -1 }, { lostJets: 1.5 }, { lostJets: 1000 }, { lostJets: '3' },
       ]) expect(isValidCasResult({ ...result, ...bad }), JSON.stringify(bad).slice(0, 80)).toBe(false)
     })
   })

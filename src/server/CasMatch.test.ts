@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest'
 import type { GroundManifestUnit, GroundSpawnRole, NetCasPass } from '../shared/network/MultiplayerTypes'
-import { MAX_CAS_PASSES, MAX_CAS_PASSES_PER_PILOT } from '../shared/network/MultiplayerTypes'
+import { MAX_CAS_LOST_JETS, MAX_CAS_PASSES, MAX_CAS_PASSES_PER_PILOT } from '../shared/network/MultiplayerTypes'
 import { CasMatch, FAILURE_HOLD_MS, SUCCESS_HOLD_MS } from './CasMatch'
 
 const unit = (id: string, role: GroundSpawnRole, phaseId = 'one'): GroundManifestUnit => ({
@@ -138,6 +138,18 @@ describe('the passes for the grade', () => {
     cas.recordPasses('a', 1, [bombs(3, 2)])
     expect(counts(cas).filter(count => count === 2)).toHaveLength(1)
     expect([MAX_CAS_PASSES_PER_PILOT, MAX_CAS_PASSES]).toEqual([64, 256])
+  })
+})
+
+describe('the lost jets', () => {
+  it('are counted from none, up to what a result can hold', () => {
+    const { cas } = match()
+    expect(cas.lostJets).toBe(0)
+    cas.jetLost()
+    cas.jetLost()
+    expect(cas.lostJets).toBe(2)
+    for (let i = 0; i < MAX_CAS_LOST_JETS; i++) cas.jetLost()
+    expect(cas.lostJets).toBe(MAX_CAS_LOST_JETS)
   })
 })
 

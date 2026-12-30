@@ -2,7 +2,7 @@ import { describe, expect, it } from 'vitest'
 import { OPEN_FIELD, TIMBER_EDGE } from '../scenarios'
 import type { DeviationKind, PassRecord, PassWeapon } from './casDebrief'
 import { scoreSortie } from './CasScore'
-import { scoreTeam, teamTargets, toNetPass } from './teamDebrief'
+import { LOST_JET_POINTS, scoreTeam, teamTargets, toNetPass } from './teamDebrief'
 
 const weapon = (family: PassWeapon['family'], count: number, onThreat = 0, exemptWp = 0): PassWeapon =>
   ({ weaponId: family, family, count, onThreat, exemptWp })
@@ -43,19 +43,19 @@ describe('the team grade', () => {
       ],
     ]
     for (const passes of sorties) for (const outcome of ['success', 'failure'] as const) {
-      expect(scoreTeam(sent(...passes), 5, outcome)).toEqual(scoreSortie(passes, 5, outcome))
+      expect(scoreTeam(sent(...passes), 5, outcome, 0)).toEqual({ ...scoreSortie(passes, 5, outcome), lostJets: 0 })
     }
   })
 
   it('the team is charged for everybody\'s ordnance against one par', () => {
     const three = pass({ weapons: [weapon('maverick', 3)] })
-    expect(scoreTeam(sent(three, three), 5, 'success')).toMatchObject({ usedUnits: 6, parUnits: 5, ordnance: 80 })
+    expect(scoreTeam(sent(three, three), 5, 'success', 0)).toMatchObject({ usedUnits: 6, parUnits: 5, ordnance: 80 })
   })
 
   it('a vehicle hit by two pilots counts once', () => {
     const wrong = pass({ wrongIds: ['truck'] })
     const friendly = pass({ friendlyIds: ['ours'] })
-    const collateral = (...passes: PassRecord[]) => scoreTeam(sent(...passes), 5, 'success').collateral
+    const collateral = (...passes: PassRecord[]) => scoreTeam(sent(...passes), 5, 'success', 0).collateral
     expect(collateral(wrong)).toBeLessThan(100)
     expect(collateral(wrong, wrong)).toBe(collateral(wrong))
     expect(collateral(friendly, friendly)).toBe(collateral(friendly))
@@ -69,13 +69,13 @@ describe('the team grade', () => {
       pass({ weapons: [weapon('gun', 158)], deviations: listed('DANGER_CLOSE'), wrongIds: ['a', 'b'] }),
     )
     const [a, b, c] = passes as [typeof passes[0], typeof passes[0], typeof passes[0]]
-    const scores = [[a, b, c], [a, c, b], [b, a, c], [b, c, a], [c, a, b], [c, b, a]].map(p => scoreTeam(p, 4, 'success'))
+    const scores = [[a, b, c], [a, c, b], [b, a, c], [b, c, a], [c, a, b], [c, b, a]].map(p => scoreTeam(p, 4, 'success', 1))
     for (const score of scores) expect(score).toEqual(scores[0])
   })
 
   it('is lettered by the solo limits and caps', () => {
     const gun = (rounds: number, overrides: Partial<PassRecord> = {}) => pass({ weapons: [weapon('gun', rounds)], ...overrides })
-    const team = (outcome: 'success' | 'failure', ...passes: PassRecord[]) => scoreTeam(sent(...passes), 100, outcome)
+    const team = (outcome: 'success' | 'failure', ...passes: PassRecord[]) => scoreTeam(sent(...passes), 100, outcome, 0)
     // With a par of 100 each further unit takes one point off the ordnance part.
     expect(team('success', gun(7500), gun(7500))).toMatchObject({ overall: 90, grade: 'A' })
     expect(team('success', gun(7500), gun(8000))).toMatchObject({ overall: 89, grade: 'B' })
@@ -84,6 +84,32 @@ describe('the team grade', () => {
     expect(team('success', gun(1), gun(1, { friendlyIds: ['ours'] })).grade).toBe('C')
     expect(team('failure', gun(1), gun(1)).grade).toBe('F')
     expect(team('failure')).toMatchObject({ overall: 100, grade: 'F' })
+  })
+
+  it('each lost jet takes five points off the team score', () => {
+    // 45 units over a par of 100: 55 for ordnance, 91 in all.
+    const flown = sent(pass({ weapons: [weapon('gun', 14_500)] }))
+    const after = (lostJets: number, passes = flown) => scoreTeam(passes, 100, 'success', lostJets)
+    expect(LOST_JET_POINTS).toBe(5)
+    expect(after(0)).toMatchObject({ overall: 91, grade: 'A', lostJets: 0 })
+    expect(after(1)).toEqual({ ...after(0), overall: 86, grade: 'B', lostJets: 1 })
+    expect(after(14)).toMatchObject({ overall: 21, grade: 'F' })
+    // Nothing but the ordnance part is left, and the score stops at 0.
+    const poor = sent(
+      pass({ deviations: listed('ATTACK_HEADING', 'MIN_ALTITUDE', 'RELEASED_AFTER_ABORT'), friendlyIds: ['a', 'b'] }),
+      pass({ deviations: listed('ATTACK_HEADING') }))
+    expect([0, 3, 4, 5].map(lost => after(lost, poor).overall)).toEqual([20, 5, 0, 0])
+  })
+
+  it('the caps still hold after the lost jets are charged', () => {
+    const letter = (lostJets: number, overrides: Partial<PassRecord>, outcome: 'success' | 'failure' = 'success') => {
+      const { overall, grade } = scoreTeam(sent(pass(overrides)), 100, outcome, lostJets)
+      return [overall, grade]
+    }
+    expect(letter(1, { deviations: listed('WRONG_TARGET') })).toEqual([95, 'B'])
+    expect(letter(0, { friendlyIds: ['ours'] })).toEqual([80, 'C'])
+    expect(letter(3, { friendlyIds: ['ours'] })).toEqual([65, 'D'])
+    expect(letter(1, {}, 'failure')).toEqual([95, 'F'])
   })
 })
 

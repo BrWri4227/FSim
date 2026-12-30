@@ -7,6 +7,7 @@ import type { RestrictionKind, WeaponFamily } from './attackRules'
 import type { CasReport } from './CasBda'
 import type { TargetTally } from './CasCalls'
 import type { CasScore } from './CasScore'
+import type { TeamScore } from './teamDebrief'
 
 /** A mistake the JTAC has words for. */
 export type SpokenKind = 'WRONG_ORDNANCE' | 'WRONG_TARGET' | RestrictionKind
@@ -62,7 +63,7 @@ export interface CasDebrief extends CasAttacks {
   /** The pilot's own grade. A team has none: nothing kept as his may be taken from the others' work. */
   score?: CasScore
   /** Only in a team: its grade, null when there is none, and the ground units this pilot destroyed. */
-  team?: { score: CasScore | null; groundKills: number }
+  team?: { score: TeamScore | null; groundKills: number }
   /** Sim time: on a win, when the last briefed target died; otherwise the end of the sortie. */
   verdictTimeSec: number
 }
