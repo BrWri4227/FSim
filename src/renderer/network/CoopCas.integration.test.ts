@@ -17,8 +17,10 @@ vi.mock('../ui/BriefKneeboard', () => ({
     dispose = vi.fn()
   },
 }))
+vi.mock('../ui/RespawnOverlay', () => ({ RespawnOverlay: class { dispose = vi.fn() } }))
 
 import { coopCasGames, type CoopPilot } from '../../test/coopCas'
+import { GroundLedger } from '../../server/GroundLedger'
 import { DT, settle } from '../../test/casSession'
 import { waitFor } from '../../test/multiplayerClients'
 import { matchConfigForScenario } from '../../shared/combat/groundRules'
@@ -127,4 +129,58 @@ describe('one side for the team', () => {
     ]
     await waitFor(allBlue([host, ...others]), 'the sides were balanced')
   })
+})
+
+describe('one ending for the team', () => {
+  it('the server knows the role and task of every CAS unit', async () => {
+    const load = vi.spyOn(GroundLedger.prototype, 'load')
+    for (const scenario of [OPEN_FIELD, TIMBER_EDGE, DEPOT_RIDGE]) {
+      load.mockClear()
+      await coopCas(scenario)
+      expect(load).toHaveBeenCalledTimes(1)
+      const ledger = load.mock.contexts[0] as GroundLedger
+      for (const task of scenario.cas!.tasks) for (const { id, role } of task.roster) {
+        expect(ledger.get(id), id).toMatchObject({ role, phaseId: task.id })
+      }
+    }
+    load.mockRestore()
+  })
+
+  const ended = (p: CoopPilot) => p.onComplete.mock.calls.length > 0
+  const result = (p: CoopPilot) => p.onComplete.mock.calls[0]![0]
+
+  it('both pilots reach the debrief at the same moment with the same result', async () => {
+    // The clock cuts the fifteen seconds after the last target short; the win stands.
+    const { pilots } = await coopCas(OPEN_FIELD, 2, { timeLimitSec: 5 })
+    const [a, b] = pilots as [CoopPilot, CoopPilot]
+    a.bomb(OPEN_FIELD.cas!.tasks[0]!.targetIds)
+    await until(pilots, () => pilots.some(ended), 'the match never ended')
+    await step(pilots, 0.1)
+    for (const p of pilots) {
+      expect(p.onComplete).toHaveBeenCalledTimes(1)
+      expect(result(p)).toMatchObject({ outcome: 'success', objectivesCompleted: 1, objectivesTotal: 1, fromMatchEnd: false })
+      expect(p.flight.matchEndScreen).toBeNull()
+    }
+    expect([result(a).groundKills, result(b).groundKills]).toEqual([OPEN_FIELD.cas!.tasks[0]!.targetIds.length, 0])
+  }, 15_000)
+
+  it('a lost friendly ends the mission for everyone', async () => {
+    const { pilots } = await coopCas(TIMBER_EDGE)
+    const friendly = TIMBER_EDGE.cas!.tasks[0]!.roster.find(u => u.role === 'FRIENDLY')!
+    pilots[1]!.bomb([friendly.id])
+    await until(pilots, () => pilots.every(ended), 'not everybody was told')
+    for (const p of pilots) expect(result(p)).toMatchObject({ outcome: 'failure', objectivesCompleted: 0 })
+  }, 15_000)
+
+  it('a pilot waiting to respawn is taken to the debrief too', async () => {
+    const { pilots } = await coopCas(OPEN_FIELD, 2, { timeLimitSec: 3 })
+    const down = pilots[1]!
+    down.flight.beginRespawn('killed')
+    const respawn = vi.spyOn(down.flight, 'completeRespawn')
+    await until(pilots, () => pilots.every(ended), 'not everybody was told')
+    expect(result(down)).toMatchObject({ outcome: 'failure', deaths: 1 })
+    expect(down.flight.respawnOverlay).toBeNull()
+    expect(down.flight.respawnTimer).toBeNull()
+    expect(respawn).not.toHaveBeenCalled()
+  }, 15_000)
 })

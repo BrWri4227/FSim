@@ -1695,6 +1695,7 @@ export class FlightSession {
       // scenario's own verdict is reached on one machine only — the simulator is
       // the only one that counts AI kills — and acting on it sent that pilot to the
       // debrief and took every bandit with it, while the others flew on alone.
+      // A CAS team wins and loses together (D-09): see finishCasMatch.
       const sessionOwnsEnd = this.isMultiplayerLive()
       if (evaluation.outcome === 'success' && !sessionOwnsEnd) {
         if (!this.casBda) {
@@ -2154,10 +2155,15 @@ export class FlightSession {
     }, FlightSession.RESPAWN_DELAY_SEC * 1000)
   }
 
-  private completeRespawn(): void {
+  private endRespawnWait(): void {
+    if (this.respawnTimer !== null) clearTimeout(this.respawnTimer)
     this.respawnTimer = null
     this.respawnOverlay?.dispose()
     this.respawnOverlay = null
+  }
+
+  private completeRespawn(): void {
+    this.endRespawnWait()
 
     this.clearPilotOut()
     this.groundService?.newJet()
@@ -2259,7 +2265,7 @@ export class FlightSession {
 
   private groundScoring(): boolean {
     const { kind } = scenarioRules(this.scenario.id)
-    return kind === 'GROUND_WAR' || kind === 'MISSION'
+    return kind === 'GROUND_WAR' || kind === 'MISSION' || kind === 'CAS'
   }
 
   private scheduleMissionEnd(outcome: MissionOutcome, delaySec: number): void {
@@ -2559,7 +2565,9 @@ export class FlightSession {
     )
 
     const ended = this.multiplayer.consumeMatchEnd()
-    if (ended) this.showMatchEnd(ended)
+    if (!ended) return
+    if (scenarioRules(this.scenario.id).kind === 'CAS') this.finishCasMatch(ended)
+    else this.showMatchEnd(ended)
   }
 
   /** The server's word that the local pilot got one. */
@@ -2781,6 +2789,17 @@ export class FlightSession {
         onLeave: () => this.leaveToLobby(this.matchResult),
       },
     )
+  }
+
+  /** The server has ended a CAS match. Its debrief takes the place of the board. */
+  private finishCasMatch({ outcome, mission }: MatchState): void {
+    // Whatever this pilot was waiting for is overtaken: a new jet, or his own way out.
+    this.endRespawnWait()
+    if (this.completionTimer !== null) clearTimeout(this.completionTimer)
+    this.completionScheduled = true
+    if (mission) this.missionTracker?.setShared(mission.leg, mission.done)
+    // Not `fromMatchEnd`: that skips the debrief on the way to the lobby.
+    this.finishMission(outcome ?? 'aborted')
   }
 
   /**

@@ -129,3 +129,24 @@ describe('the personal best a debrief records', () => {
     expect(shown()[3]).toMatchObject({ casBest: null, personalBest: null })
   })
 })
+
+it('a co-op CAS debrief leads back to the lobby', () => {
+  showDebrief.mockClear()
+  vi.stubGlobal('document', { getElementById: () => ({}) })
+  setStorageBackend(createMemoryBackend())
+  const app = newApp()
+  app['inMultiplayer'] = true
+  const bundle = { client: { isConnected: () => true } }
+  app['flightSession'] = { dispose: vi.fn(() => bundle) } as unknown as FlightSession
+  app['enterLobby'] = vi.fn()
+  app['enterLoadout'] = vi.fn()
+
+  app['enterDebrief'](result({ outcome: 'failure', fromMatchEnd: false }))
+  expect(shown()[3]?.primaryButtonLabel).toBe('RETURN TO LOBBY')
+  expect(shown()[3]?.onRetry).toBeUndefined()
+  shown()[2]()
+  expect(app['enterLobby']).toHaveBeenCalledTimes(1)
+  expect(app['enterLoadout']).not.toHaveBeenCalled()
+  setStorageBackend(null)
+  vi.unstubAllGlobals()
+})
