@@ -227,7 +227,7 @@ function* buildCell(spec: CellSpec, out: { data: CellData | null }): Generator<v
       const ny = 1 / Math.hypot((hx - h) / 8, 1, (hz - h) / 8)
       const slope = 1 - ny
       const f = forestDensity(N, E, h, slope)
-      const lone = LONE_TREE_DENSITY * (1 - smoothstep(0.3, 0.5, slope)) * airfieldClearance(N * 0.6, E * 0.5)
+      const lone = LONE_TREE_DENSITY * (1 - smoothstep(0.3, 0.5, slope)) * airfieldClearance(N, E, 0.6, 0.5)
       if (r >= Math.max(f, lone)) continue
 
       const coniferChance = 0.15 + 0.8 * smoothstep(250, 1150, h) + (hash3(gx >> 4, gz >> 4, 9) - 0.5) * 0.5
