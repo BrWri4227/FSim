@@ -8,7 +8,7 @@ import { getContactHull, groundContact } from '../scene/ContactHull'
 import { quatFromEulerZYX } from '../utils/MathUtils'
 import type { ControlInputs } from '../types/aircraft'
 import type { StateVec, Vec3 } from '../types/common'
-import { launchAirspeedMS, noseGearM, type DeckEvent } from './CarrierOps'
+import { launchAirspeedMS, noseGearM, PULL_BACK_M, type DeckEvent } from './CarrierOps'
 import { resetWeather, setWeather } from './WeatherState'
 
 const DT = 1 / 60
@@ -180,6 +180,42 @@ describe('arrested landing', () => {
       r.step({ throttle: 0.6 }, 4)
       expect(Math.hypot(s.positionNED[0] - held[0]!, s.positionNED[1] - held[1]!)).toBeGreaterThan(1)
     }
+  })
+
+  it.each(['fa18c', 'fa18e'])('%s is pulled back at idle until the wire falls off the hook', id => {
+    const r = approach(id), s = r.p.state
+    const along = () => alongLine(LANDING_AREA, s.positionNED[0], s.positionNED[1]).along
+    const stop = along()
+    r.step({ throttle: 0 }, 2)
+    expect(stop - along()).toBeGreaterThan(1)
+    expect(s.deck!.wire).not.toBeNull()
+    // Full power holds it against the wire.
+    r.step({ throttle: 1 }, 2)
+    const held = along()
+    r.step({ throttle: 1 }, 2)
+    expect(along()).toBeCloseTo(held, 2)
+    r.step({ throttle: 0 }, 10)
+    expect(r.events.slice(-2)).toEqual(['stopped', 'wire_released'])
+    expect(s.deck).toMatchObject({ wire: null, hookDown: true })
+    expect(s.parkingBrake).toBe(true)
+    expect(stop - along()).toBeGreaterThan(PULL_BACK_M - 0.1)
+    expect(stop - along()).toBeLessThan(PULL_BACK_M + 1.5)
+    expect(Math.hypot(...s.velocityNED)).toBeLessThan(0.1)
+    expect(r.p.damage.structuralFailure || s.gearCollapsed).toBe(false)
+  })
+
+  it('lets go part way through the pull when the hook is raised', () => {
+    const r = approach('fa18c'), s = r.p.state
+    r.step({ throttle: 0 }, 2)
+    r.step({ throttle: 0, tailhookToggle: true })
+    expect(s.deck!.wire).toBeNull()
+    const at = [...s.positionNED]
+    r.step({ throttle: 0, brakeHeld: true }, 5)
+    const rolled = Math.hypot(s.positionNED[0] - at[0]!, s.positionNED[1] - at[1]!)
+    expect(rolled).toBeGreaterThan(0.2)
+    expect(rolled).toBeLessThan(5)
+    expect(s.parkingBrake).toBe(false)
+    expect(s.onGround).toBe(true)
   })
 
   it('rolls through and flies away with the hook up', () => {

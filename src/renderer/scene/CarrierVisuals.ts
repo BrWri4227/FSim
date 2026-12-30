@@ -16,6 +16,8 @@ const STEAM = 40
 /** Time for a blast shield to rise or lower. */
 const SHIELD_SEC = 2.5
 const STEAM_SEC = 5
+/** Time for a wire that has let go to be wound back across the deck. */
+const REWIND_SEC = 4
 
 type Jet = Pick<AircraftState, 'positionNED' | 'attitudeQuat' | 'deck' | 'ejected'>
 
@@ -36,6 +38,8 @@ export class CarrierVisuals {
     const shuttle = new THREE.Mesh(new THREE.BoxGeometry(0.7, 0.3, 1.4), new THREE.MeshStandardMaterial({ color: 0x35383a, metalness: 0.5, roughness: 0.5 }))
     return { shuttle, steam, steamAt, steamUntil: 0, steamLength: 0 }
   })
+  /** Where each wire was last pulled out to, and when. */
+  private readonly pulled = WIRES_M.map(() => ({ to: new THREE.Vector3(), at: -Infinity }))
   /** One per catapult, `up` 0 flush with the deck to 1 raised. */
   private readonly shields = CATAPULTS.map(() => ({ plate: new THREE.Group(), rams: new THREE.Group(), up: 0 }))
   private lastTime: number | null = null
@@ -118,7 +122,7 @@ export class CarrierVisuals {
     if (!this.group.visible) return
     this.updateLight(s, n, e)
     const jets = [s, ...others].filter(jet => jet.deck && !jet.ejected)
-    this.updateWires(jets)
+    this.updateWires(jets, time)
     this.updateCatapults(jets, time)
     this.updateShields(jets, time)
   }
@@ -135,15 +139,26 @@ export class CarrierVisuals {
     this.ball.material.color.setHex(off < -0.6 ? 0xff2a18 : 0xffb020)
   }
 
-  private updateWires(jets: readonly Jet[]): void {
+  private updateWires(jets: readonly Jet[], time: number): void {
     const reach = HOOK.aftM + HOOK.lengthM * Math.cos(HOOK_ON_DECK_RAD)
     this.wires.forEach((halves, index) => {
       const jet = jets.find(s => s.deck?.wire?.index === index)
-      for (const mesh of halves) mesh.visible = !!jet
-      if (!jet) return
-      const [n, e, down] = jet.positionNED
-      const nose = quatRotateVec(jet.attitudeQuat, [reach, 0, 0])
-      const hook = new THREE.Vector3(e - nose[1], Math.max(CARRIER.deckM + 0.1, -down - 2.2), -(n - nose[0]))
+      const pulled = this.pulled[index]!
+      if (jet) {
+        const [n, e, down] = jet.positionNED
+        const nose = quatRotateVec(jet.attitudeQuat, [reach, 0, 0])
+        pulled.to.set(e - nose[1], Math.max(CARRIER.deckM + 0.1, -down - 2.2), -(n - nose[0]))
+        pulled.at = time
+      }
+      const wound = (time - pulled.at) / REWIND_SEC
+      for (const mesh of halves) mesh.visible = wound >= 0 && wound < 1
+      if (!halves[0]!.visible) return
+      const hook = pulled.to.clone()
+      if (!jet) {
+        // Off the hook: it drops to the deck and winds back to where it lies ready.
+        const rest = onLine(LANDING_AREA, WIRES_M[index]!)
+        hook.setY(CARRIER.deckM + 0.1).lerp(new THREE.Vector3(CARRIER.east + rest.right, CARRIER.deckM + 0.1, -CARRIER.north - rest.fwd), wound)
+      }
       halves.forEach((mesh, i) => {
         const end = onLine(LANDING_AREA, WIRES_M[index]!, (i ? 1 : -1) * (LANDING_HALF_WIDTH_M + 3))
         const at = new THREE.Vector3(CARRIER.east + end.right, CARRIER.deckM + 0.1, -CARRIER.north - end.fwd)

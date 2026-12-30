@@ -45,13 +45,18 @@ describe('blast shields', () => {
       return { positionNED: [CARRIER.north, CARRIER.east, -24], velocityNED: [0, 0, 0], attitudeQuat: [1, 0, 0, 0], onGround: true, gearDown: true, ejected: false, deck } as unknown as AircraftState
     }
     const on = (index: number) => jet(d => { d.cat = { index, phase: 'ready', along: 0, speedMS: 0, accel: 0 } })
-    const wired = jet(d => { d.wire = { index: 2, speedMS: 0, decel: 0, dirN: 1, dirE: 0 } })
+    const wired = jet(d => { d.wire = { index: 2, speedMS: 0, decel: 0, backM: 0, dirN: 1, dirE: 0 } })
     for (let t = 0; t < 4; t += 0.1) visuals.update(on(1), t, [on(3), wired])
     expect(visuals['shields'].map(s => s.up)).toEqual([0, 1, 0, 1])
     expect(visuals['catapults'].map(c => c.shuttle.visible)).toEqual([false, true, false, true])
     expect(visuals['wires'].map(w => w[0]!.visible)).toEqual([false, false, true, false])
-    // A pilot who has left the jet no longer holds anything.
-    visuals.update(on(1), 5, [{ ...wired, ejected: true }])
+    // A pilot who has left the jet no longer holds anything: the wire winds back across the deck.
+    const length = () => visuals['wires'][2]![0]!.scale.y
+    const pulled = length()
+    visuals.update(on(1), 6, [{ ...wired, ejected: true }])
+    expect(visuals['wires'][2]![0]!.visible).toBe(true)
+    expect(length()).toBeLessThan(pulled)
+    visuals.update(on(1), 9, [{ ...wired, ejected: true }])
     expect(visuals['wires'][2]![0]!.visible).toBe(false)
     visuals.dispose()
   })

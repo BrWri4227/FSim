@@ -73,7 +73,7 @@ it('shares hook, launch bar, catapult and wire, and one catapult takes one jet',
 
   // Hook and wire.
   a.player.state.deck!.hookDown = true
-  a.player.state.deck!.wire = { index: 2, speedMS: 0, decel: 0, dirN: 1, dirE: 0 }
+  a.player.state.deck!.wire = { index: 2, speedMS: 0, decel: 0, backM: 0, dirN: 1, dirE: 0 }
   await until(() => seen.state.deck!.wire?.index === 2 && seen.state.deck!.hook === 1, 'the guest never saw the trap')
   expect([...deckInUse(b.manager.getRemotePlayers()).wires]).toEqual([2])
 }, 30000)

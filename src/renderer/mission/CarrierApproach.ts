@@ -34,13 +34,16 @@ export function carrierPattern(s: Flight): boolean {
 }
 
 /** `blocked` is the catapult in front of the jet if another pilot is on it, else -1. */
-export function carrierLines(s: AircraftState, referenceKts: number, keys: { hook: string; catapult: string }, blocked = -1): string[] {
+export function carrierLines(s: AircraftState, referenceKts: number, keys: { hook: string; catapult: string; brake: string }, blocked = -1): string[] {
   const d = s.deck
   const [n, e] = s.positionNED
   if (s.onGround && overDeck(n, e)) {
     if (!d) return ['CARRIER   F/A-18 ONLY FOR LAUNCH AND LANDING']
-    if (d.wire) return d.wire.speedMS > 0 ? ['WIRE ' + (d.wire.index + 1)]
-      : ['TRAPPED   WIRE ' + (d.wire.index + 1), 'IDLE, THEN ' + keys.hook + ' RAISES THE HOOK']
+    if (d.wire) {
+      return d.wire.speedMS > 0 ? ['WIRE ' + (d.wire.index + 1)]
+        : ['TRAPPED   WIRE ' + (d.wire.index + 1), s.throttle >= LAUNCH_THROTTLE ? 'THROTTLE TO IDLE' : 'WIRE PULLING BACK   ' + keys.hook + ' RAISES THE HOOK']
+    }
+    if (d.trappedWire && d.hookDown) return ['CLEAR OF THE WIRE   ' + keys.hook + ' RAISES THE HOOK', ...(s.parkingBrake ? [keys.brake + ' RELEASES THE PARKING BRAKE'] : [])]
     if (d.cat?.phase === 'spotting') return ['HOOKING UP']
     if (d.cat?.phase === 'stroke') return ['LAUNCH']
     if (d.cat) {
@@ -71,6 +74,7 @@ export function deckCall(event: DeckEvent, wire: number, keys: { hook: string; c
     case 'unhooked': return { text: 'UNHOOKED FROM THE CATAPULT' }
     case 'airborne': return { text: 'AIRBORNE. GEAR UP', spoken: 'Good shot. Airborne.' }
     case 'stopped': return { text: 'TRAPPED, WIRE ' + wire, spoken: 'Trapped. ' + ['One', 'Two', 'Three', 'Four'][wire - 1] + ' wire.' }
+    case 'wire_released': return { text: 'WIRE CLEAR' }
     case 'bolter': return { text: 'BOLTER. FULL POWER, GO AROUND', spoken: 'Bolter, bolter, bolter.' }
     default: return null
   }

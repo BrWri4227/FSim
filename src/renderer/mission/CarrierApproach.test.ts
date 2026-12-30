@@ -13,7 +13,7 @@ import { LandingRecord, landingReview, safeTrap } from './Practice'
 import { applyPlayerSpawn } from './ScenarioSpawner'
 import { CARRIER_QUAL, FREE_FLIGHT, SOLO_SCENARIOS, MULTIPLAYER_SCENARIOS } from './scenarios'
 
-const KEYS = { hook: 'ENTER', catapult: 'ARROW RIGHT' }
+const KEYS = { hook: 'ENTER', catapult: 'ARROW RIGHT', brake: 'ARROW LEFT' }
 const jet = (id: string) => new PlayerAircraft(getAircraftById(id)!, [], new THREE.Scene(), true, false)
 
 describe('carrier missions', () => {

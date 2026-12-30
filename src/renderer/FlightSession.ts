@@ -1849,8 +1849,9 @@ export class FlightSession {
     )
   }
 
-  private deckKeys(): { hook: string; catapult: string } {
-    return { hook: keyLabel(preferences.keys.tailhook).toUpperCase(), catapult: keyLabel(preferences.keys.catapult).toUpperCase() }
+  private deckKeys(): { hook: string; catapult: string; brake: string } {
+    const { tailhook, catapult, parkingBrake } = preferences.keys
+    return { hook: keyLabel(tailhook).toUpperCase(), catapult: keyLabel(catapult).toUpperCase(), brake: keyLabel(parkingBrake).toUpperCase() }
   }
 
   private practiceLines(): string[] {

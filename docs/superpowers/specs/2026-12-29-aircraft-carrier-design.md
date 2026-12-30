@@ -18,4 +18,5 @@ Approved 2026-12-29 ("Hornets only", "build the design as described").
 ## Added later the same day
 
 - **Blast shields** rise behind a catapult once a jet is hooked up, and lower after it launches or unhooks.
+- **Wire pull-back:** after the stop, with the throttle back, the wire draws the jet back about 10 m and falls off the hook, with the parking brake set. Full power holds the jet still. Raising the hook lets go sooner. The wire then winds back across the deck.
 - **Multiplayer:** each jet sends its hook, launch bar, catapult and wire. Everyone sees them, and one catapult or wire serves one jet at a time. Carrier Qualification is also a co-op mission, with 16 deck spots.

@@ -33,8 +33,11 @@ export interface DeckGear {
   wire: {
     /** Index into WIRES_M. */
     index: number
+    /** Along the landing run; below zero while the wire pulls the jet back. */
     speedMS: number
     decel: number
+    /** How far it has pulled the jet back since the stop, m. */
+    backM: number
     dirN: number
     dirE: number
   } | null
@@ -75,7 +78,7 @@ export function applyDeckGear(d: DeckGear, bits: number): void {
   d.barDown = (bits & 2) !== 0
   const cat = (bits >> 2 & 7) - 1, phase = CAT_PHASES[bits >> 5 & 3], wire = (bits >> 7 & 7) - 1
   d.cat = phase && CATAPULTS[cat] ? { index: cat, phase, along: d.cat?.index === cat ? d.cat.along : 0, speedMS: 0, accel: 0 } : null
-  d.wire = WIRES_M[wire] !== undefined ? { index: wire, speedMS: 0, decel: 0, dirN: 0, dirE: 0 } : null
+  d.wire = WIRES_M[wire] !== undefined ? { index: wire, speedMS: 0, decel: 0, backM: 0, dirN: 0, dirE: 0 } : null
 }
 
 /** Travel of the hook and launch bar toward where their handles are. */
@@ -130,6 +133,10 @@ const FLYAWAY_SEC = 6
 /** Every wire is set for the jet's weight, so all stop it in the same distance, m. */
 const RUNOUT_M = 98
 const WIRE_HEIGHT_M = 0.25
+/** Once stopped, the stretched wire draws the jet back this far, then goes slack and falls off the hook. */
+export const PULL_BACK_M = 10
+const PULL_BACK_MS = 2.5
+const PULL_BACK_ACCEL_MS2 = 1.5
 const DEG = Math.PI / 180
 
 /** Airspeed off the end of the stroke, m/s: enough to fly away at this weight. */
@@ -263,7 +270,7 @@ export function stepDeckGear(
     }
   }
   if (d.cat) stepCatapult(s, d, d.cat, before.positionNED[2], noseM, dt, events)
-  else stepWires(s, d, spec.id, before, dt, events, inUse)
+  else stepWires(s, d, spec.id, input.throttle, before, dt, events, inUse)
 
   if (!s.onGround) {
     d.trappedWire = null
@@ -312,12 +319,21 @@ function stepCatapult(s: AircraftState, d: DeckGear, c: NonNullable<DeckGear['ca
   }
 }
 
-function stepWires(s: AircraftState, d: DeckGear, id: string, before: { positionNED: Vec3; attitudeQuat: AircraftState['attitudeQuat'] }, dt: number, events: DeckEvent[], inUse?: DeckInUse | null): void {
+/** Speed of a stopped jet the wire is drawing back: slower against more thrust, held still at full power. */
+function pullBackSpeed(w: NonNullable<DeckGear['wire']>, throttle: number, dt: number): number {
+  const slack = Math.min(1, Math.max(0, 1 - throttle / LAUNCH_THROTTLE))
+  const easing = Math.max(0.3, Math.sqrt(2 * PULL_BACK_ACCEL_MS2 * Math.max(0, PULL_BACK_M - w.backM)))
+  const target = -Math.min(PULL_BACK_MS * slack, easing), step = PULL_BACK_ACCEL_MS2 * dt
+  return w.speedMS + Math.min(step, Math.max(-step, target - w.speedMS))
+}
+
+function stepWires(s: AircraftState, d: DeckGear, id: string, throttle: number, before: { positionNED: Vec3; attitudeQuat: AircraftState['attitudeQuat'] }, dt: number, events: DeckEvent[], inUse?: DeckInUse | null): void {
   if (d.wire) {
     const w = d.wire
-    const speed = Math.max(0, w.speedMS - w.decel * dt)
+    const stopped = d.trappedWire === w.index + 1
+    const speed = stopped ? pullBackSpeed(w, throttle, dt) : Math.max(0, w.speedMS - w.decel * dt)
     const [n, e] = before.positionNED
-    // Engines, brakes and stick make no difference to a jet in the wire, and it cannot climb away.
+    // Brakes and stick make no difference to a jet in the wire, and it cannot climb away.
     setMotion(s, [n + w.dirN * speed * dt, e + w.dirE * speed * dt, Math.max(s.positionNED[2], before.positionNED[2])],
       [w.dirN * speed, w.dirE * speed, Math.max(0, s.velocityNED[2])])
     s.sv[12] = 0
@@ -327,6 +343,13 @@ function stepWires(s: AircraftState, d: DeckGear, id: string, before: { position
       events.push('stopped')
     }
     w.speedMS = speed
+    if (stopped) w.backM -= speed * dt
+    if (w.backM >= PULL_BACK_M) {
+      d.wire = null
+      // Idle thrust would roll an unattended jet up the deck and off the bow.
+      s.parkingBrake = true
+      events.push('wire_released')
+    }
     return
   }
   if (d.hook < 1 || !(s.gearPosition === 1)) return
@@ -339,7 +362,7 @@ function stepWires(s: AircraftState, d: DeckGear, id: string, before: { position
   const index = WIRES_M.findIndex((w, i) => a.along < w && b.along >= w && !inUse?.wires.has(i))
   if (index >= 0) {
     d.wire = {
-      index, speedMS: speed, decel: speed * speed / (2 * RUNOUT_M), dirN: s.velocityNED[0] / speed, dirE: s.velocityNED[1] / speed,
+      index, speedMS: speed, decel: speed * speed / (2 * RUNOUT_M), backM: 0, dirN: s.velocityNED[0] / speed, dirE: s.velocityNED[1] / speed,
     }
     events.push('wire')
   } else if (!d.bolterCalled && b.along > WIRES_M[3]! && b.along < LANDING_AREA.lengthM) {
