@@ -45,12 +45,13 @@ import { CombatEventBus } from './combat/CombatEventBus'
 import { createCombatFeedback } from './ui/combatFeedback'
 import { AttackAssessor, attackSnapshot } from './mission/cas/AttackAssessor'
 import { createHudTrackSlots, type HudTrackSlots } from './ui/hudSlots'
-import type { MatchState } from './network/MultiplayerTypes'
+import type { MatchState, MissionProgress } from './network/MultiplayerTypes'
 import type { AircraftSpec, ControlInputs } from './types/aircraft'
 import type { LoadedStore } from './types/weapons'
 import { getAircraftById } from './data/aircraft/catalog'
 import { netStores } from './data/weapons/netStores'
 import type { FlightResult, MissionOutcome, ScenarioDescriptor } from './types/mission'
+import { legBandits } from './mission/legBandits'
 import { MissionTracker } from './mission/MissionTracker'
 import { NO_RADAR_KEY_MESSAGE, getMultiplayerScenario, hasOnboardRadar, phaseMessageFor } from './mission/scenarios'
 import type { MissionHudStatus } from './ui/HUD'
@@ -257,6 +258,14 @@ export class FlightSession {
   /** Breather between co-op waves. */
   private static readonly COOP_WAVE_DELAY_SEC = 15
   private coopWaveTimerSec = FlightSession.COOP_WAVE_DELAY_SEC
+  // ── Co-op mission ──────────────────────────────────────────────────────────
+  /** Start stamp of the match whose legs are in this world, and the last leg spawned and announced. */
+  private sharedMatch: number | null = null
+  private sharedLeg = 0
+  /** Match, leg and turn as owner of the battlefield the latest bandits belong to. */
+  private legBanditsFor = ''
+  /** Match, leg and objective of what has been reported. */
+  private readonly objectivesReported = new Set<string>()
   /** Outbound AI snapshot rate, matching the 20 Hz player state stream. */
   private static readonly AI_SEND_INTERVAL_SEC = 1 / 20
   /** Full flare/chaff re-sync cadence for the simulator's AI, matching our own. */
@@ -899,7 +908,8 @@ export class FlightSession {
       : null
     this.missionTracker = new MissionTracker(this.scenario, spawnCounts)
     this.watchObjectiveDeaths()
-    this.announcePhase()
+    if (this.isSharedMission()) this.updateSharedMission()
+    else this.announcePhase()
     this.openChecklist()
     this.sessionStartTime = performance.now()
     this.lastTime = this.sessionStartTime
@@ -1212,7 +1222,7 @@ export class FlightSession {
     // A battlefield taken from another pilot has already opened.
     if (handover || !origin) return
     const { enemies } = spawnScenario(this.scenario, this.entityManager, this.player, {
-      multiplayer: true, aiOnly: true, origin,
+      multiplayer: true, aiOnly: true, wingmenOnly: this.isSharedMission(), origin,
     })
     this.missionTracker?.recordOpeningEnemies(enemies)
   }
@@ -1563,7 +1573,7 @@ export class FlightSession {
    * minute match. Simulator only — it owns the AI, and the wave replicates.
    */
   private updateCoopWaves(dt: number): void {
-    if (this.scenario.multiplayer !== 'coop' || this.scenario.enemies.length === 0) return
+    if (this.scenario.multiplayer !== 'coop' || this.scenario.enemies.length === 0 || this.isSharedMission()) return
     if (!this.isSimulator()) return
     if (this.entityManager.getEnemyCount() > 0) {
       this.coopWaveTimerSec = FlightSession.COOP_WAVE_DELAY_SEC
@@ -1608,7 +1618,11 @@ export class FlightSession {
   }
 
   private updateMissionEnd(_dt: number): void {
-    if (this.completionScheduled || this.respawning) return
+    if (this.completionScheduled) return
+    // The others fly on while this pilot is down, so his world keeps up with them.
+    const sharedMission = this.isSharedMission()
+    if (sharedMission) this.updateSharedMission()
+    if (this.respawning) return
 
     const elapsed = this.simTimeSec
     const playerKilled = this.player.state.ejected && !this.player.voluntaryEject
@@ -1622,7 +1636,9 @@ export class FlightSession {
       return
     }
 
-    if (this.missionTracker && !this.missionAccomplished) {
+    if (sharedMission) {
+      this.hud.setMissionStatus(this.missionStatusForHud())
+    } else if (this.missionTracker && !this.missionAccomplished) {
       const evaluation = this.missionTracker.evaluate({
         elapsedSec: elapsed,
         enemyKills: this.entityManager.enemiesDestroyed,
@@ -1679,6 +1695,66 @@ export class FlightSession {
     // and no way out except the pause menu's abort, if they thought to look.
     if (this.player.state.ejected) {
       this.handlePlayerDown(playerKilled ? 'killed' : 'ejected')
+    }
+  }
+
+  /** A mission everyone in the session flies together, kept by the server. */
+  private isSharedMission(): boolean {
+    return this.isMultiplayerLive() && scenarioRules(this.scenario.id).kind === 'MISSION'
+  }
+
+  /** Bring this game to the server's leg, and tell the server what only this pilot can. */
+  private updateSharedMission(): void {
+    const tracker = this.missionTracker
+    const { mission, phase, startedAtMs } = this.multiplayer!.getMatchState()
+    if (!tracker || !mission) return
+    tracker.setShared(mission.leg, mission.done)
+    if (phase !== 'LIVE') return
+
+    const newMatch = this.sharedMatch !== startedAtMs
+    if (newMatch) {
+      this.sharedMatch = startedAtMs
+      this.sharedLeg = 0
+      this.objectivesReported.clear()
+    }
+    const newLeg = this.sharedLeg < mission.leg
+    // Every leg in between as well: its units stand there as wrecks. The first is there from the start.
+    while (this.sharedLeg < mission.leg) {
+      spawnPhase(this.scenario.phases![++this.sharedLeg]!, this.entityManager, this.player, this.scenario.id, {
+        multiplayerScenario: this.scenario, suppressAI: true,
+      })
+    }
+    if (newMatch || newLeg) this.announcePhase()
+    if (this.isSimulator()) this.spawnLegBandits(mission, startedAtMs)
+    if (!this.respawning && !this.player.state.ejected) this.reportObjectives(mission.leg, startedAtMs)
+  }
+
+  /** The bandits of the leg that are still to be beaten, once for each turn as owner of the battlefield. */
+  private spawnLegBandits({ leg, bandits, airKills }: MissionProgress, startedAtMs: number): void {
+    const key = `${startedAtMs}:${leg}:${this.multiplayer!.getSimEpoch()}`
+    if (key === this.legBanditsFor) return
+    this.legBanditsFor = key
+    const { id, name, message, objectives, enemies = [], anchor } = this.scenario.phases?.[leg] ??
+      { ...this.scenario, message: '', anchor: undefined }
+    spawnPhase({
+      id, name, message, objectives, ...(anchor && { anchor }), enemies: legBandits(enemies, bandits).slice(airKills),
+    }, this.entityManager, this.player, this.scenario.id, { aiOnly: true })
+  }
+
+  private reportObjectives(leg: number, startedAtMs: number): void {
+    const met = this.missionTracker!.personalObjectivesMet({
+      elapsedSec: this.simTimeSec, enemyKills: 0, groundKills: 0, enemiesRemaining: 0, groundRemaining: 0,
+      playerEjected: false, playerKilled: false,
+      startedOnRunway: this.startedOnRunway,
+      hasBeenAirborne: this.hasBeenAirborne,
+      landedSafely: this.landedSafely,
+      playerPositionNED: this.player.state.positionNED,
+    })
+    for (const id of met) {
+      const key = `${startedAtMs}:${leg}:${id}`
+      if (this.objectivesReported.has(key)) continue
+      this.objectivesReported.add(key)
+      this.multiplayer!.sendObjectiveMet(leg, id)
     }
   }
 
@@ -2453,6 +2529,20 @@ export class FlightSession {
     if (this.aiSendAccumSec < FlightSession.AI_SEND_INTERVAL_SEC) return
     this.aiSendAccumSec = 0
 
+    // An AI that died from local damage — terrain, a wingman, or the simulator's own
+    // guns — still owes everyone a kill-feed line, and owes the simulator the credit
+    // for its own kills. Without the damage map every such kill was reported
+    // with no killer at all. Sent ahead of the frame: the server takes a death only
+    // from an aircraft it still knows, and the frame leaves the dead out.
+    for (const ai of this.entityManager.getSimulatedAI()) {
+      const down = ai.state.ejected || ai.damage.structuralFailure
+      if (down && !this.reportedAIDeaths.has(ai.entityId)) {
+        this.reportedAIDeaths.add(ai.entityId)
+        this.multiplayer.sendAIDeath(ai.entityId, this.aiLastDamageBy.get(ai.entityId) ?? null)
+        this.aiLastDamageBy.delete(ai.entityId)
+      }
+    }
+
     // Our own aircraft is 'player' locally but has a network id everywhere
     // else. Sent untranslated, an AI missile at the host read as inbound on
     // every client — each one is 'player' to itself.
@@ -2501,19 +2591,6 @@ export class FlightSession {
     if (this.aiCmSync.size > entities.length) {
       const live = new Set(entities.map(e => e.id))
       for (const id of this.aiCmSync.keys()) if (!live.has(id)) this.aiCmSync.delete(id)
-    }
-
-    // An AI that died from local damage — terrain, a wingman, or the simulator's own
-    // guns — still owes everyone a kill-feed line, and owes the simulator the credit
-    // for its own kills. Without the damage map every such kill was reported
-    // with no killer at all.
-    for (const ai of this.entityManager.getSimulatedAI()) {
-      const down = ai.state.ejected || ai.damage.structuralFailure
-      if (down && !this.reportedAIDeaths.has(ai.entityId)) {
-        this.reportedAIDeaths.add(ai.entityId)
-        this.multiplayer.sendAIDeath(ai.entityId, this.aiLastDamageBy.get(ai.entityId) ?? null)
-        this.aiLastDamageBy.delete(ai.entityId)
-      }
     }
   }
 

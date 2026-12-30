@@ -22,12 +22,13 @@ export async function coopGame(client: MultiplayerClient, spec: AircraftSpec = F
   // As the session's constructor leaves him: on the scenario start.
   applyPlayerSpawn(player, scenario)
   const hud = {
-    setLocalNetworkId() {}, setScoreboard() {}, setLinkQuality() {}, setMatchStatus() {}, notifyKill: vi.fn(), notifyPhase() {}, setMissionStatus() {},
+    setLocalNetworkId() {}, setScoreboard() {}, setLinkQuality() {}, setMatchStatus() {}, notifyKill: vi.fn(), notifyPhase: vi.fn(), setMissionStatus() {}, notifyKillScored() {},
   }
   let torn = false
   const session: FlightSession = Object.assign(Object.create(FlightSession.prototype), {
     multiplayer: client, multiplayerConfig: { mode: 'join' }, scenario, player, entityManager: manager,
-    hud, audioManager: { play() {}, speakUtterance() {} }, replay: { mark() {} }, combatBatcher: new CombatBatcher(),
+    hud, transmit() {}, audioManager: { play() {}, speakUtterance() {} }, replay: { mark() {} }, combatBatcher: new CombatBatcher(),
+    sharedMatch: null, sharedLeg: 0, legBanditsFor: '', objectivesReported: new Set(),
     coopWaveTimerSec: FlightSession['COOP_WAVE_DELAY_SEC'],
     trackedAIIds: new Set(), _aiIdSwap: new Set(), trackedRemoteIds: new Set(), _remoteIdSwap: new Set(),
     aiSendAccumSec: 0, aiCmSync: new Map(), reportedAIDeaths: new Set(), aiLastDamageBy: new Map(), sessionDeaths: 0,
@@ -69,6 +70,9 @@ export async function coopGame(client: MultiplayerClient, spec: AircraftSpec = F
     /** The AI it shows on another pilot's word. */
     mirrored: () => [...session['trackedAIIds']].sort(),
     tick: () => session['syncMultiplayer'](1 / 60),
+    /** The mission's own step, which the frame loop runs last. */
+    mission: () => session['updateMissionEnd'](1 / 60),
+    tracker: () => session['missionTracker']!,
     dispose() {
       if (torn) return
       manager.dispose()

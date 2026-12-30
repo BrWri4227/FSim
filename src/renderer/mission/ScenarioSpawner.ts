@@ -181,6 +181,8 @@ export interface SpawnOptions {
   multiplayer?: boolean
   /** The aircraft alone, for a world whose ground units are already in it. */
   aiOnly?: boolean
+  /** The wingmen alone: a co-op mission's bandits come with its legs. */
+  wingmenOnly?: boolean
   /** Lay out from this pose instead of the player's, who may have moved since. */
   origin?: { positionNED: Vec3; velocityNED: Vec3 }
 }
@@ -224,6 +226,8 @@ export function spawnScenario(
     const spawnPos = liftSpawnClearOfTerrain(offsetToWorld(ps, basis, wingman.offsetM))
     entityManager.spawnWingman(spec, [], spawnPos, [...vel] as Vec3)
   }
+
+  if (options.wingmenOnly) return { enemies: 0, groundTargets: 0 }
 
   if (phase0) {
     const { aiOnly, origin } = options
