@@ -209,6 +209,7 @@ export class RemoteOrdnance {
     for (let i = this.bursts.length - 1; i >= 0; i--) {
       if (this.bursts[i]!.playerId === playerId) this.bursts.splice(i, 1)
     }
+    this.systems?.rockets.removeMarks(playerId)
   }
 
   clear(): void {
@@ -263,10 +264,10 @@ export class RemoteOrdnance {
   }
 
   /** The burst the shooter's own game draws, at the point it reported. */
-  private drawBurst({ weaponId, positionNED, armed }: Burst): void {
+  private drawBurst({ playerId, weaponId, positionNED, armed }: Burst): void {
     const wall = -positionNED[2] > getTerrainHeightAtNED(positionNED) + WALL_HEIGHT_M
     if (BOMB_SPECS[weaponId]) this.flying().bombs.burst(positionNED, armed, wall)
-    else this.flying().rockets.burst(ROCKET_SPECS[weaponId]!, positionNED, wall)
+    else this.flying().rockets.burst(ROCKET_SPECS[weaponId]!, positionNED, wall, playerId)
   }
 
   private dropStore(key: string): void {

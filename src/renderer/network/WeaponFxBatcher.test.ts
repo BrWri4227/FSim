@@ -52,6 +52,33 @@ describe('WeaponFxBatcher', () => {
     expect(fx.impact).toEqual([{ id: 'player:BOMB:0', weaponId: 'mk82', positionNED: AT, ageSec: 0 }])
   })
 
+  it('a bomb that steers to coordinates takes its aim point along, and no other does', () => {
+    const batcher = new WeaponFxBatcher()
+    const aimNED: Vec3 = [4000, 100, -20]
+    batcher.add(release(1, 'gbu38', 'BOMB'), [{ ...store(1, 'BOMB'), aimNED }])
+    // As the bomb system lists a bomb with no point, and the rocket system a rocket.
+    batcher.add(release(2, 'gbu12', 'BOMB'), [{ ...store(2, 'BOMB'), aimNED: null }])
+    batcher.add(release(3), [store(3)])
+    const sent = batcher.flush(BATCH_INTERVAL_SEC)!
+    expect(isValidWeaponFx(sent)).toBe(true)
+    expect(sent.release!.map(r => r.aimNED)).toEqual([aimNED, undefined, undefined])
+    expect(sent.release!.map(r => 'aimNED' in r)).toEqual([true, false, false])
+  })
+
+  it('a new match sends nothing of the last one, not even where its bombs come down', () => {
+    const batcher = new WeaponFxBatcher()
+    const falling = store(1, 'BOMB')
+    batcher.add(release(1, 'mk82', 'BOMB'), [falling])
+    batcher.add(impact(2), [])
+    batcher.clear([falling])
+    expect(batcher.flush(BATCH_INTERVAL_SEC)).toBeNull()
+    batcher.add(impact(1, 'mk82', 'BOMB'), [])
+    expect(batcher.flush(BATCH_INTERVAL_SEC)).toBeNull()
+    batcher.add(release(3, 'mk82', 'BOMB'), [store(3, 'BOMB')])
+    batcher.add(impact(3, 'mk82', 'BOMB'), [])
+    expect(batcher.flush(BATCH_INTERVAL_SEC)).toMatchObject({ release: [{ id: 'player:BOMB:3' }], impact: [{ id: 'player:BOMB:3' }] })
+  })
+
   it('has nothing to send without a bomb or a rocket', () => {
     const batcher = new WeaponFxBatcher()
     expect(batcher.flush(BATCH_INTERVAL_SEC)).toBeNull()

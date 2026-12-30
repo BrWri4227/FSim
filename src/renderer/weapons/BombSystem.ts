@@ -142,9 +142,12 @@ export class BombSystem {
     })
   }
 
+  /** Take a copy away, or the bomblets it has let go. */
   removeCopy(releaseId: string): void {
     const i = this.bombs.findIndex(b => b.releaseId === releaseId)
     if (i >= 0) this.scene.remove(this.bombs.splice(i, 1)[0]!.mesh)
+    const open = this.pendingClusters.findIndex(c => c.releaseId === releaseId)
+    if (open >= 0) this.pendingClusters.splice(open, 1)
   }
 
   /** Draw a bomb going off, or burying itself when its fuze had not armed. */
@@ -368,7 +371,7 @@ export class BombSystem {
     })
   }
 
-  getBombs(): ReadonlyArray<{ releaseId: string; positionNED: Vec3; velocityNED: Vec3; spec: BombSpec }> {
+  getBombs(): ReadonlyArray<{ releaseId: string; positionNED: Vec3; velocityNED: Vec3; aimNED: Vec3 | null; spec: BombSpec }> {
     return this.bombs
   }
 

@@ -872,6 +872,8 @@ export function createGameServer(opts: GameServerOptions): Promise<GameServer> {
 
       if (msg['type'] === 'weapon-fx') {
         if (!peer.profile || ++peer.weaponFxCount > WEAPON_FX_RATE_LIMIT || !isValidWeaponFx(msg)) return
+        // Sent before the news of this match had reached him.
+        if (msg['startedAtMs'] !== undefined && msg['startedAtMs'] !== match.startedAtMs) return
         const claimed: NetWeaponFx = msg
         // A weapon leaves from its jet. It may land anywhere, and after its pilot is down.
         const from = peer.state?.positionNED

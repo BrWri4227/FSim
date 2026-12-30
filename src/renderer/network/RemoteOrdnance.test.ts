@@ -175,6 +175,7 @@ describe('RemoteOrdnance bombs and rockets', () => {
         impact: [{ id, weaponId: 'mk82', positionNED: IMPACT, ageSec: 0, ...over }],
       }, DELAY_SEC),
       copies: () => ordnance.getCopies().map(c => c.releaseId),
+      marks: () => ordnance['systems']?.rockets.getMarks() ?? [],
       bursts: () => spawn.mock.calls.map(([p, family]) => ({ at: [-p.z, p.x, -p.y] as Vec3, family })),
     }
   }
@@ -277,6 +278,26 @@ describe('RemoteOrdnance bombs and rockets', () => {
     r.run(1)
     expect(r.copies()).toEqual([])
     expect(r.bursts()).toEqual([])
+  })
+
+  it('a player who leaves takes his smoke and his bomblets with him', () => {
+    const r = range()
+    for (const id of ['alpha', 'bravo']) {
+      r.release('c1', 600, { weaponId: 'cbu87' }, id)
+      r.impact('w1', { weaponId: 'hydra70_wp' }, id)
+    }
+    // The dispensers open 150 m down, and the bomblets take a few seconds more.
+    r.run(7)
+    expect(r.copies()).toEqual([])
+    expect(r.bursts()).toEqual([])
+    expect(r.marks()).toHaveLength(2)
+    r.ordnance.removePlayer('alpha')
+    expect(r.marks()).toHaveLength(1)
+    r.run(10)
+    // One carpet: a couple of dozen of its bursts are drawn.
+    expect(r.bursts()).toHaveLength(26)
+    r.ordnance.clear()
+    expect(r.marks()).toEqual([])
   })
 
   it('a player who leaves takes his bombs and his late bursts with him', () => {

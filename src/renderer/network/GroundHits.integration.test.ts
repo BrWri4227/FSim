@@ -1,6 +1,8 @@
 import { Scene } from 'three'
-import { expect, it, vi } from 'vitest'
+import { describe, expect, it, vi } from 'vitest'
 import { GroundLedger } from '../../server/GroundLedger'
+import { settle } from '../../test/casSession'
+import { defenceGames, type Game } from '../../test/defenceGame'
 import { multiplayerClients, pushState, waitFor } from '../../test/multiplayerClients'
 import { CombatEventBus } from '../combat/CombatEventBus'
 import type { CombatEvent } from '../combat/CombatEvents'
@@ -29,6 +31,7 @@ import type { MultiplayerClient } from './MultiplayerClient'
 import type { GroundDelta, GroundHit } from './MultiplayerTypes'
 
 const { startServer, joinClient } = multiplayerClients()
+const field = defenceGames()
 const UNITS = groundPlacements(GROUND_WAR)
 
 function unitId(side: 'BLUE' | 'RED', unitType: string, nth = 0): string {
@@ -510,4 +513,119 @@ it('a bomb still counts after its pilot was shot down', async () => {
   } finally {
     for (const game of games) game.dispose()
   }
+})
+
+describe('a guest who does not run the battlefield', () => {
+  const WEAPONS = ['gun', 'bomb', 'rockets', 'maverick'] as const
+  type Weapon = typeof WEAPONS[number]
+  const KINDS: Record<Weapon, readonly string[]> = {
+    gun: ['GUN_API', 'GUN_HEI'], bomb: ['BOMB'], rockets: ['ROCKET'], maverick: ['AGM'],
+  }
+
+  /** Let one real attack on the truck go; the trigger to hold, for the gun. */
+  function attack({ player }: Game, weapon: Weapon, truckId: string, at: Vec3): (() => void) | null {
+    const { state, spec } = player
+    const [n, e, d] = at
+    if (weapon === 'maverick') {
+      player.missiles.launch('agm65', state, truckId, LOCAL_PLAYER_SOURCE_ID, [n, e, d], [0, 0, 0])
+    } else if (weapon === 'bomb') {
+      player.bombs.drop(MK82, state.positionNED, state.velocityNED, state.attitudeQuat)
+    } else if (weapon === 'rockets') {
+      for (let i = 0; i < 3; i++) player.rockets.fire(HYDRA70_HE, state.positionNED, state.velocityNED, [0, 0, 1])
+    } else return () => player.gun.fire(state, spec)
+    return null
+  }
+
+  /** The guest destroys one truck with each weapon, as the machine that runs the battlefield and a third pilot look on. */
+  async function fourAttacks() {
+    const { server, host, guest: third } = await field.groundWar()
+    const guest = await field.game(await joinClient(server.port, 'Hog', 'a10c', 'BLUE'), A10C)
+    const games = [host, guest, third]
+    const guestId = guest.client.getLocalPlayerId()!
+    const { player, manager } = guest
+    player.setCombatEventBus(manager.combatEvents, LOCAL_PLAYER_SOURCE_ID)
+    player.gun.setRng(createSeededRng(3))
+    player.rockets.setRng(createSeededRng(3))
+    // The defences are not part of this.
+    vi.spyOn(host.manager.airDefence, 'tick').mockImplementation(() => {})
+    const sent = games.map(game => vi.spyOn(game.client, 'sendCombatBatch'))
+    const killers = games.map(game => {
+      const by: Array<string | null> = []
+      game.manager.combatEvents.on('DESTROYED', e => { by.push(e.killerId) })
+      return by
+    })
+    // The server counts messages by the clock, which has to run with the games.
+    let nowMs = Date.now()
+    const now = vi.spyOn(Date, 'now').mockImplementation(() => nowMs)
+    /** One step of every game, the shooter's weapons and the network. */
+    const step = async () => {
+      nowMs += 1000 * DT
+      const units = manager.getGroundTargets()
+      player.gun.update(DT, [], units)
+      player.bombs.update(DT, units)
+      player.rockets.update(DT, units)
+      player.missiles.update(DT, player.state, [], player, undefined, units)
+      for (const game of games) {
+        game.tick()
+        game.manager.update(DT, game.player)
+      }
+      await settle()
+    }
+    const copies = () => {
+      const { remoteOrdnance } = host.manager
+      const shooter = host.manager.getRemotePlayers().find(jet => jet.entityId === guestId)
+      return remoteOrdnance.getRounds().length + remoteOrdnance.getCopies().length + (shooter?.getNetMissiles().length ?? 0)
+    }
+    const trucks = WEAPONS.map((_, nth) => unitId('RED', 'ural', nth))
+    const drawn: Record<string, number> = {}
+    for (const [i, weapon] of WEAPONS.entries()) {
+      const at = manager.getGroundTargets().find(u => u.entityId === trucks[i])!.state.positionNED
+      const [n, e, d] = at
+      const pitch = -Math.atan2(300, 1500)
+      Object.assign(player.state, weapon === 'maverick'
+        ? { positionNED: [n - 1500, e, d - 300], velocityNED: [250, 0, 0], attitudeQuat: [Math.cos(pitch / 2), 0, Math.sin(pitch / 2), 0] }
+        : { positionNED: [n, e, d - 300], velocityNED: [0, 0, 0], attitudeQuat: [...NOSE_DOWN] })
+      // The session has to see him there first.
+      for (let t = 0; t < 0.5; t += DT) await step()
+      const trigger = attack(guest, weapon, trucks[i]!, at)
+      drawn[weapon] = 0
+      const lost = () => games.every(game => game.manager.getGroundWrecks().some(w => w.entityId === trucks[i]))
+      for (let t = 0; t < 30 && !lost(); t += DT) {
+        if (t < 0.5) trigger?.()
+        await step()
+        drawn[weapon] = Math.max(drawn[weapon]!, copies())
+      }
+      // Whatever was still in the air comes down.
+      for (let t = 0; t < 2; t += DT) await step()
+    }
+    now.mockRestore()
+    return { games, guestId, trucks, killers, drawn, entries: sent.map(s => s.mock.calls.flatMap(([batch]) => batch.ground ?? [])) }
+  }
+
+  it('a guest destroys shared units with the gun, bombs, rockets and Mavericks', async () => {
+    const { games: [host, guest, third], guestId, trucks, killers, entries } = await fourAttacks()
+    expect(host!.client.isSimulator()).toBe(true)
+    for (const game of [host!, guest!, third!]) {
+      expect(game.manager.getGroundWrecks().map(w => w.entityId).sort()).toEqual([...trucks].sort())
+    }
+    expect(killers).toEqual([guestId, LOCAL_PLAYER_SOURCE_ID, guestId].map(id => Array(4).fill(id)))
+    expect(guest!.client.getScore(guestId)?.groundKills).toBe(4)
+    // Each by its own weapon.
+    for (const [i, weapon] of WEAPONS.entries()) {
+      const kinds = new Set(entries[1]!.filter(hit => hit.targetId === trucks[i]).map(hit => hit.kind))
+      expect(kinds.size).toBeGreaterThan(0)
+      for (const kind of kinds) expect(KINDS[weapon]).toContain(kind)
+    }
+  })
+
+  it('only the shooter\'s game reports the damage', async () => {
+    const { drawn, entries, trucks } = await fourAttacks()
+    // The machine that runs the battlefield drew all four attacks.
+    for (const weapon of WEAPONS) expect(drawn[weapon], weapon).toBeGreaterThan(0)
+    expect(entries.map(hits => hits.length > 0)).toEqual([false, true, false])
+    const once = (kind: string, i: number) => entries[1]!.filter(hit => hit.kind === kind && hit.targetId === trucks[i])
+    expect(once('BOMB', 1).map(hit => hit.rounds)).toEqual([1])
+    expect(once('AGM', 3).map(hit => hit.rounds)).toEqual([1])
+    expect(once('ROCKET', 2).reduce((sum, hit) => sum + hit.rounds, 0)).toBeLessThanOrEqual(3)
+  })
 })
