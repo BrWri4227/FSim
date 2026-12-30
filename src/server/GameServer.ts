@@ -30,6 +30,8 @@ import {
 } from '../shared/network/MultiplayerTypes'
 import { isValidMatchConfig } from '../shared/network/validation'
 import { GROUND_WAR_POINTS, scenarioRules } from '../shared/combat/groundRules'
+import { COOP_MISSIONS } from '../shared/combat/coopMissions'
+import { CoopMission } from './CoopMission'
 import { GroundLedger } from './GroundLedger'
 import {
   HIT_RANGE_SLACK_M,
@@ -39,6 +41,7 @@ import {
   isValidCombatBatch,
   isValidGroundFire,
   isValidGroundManifest,
+  isValidObjectiveMet,
   isValidPlayerState,
   isValidProfile,
   nedDistanceM,
@@ -179,6 +182,8 @@ export function createGameServer(opts: GameServerOptions): Promise<GameServer> {
   let matchConfig: MatchConfig = { ...DEFAULT_MATCH_CONFIG }
   let match: MatchState = lobbyMatchState()
   let relayScorer: RelayScorer | null = null
+  /** The co-op mission being flown; null in any other match. */
+  let mission: CoopMission | null = null
   /** The last match's start stamp. Changes are told apart by it, so no two may share one. */
   let lastStartedAtMs = 0
   /** Ground health for the match in progress, loaded from the simulator's unit list. */
@@ -266,14 +271,26 @@ export function createGameServer(opts: GameServerOptions): Promise<GameServer> {
     broadcast({ type: 'match-state', match })
   }
 
-  function endMatch(winner: Team | null, winnerId: string | null = null): void {
+  function endMatch(winner: Team | null, winnerId: string | null = null, outcome?: MatchState['outcome']): void {
     if (match.phase !== 'LIVE') return
     clearTimeLimit()
     clearReservations()
-    match = { ...match, phase: 'ENDED', winner, winnerId }
+    match = { ...match, phase: 'ENDED', winner, winnerId, ...(outcome && { outcome }) }
     const who = winnerId ? (peers.get(winnerId)?.profile?.callsign ?? winnerId) : winner
-    emit(who ? `Match over — ${who} wins` : 'Match over — draw')
+    emit(outcome ? `Mission over — ${outcome}` : who ? `Match over — ${who} wins` : 'Match over — draw')
     broadcastMatchState()
+  }
+
+  function endMission(outcome: 'success' | 'failure'): void {
+    endMatch(outcome === 'success' ? 'BLUE' : null, null, outcome)
+  }
+
+  /** Let the mission take in what happened, and tell everyone when that moved it. */
+  function advanceMission(happened: (m: CoopMission) => boolean): void {
+    if (!mission || match.phase !== 'LIVE' || !happened(mission)) return
+    match.mission = mission.progress
+    if (mission.complete) endMission('success')
+    else broadcastMatchState()
   }
 
   /** Whoever is ahead when the clock runs out; null on a tie. */
@@ -344,6 +361,10 @@ export function createGameServer(opts: GameServerOptions): Promise<GameServer> {
       winner: null,
     }
     relayScorer = match.relay ? new RelayScorer(match.relay) : null
+    mission = rules().kind === 'MISSION'
+      ? new CoopMission(COOP_MISSIONS[matchConfig.scenarioId!]!, playerCount())
+      : null
+    if (mission) match.mission = mission.progress
     for (const peer of peers.values()) {
       peer.kills = 0
       peer.deaths = 0
@@ -354,7 +375,7 @@ export function createGameServer(opts: GameServerOptions): Promise<GameServer> {
     ground.reset()
     if (matchConfig.timeLimitSec > 0) {
       timeLimitTimer = setTimeout(
-        () => (isFFA() ? endMatch(null, leadingPilot()) : endMatch(leadingTeam())),
+        () => (mission ? endMission(mission.timeUp()) : isFFA() ? endMatch(null, leadingPilot()) : endMatch(leadingTeam())),
         matchConfig.timeLimitSec * 1000,
       )
       if (typeof timeLimitTimer.unref === 'function') timeLimitTimer.unref()
@@ -370,6 +391,7 @@ export function createGameServer(opts: GameServerOptions): Promise<GameServer> {
     ground.reset()
     match = lobbyMatchState()
     relayScorer = null
+    mission = null
     for (const peer of peers.values()) {
       peer.kills = 0
       peer.deaths = 0
@@ -411,6 +433,14 @@ export function createGameServer(opts: GameServerOptions): Promise<GameServer> {
   /** A joined peer's side. Profiles are sanitized on join, so this is always set. */
   function teamOf(peer: PeerRecord): Team {
     return peer.profile?.team ?? DEFAULT_TEAM
+  }
+
+  /** Put him on the scenario's only side, if it has just one. True when that moved him. */
+  function enforceSide(profile: NetPlayerProfile): boolean {
+    const { soleSide } = rules()
+    if (soleSide === null || profile.team === soleSide) return false
+    profile.team = soleSide
+    return true
   }
 
   /**
@@ -656,6 +686,7 @@ export function createGameServer(opts: GameServerOptions): Promise<GameServer> {
           profile.team = saved.team
           peers.set(peerId, peer)
         }
+        enforceSide(profile)
         peer.profile = profile
         peer.joinSeq = ++joinCounter
         if (sessionBuild === null && claimedBuild !== UNKNOWN_BUILD) sessionBuild = claimedBuild
@@ -701,9 +732,15 @@ export function createGameServer(opts: GameServerOptions): Promise<GameServer> {
         // would move the finish line under everyone.
         if (match.phase === 'LIVE') return
         const config = msg['config']
-        const teamsRequired = scenarioRules(config.scenarioId ?? DEFAULT_MATCH_SCENARIO_ID).teamsRequired
-        matchConfig = teamsRequired ? { ...config, mode: 'TDM' } : config
+        const { teamsRequired, soleSide } = scenarioRules(config.scenarioId ?? DEFAULT_MATCH_SCENARIO_ID)
+        matchConfig = teamsRequired || soleSide !== null ? { ...config, mode: 'TDM' } : config
         broadcast({ type: 'match-config', config: matchConfig })
+        for (const p of peers.values()) {
+          // Everyone hears of it, the pilot who was moved included.
+          if (p.profile && enforceSide(p.profile)) {
+            broadcast({ type: 'peer-profile-update', playerId: p.id, profile: p.profile })
+          }
+        }
         return
       }
 
@@ -721,8 +758,11 @@ export function createGameServer(opts: GameServerOptions): Promise<GameServer> {
 
       if (msg['type'] === 'profile-update') {
         if (!peer.profile || !isValidProfile(msg['profile'])) return
-        peer.profile = sanitizeProfile(msg['profile'])
-        broadcast({ type: 'peer-profile-update', playerId: peerId, profile: peer.profile }, peerId)
+        const profile = sanitizeProfile(msg['profile'])
+        // A refused side goes back to its sender too, or his own lobby would go on showing it.
+        const moved = enforceSide(profile)
+        peer.profile = profile
+        broadcast({ type: 'peer-profile-update', playerId: peerId, profile }, moved ? undefined : peerId)
         return
       }
 
@@ -805,6 +845,13 @@ export function createGameServer(opts: GameServerOptions): Promise<GameServer> {
           killerScore: scoring ? scoreOf(scoring) : null,
         })
         scoreCoopLoss(lostBy)
+        if (lostBy !== teamOf(peer)) advanceMission(m => m.banditDown(Date.now()))
+        return
+      }
+
+      if (msg['type'] === 'objective-met') {
+        if (!peer.profile || !isValidObjectiveMet(msg) || msg['startedAtMs'] !== match.startedAtMs) return
+        advanceMission(m => m.objectiveMet(peerId, msg['leg'] as number, msg['objectiveId'] as string, Date.now()))
         return
       }
 
@@ -845,6 +892,7 @@ export function createGameServer(opts: GameServerOptions): Promise<GameServer> {
             type: 'ground-delta', ...change, startedAtMs: match.startedAtMs,
             killerScore: change.destroyed ? scoreOf(peer) : null,
           })
+          if (change.destroyed) advanceMission(m => m.groundLost(ground.get(change.id)!.phaseId, Date.now()))
           // Whatever follows the deciding hit is too late.
           if (winner) break
         }
@@ -971,6 +1019,12 @@ export function createGameServer(opts: GameServerOptions): Promise<GameServer> {
   }, 200)
   relayTimer.unref()
 
+  const missionTimer = setInterval(() => {
+    const flying = [...peers.values()].filter(p => p.state && !p.state.ejected).map(p => p.id)
+    advanceMission(m => m.tick(Date.now(), flying, playerCount()))
+  }, 200)
+  missionTimer.unref()
+
   const heartbeat = setInterval(() => {
     for (const peer of peers.values()) {
       if (!peer.isAlive) {
@@ -1002,6 +1056,7 @@ export function createGameServer(opts: GameServerOptions): Promise<GameServer> {
           new Promise<void>(res => {
             clearInterval(heartbeat)
             clearInterval(relayTimer)
+            clearInterval(missionTimer)
             clearReservations()
             clearTimeLimit()
             for (const peer of peers.values()) {

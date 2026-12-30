@@ -509,6 +509,11 @@ export type ClientMessage =
    */
   | { type: 'ai-death'; epoch: number; aiId: string; killerId: string | null }
   /**
+   * Co-op missions: the sender is airborne, at the waypoint or down. The stamp and
+   * the leg keep a late report from counting for another match or another leg.
+   */
+  | { type: 'objective-met'; startedAtMs: number; leg: number; objectiveId: string }
+  /**
    * Simulator only, once per live match. The ground units everyone fights over;
    * the server takes their health and armour from its own table.
    */

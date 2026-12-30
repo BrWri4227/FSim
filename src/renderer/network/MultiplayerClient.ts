@@ -351,6 +351,12 @@ export class MultiplayerClient {
       }
 
       if (msg.type === 'peer-profile-update') {
+        // The server put this pilot on the mission's only side.
+        if (msg.playerId === this.localPlayerId) {
+          this.profile = { ...this.profile, team: msg.profile.team }
+          this.notifyRosterChanged()
+          return
+        }
         const peer = this.remotePlayers.get(msg.playerId)
         if (peer) {
           peer.profile = msg.profile
@@ -707,6 +713,12 @@ export class MultiplayerClient {
   sendAIDeath(aiId: string, killerId: string | null): void {
     if (!this.isConnected()) return
     this.send({ type: 'ai-death', epoch: this.simEpoch, aiId, killerId })
+  }
+
+  /** This pilot has met a takeoff, waypoint or landing objective of the leg. */
+  sendObjectiveMet(leg: number, objectiveId: string): void {
+    if (!this.isConnected()) return
+    this.send({ type: 'objective-met', startedAtMs: this.matchState.startedAtMs, leg, objectiveId })
   }
 
   // ── Ground units (server-owned) ────────────────────────────────────────────

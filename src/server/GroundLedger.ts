@@ -19,6 +19,8 @@ export interface LedgerUnit {
   readonly rule: Readonly<GroundUnitRule>
   readonly team: Team
   readonly positionNED: [number, number, number]
+  /** The mission phase it belongs to, if any. */
+  readonly phaseId: string | null
   hp: number
   destroyed: boolean
   killerId: string | null
@@ -47,10 +49,10 @@ export class GroundLedger {
   /** The list must have passed isValidGroundManifest. */
   load(units: readonly GroundManifestUnit[]): void {
     this.reset()
-    for (const { id, unitType, team, positionNED } of units) {
+    for (const { id, unitType, team, positionNED, phaseId } of units) {
       const rule = GROUND_UNIT_RULES[unitType as GroundTargetId]
       const sam = rule.samRounds
-      this.units.set(id, { rule, team, positionNED, hp: rule.hpMax, destroyed: false, killerId: null, sam })
+      this.units.set(id, { rule, team, positionNED, phaseId, hp: rule.hpMax, destroyed: false, killerId: null, sam })
     }
   }
 
