@@ -14,6 +14,12 @@ export interface ParticleSpawn {
   alpha: number
   /** Velocity loss per second (v *= 1 - drag·dt). */
   drag?: number
+  /** Extra loss that grows with speed, per metre travelled (a = -k·v²). */
+  dragPerM?: number
+  /** Steady drift the drag slows the particle to, m/s. Defaults to still air. */
+  driftX?: number
+  driftY?: number
+  driftZ?: number
   /** Vertical acceleration, m/s² (positive rises, negative falls). */
   rise?: number
   /** 0 = steady, 1 = full glint (dipoles catching the sun). */
@@ -111,6 +117,8 @@ export class ParticleField {
   private readonly color: Float32Array
   private readonly alpha: Float32Array
   private readonly drag: Float32Array
+  private readonly dragPerM: Float32Array
+  private readonly drift: Float32Array
   private readonly rise: Float32Array
   private readonly seed: Float32Array
   private readonly twinkle: Float32Array
@@ -142,6 +150,8 @@ export class ParticleField {
     this.color = new Float32Array(capacity * 3)
     this.alpha = new Float32Array(capacity)
     this.drag = new Float32Array(capacity)
+    this.dragPerM = new Float32Array(capacity)
+    this.drift = new Float32Array(capacity * 3)
     this.rise = new Float32Array(capacity)
     this.seed = new Float32Array(capacity)
     this.twinkle = new Float32Array(capacity)
@@ -222,6 +232,8 @@ export class ParticleField {
     this.color[i3] = p.r; this.color[i3 + 1] = p.g; this.color[i3 + 2] = p.b
     this.alpha[i] = p.alpha
     this.drag[i] = p.drag ?? 0
+    this.dragPerM[i] = p.dragPerM ?? 0
+    this.drift[i3] = p.driftX ?? 0; this.drift[i3 + 1] = p.driftY ?? 0; this.drift[i3 + 2] = p.driftZ ?? 0
     this.rise[i] = p.rise ?? 0
     this.seed[i] = Math.random()
     this.twinkle[i] = p.twinkle ?? 0
@@ -253,10 +265,14 @@ export class ParticleField {
     const n = this.count
     for (let i = 0; i < n; i++) {
       const i3 = i * 3
-      const k = Math.max(0, 1 - this.drag[i]! * dt)
-      this.vel[i3]! *= k
-      this.vel[i3 + 1] = this.vel[i3 + 1]! * k + this.rise[i]! * dt
-      this.vel[i3 + 2]! *= k
+      const dx = this.drift[i3]!, dy = this.drift[i3 + 1]!, dz = this.drift[i3 + 2]!
+      const ux = this.vel[i3]! - dx, uy = this.vel[i3 + 1]! - dy, uz = this.vel[i3 + 2]! - dz
+      let k = Math.max(0, 1 - this.drag[i]! * dt)
+      const q = this.dragPerM[i]!
+      if (q > 0) k /= 1 + q * Math.sqrt(ux * ux + uy * uy + uz * uz) * dt
+      this.vel[i3] = ux * k + dx
+      this.vel[i3 + 1] = uy * k + dy + this.rise[i]! * dt
+      this.vel[i3 + 2] = uz * k + dz
       this.pos[i3]! += this.vel[i3]! * dt
       this.pos[i3 + 1]! += this.vel[i3 + 1]! * dt
       this.pos[i3 + 2]! += this.vel[i3 + 2]! * dt
@@ -314,6 +330,7 @@ export class ParticleField {
       this.pos[i3 + k] = this.pos[l3 + k]!
       this.vel[i3 + k] = this.vel[l3 + k]!
       this.color[i3 + k] = this.color[l3 + k]!
+      this.drift[i3 + k] = this.drift[l3 + k]!
     }
     this.age[i] = this.age[last]!
     this.life[i] = this.life[last]!
@@ -321,6 +338,7 @@ export class ParticleField {
     this.size1[i] = this.size1[last]!
     this.alpha[i] = this.alpha[last]!
     this.drag[i] = this.drag[last]!
+    this.dragPerM[i] = this.dragPerM[last]!
     this.rise[i] = this.rise[last]!
     this.seed[i] = this.seed[last]!
     this.twinkle[i] = this.twinkle[last]!

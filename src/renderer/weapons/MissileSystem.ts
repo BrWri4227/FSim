@@ -51,15 +51,15 @@ const CHAFF_SEDUCTION_HOLD_SEC = 2.5
 
 /**
  * How close a chaff cloud must be to the target for a radar seeker to confuse
- * the two — roughly one range/angle resolution cell at terminal range. A cloud
- * dispensed at the jet's speed stays inside this for ~1.5 s before the
- * aircraft outruns it, which is why chaff has to be dispensed in rhythm.
+ * the two — roughly one range/angle resolution cell at terminal range. A bundle
+ * stops almost at once, so a fast jet outruns this in ~1.5 s, which is why chaff
+ * has to be dispensed in rhythm.
  */
-export const CHAFF_RESOLUTION_CELL_M = 200
+export const CHAFF_RESOLUTION_CELL_M = 350
 
 interface CountermeasureProvider {
   cmds?: {
-    getActiveFlares?: () => ReadonlyArray<{ positionNED: [number, number, number]; velocityNED?: [number, number, number]; heatSignatureKW: number; ageSec: number }>
+    getActiveFlares?: () => ReadonlyArray<{ positionNED: [number, number, number]; velocityNED?: [number, number, number]; heatSignatureKW: number; ageSec: number; burnSec?: number }>
     getActiveChaffClouds?: () => ReadonlyArray<{ positionNED: [number, number, number]; velocityNED: [number, number, number]; rcsM2: number; ageSec: number }>
   }
 }
@@ -181,6 +181,7 @@ export class MissileSystem {
       positionNED: readonly [number, number, number]
       velocityNED?: readonly [number, number, number]
       ageSec: number
+      burnSec?: number
       heatSignatureKW?: number
       rcsM2?: number
     },
@@ -193,6 +194,7 @@ export class MissileSystem {
       positionNED: [source.positionNED[0], source.positionNED[1], source.positionNED[2]],
       velocityNED: [vel[0], vel[1], vel[2]],
       ageSec: source.ageSec,
+      ...(source.burnSec !== undefined ? { burnSec: source.burnSec } : {}),
       heatSignatureKW: source.heatSignatureKW ?? 0,
       rcsM2: source.rcsM2 ?? 0,
     }

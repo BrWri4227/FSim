@@ -9,6 +9,8 @@ const SMOKE_SPACING_M = 1.6
 const MAX_PUFFS_PER_FLARE_FRAME = 14
 /** Sparks shed per second by a fully burning flare. */
 const SPARKS_PER_SEC = 40
+/** The first moments of the burn flash brighter than the steady flame. */
+const IGNITION_FLASH_SEC = 0.35
 /** Longest a burning flare goes without a puff, even when nearly still. */
 const MAX_PUFF_GAP_SEC = 0.08
 
@@ -48,9 +50,10 @@ export class FlareEffect {
 
       // Burning core: magnesium burns white, cooling to yellow-orange.
       const flicker = 0.8 + 0.2 * Math.sin(this.timeSec * 47 + i * 2.3) + 0.15 * Math.random()
-      const coreSize = (1.6 + 1.6 * heat) * flicker
+      const flash = 1 + 0.6 * Math.max(0, 1 - f.ageSec / IGNITION_FLASH_SEC)
+      const coreSize = (1.6 + 1.6 * heat) * flicker * flash
       this.glow.pushTransient(x, y, z, coreSize, 1.0, 0.92 + 0.08 * heat, 0.65 + 0.3 * heat, 1.0)
-      this.glow.pushTransient(x, y, z, (4 + 8 * heat) * (0.9 + 0.1 * flicker), 1.0, 0.45, 0.12, 0.3 * heat)
+      this.glow.pushTransient(x, y, z, (4 + 8 * heat) * (0.9 + 0.1 * flicker) * flash, 1.0, 0.45, 0.12, 0.3 * heat)
 
       if (dt <= 0) continue
       this.laySmoke(f, x, y, z, heat)
@@ -77,7 +80,7 @@ export class FlareEffect {
     this.lastPuffTime.set(f, this.timeSec)
 
     // Smoke is densest early in the burn and thins as the pellet runs out.
-    const burnT = Math.min(1, f.ageSec / FLARE_BURN_SEC)
+    const burnT = Math.min(1, f.ageSec / (f.burnSec ?? FLARE_BURN_SEC))
     for (let k = 0; k < puffs; k++) {
       const s = puffs === 1 ? 1 : (k + 1) / puffs
       const shade = 0.82 + 0.12 * Math.random()

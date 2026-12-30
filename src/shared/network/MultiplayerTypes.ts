@@ -298,6 +298,8 @@ export interface NetFlareState {
   velocityNED: [number, number, number]
   heatSignatureKW: number
   ageSec: number
+  /** This flare's own burn time; the standard one when unset. */
+  burnSec?: number
 }
 
 export interface NetChaffState {
@@ -640,6 +642,7 @@ export function cloneNetPlayerState(s: NetPlayerState): NetPlayerState {
             velocityNED: [...f.velocityNED],
             heatSignatureKW: f.heatSignatureKW,
             ageSec: f.ageSec,
+            ...(f.burnSec !== undefined ? { burnSec: f.burnSec } : {}),
           })),
           chaffClouds: s.countermeasures.chaffClouds.map(c => ({
             positionNED: [...c.positionNED],

@@ -297,7 +297,8 @@ function isNetCountermeasures(v: unknown): boolean {
       const fo = f as Record<string, unknown>
       return isVec3(fo['positionNED']) && isVec3(fo['velocityNED']) &&
         typeof fo['heatSignatureKW'] === 'number' && isFinite(fo['heatSignatureKW']) &&
-        typeof fo['ageSec'] === 'number' && isFinite(fo['ageSec'])
+        typeof fo['ageSec'] === 'number' && isFinite(fo['ageSec']) &&
+        (fo['burnSec'] === undefined || (typeof fo['burnSec'] === 'number' && fo['burnSec'] > 0 && fo['burnSec'] <= 30))
     }) &&
     chaff.every(c => {
       if (typeof c !== 'object' || c === null) return false

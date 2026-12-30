@@ -1,6 +1,6 @@
 import type * as THREE from 'three'
-import { CHAFF_LIFE_SEC, type ChaffCloud } from '../avionics/CMDS'
-import { ParticleField } from './ParticleField'
+import { CHAFF_DRAG_PER_M, CHAFF_DRAG_PER_SEC, CHAFF_LIFE_SEC, CHAFF_SINK_MPS, type ChaffCloud } from '../avionics/CMDS'
+import { ParticleField, type ParticleSpawn } from './ParticleField'
 
 /** Solid foil flakes per bundle: the body of the cloud, visible against sky. */
 const FLECKS_PER_BUNDLE = 380
@@ -27,15 +27,28 @@ const MAX_BLOOM_AGE_SEC = 1.0
 const DUPLICATE_RADIUS_M = 80
 const DUPLICATE_BIRTH_SEC = 0.15
 
-/** Matches advanceChaff's velocity loss, so the dipoles travel with the cloud. */
-const CLOUD_DRAG = 0.9
 /**
- * Extra drag on some flakes. Those slow sooner and are left behind the cloud,
- * stretching the burst into the streak of spray a real bundle makes.
+ * Flake-to-flake difference in drag, as a fraction of the cloud's own. Draggier
+ * flakes stop sooner, which draws the puff out along the flight path a little.
  */
-const STREAK_DRAG = 0.8
-/** advanceChaff's settling, as a Three.js (y-up) acceleration. */
-const CLOUD_SETTLE = -2.0
+const DRAG_SPREAD = 0.3
+/** How fast the stopped flakes wander apart, m/s: the puff slowly opens into a cloud. */
+const SPREAD_MPS = 1.8
+/** Flake-to-flake difference in sink rate, m/s. */
+const SINK_SPREAD_MPS = 0.7
+
+/** Motion shared by every layer: advanceChaff's drag and sink, plus this flake's own drift. */
+function flutter(spreadMps: number): Pick<ParticleSpawn, 'drag' | 'dragPerM' | 'driftX' | 'driftY' | 'driftZ'> {
+  const [dx, dy, dz] = burstDir(0.6)
+  const s = spreadMps * Math.cbrt(Math.random())
+  return {
+    drag: CHAFF_DRAG_PER_SEC,
+    dragPerM: CHAFF_DRAG_PER_M * (1 + (Math.random() * 2 - 1) * DRAG_SPREAD),
+    driftX: dx * s,
+    driftY: dy * s - CHAFF_SINK_MPS + (Math.random() - 0.5) * SINK_SPREAD_MPS,
+    driftZ: dz * s,
+  }
+}
 
 /** A direction uniformly on the unit sphere, flattened a little vertically. */
 function burstDir(flatten: number): [number, number, number] {
@@ -64,8 +77,8 @@ function sprayDir(fx: number, fy: number, fz: number): [number, number, number] 
 }
 
 /**
- * Chaff bundle visuals: a cut bundle sprays a cone of bright white foil flakes
- * aft and down from the dispenser, which spreads into a glittering cloud and
+ * Chaff bundle visuals: a cut bundle bursts into a tight puff of bright white
+ * foil that stops behind the jet, then slowly opens into a glittering cloud and
  * hangs in the air long after the jet has gone.
  *
  * Three layers, all on the shared {@link ParticleField}:
@@ -75,7 +88,7 @@ function sprayDir(fx: number, fy: number, fz: number): [number, number, number] 
  * - haze: a few faint wisps of fine dipoles; the flakes carry the look.
  *
  * Each bundle blooms once, when it first appears; from then on the particles
- * are free, carried with the same drag and settling as the simulated
+ * are free, carried with the same drag and sink as the simulated
  * {@link ChaffCloud}, so the picture and the radar return stay together.
  */
 export class ChaffEffect {
@@ -143,8 +156,7 @@ export class ChaffEffect {
         size1: 0.45,
         r: shade, g: shade, b: Math.min(1, shade * 1.03),
         alpha: 0.95,
-        drag: CLOUD_DRAG + STREAK_DRAG * Math.random() * Math.random(),
-        rise: CLOUD_SETTLE - Math.random() * 0.8,
+        ...flutter(SPREAD_MPS),
         fadeIn: 0.05,
         hold: FLECK_HOLD,
       })
@@ -164,8 +176,7 @@ export class ChaffEffect {
         size1: 0.45,
         r: silver, g: silver, b: Math.min(1, silver + 0.08),
         alpha: 1.0,
-        drag: CLOUD_DRAG + STREAK_DRAG * Math.random() * Math.random(),
-        rise: CLOUD_SETTLE - Math.random() * 0.8,
+        ...flutter(SPREAD_MPS),
         twinkle: 1,
         fadeIn: 0.05,
         hold: GLINT_HOLD,
@@ -187,8 +198,7 @@ export class ChaffEffect {
         size1: 18 + 8 * Math.random(),
         r: shade, g: shade, b: shade * 1.02,
         alpha: 0.16,
-        drag: CLOUD_DRAG + 0.6 * Math.random(),
-        rise: CLOUD_SETTLE,
+        ...flutter(SPREAD_MPS * 0.5),
         fadeIn: 0.15,
         hold: HAZE_HOLD,
       })

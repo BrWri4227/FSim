@@ -59,6 +59,7 @@ export function quantizeCountermeasures(cm: NetCountermeasureState): NetCounterm
       velocityNED: roundVec3(f.velocityNED, CM_VEL_DP),
       heatSignatureKW: round(f.heatSignatureKW, CM_SCALAR_DP),
       ageSec: round(f.ageSec, CM_SCALAR_DP),
+      ...(f.burnSec !== undefined ? { burnSec: round(f.burnSec, CM_SCALAR_DP) } : {}),
     })),
     chaffClouds: cm.chaffClouds.map(c => ({
       positionNED: roundVec3(c.positionNED, CM_POS_DP),

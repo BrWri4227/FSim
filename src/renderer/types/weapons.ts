@@ -133,6 +133,7 @@ export interface MissileDecoy {
   velocityNED: Vec3
   ageSec: number
   heatSignatureKW: number
+  burnSec?: number
   rcsM2: number
 }
 

@@ -25,7 +25,7 @@ import type { Vec3 } from '../types/common'
 import type { GroundTarget } from './GroundTarget'
 import { Radar } from '../avionics/Radar'
 import { RWR } from '../avionics/RWR'
-import { CMDS, flarePairSpawns } from '../avionics/CMDS'
+import { CMDS, chaffSpawn, flarePairSpawns } from '../avionics/CMDS'
 import { CMDSProgrammer } from '../avionics/CMDSProgrammer'
 import { HMS } from '../avionics/HMS'
 import { GPWS } from '../avionics/GPWS'
@@ -412,8 +412,9 @@ export class PlayerAircraft extends Aircraft {
     if (controls.cmdsCycleMode) this.cmdsProgrammer.cycleMode()
     const release = this.cmdsProgrammer.update(dt, { flare: controls.dispenseFlare, chaff: controls.dispenseChaff })
     if (release.flare && !this.cmds.releaseFlarePair(flarePairSpawns(this.state))) this.cmdsProgrammer.stopFlares()
-    if (release.chaff && !this.cmds.releaseChaff(this.state.positionNED, this.state.velocityNED)) {
-      this.cmdsProgrammer.stopChaff()
+    if (release.chaff) {
+      const bundle = chaffSpawn(this.state)
+      if (!this.cmds.releaseChaff(bundle.positionNED, bundle.velocityNED)) this.cmdsProgrammer.stopChaff()
     }
     this.cmds.update(dt)
 

@@ -150,6 +150,7 @@ export class NetworkAircraft extends Aircraft {
         velocityNED: [...f.velocityNED] as [number, number, number],
         heatSignatureKW: f.heatSignatureKW,
         ageSec: f.ageSec,
+        ...(f.burnSec !== undefined ? { burnSec: f.burnSec } : {}),
       }), (t, f) => { t.heatSignatureKW = f.heatSignatureKW })
       this._netChaffClouds = reconcileAged(this._netChaffClouds, net.countermeasures.chaffClouds, c => ({
         positionNED: [...c.positionNED] as [number, number, number],

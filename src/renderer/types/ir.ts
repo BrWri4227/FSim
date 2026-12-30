@@ -12,6 +12,10 @@ export interface FlareContact {
   velocityNED: Vec3
   heatSignatureKW: number
   ageSec: number
+  /** This flare's own burn time; the standard one when unset. */
+  burnSec?: number
+  /** Ground or deck height under it (m MSL), filled in on its first step. */
+  floorM?: number
 }
 
 export interface IRSeekerState {

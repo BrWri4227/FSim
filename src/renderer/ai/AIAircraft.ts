@@ -7,7 +7,7 @@ import { AI_PROFILES } from './AISkillProfiles'
 import type { LoadedStore } from '../types/weapons'
 import { Aircraft } from '../entities/Aircraft'
 import { Radar } from '../avionics/Radar'
-import { CMDS, flarePairSpawns } from '../avionics/CMDS'
+import { CMDS, chaffSpawn, flarePairSpawns } from '../avionics/CMDS'
 import { CMDSProgrammer } from '../avionics/CMDSProgrammer'
 import { GunSystem } from '../weapons/GunSystem'
 import { MissileSystem } from '../weapons/MissileSystem'
@@ -181,8 +181,9 @@ export class AIAircraft extends Aircraft {
       chaff: controls.dispenseChaff,
     })
     if (release.flare && !this.cmds.releaseFlarePair(flarePairSpawns(this.state))) this.cmdsProgrammer.stopFlares()
-    if (release.chaff && !this.cmds.releaseChaff(this.state.positionNED, this.state.velocityNED)) {
-      this.cmdsProgrammer.stopChaff()
+    if (release.chaff) {
+      const bundle = chaffSpawn(this.state)
+      if (!this.cmds.releaseChaff(bundle.positionNED, bundle.velocityNED)) this.cmdsProgrammer.stopChaff()
     }
   }
 

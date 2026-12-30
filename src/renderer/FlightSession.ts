@@ -2291,6 +2291,7 @@ export class FlightSession {
           velocityNED: [...f.velocityNED] as [number, number, number],
           heatSignatureKW: f.heatSignatureKW,
           ageSec: f.ageSec,
+          ...(f.burnSec !== undefined ? { burnSec: f.burnSec } : {}),
         })),
         chaffClouds: this.player.cmds.getActiveChaffClouds().map(c => ({
           positionNED: [...c.positionNED] as [number, number, number],
@@ -2578,6 +2579,7 @@ export class FlightSession {
         velocityNED: [...f.velocityNED] as [number, number, number],
         heatSignatureKW: f.heatSignatureKW,
         ageSec: f.ageSec,
+        ...(f.burnSec !== undefined ? { burnSec: f.burnSec } : {}),
       })),
       chaffClouds: chaff.map(c => ({
         positionNED: [...c.positionNED] as [number, number, number],

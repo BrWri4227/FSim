@@ -53,7 +53,7 @@ describe('quantizePlayerState', () => {
         active: true,
       }],
       countermeasures: {
-        flares: [{ positionNED: [1.23456, 2.34567, 3.4567], velocityNED: [0.111, 0.222, 0.333], heatSignatureKW: 59.98765, ageSec: 0.512345 }],
+        flares: [{ positionNED: [1.23456, 2.34567, 3.4567], velocityNED: [0.111, 0.222, 0.333], heatSignatureKW: 59.98765, ageSec: 0.512345, burnSec: 4.12345 }],
         chaffClouds: [],
       },
     }))
@@ -61,6 +61,7 @@ describe('quantizePlayerState', () => {
     expect(q.missiles[0]!.velocityNED).toEqual([900.44, 0, 0])
     expect(q.countermeasures!.flares[0]!.positionNED).toEqual([1.2, 2.3, 3.5])
     expect(q.countermeasures!.flares[0]!.heatSignatureKW).toBe(59.99)
+    expect(q.countermeasures!.flares[0]!.burnSec).toBe(4.12)
   })
 
   it('collapses non-finite values to zero', () => {

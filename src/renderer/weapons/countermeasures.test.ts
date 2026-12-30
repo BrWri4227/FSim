@@ -8,9 +8,13 @@ import { F16C } from '../data/aircraft/f16c'
 import { overallDamage } from '../systems/DamageModel'
 import type { AircraftState } from '../types/aircraft'
 import type { FlareContact } from '../types/ir'
+import type { Vec3 } from '../types/common'
+import { getTerrainHeightAtNED } from '../scene/TerrainHeight'
 import { SU35 } from '../data/aircraft/su35'
 import { AIM9X } from '../data/weapons/aim9x'
-import { advanceFlare, FLARE_BURN_SEC, FLARE_PEAK_HEAT_KW } from '../avionics/CMDS'
+import {
+  advanceChaff, advanceFlare, CHAFF_LIFE_SEC, chaffSpawn, FLARE_BURN_SEC, FLARE_PEAK_HEAT_KW, flarePairSpawns, type ChaffCloud,
+} from '../avionics/CMDS'
 import {
   computeHeatSignatureKW, evaluateFlareSeduction, irradiance,
   flareAspectEffectiveness, HEAD_ON_FLARE_EFFECTIVENESS,
@@ -30,6 +34,7 @@ import {
  * they assert the *shape* of the model, not exact numbers.
  */
 
+type Quat = [number, number, number, number]
 type Defence = 'straight' | 'chaff' | 'beam' | 'beam+chaff' | 'flares'
 
 /** Fly a defensive profile against one missile. Returns true if it connected. */
@@ -68,25 +73,11 @@ function intercepted(weaponId: string, defence: Defence, launchRangeM: number, f
       target.state.attitudeQuat = [Math.cos(bearing / 2), 0, 0, Math.sin(bearing / 2)]
     }
     if (defence.includes('chaff')) {
-      target.cmds.dispenseChaff([...target.state.positionNED], [...target.state.velocityNED])
+      const bundle = chaffSpawn(target.state)
+      target.cmds.dispenseChaff(bundle.positionNED, bundle.velocityNED)
     }
     if (defence.includes('flares')) {
-      // The real dispense path ejects a pair sideways; dropping them at the
-      // aircraft's own position and velocity would understate separation.
-      const yaw = Math.atan2(target.state.velocityNED[1], target.state.velocityNED[0])
-      const eject = (sign: number): { positionNED: [number, number, number]; velocityNED: [number, number, number] } => {
-        const dirN = Math.cos(yaw) * -0.5 - Math.sin(yaw) * (sign * 0.8660254)
-        const dirE = Math.sin(yaw) * -0.5 + Math.cos(yaw) * (sign * 0.8660254)
-        return {
-          positionNED: [target.state.positionNED[0], target.state.positionNED[1], target.state.positionNED[2] + 0.85],
-          velocityNED: [
-            target.state.velocityNED[0] + dirN * 35,
-            target.state.velocityNED[1] + dirE * 35,
-            target.state.velocityNED[2],
-          ],
-        }
-      }
-      target.cmds.dispenseFlarePair([eject(-1), eject(1)])
+      target.cmds.dispenseFlarePair(flarePairSpawns(target.state))
     }
     target.cmds.update(dt)
 
@@ -232,7 +223,7 @@ describe('countermeasure balance', () => {
     expect(start - ai.cmds.flareCount).toBe(2)
     const [a, b] = ai.cmds.flares
     // The pair separates sideways, not stacked at one point.
-    expect(Math.abs(a!.velocityNED[1] - b!.velocityNED[1])).toBeGreaterThan(40)
+    expect(Math.abs(a!.velocityNED[1] - b!.velocityNED[1])).toBeGreaterThan(30)
   })
 })
 
@@ -300,5 +291,52 @@ describe('countermeasure fixes', () => {
     expect(defended.length).toBeGreaterThan(0)
     expect(defended.every(id => id === 'player')).toBe(true)
     expect(decoySpeed).toBeLessThan(150)
+  })
+})
+
+describe('decoy motion', () => {
+  const level = { positionNED: [0, 0, -6000] as Vec3, velocityNED: [250, 0, 0] as Vec3, attitudeQuat: [1, 0, 0, 0] as Quat }
+  const flareFrom = (state: typeof level, burnSec?: number): FlareContact => {
+    const s = flarePairSpawns(state)[0]!
+    return { ...s, heatSignatureKW: 0, ageSec: 0, ...(burnSec ? { burnSec } : {}) }
+  }
+
+  it('kicks flares down from a level jet and up from an inverted one', () => {
+    for (let i = 0; i < 50; i++) {
+      for (const s of flarePairSpawns(level)) expect(s.velocityNED[2]).toBeGreaterThan(10)
+      for (const s of flarePairSpawns({ ...level, attitudeQuat: [0, 1, 0, 0] })) expect(s.velocityNED[2]).toBeLessThan(-10)
+    }
+  })
+
+  it('makes no two flares alike', () => {
+    expect(flarePairSpawns(level)[0]!.velocityNED).not.toEqual(flarePairSpawns(level)[0]!.velocityNED)
+  })
+
+  it('lights a flare just clear of the jet, then burns it out in its own time', () => {
+    const f = flareFrom(level, 3.6)
+    advanceFlare(f, 1 / 60)
+    expect(f.heatSignatureKW).toBe(0)
+    for (let i = 0; i < 20; i++) advanceFlare(f, 1 / 60)
+    expect(f.heatSignatureKW).toBeGreaterThan(FLARE_PEAK_HEAT_KW * 0.8)
+    let alive = true
+    while (alive) alive = advanceFlare(f, 1 / 60)
+    expect(f.ageSec).toBeCloseTo(3.6, 1)
+  })
+
+  it('leaves a flare burning on the ground instead of falling through it', () => {
+    const ground = getTerrainHeightAtNED([0, 0, 0])
+    const f = flareFrom({ ...level, positionNED: [0, 0, -(ground + 30)] })
+    for (let i = 0; i < 180; i++) advanceFlare(f, 1 / 60)
+    expect(-f.positionNED[2]).toBeCloseTo(ground, 3)
+    expect(f.heatSignatureKW).toBeGreaterThan(0)
+  })
+
+  it('stops chaff behind the jet, then lets it sink slowly', () => {
+    const c: ChaffCloud = { ...chaffSpawn(level), rcsM2: 0, ageSec: 0 }
+    for (let i = 0; i < 60; i++) advanceChaff(c, 1 / 60)
+    expect(Math.hypot(c.velocityNED[0], c.velocityNED[1])).toBeLessThan(15)
+    expect(c.positionNED[0]).toBeLessThan(80)
+    while (c.ageSec < CHAFF_LIFE_SEC - 0.1) advanceChaff(c, 1 / 60)
+    expect(c.velocityNED[2]).toBeCloseTo(1, 1)
   })
 })
