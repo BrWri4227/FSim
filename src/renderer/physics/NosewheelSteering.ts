@@ -16,11 +16,11 @@ export function stepSteering(travel: number, pedal: number, dt: number): number 
 
 /** Schedule the available wheel angle before applying travel so that small
  * corrections never saturate at the full-pedal turn rate on a fast roll. */
-export function nosewheelYawRate(travel: number, forwardSpeedMS: number, wheelbaseM: number, grip = 1): number {
+export function nosewheelSteering(travel: number, forwardSpeedMS: number, wheelbaseM: number, grip = 1) {
   const speed = Math.abs(forwardSpeedMS)
-  if (speed === 0) return 0
   const base = Math.max(1, wheelbaseM)
-  const limit = Math.min(MAX_YAW_RATE_RAD, TYRE_LATERAL_ACCEL_MS2 * grip / speed)
-  const lock = Math.min(NOSEWHEEL_MAX_RAD, Math.atan(limit * base / speed))
-  return forwardSpeedMS * Math.tan(clamp(travel, -1, 1) * lock) / base
+  const limit = speed === 0 ? MAX_YAW_RATE_RAD : Math.min(MAX_YAW_RATE_RAD, TYRE_LATERAL_ACCEL_MS2 * grip / speed)
+  const lock = speed === 0 ? NOSEWHEEL_MAX_RAD : Math.min(NOSEWHEEL_MAX_RAD, Math.atan(limit * base / speed))
+  const angle = clamp(travel, -1, 1) * lock
+  return { angle, yawRate: forwardSpeedMS * Math.tan(angle) / base }
 }

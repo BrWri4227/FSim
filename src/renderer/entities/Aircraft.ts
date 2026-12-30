@@ -18,7 +18,7 @@ import { GunDoor } from '../scene/GunPorts'
 import { createPlaceholderAircraftMesh, buildDistantAircraftMesh, buildStoreMesh, disposeStoreMesh, createNozzlePoints, applyDamageTint, setGearAnimT, setFlapsVisible, setStoreMeshRounds } from '../scene/PlaceholderMeshes'
 import { detachStore, isStoreAttached } from '../data/weapons/racks'
 import { getContactHull, groundContact, type ContactHull } from '../scene/ContactHull'
-import { nosewheelYawRate, stepSteering } from '../physics/NosewheelSteering'
+import { NOSEWHEEL_MAX_RAD, nosewheelSteering, stepSteering } from '../physics/NosewheelSteering'
 import { createControlSurfaceRig, updateControlSurfaceRig, type ControlSurfaceCommand, type ControlSurfaceRig } from '../scene/ControlSurfaces'
 import { createDeckGearRig, updateDeckGearRig, type DeckGearRig } from '../scene/DeckGearRig'
 import type { Vec3 } from '../types/common'
@@ -373,6 +373,7 @@ export class Aircraft {
 
   private readonly suspension = new LandingGear()
   private steeringTravel = 0
+  private steeringRad = 0
   private groundContactNow() {
     const contact = groundContact(this.contactHull, this.state.attitudeQuat, this.state.gearPosition, this.state.gearCollapsed)
     if (contact.onWheels) contact.clearanceM -= this.suspension.travel
@@ -610,6 +611,7 @@ export class Aircraft {
     this.steeringTravel = this.state.onGround && wheelsOk && !this.state.gearCollapsed
       ? stepSteering(this.steeringTravel, controls.yaw, dt)
       : 0
+    this.steeringRad = this.steeringTravel * NOSEWHEEL_MAX_RAD
     if (this.state.onGround) {
       const vN = this.state.velocityNED[0]
       const vE = this.state.velocityNED[1]
@@ -640,9 +642,10 @@ export class Aircraft {
           const pitchAboveRest = this.state.pitchDeg - (this.spec.groundRestPitchDeg ?? 0)
           const load = Math.max(0, Math.min(1, 1 - pitchAboveRest / 2))
           const grip = (wet ? 0.7 : 1) * Math.sqrt(1 - 0.5 * this.suspension.pressure ** 2)
-          const target = nosewheelYawRate(this.steeringTravel, newVFwd, this.contactHull.wheelbaseM, grip)
+          const steering = nosewheelSteering(this.steeringTravel, newVFwd, this.contactHull.wheelbaseM, grip)
+          this.steeringRad = steering.angle
           const current = this.state.sv[12]!
-          const r = newVFwd === 0 ? 0 : current + (target - current) * (1 - Math.exp(-12 * load * dt))
+          const r = newVFwd === 0 ? 0 : current + (steering.yawRate - current) * (1 - Math.exp(-12 * load * dt))
           this.state.sv[12] = r
           this.state.angularRateBody[2] = r
         }
@@ -1097,7 +1100,7 @@ export class Aircraft {
 
     // Gear travel is physics state (it sets ride height), so the model shows
     // exactly what the ground contact uses.
-    setGearAnimT(this.mesh, this.state.gearPosition)
+    setGearAnimT(this.mesh, this.state.gearPosition, this.steeringRad)
 
     // Flap visibility (generic fallback mesh only; roster jets hinge real panels)
     setFlapsVisible(this.mesh, this.state.flaps > 0)
