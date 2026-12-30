@@ -33,7 +33,7 @@ export async function coopGame(client: MultiplayerClient, spec: AircraftSpec = F
     simTimeSec: 0, sortieStats: { finalize: () => ({}) }, landingRecord: { goArounds: 0, last: null }, nav: { distance: 0 },
     exitPodControl() {}, endTasking() {},
     replay: { mark() {}, recording: () => null, landing: null, snapshot: () => null, marks: () => [], weapons: { shots: () => ({ paths: [], hits: [] }) } }, combatBatcher: new CombatBatcher(),
-    sharedMatch: null, sharedLeg: 0, legBanditsFor: '', objectivesReported: new Set(),
+    sharedMatch: null, matchResult: 'aborted', flownThisLeg: false, sharedLeg: 0, legBanditsFor: '', objectivesReported: new Set(),
     seenInboundMissileIds: new Set(),
     coopWaveTimerSec: FlightSession['COOP_WAVE_DELAY_SEC'],
     trackedAIIds: new Set(), _aiIdSwap: new Set(), trackedRemoteIds: new Set(), _remoteIdSwap: new Set(),

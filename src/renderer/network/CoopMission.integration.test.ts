@@ -5,7 +5,7 @@ import { multiplayerClients, waitFor } from '../../test/multiplayerClients'
 import type { MultiplayerClient } from './MultiplayerClient'
 import type { ScenarioDescriptor } from '../types/mission'
 import { legStart } from '../mission/missionSpawn'
-import { DEEP_STRIKE, IRON_HAND, SEA_LANE, STRIKE_PACKAGE, VALLEY_SHIELD } from '../mission/scenarios'
+import { BARRIER_CAP, DEEP_STRIKE, IRON_HAND, SEA_LANE, STRIKE_PACKAGE, VALLEY_SHIELD } from '../mission/scenarios'
 import { MatchEndScreen } from '../ui/MatchEndScreen'
 
 vi.mock('../ui/MatchEndScreen', () => ({
@@ -213,3 +213,77 @@ it('a pilot who is down reports nothing', async () => {
   a.mission()
   expect(report.mock.calls).toEqual([[0, 'ih_push']])
 })
+
+it('counts every bandit, whenever in the send clock it is lost', async () => {
+  const { flying } = await flight(SEA_LANE, 3)
+  const [a] = flying as [Game, Game, Game]
+  reachWaypoint(a)
+  await flyUntil(flying, () => flying[1]!.mirrored().length === 3, 'no bandits')
+  // The world removes a dead bandit in the step after its death, whether or not a frame was due.
+  for (const [lost, clock] of [0, 1 / 60, 2 / 60].entries()) {
+    a.session['aiSendAccumSec'] = clock
+    a.ai()[0]!.damage.structuralFailure = true
+    a.tick()
+    a.manager.update(1 / 60, a.player)
+    expect(a.ai()).toHaveLength(2 - lost)
+  }
+  await waitFor(() => a.client.getMatchState().mission!.airKills === 3, 'a lost bandit did not count')
+}, 40_000)
+
+it('a pilot still on the last result goes to the lobby when the mission starts again', async () => {
+  vi.mocked(MatchEndScreen).mockClear()
+  const { clients, flying } = await flight(STRIKE_PACKAGE, 2)
+  const [a, b] = flying as [Game, Game]
+  await flyUntil(flying, () => a.ai().length > 0, 'no bandit')
+  expect(b.session['leaveOtherMission']()).toBe(false)
+  b.client.sendCombatBatch({ ground: units(b).map(targetId => ({ targetId, kind: 'BOMB', raw: 8000, rounds: 1 })) })
+  a.ai()[0]!.damage.structuralFailure = true
+  await flyUntil(flying, () => vi.mocked(MatchEndScreen).mock.calls.length === 2, 'the mission did not end')
+  expect(b.session['leaveOtherMission']()).toBe(false)
+
+  const before = b.client.getMatchState().startedAtMs
+  vi.mocked(MatchEndScreen).mock.calls[0]![1].onRematch()
+  a.client.returnToLobby()
+  clients[0]!.startMatch()
+  await waitFor(() => {
+    const { phase, startedAtMs } = b.client.getMatchState()
+    return phase === 'LIVE' && startedAtMs !== before
+  }, 'no rematch')
+  expect(b.session['leaveOtherMission']()).toBe(true)
+  expect(b.onComplete).toHaveBeenCalledWith(expect.objectContaining({ outcome: 'success', fromMatchEnd: true }))
+}, 40_000)
+
+it('a jet already parked at base does not start the wait for the last landings', async () => {
+  const { flying } = await flight(BARRIER_CAP, 2)
+  const [a, b] = flying as [Game, Game]
+  const last = BARRIER_CAP.phases!.length - 1
+  const land = BARRIER_CAP.phases![last]!.objectives.find(o => o.type === 'land')!
+  const mission = { ...a.client.getMatchState().mission!, leg: last }
+  a.tracker().setShared(last, [])
+  const report = vi.spyOn(a.client, 'sendObjectiveMet').mockImplementation(() => {})
+  const reported = () => {
+    a.session['reportObjectives'](mission, 1)
+    return report.mock.calls.some(call => call[1] === land.id)
+  }
+  // Rearming on the runway when the last leg began.
+  Object.assign(a.session, { hasBeenAirborne: true, landedSafely: true, flownThisLeg: false })
+  expect(b.player.state.onGround).toBe(false)
+  expect(reported()).toBe(false)
+  // Somebody else is down: now this pilot is only waited for.
+  mission.landed = ['peer_2']
+  expect(reported()).toBe(true)
+
+  // A landing flown on this leg counts at once.
+  report.mockClear()
+  a.session['objectivesReported'].clear()
+  mission.landed = []
+  a.session['flownThisLeg'] = true
+  expect(reported()).toBe(true)
+
+  // Nobody is in the air: there is nobody to wait for.
+  report.mockClear()
+  a.session['objectivesReported'].clear()
+  a.session['flownThisLeg'] = false
+  vi.spyOn(a.client, 'getRemoteSnapshots').mockReturnValue([])
+  expect(reported()).toBe(true)
+}, 40_000)

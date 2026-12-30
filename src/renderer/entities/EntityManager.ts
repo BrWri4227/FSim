@@ -126,6 +126,8 @@ export class EntityManager {
    * `death` events; these used to increment [killCount] and say nothing.
    */
   onEnemyDestroyed: ((displayName: string) => void) | null = null
+  /** A bandit this machine simulates has been lost, whoever or whatever brought it down. */
+  onEnemyLost: ((entityId: string) => void) | null = null
   /**
    * Fired when one of our wingmen is lost. It used to vanish without a word.
    * `killerName` is the bandit that last hit it inside the kill-credit window,
@@ -461,6 +463,7 @@ export class EntityManager {
     this.enemies.splice(idx, 1)
     this.invalidateContactCaches()
     this.enemiesDestroyed++
+    this.onEnemyLost?.(entityId)
     // Only the player's own kills are the player's. Wingman kills, bandits
     // that flew into terrain, and (on a multiplayer simulator) bandits a peer shot
     // down all used to be announced as "You" with a kill sound.
