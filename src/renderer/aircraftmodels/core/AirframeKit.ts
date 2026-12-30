@@ -1143,15 +1143,19 @@ export class AirframeBuilder {
       this.add(`${name}Hub`, hub, m.gear, pos, undefined, parent)
     }
     this.rod('NoseGearStrut', nrel([0, n.topY, n.z]), nrel([0, nWheelY + n.r * 0.35, n.z]), 0.06, m.gear, nose)
-    this.rod('NoseGearOleo', nrel([0, nWheelY + n.r * 0.6, n.z]), nrel([0, nWheelY, nWheelZ]), 0.04, m.metal, nose)
+    // The lower assembly swivels about the strut inside the folding leg.
+    const swivel = new THREE.Group()
+    swivel.name = 'NoseSteering'
+    nose.add(swivel)
+    this.rod('NoseGearOleo', nrel([0, nWheelY + n.r * 0.6, n.z]), nrel([0, nWheelY, nWheelZ]), 0.04, m.metal, swivel)
     if (n.twin) {
-      wheel('NoseWheelL', nrel([-n.w * 0.75, nWheelY, nWheelZ]), n.r, n.w, nose)
-      wheel('NoseWheelR', nrel([n.w * 0.75, nWheelY, nWheelZ]), n.r, n.w, nose)
-      this.rod('NoseGearAxle', nrel([-n.w * 1.2, nWheelY, nWheelZ]), nrel([n.w * 1.2, nWheelY, nWheelZ]), 0.025, m.metal, nose)
+      wheel('NoseWheelL', nrel([-n.w * 0.75, nWheelY, nWheelZ]), n.r, n.w, swivel)
+      wheel('NoseWheelR', nrel([n.w * 0.75, nWheelY, nWheelZ]), n.r, n.w, swivel)
+      this.rod('NoseGearAxle', nrel([-n.w * 1.2, nWheelY, nWheelZ]), nrel([n.w * 1.2, nWheelY, nWheelZ]), 0.025, m.metal, swivel)
     } else {
-      wheel('NoseWheel', nrel([0, nWheelY, nWheelZ]), n.r, n.w, nose)
-      this.rod('NoseGearFork', nrel([-n.w * 0.7, nWheelY, nWheelZ]), nrel([-n.w * 0.7, nWheelY + n.r * 1.1, n.z]), 0.022, m.gear, nose)
-      this.rod('NoseGearFork2', nrel([n.w * 0.7, nWheelY, nWheelZ]), nrel([n.w * 0.7, nWheelY + n.r * 1.1, n.z]), 0.022, m.gear, nose)
+      wheel('NoseWheel', nrel([0, nWheelY, nWheelZ]), n.r, n.w, swivel)
+      this.rod('NoseGearFork', nrel([-n.w * 0.7, nWheelY, nWheelZ]), nrel([-n.w * 0.7, nWheelY + n.r * 1.1, n.z]), 0.022, m.gear, swivel)
+      this.rod('NoseGearFork2', nrel([n.w * 0.7, nWheelY, nWheelZ]), nrel([n.w * 0.7, nWheelY + n.r * 1.1, n.z]), 0.022, m.gear, swivel)
     }
     this.add('NoseGearLight', new THREE.SphereGeometry(0.045, 10, 8), m.lightWhite, nrel([0, nWheelY + n.r * 1.3, n.z - 0.12]), undefined, nose)
 

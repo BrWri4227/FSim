@@ -41,6 +41,20 @@ function touchdown(sinkMS: number, gearPosition = 1): PlayerAircraft {
 }
 
 describe('ground handling', () => {
+  it('shows pedal travel while parked and centres the wheel on release', () => {
+    const p = onRunway()
+    const pivot = p.mesh.getObjectByName('NoseSteering')!
+    const steer = (yaw: number, frames: number) => {
+      for (let i = 0; i < frames; i++) p.update(dt, neutralControls({ yaw, brakeHeld: true, throttle: 0 }), [])
+      p.updateMesh(dt)
+      return pivot.rotation.y
+    }
+    const first = steer(1, 1)
+    expect(first).toBeLessThan(0)
+    expect(steer(1, 40)).toBeCloseTo(-40 * Math.PI / 180)
+    expect(steer(0, 25)).toBeCloseTo(0)
+  })
+
   it('builds yaw gradually and rolls out after releasing the pedals', () => {
     const p = onRunway()
     const hdg = p.state.headingDeg * Math.PI / 180
