@@ -362,6 +362,11 @@ export interface NetPlayerState {
    */
   damageParts?: number
   /**
+   * Gun rounds fired since the magazine was last filled. Peers draw the rise since
+   * the last state as tracers, for show only. Optional; without it none are drawn.
+   */
+  gunRounds?: number
+  /**
    * Stores still on the rails, so peers draw the jet as it is actually loaded
    * rather than clean. Omitted when unchanged since the last snapshot that
    * carried it, like `countermeasures` — it only changes on a shot.
@@ -645,6 +650,7 @@ export function cloneNetPlayerState(s: NetPlayerState): NetPlayerState {
     speedBrake: s.speedBrake,
     ...(s.deckGear ? { deckGear: s.deckGear } : {}),
     ...(s.damageParts !== undefined ? { damageParts: s.damageParts } : {}),
+    ...(s.gunRounds !== undefined ? { gunRounds: s.gunRounds } : {}),
     ...(s.stores !== undefined ? { stores: s.stores.map(t => [t[0], t[1], t[2]] as NetStore) } : {}),
     radar: {
       mode: s.radar.mode,

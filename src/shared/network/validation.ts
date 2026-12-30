@@ -319,6 +319,8 @@ function isNetCountermeasures(v: unknown): boolean {
 
 /** Ten bits: see the renderer's `encodeDeckGear`. */
 const MAX_NET_DECK_GEAR = 1023
+/** Far above any magazine: a count over this is junk. */
+export const MAX_GUN_ROUNDS = 100_000
 
 function isNetStoreList(v: unknown): boolean {
   const short = (x: unknown): boolean => typeof x === 'string' && x.length > 0 && x.length <= 32
@@ -344,6 +346,8 @@ export function isValidPlayerState(s: unknown): s is NetPlayerState {
       (o['deckGear'] as number) >= 0 && (o['deckGear'] as number) <= MAX_NET_DECK_GEAR)) &&
     (o['damageParts'] === undefined || (Number.isInteger(o['damageParts']) &&
       (o['damageParts'] as number) >= 0 && (o['damageParts'] as number) <= MAX_NET_DAMAGE_PARTS)) &&
+    (o['gunRounds'] === undefined || (Number.isInteger(o['gunRounds']) &&
+      (o['gunRounds'] as number) >= 0 && (o['gunRounds'] as number) <= MAX_GUN_ROUNDS)) &&
     (o['stores'] === undefined || isNetStoreList(o['stores'])) &&
     isValidRadarState(o['radar']) &&
     Array.isArray(o['missiles']) && o['missiles'].length <= MAX_NET_MISSILES &&

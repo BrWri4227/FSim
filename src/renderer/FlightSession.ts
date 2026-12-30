@@ -2397,6 +2397,7 @@ export class FlightSession {
       speedBrake: this.player.state.speedBrake,
       deckGear: encodeDeckGear(this.player.state.deck),
       damageParts: encodeDamageParts(this.player.damage),
+      gunRounds: (this.player.spec.gunSpec?.totalRounds ?? 0) - this.player.gun.getRoundsRemaining(),
       stores: netStores(this.player.state.loadedStores),
       radar: {
         mode: radarState.mode,

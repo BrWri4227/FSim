@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import type { NetPlayerState } from './MultiplayerTypes'
+import { cloneNetPlayerState, type NetPlayerState } from './MultiplayerTypes'
 import { quantizePlayerState, missileSetKey } from './serialization'
 
 function baseState(overrides: Partial<NetPlayerState> = {}): NetPlayerState {
@@ -36,6 +36,13 @@ describe('quantizePlayerState', () => {
     const input = baseState()
     quantizePlayerState(input)
     expect(input.positionNED[0]).toBe(1234.56789012)
+  })
+
+  it('keeps the exact round count through quantising and cloning', () => {
+    for (const gunRounds of [0, 1, 1173, 100000]) {
+      expect(cloneNetPlayerState(quantizePlayerState(baseState({ gunRounds }))).gunRounds).toBe(gunRounds)
+    }
+    expect(cloneNetPlayerState(quantizePlayerState(baseState()))).not.toHaveProperty('gunRounds')
   })
 
   it('passes a null countermeasure payload through untouched', () => {
