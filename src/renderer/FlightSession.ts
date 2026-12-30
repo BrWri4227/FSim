@@ -459,6 +459,8 @@ export class FlightSession {
   private sortieStats = new SortieStats()
   private startedOnRunway = false
   private hasBeenAirborne = false
+  /** The jet was lost before a word of its brief was heard. */
+  private briefUnheard = false
   private landedSafely = false
   /** In the air at some time since the shared mission's leg began. */
   private flownThisLeg = false
@@ -906,6 +908,7 @@ export class FlightSession {
     const mpSpawn = this.multiplayerSpawnInput()
     if (mpSpawn && this.isSharedMission()) this.spawnForMission(mpSpawn, true)
     else if (mpSpawn && this.scenario.playerSpawn.onCarrier) this.spawnOnDeck(mpSpawn.slot)
+    else if (mpSpawn && this.scenario.playerSpawn.onRunway) this.spawnOnRunway(mpSpawn.slot)
     else if (mpSpawn) this.applySpawnPose(initialSpawn(mpSpawn))
     // Taken here, before anything is spent from the load.
     this.groundService = new GroundService(this.player, multiplayer ? SESSION_SERVICE : SOLO_SERVICE)
@@ -1224,11 +1227,16 @@ export class FlightSession {
     applyPlayerSpawn(this.player, this.scenario, false, freeDeckSpot(slot, this.remoteJets(), noseGearM(this.player.spec.id)))
   }
 
+  /** Likewise on the runway. */
+  private spawnOnRunway(slot: number): void {
+    applyRunwaySpawn(this.player, freeRunwayPlace(slot, this.remoteJets()))
+  }
+
   /** A co-op mission: with the team, on the leg it is flying. */
   private spawnForMission(input: MultiplayerSpawnInput, first: boolean): void {
     const leg = this.multiplayer!.getMatchState().mission?.leg ?? 0
     if (leg === 0 && this.scenario.playerSpawn.onRunway) {
-      applyRunwaySpawn(this.player, freeRunwayPlace(input.slot, this.remoteJets()))
+      this.spawnOnRunway(input.slot)
       return
     }
     if (leg === 0 && first) {
@@ -1877,8 +1885,8 @@ export class FlightSession {
   /**
    * Back in the air (D-11), on the tasking the team has open. One that changed
    * while he was out is news to him, and is read. The one he was flying is not
-   * read again, and goes on: its cues are still up, and what is waiting to be
-   * said to him stays.
+   * read again, unless he was lost before he heard any of it, and goes on: its
+   * cues are still up, and what is waiting to be said to him stays.
    */
   private rejoinCasTeam(sync: CasSync, slot: number): void {
     const last = sync.task
@@ -1891,7 +1899,9 @@ export class FlightSession {
       airStart: starts.air, specSpeedMS: this.player.spec.airStartSpeedMS ?? Infinity,
     }))
     if (sync.task !== last) return
-    this.briefing?.takeAsRead(task.brief)
+    // This is his arrival at the IP, however far short of it the air defences keep him.
+    if (this.briefUnheard) this.briefing?.hold(task.brief, { ...task.brief.ip, airborne: true })
+    else this.briefing?.takeAsRead(task.brief)
     this.loadSteerpoints()
     this.casMarks?.dispose()
     this.casMarks = this.marksFor(task, true)
@@ -2230,6 +2240,7 @@ export class FlightSession {
     const player = this.player
     if (player.state.ejected && !this.pilotOutHandled) {
       this.pilotOutHandled = true
+      this.briefUnheard = this.briefing?.delivered.length === 0
       // Nobody is in the jet to hear the rest, and Say Again has nothing to repeat.
       this.briefing?.stop()
       if (player.voluntaryEject) {
