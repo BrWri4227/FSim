@@ -31,6 +31,8 @@ const ALT_VS_PER_M = 0.08
 const ALT_MAX_VS_MPS = 30
 /** VS mode: limits on the selectable vertical speed (~±12000 fpm). */
 const VS_LIMIT_MPS = 60
+/** Ignore rounding and small deviations from level flight when entering VS. */
+const VS_ARM_DISTANCE_M = ftToM(100)
 /** Flight-path loop: pitch rate (rad/s) per rad of flight-path-angle error. */
 const GAMMA_GAIN = 0.8
 /** Flight-path loop: load-factor authority, in G either side of 1 G. */
@@ -268,6 +270,12 @@ export class Autopilot {
   noticeSec = 0
 
   private atIntegral = 0
+  /** Direction to the altitude selected on entry to VS. Zero means unrestricted VS. */
+  private vsCaptureDirection = 0
+
+  private get vsCaptureArmed(): boolean {
+    return this.vsActive && this.targetVsMps * this.vsCaptureDirection > 0
+  }
   /** Slew-limited bank command the lateral channel is flying (deg). */
   private bankCmdDeg = 0
   private lastThrottleOut: number | null = null
@@ -356,6 +364,9 @@ export class Autopilot {
   }
 
   private engageVs(s: AircraftState): void {
+    const remaining = this.targetAltM - s.altitudeM
+    this.vsCaptureDirection = (this.altActive || this.flcActive) && Math.abs(remaining) > VS_ARM_DISTANCE_M
+      ? Math.sign(remaining) : 0
     this.vsActive = true
     this.altActive = this.flcActive = false
     this.targetVsMps = clamp(s.vviMps, -VS_LIMIT_MPS, VS_LIMIT_MPS)
@@ -363,7 +374,7 @@ export class Autopilot {
 
   private engageFlc(s: AircraftState): void {
     // Keep a selected altitude if one is set, so FLC goes to it.
-    if (!this.altActive && !this.flcActive) this.holdAltitudeHere(s)
+    if (!this.altActive && !this.flcActive && !this.vsCaptureArmed) this.holdAltitudeHere(s)
     this.flcActive = true
     this.altActive = this.vsActive = false
     if (!this.spdActive) this.targetIasKts = Math.round(s.iasKts)
@@ -558,7 +569,17 @@ export class Autopilot {
     } else if (this.altActive) {
       gammaCmd = this.altitudeGamma(s, speed)
     } else if (this.vsActive) {
-      gammaCmd = Math.asin(clamp(this.targetVsMps / speed, -0.7, 0.7))
+      // Hand off where ALT would command the current closing rate. Signed
+      // distance also catches a crossing between ticks.
+      const remaining = this.vsCaptureDirection * (this.targetAltM - s.altitudeM)
+      const closing = this.vsCaptureDirection * s.vviMps
+      if (this.vsCaptureArmed && remaining * ALT_VS_PER_M <= Math.max(0, closing)) {
+        this.vsActive = false
+        this.altActive = true
+        gammaCmd = this.altitudeGamma(s, speed)
+      } else {
+        gammaCmd = Math.asin(clamp(this.targetVsMps / speed, -0.7, 0.7))
+      }
     }
     if (gammaCmd !== null) {
       const qMax = deltaG * G / speed
@@ -592,7 +613,12 @@ export class Autopilot {
         this.atIntegral = thr
       } else {
         const err = this.targetIasKts - s.iasKts
-        this.atIntegral = clamp(this.atIntegral + AT_KI * err * dt, 0, limits.maxThrottle)
+        // Don't accumulate more throttle error while the lever is pinned.
+        // Allow the integral to unwind as soon as the error reverses.
+        const demand = this.atIntegral + AT_KP * err
+        if (err > 0 ? demand < limits.maxThrottle : demand > 0) {
+          this.atIntegral = clamp(this.atIntegral + AT_KI * err * dt, 0, limits.maxThrottle)
+        }
         thr = clamp(this.atIntegral + AT_KP * err, 0, limits.maxThrottle)
       }
       cmd.throttle = thr
@@ -664,6 +690,7 @@ export class Autopilot {
     if (this.vsActive) {
       const fpm = Math.round(this.targetVsMps * 196.85 / 100) * 100
       parts.push(`VS ${fpm >= 0 ? '+' : ''}${fpm}`)
+      if (this.vsCaptureArmed) parts.push(`ALT ARM ${Math.round(this.targetAltM * 3.28084)}`)
     }
     if (this.spdActive) parts.push(this.flcActive ? 'THR' : `SPD ${Math.round(this.targetIasKts)}`)
     return parts.join('  ')
