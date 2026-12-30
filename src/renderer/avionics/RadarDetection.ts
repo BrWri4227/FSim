@@ -3,23 +3,18 @@ import type { RadarState } from '../types/radar'
 import type { Quat, Vec3 } from '../types/common'
 import { RAD2DEG, clamp, quatConjugate, quatRotateVec, v3len, v3sub } from '../utils/MathUtils'
 
-// Blake radar range equation (simplified)
-// R_max = ( P_t * G^2 * lambda^2 * sigma / ((4*pi)^3 * P_min * L) )^(1/4)
-export function computeDetectionRange(spec: AircraftSpec, targetRcsM2: number): number {
-  // Approximate radar parameters from aircraft type
-  const Pt   = spec.nation === 'USA' ? 12000 : 10000  // Watts
-  const G    = 2000  // linear gain
-  const freq = 10e9  // Hz
-  const c    = 3e8
-  const lambda = c / freq
-  // Realistic minimum detectable signal for a narrowband fighter radar
-  // (1e-15 ≈ -120 dBm → ~75 km against 5 m² target for APG-68 class)
-  const Pmin = 1e-15
-  const L    = 6      // system losses (linear)
+/** Target size that `AircraftSpec.radarRangeM` is quoted against, m². */
+const REFERENCE_RCS_M2 = 5
+/** Reach of a radar whose aircraft does not state one. */
+const DEFAULT_RADAR_RANGE_M = 65_000
 
-  const numerator = Pt * G * G * lambda * lambda * targetRcsM2
-  const denominator = Math.pow(4 * Math.PI, 3) * Pmin * L
-  return Math.pow(numerator / denominator, 0.25)
+/**
+ * Range at which this aircraft's radar picks up a target of the given size. By the radar
+ * range equation reach grows with the fourth root of target size, so the set's own quoted
+ * range is all that is needed to scale it.
+ */
+export function computeDetectionRange(spec: Pick<AircraftSpec, 'radarRangeM'>, targetRcsM2: number): number {
+  return (spec.radarRangeM ?? DEFAULT_RADAR_RANGE_M) * Math.pow(targetRcsM2 / REFERENCE_RCS_M2, 0.25)
 }
 
 /** Half-width of the azimuth beam, degrees. */

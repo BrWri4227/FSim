@@ -82,6 +82,8 @@ export const F22: AircraftSpec = {
   gunMuzzleBodyM: [1.4, 1.35, -0.55],
   heatSignatureBaseKW: 18,
   rcsTableM2: [0.05, 0.08, 0.15, 0.10, 0.04, 0.10, 0.15, 0.08],
+  // AN/APG-77 (ESTIMATE).
+  radarRangeM: 300_000,
   pilotEyePointM: [4.5, 0, -1.35],
   cockpitFovDeg: 66,
   cmdsFlareCount: 96,

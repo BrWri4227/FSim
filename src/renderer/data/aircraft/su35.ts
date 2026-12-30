@@ -78,6 +78,8 @@ export const SU35: AircraftSpec = {
   gunMuzzleBodyM: [2.6, 1.3, -0.5],
   heatSignatureBaseKW: 75,
   rcsTableM2: [4.0, 7.0, 14.0, 8.0, 3.5, 8.0, 14.0, 7.0],
+  // N035 Irbis-E, in a normal wide search (ESTIMATE).
+  radarRangeM: 200_000,
   pilotEyePointM: [4.2, 0, -1.5],
   cockpitFovDeg: 62,
   cmdsFlareCount: 128,
