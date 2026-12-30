@@ -24,10 +24,15 @@ export async function coopGame(client: MultiplayerClient, spec: AircraftSpec = F
   const hud = {
     setLocalNetworkId() {}, setScoreboard() {}, setLinkQuality() {}, setMatchStatus() {}, notifyKill: vi.fn(), notifyPhase: vi.fn(), setMissionStatus() {}, notifyKillScored() {}, acknowledgeDamage() {},
   }
+  const onComplete = vi.fn()
   let torn = false
   const session: FlightSession = Object.assign(Object.create(FlightSession.prototype), {
     multiplayer: client, multiplayerConfig: { mode: 'join' }, scenario, player, entityManager: manager,
-    hud, transmit() {}, audioManager: { play() {}, speakUtterance() {} }, replay: { mark() {} }, combatBatcher: new CombatBatcher(),
+    hud, transmit() {}, audioManager: { play() {}, speakUtterance() {} }, onComplete,
+    // What the end of a sortie reads.
+    simTimeSec: 0, sortieStats: { finalize: () => ({}) }, landingRecord: { goArounds: 0, last: null }, nav: { distance: 0 },
+    exitPodControl() {}, endTasking() {},
+    replay: { mark() {}, recording: () => null, landing: null, snapshot: () => null, marks: () => [], weapons: { shots: () => ({ paths: [], hits: [] }) } }, combatBatcher: new CombatBatcher(),
     sharedMatch: null, sharedLeg: 0, legBanditsFor: '', objectivesReported: new Set(),
     seenInboundMissileIds: new Set(),
     coopWaveTimerSec: FlightSession['COOP_WAVE_DELAY_SEC'],
@@ -45,7 +50,7 @@ export async function coopGame(client: MultiplayerClient, spec: AircraftSpec = F
     vi.unstubAllGlobals()
   }
   return {
-    client, player, manager, session, hud,
+    client, player, manager, session, hud, onComplete,
     /** The real teardown of a sortie that goes back to the lobby; the screens and the sound are stubbed. */
     leaveCockpit() {
       const gone = { dispose() {} }

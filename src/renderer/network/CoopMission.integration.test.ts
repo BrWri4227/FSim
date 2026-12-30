@@ -5,7 +5,14 @@ import { multiplayerClients, waitFor } from '../../test/multiplayerClients'
 import type { MultiplayerClient } from './MultiplayerClient'
 import type { ScenarioDescriptor } from '../types/mission'
 import { legStart } from '../mission/missionSpawn'
-import { DEEP_STRIKE, IRON_HAND, SEA_LANE, STRIKE_PACKAGE } from '../mission/scenarios'
+import { DEEP_STRIKE, IRON_HAND, SEA_LANE, STRIKE_PACKAGE, VALLEY_SHIELD } from '../mission/scenarios'
+import { MatchEndScreen } from '../ui/MatchEndScreen'
+
+vi.mock('../ui/MatchEndScreen', () => ({
+  MatchEndScreen: vi.fn(class {
+    dispose = vi.fn()
+  }),
+}))
 
 const { startServer, joinClient } = multiplayerClients()
 type Game = Awaited<ReturnType<typeof coopGame>>
@@ -167,6 +174,30 @@ it('a runway mission starts everyone on the ground at a place of their own', asy
   const late = await takeOff(await joinClient(server.port, 'Late'))
   expect(late.player.state).toMatchObject({ onGround: false, gearDown: false, flaps: 0 })
   expect(-late.player.state.positionNED[2]).toBeGreaterThanOrEqual(3000)
+}, 40_000)
+
+it('ends for everyone at once, and each logbook has the same result', async () => {
+  vi.mocked(MatchEndScreen).mockClear()
+  const { flying } = await flight(VALLEY_SHIELD, 2)
+  const [a, b] = flying as [Game, Game]
+  reachWaypoint(a)
+  await flyUntil(flying, () => legOf(a) === 'attack', 'the IP did not count')
+  const vehicles = units(a).slice(0, 5)
+  b.client.sendCombatBatch({ ground: vehicles.map(targetId => ({ targetId, kind: 'CLUSTER', raw: 8000, rounds: 1 })) })
+  await flyUntil(flying, () => legOf(b) === 'egress', 'the vehicles did not count')
+  reachWaypoint(b)
+  await flyUntil(flying, () => vi.mocked(MatchEndScreen).mock.calls.length === 2, 'the mission did not end for both')
+
+  for (const [i, [options, actions]] of vi.mocked(MatchEndScreen).mock.calls.entries()) {
+    expect(options).toMatchObject({
+      match: { outcome: 'success' }, groundScoring: true,
+      objectives: VALLEY_SHIELD.objectives.map(o => `[x] ${o.description}`),
+    })
+    actions.onLeave()
+    expect(flying[i]!.onComplete).toHaveBeenCalledWith(expect.objectContaining({
+      outcome: 'success', fromMatchEnd: true, objectivesCompleted: 3, objectivesTotal: 3,
+    }))
+  }
 }, 40_000)
 
 it('a pilot who is down reports nothing', async () => {

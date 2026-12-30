@@ -84,6 +84,7 @@ import { CockpitController } from './cockpit/CockpitController'
 import { PodCamera } from './scene/PodCamera'
 import { PauseMenu } from './ui/PauseMenu'
 import { RespawnOverlay } from './ui/RespawnOverlay'
+import { killTally, landingLine } from './ui/missionResult'
 import { MatchEndScreen } from './ui/MatchEndScreen'
 import type { ScoreboardRow } from './ui/HUDElements/Scoreboard'
 import { SortieStats } from './mission/SortieStats'
@@ -1727,6 +1728,10 @@ export class FlightSession {
     return this.isMultiplayerLive() && scenarioRules(this.scenario.id).kind === 'MISSION'
   }
 
+  private sharedProgress(): MissionProgress | undefined {
+    return this.isSharedMission() ? this.multiplayer!.getMatchState().mission : undefined
+  }
+
   /** Bring this game to the server's leg, and tell the server what only this pilot can. */
   private updateSharedMission(): void {
     const tracker = this.missionTracker
@@ -1834,12 +1839,13 @@ export class FlightSession {
     const tracker = this.missionTracker
     if (!tracker || tracker.activeObjectives.length === 0) return null
     const p = this.player.state.positionNED
+    const mission = this.sharedProgress()
     return {
       title: tracker.currentPhase
         ? `PHASE ${tracker.currentPhaseIndex + 1}/${tracker.phaseCount} ${tracker.currentPhase.name.toUpperCase()}`
         : 'OBJECTIVES',
       objectives: tracker.activeObjectives.map(o => {
-        let detail: string | undefined
+        let detail = mission && killTally(o, mission)
         if (o.type === 'reach_waypoint' && o.waypoint && !tracker.isLatched(o.id)) {
           const dN = o.waypoint.north - p[0]
           const dE = o.waypoint.east - p[1]
@@ -1976,6 +1982,9 @@ export class FlightSession {
       lines.push(`TOGETHER ${Math.round(relay.seconds)} S   HANDOFF BONUS +${relay.bonus}`)
       if (relay.gate === 2) lines.push('LEAD SWAPS AFTER THIS GATE')
     }
+    const mission = this.sharedProgress()
+    const landing = mission && landingLine(mission, this.multiplayer!.serverNowMs(), this.localNetworkId)
+    if (landing) lines.push(landing)
     if (this.requestIndex >= 0) lines.push('HOME  ' + REQUESTS[this.requestIndex] + '    END  Send')
     else if (this.simTimeSec < this.radioUntil) lines.push(this.radioText)
     if (this.taskingNav) {
@@ -2227,7 +2236,8 @@ export class FlightSession {
   }
 
   private groundScoring(): boolean {
-    return scenarioRules(this.scenario.id).kind === 'GROUND_WAR'
+    const { kind } = scenarioRules(this.scenario.id)
+    return kind === 'GROUND_WAR' || kind === 'MISSION'
   }
 
   private scheduleMissionEnd(outcome: MissionOutcome, delaySec: number): void {
@@ -2525,7 +2535,8 @@ export class FlightSession {
       ffaScore = { ownKills: own, leaderKills: leader }
     }
     this.hud.setMatchStatus(
-      matchState.phase === 'LIVE' ? matchState.teamScores : null,
+      // A mission is not a race, so it has no score to show.
+      matchState.phase === 'LIVE' && !matchState.mission ? matchState.teamScores : null,
       this.entityManager.getLocalTeam(),
       this.multiplayer.getMatchConfig().scoreLimit,
       ffaScore,
@@ -2731,6 +2742,8 @@ export class FlightSession {
       chaffUsed: (spec.cmdsChaffCount ?? 120) - this.player.cmds.chaffCount,
     })
 
+    // What the logbook gets. Nobody wins or loses the other modes on his own.
+    const result = match.outcome ?? 'aborted'
     this.matchEndScreen = new MatchEndScreen(
       {
         match,
@@ -2740,18 +2753,19 @@ export class FlightSession {
         isHost: this.multiplayer.isHost(),
         freeForAll: this.isFreeForAll(),
         groundScoring: this.groundScoring(),
+        ...(match.mission && { objectives: this.missionTracker?.getObjectiveLabels(match.mission.done) ?? [] }),
       },
       {
         onRematch: () => {
           this.multiplayer?.requestRematch()
-          this.leaveToLobby('aborted')
+          this.leaveToLobby(result)
         },
         onShuffleAndRematch: () => {
           this.shuffleOwnTeam()
           this.multiplayer?.requestRematch()
           this.leaveToLobby('aborted')
         },
-        onLeave: () => this.leaveToLobby('aborted'),
+        onLeave: () => this.leaveToLobby(result),
       },
     )
   }

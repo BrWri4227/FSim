@@ -115,9 +115,11 @@ export class MultiplayerClient {
   private notice = ''
   private noticeUntil = 0
   getNotice(): string { return Date.now() < this.noticeUntil ? this.notice : '' }
+  /** The server's clock, as far as this machine can tell. */
+  serverNowMs(): number { return Date.now() + this.serverOffset }
   matchSeconds(): number {
     return this.matchState.phase === 'LIVE'
-      ? Math.max(0, (Date.now() + this.serverOffset - this.matchState.startedAtMs) / 1000) : 0
+      ? Math.max(0, (this.serverNowMs() - this.matchState.startedAtMs) / 1000) : 0
   }
   private ws: WebSocket | null = null
   private remotePlayers = new Map<string, RemoteSnapshot>()
