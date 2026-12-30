@@ -19,7 +19,7 @@
 import type { AircraftId } from '../../../shared/registry/ids'
 import { sustainedTurnRateRefDegS } from './turnPerformance'
 
-export type AircraftClass = 'FIGHTER' | 'ATTACKER'
+export type AircraftClass = 'FIGHTER' | 'ATTACKER' | 'AIRLINER'
 
 /**
  * How well a bound is grounded. The envelope test names this in its titles so a
@@ -203,6 +203,10 @@ const ATTACKER_TURN_PITCH_INPUT = 0.65
 const ATTACKER_TURN_ROLL_INPUT = 0
 
 interface AttackerParams {
+  /** Defaults: ATTACKER, no Vmax-at-altitude figure, the shared 400 kt pull. */
+  aircraftClass?: AircraftClass
+  vmaxMachAt11km?: number
+  gPlacardCheckKts?: number
   seaLevelDash: { minMach: number; maxMach: number }
   vmaxToleranceMach: number
   references: NonNullable<EnvelopeDescriptor['references']>
@@ -219,20 +223,20 @@ interface AttackerParams {
 function attacker(id: AircraftId, p: AttackerParams): EnvelopeDescriptor {
   const band = turnBand(id)
   return Object.freeze({
-    aircraftClass: 'ATTACKER',
+    aircraftClass: p.aircraftClass ?? 'ATTACKER',
     references: Object.freeze({ ...p.references }),
     stall: Object.freeze({ ...p.stall }),
     climb: Object.freeze({ ...p.climb }),
     roll: Object.freeze({ ...p.roll }),
     loadoutG: Object.freeze(p.loadoutG.map(load => Object.freeze({ ...load, selection: Object.freeze({ ...load.selection }) }))),
-    vmaxMachAt11km: null,
+    vmaxMachAt11km: p.vmaxMachAt11km ?? null,
     vmaxToleranceMach: p.vmaxToleranceMach,
     seaLevelDash: Object.freeze({ ...p.seaLevelDash }),
     supercruise: false,
     supercruiseMinMach: FIGHTER_SUPERCRUISE_MIN_MACH,
     subsonicMilCeilingMach: FIGHTER_SUBSONIC_MIL_CEILING_MACH,
     afterburner: false,
-    gPlacardCheckKts: ATTACKER_G_PLACARD_CHECK_KTS,
+    gPlacardCheckKts: p.gPlacardCheckKts ?? ATTACKER_G_PLACARD_CHECK_KTS,
     steadyTurn: Object.freeze({
       altM: ATTACKER_TURN_ALT_M,
       minDegS: band.min,
@@ -354,6 +358,55 @@ const TABLE = {
         },
       },
     ],
+  }),
+  // The airliner shares the attackers' subsonic checks at its own speeds.
+  b738: attacker('b738', {
+    aircraftClass: 'AIRLINER',
+    vmaxMachAt11km: 0.82,
+    vmaxToleranceMach: 0.05,
+    gPlacardCheckKts: 320,
+    seaLevelDash: { minMach: 0.60, maxMach: 0.85 },
+    references: {
+      seaLevelDash: {
+        basis: 'estimate',
+        source: 'Airliners are limited by placard (340 kt), not thrust, at sea level, so no published figure exists',
+        conditions: 'Trimmed 1 g, half fuel, clean, full throttle, ISA sea level',
+      },
+      sustainedTurn: {
+        basis: 'derived',
+        source: 'Turn rate at the 2.5 g transport limit over the speeds the wing can make it',
+        conditions: '55 deg bank, 65 percent stick, 150 m/s true, 10 000 ft',
+      },
+    },
+    stall: {
+      minKts: 115,
+      maxKts: 150,
+      reference: {
+        basis: 'estimate',
+        source: 'Clean stall worked out from wing area and a clean CL max near 1.45',
+        conditions: '1 g, flaps up, sea level, clean, half fuel',
+      },
+    },
+    climb: {
+      altM: 0,
+      minFpm: 3000,
+      maxFpm: 7000,
+      reference: {
+        basis: 'estimate',
+        source: 'Light 737-800s are seen climbing at 4 000 ft/min and more after takeoff',
+        conditions: 'Best-rate speed, full throttle, 1 g, sea level, clean, half fuel',
+      },
+    },
+    roll: {
+      minSec: 2,
+      maxSec: 5,
+      reference: {
+        basis: 'estimate',
+        source: 'No published roll rate; must be clearly slower than every combat jet',
+        conditions: 'Full lateral stick from wings level to 90 deg bank at 180 m/s true, 10 000 ft (handling.ts condition)',
+      },
+    },
+    loadoutG: [],
   }),
 } satisfies Record<AircraftId, EnvelopeDescriptor>
 

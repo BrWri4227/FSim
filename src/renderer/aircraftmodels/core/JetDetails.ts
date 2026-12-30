@@ -1,7 +1,7 @@
 import * as THREE from 'three'
 import type { ProceduralAirframe } from './AirframeKit'
 import { applyBakedParts, bakedJet, fnv, type BakedJet } from './JetAssets'
-import { atlasLayout, measureBounds, orientOutward, paintPixels, projectAtlasUVs, type AtlasLayout } from './JetPaint'
+import { atlasLayout, measureBounds, orientOutward, paintPixels, projectAtlasUVs, type AtlasLayout, type PaintScheme } from './JetPaint'
 import { JET_SPECS, type DetailedJetId } from './JetSpecs'
 import { skyReflection } from './SkyReflection'
 
@@ -52,16 +52,20 @@ function addSimplePilot(jet: ProceduralAirframe, m: Record<string, THREE.Materia
 }
 
 /** Atlas layout per type, measured from the code-built shape so the bake and the game agree. */
-const layouts = new Map<DetailedJetId, AtlasLayout>()
-const painted = new Map<DetailedJetId, THREE.DataTexture>()
+const layouts = new Map<string, AtlasLayout>()
+const painted = new Map<string, THREE.DataTexture>()
 
 export function jetLayout(jet: ProceduralAirframe, id: DetailedJetId): AtlasLayout {
+  return layoutFor(jet, id, JET_SPECS[id].paint)
+}
+
+function layoutFor(jet: ProceduralAirframe, id: string, paint: PaintScheme): AtlasLayout {
   let l = layouts.get(id)
   if (!l) {
     const box = new THREE.Box3()
     jet.updateMatrixWorld(true)
     jet.traverse(o => { if (o instanceof THREE.Mesh && o.material === jet.mats.skin) box.expandByObject(o) })
-    l = atlasLayout(JET_SPECS[id].paint.bounds ?? measureBounds(box))
+    l = atlasLayout(paint.bounds ?? measureBounds(box))
     layouts.set(id, l)
   }
   return l
@@ -73,17 +77,17 @@ export function jetPaintHash(jet: ProceduralAirframe, id: DetailedJetId): string
 }
 
 /** The painted texture made in code, shared by every jet of the type. */
-function paintedAtlas(jet: ProceduralAirframe, id: DetailedJetId): THREE.DataTexture {
+function paintedAtlas(jet: ProceduralAirframe, id: string, paint: PaintScheme): THREE.DataTexture {
   let t = painted.get(id)
   if (!t) {
-    const layout = jetLayout(jet, id), shapes = jet.b.shapes
+    const layout = layoutFor(jet, id, paint), shapes = jet.b.shapes
     let data: Uint8Array | undefined
     t = new THREE.DataTexture(null, 1, 1, THREE.RGBAFormat)
     // Painting takes up to a second, so it waits until the renderer asks for the pixels.
     t.image = {
       width: Math.round(layout.w * layout.pxPerM),
       height: Math.round(layout.h * layout.pxPerM),
-      get data() { return data ??= paintPixels(JET_SPECS[id].paint, shapes, layout).data },
+      get data() { return data ??= paintPixels(paint, shapes, layout).data },
     }
     t.colorSpace = THREE.SRGBColorSpace
     t.magFilter = THREE.LinearFilter
@@ -133,15 +137,30 @@ export function detailJet(jet: ProceduralAirframe, id: DetailedJetId, wantBaked:
     applyBakedParts(jet, m, details, usable)
     if (JET_SPECS[id].hud === false) jet.getObjectByName('CockpitHud')?.removeFromParent()
   }
-  else m.skin.map = paintedAtlas(jet, id)
+  else m.skin.map = paintedAtlas(jet, id, spec.paint)
   projectPaint(jet, id, layout, usable)
 
+  reflectSky(jet, [m.glass, details.visor!])
+}
+
+/** Paint an airframe that has no Blender bake and no cockpit seen from outside. */
+export function paintAirframe(jet: ProceduralAirframe, id: string, paint: PaintScheme, shiny: THREE.Material[]): void {
+  jet.mats.skin.color.set(0xffffff)
+  jet.traverse(o => { if (o instanceof THREE.Mesh && o.material === jet.mats.skin) orientOutward(o.geometry) })
+  jet.mats.skin.map = paintedAtlas(jet, id, paint)
+  projectPaint(jet, id, layoutFor(jet, id, paint), null)
+  reflectSky(jet, shiny)
+}
+
+/** Sky reflections on every material; full strength on `shiny` ones. */
+function reflectSky(jet: ProceduralAirframe, shiny: THREE.Material[]): void {
+  const m = jet.mats
   const lit = new Set<THREE.MeshStandardMaterial>()
   jet.traverse(o => { if (o instanceof THREE.Mesh && o.material instanceof THREE.MeshStandardMaterial) lit.add(o.material) })
   const env = skyReflection()
   for (const mat of lit) {
     mat.envMap = env
-    mat.envMapIntensity = mat === m.glass || mat === details.visor ? 1 : mat.metalness > 0.5 ? 0.9 : 0.45
+    mat.envMapIntensity = shiny.includes(mat) ? 1 : mat.metalness > 0.5 ? 0.9 : 0.45
   }
   for (const dark of [m.intake, m.bay, m.tire, m.nozzleInner]) dark.envMapIntensity = 0
 }
@@ -178,7 +197,7 @@ function projectInCode(key: string, source: THREE.BufferGeometry, toAirframe: TH
 }
 
 /** Give every painted mesh its atlas UVs. Baked geometry never changes, so its result is kept. */
-function projectPaint(jet: ProceduralAirframe, id: DetailedJetId, layout: AtlasLayout, baked: BakedJet | null): void {
+function projectPaint(jet: ProceduralAirframe, id: string, layout: AtlasLayout, baked: BakedJet | null): void {
   jet.updateMatrixWorld(true)
   const inv = new THREE.Matrix4().copy(jet.matrixWorld).invert()
   jet.traverse(o => {

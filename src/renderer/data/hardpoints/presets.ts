@@ -17,7 +17,8 @@ import { encodeStationSelection } from '../weapons/stationLoadout'
 type FighterPreset = 'DOGFIGHT' | 'BALANCED' | 'BVR'
 type CASPreset = 'TANK_KILLER' | 'BOMBS' | 'MIXED_CAS' | 'AIR_TO_AIR'
 type F16GroundPreset = 'STRIKE' | 'BOMBS'
-export type LoadoutPreset = FighterPreset | CASPreset | F16GroundPreset
+type AirlinerPreset = 'PASSENGERS'
+export type LoadoutPreset = FighterPreset | CASPreset | F16GroundPreset | AirlinerPreset
 
 interface PresetDefinition {
   id: LoadoutPreset
@@ -45,8 +46,14 @@ const F16_GROUND_PRESETS: readonly PresetDefinition[] = [
 ]
 const F16_PRESETS: readonly PresetDefinition[] = [...LOADOUT_PRESETS, ...F16_GROUND_PRESETS]
 
+/** The airliner flies clean unless asked otherwise. */
+const AIRLINER_PRESETS: readonly PresetDefinition[] = [
+  { id: 'PASSENGERS', label: 'PASSENGERS', hint: 'No weapons. 189 passengers and their bags.' },
+  ...LOADOUT_PRESETS,
+]
+
 export const LOADOUT_PRESET_IDS: readonly LoadoutPreset[] =
-  [...new Set([...F16_PRESETS, ...CAS_PRESETS].map(preset => preset.id))]
+  [...new Set([...F16_PRESETS, ...CAS_PRESETS, ...AIRLINER_PRESETS].map(preset => preset.id))]
 
 const CAS_LOADOUTS: Record<CASPreset, Record<string, string>> = {
   TANK_KILLER: { W2: A10_POD_ID, W3: encodeStationSelection('agm65d', 3), E3: encodeStationSelection('agm65h', 3) },
@@ -71,15 +78,18 @@ const F16_LOADOUTS: Record<F16GroundPreset, Record<string, string>> = {
 const STATION_LOADOUTS: Readonly<Record<string, Partial<Record<LoadoutPreset, Record<string, string>>>>> = {
   a10c: CAS_LOADOUTS,
   f16c: F16_LOADOUTS,
+  b738: { PASSENGERS: {} },
 }
 
 export function presetsFor(spec: AircraftSpec): readonly PresetDefinition[] {
   if (spec.id === 'a10c') return CAS_PRESETS
+  if (spec.id === 'b738') return AIRLINER_PRESETS
   return spec.id === 'f16c' ? F16_PRESETS : LOADOUT_PRESETS
 }
 
 export function presetForAircraft(spec: AircraftSpec, preset?: LoadoutPreset): LoadoutPreset {
   if (preset && presetsFor(spec).some(option => option.id === preset)) return preset
+  if (spec.id === 'b738') return 'PASSENGERS'
   return spec.id === 'a10c' ? 'MIXED_CAS' : 'BALANCED'
 }
 

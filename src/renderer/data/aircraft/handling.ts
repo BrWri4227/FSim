@@ -8,7 +8,8 @@
 import { computeAeroCoeffs } from '../../physics/AeroCoefficients'
 import { computeDerivedState, stepRK4 } from '../../physics/FlightModel'
 import { neutralControls } from '../../input/neutralControls'
-import { makeStateVec, quatFromEulerZYX } from '../../utils/MathUtils'
+import { clamp, makeStateVec, quatFromEulerZYX } from '../../utils/MathUtils'
+import { positiveGLimit } from '../../systems/OverGModel'
 import { DEFAULT_APPROACH_AOA_DEG, type AircraftSpec } from '../../types/aircraft'
 import type { FlightPenalties } from '../../types/damage'
 
@@ -51,16 +52,23 @@ function measureRoll(spec: AircraftSpec): number {
   return 10
 }
 
+/** Stick held through the standard turn. */
+const STANDARD_PULL = 0.65
+
 function measureTurn(spec: AircraftSpec): Pick<HandlingMeasure, 'turnRateDegS' | 'turnTrack'> {
   const mass = combatMass(spec)
   let sv = makeStateVec([0, 0, -3048], [206, 0, 0], quatFromEulerZYX(0, 0, 55 * Math.PI / 180), [0, 0, 0])
-  const ctrl = neutralControls({ pitch: 0.65, roll: -0.1, throttle: 1 })
+  // The flight controls would not let the pull past the G limit. No fighter gets there on this much stick.
+  const limitG = positiveGLimit(spec, mass)
+  let pull = STANDARD_PULL
   let prev = computeDerivedState(sv, spec, mass).headingDeg
   let turned = 0
   const track: Array<[number, number]> = [[0, 0]]
   for (let i = 1; i <= 600; i++) {
+    const ctrl = neutralControls({ pitch: pull, roll: -0.1, throttle: 1 })
     sv = stepRK4(sv, spec, ctrl, mass, NO_DAMAGE, 0, DT)
-    const hdg = computeDerivedState(sv, spec, mass).headingDeg
+    const { headingDeg: hdg, gCurrent } = computeDerivedState(sv, spec, mass, ctrl)
+    pull = clamp(pull + (limitG - gCurrent) * 2 * DT, 0, STANDARD_PULL)
     let d = hdg - prev
     if (d > 180) d -= 360
     if (d < -180) d += 360

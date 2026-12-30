@@ -2,6 +2,7 @@ import * as THREE from 'three'
 import { OrbitControls } from 'three/examples/jsm/controls/OrbitControls.js'
 import { bakedTexturesReady } from '../aircraftmodels/core/JetAssets'
 import { AIRCRAFT_ROSTER } from '../data/aircraft/catalog'
+import { viewScale } from '../camera/ExternalCamera'
 import { createPlaceholderAircraftMesh, getGroundClearance, setGearAnimT } from '../scene/PlaceholderMeshes'
 import { MESH_BIAS_QUAT } from '../utils/MathUtils'
 import { button, element, panel } from './PilotOptions'
@@ -83,8 +84,14 @@ export function hangar(): void {
     model.traverse(o => { if (o instanceof THREE.Mesh) o.castShadow = true })
     scene.add(model)
     caption.textContent = spec.mass.wingspanM.toFixed(1) + ' m span   /   WASD to move / Drag to orbit · Scroll to zoom'
-    controls.target.set(0, 1.7, 0)
-    camera.position.set(17, 5, -20)
+    controls.target.set(0, 1.7 * viewScale(spec), 0)
+    // A big aircraft needs the camera further off, but still inside the walls.
+    const back = Math.min(1.45, viewScale(spec))
+    camera.position.set(17 * back, 5 * back, -20 * back)
+    controls.maxDistance = 24 * back
+    const shade = 16 * back
+    Object.assign(key.shadow.camera, { left: -shade, right: shade, top: shade, bottom: -shade })
+    key.shadow.camera.updateProjectionMatrix()
     controls.update()
     draw()
     // The first look at a jet starts its paint loading; draw again when it is in.

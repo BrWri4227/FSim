@@ -201,8 +201,8 @@ export class PlayerAircraft extends Aircraft {
     this.targetingPod = new TargetingPod()
     this.podMount = podMountFor(spec.id)
 
-    // A clean A-10 is a valid user loadout. Preserve the legacy fighter fallback.
-    if (stores.length === 0 && spec.id !== 'a10c') this.applyDefaultLoadout()
+    // A clean A-10 or airliner is a valid user loadout. Preserve the legacy fighter fallback.
+    if (stores.length === 0 && spec.id !== 'a10c' && !spec.novelty) this.applyDefaultLoadout()
     this.enableFirstPersonAirframe()
   }
 

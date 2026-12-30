@@ -17,7 +17,7 @@ export const LOST_PART_NAMES: Record<LostPart, RegExp> = {
 }
 
 /** Built beside the wing rather than under it, but part of it all the same. */
-const WINGTIP_PIECES = /^(Left|Right)(WingtipRail|NavLight)$/
+const WINGTIP_PIECES = /^(Left|Right)(WingtipRail|Winglet|NavLight)$/
 
 /**
  * Move the wingtip rail and nav light under their wing, keeping where they

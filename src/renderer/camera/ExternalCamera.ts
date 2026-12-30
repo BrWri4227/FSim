@@ -2,9 +2,18 @@ import { preferences } from '../input/PilotPreferences'
 import { getTerrainHeightAtNED } from '../scene/TerrainHeight'
 import * as THREE from 'three'
 import type { ViewedState } from './ViewedJet'
+import type { AircraftSpec } from '../types/aircraft'
 import { nedToThree, quatRotateVec } from '../utils/MathUtils'
 import { ChaseFrame } from './ChaseFrame'
 import { clamp } from '../utils/MathUtils'
+
+/** Wider than any fighter in the roster: from here up the camera stands back in proportion. */
+const BIG_SPAN_M = 18
+
+/** How much further back than for a fighter to stand to see all of an aircraft. */
+export function viewScale(spec?: Partial<Pick<AircraftSpec, 'mass'>>): number {
+  return Math.max(1, (spec?.mass?.wingspanM ?? 0) / BIG_SPAN_M)
+}
 
 export class ExternalCamera {
   private readonly wide = preferences.chase === 'Wide'
@@ -60,7 +69,8 @@ export class ExternalCamera {
     this.distance = clamp(this.distance + e.deltaY * 0.05, 8, 200)
   }
 
-  update(camera: THREE.PerspectiveCamera, player: { readonly state: ViewedState }, dt = 0.016): void {
+  update(camera: THREE.PerspectiveCamera, player: { readonly state: ViewedState; readonly spec?: Partial<Pick<AircraftSpec, 'mass'>> }, dt = 0.016): void {
+    const scale = viewScale(player.spec)
     const target = nedToThree(player.state.positionNED)
     const smooth = !preferences.reducedMotion
     this.radius = smooth ? THREE.MathUtils.lerp(this.radius, this.distance, 1 - Math.exp(-9 * dt)) : this.distance
@@ -75,8 +85,8 @@ export class ExternalCamera {
         toBandit.normalize()
         camera.position
           .copy(target)
-          .addScaledVector(toBandit, -this.radius)
-          .addScaledVector(new THREE.Vector3(0, 1, 0), this.radius * 0.22)
+          .addScaledVector(toBandit, -this.radius * scale)
+          .addScaledVector(new THREE.Vector3(0, 1, 0), this.radius * scale * 0.22)
         camera.up.set(0, 1, 0)
         this.aim(camera, target)
         camera.near = 0.5
@@ -89,7 +99,7 @@ export class ExternalCamera {
     // Look-back swings the orbit round the nose without disturbing the pilot's
     // chosen azimuth, so releasing the key puts the view back where it was.
     const azimuth = this.lookBack ? this.azimuth + Math.PI : this.azimuth
-    camera.position.copy(target).add(this.frame.offset(azimuth, this.elevation, this.radius))
+    camera.position.copy(target).add(this.frame.offset(azimuth, this.elevation, this.radius * scale))
     camera.up.copy(this.frame.up)
     this.aim(camera, target)
     camera.near = 0.5

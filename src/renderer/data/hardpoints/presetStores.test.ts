@@ -6,7 +6,7 @@ import { getLoadoutStore } from '../weapons/groundStores'
 import { buildStationLoadout, parseStationSelection } from '../weapons/stationLoadout'
 import type { LoadedStore } from '../../types/weapons'
 import { storesForPreset, storesForSelection } from './presetStores'
-import { buildPreset, LOADOUT_PRESETS, presetsFor } from './presets'
+import { buildPreset, LOADOUT_PRESETS, presetForAircraft, presetsFor } from './presets'
 
 type MissileStations = readonly [infrared: string, radar: string]
 type FighterLoads = readonly [dogfight: MissileStations, balanced: MissileStations, bvr: MissileStations]
@@ -106,8 +106,13 @@ describe('stores for lobby launches', () => {
     }
   })
 
-  it('the other aircraft launch with the stores they had before', () => {
-    const fighters = AIRCRAFT_ROSTER.filter(aircraft => aircraft.id !== A10C.id)
+  it('the airliner launches clean unless asked otherwise', () => {
+    const airliner = AIRCRAFT_ROSTER.find(aircraft => aircraft.id === 'b738')!
+    expect(storesForPreset(airliner, presetForAircraft(airliner))).toEqual([])
+  })
+
+  it('the fighters launch with the stores they had before', () => {
+    const fighters = AIRCRAFT_ROSTER.filter(aircraft => aircraft.id !== A10C.id && !aircraft.novelty)
     expect(Object.keys(fighterLoads).sort()).toEqual(fighters.map(aircraft => aircraft.id).sort())
     for (const aircraft of fighters) {
       const aircraftLoads = fighterLoads[aircraft.id]!

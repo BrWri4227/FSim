@@ -2,9 +2,9 @@ import { describe, expect, it } from 'vitest'
 import { AIRCRAFT_IDS, GROUND_TARGET_IDS, WEAPON_IDS, isAircraftId } from './ids'
 
 describe('id registry', () => {
-  it('lists the eleven roster aircraft in roster order', () => {
+  it('lists the twelve roster aircraft in roster order', () => {
     expect([...AIRCRAFT_IDS]).toEqual([
-      'f22', 'f35a', 'f16c', 'f15c', 'fa18c', 'fa18e', 'mig29', 'su57', 'su27', 'su35', 'a10c',
+      'f22', 'f35a', 'f16c', 'f15c', 'fa18c', 'fa18e', 'mig29', 'su57', 'su27', 'su35', 'a10c', 'b738',
     ])
   })
 

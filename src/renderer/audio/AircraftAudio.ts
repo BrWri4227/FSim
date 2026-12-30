@@ -57,6 +57,8 @@ export const ENGINE_SOUND_PROFILES: Readonly<Record<string, EngineSoundProfile>>
   // Twin TF34 — a large high-bypass fan: the A-10's well-known high, thin whine
   // over a low rumble. No afterburner layer.
   a10c:  { pitch: 0.92, twin: true,  whineHz: 3300, whineGain: 0.09, abGain: 0, abToneHz: 1600 },
+  // Twin CFM56 — big fans: a deep rumble under a steady turbine whine.
+  b738:  { pitch: 0.74, twin: true,  whineHz: 2700, whineGain: 0.08, abGain: 0, abToneHz: 1400 },
 }
 
 export function engineProfileFor(aircraftId: string): EngineSoundProfile {

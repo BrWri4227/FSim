@@ -64,7 +64,7 @@ export class FirstPersonAirframe {
 
     const visit = (obj: THREE.Object3D): void => {
       if (skip(obj)) return
-      if (obj.name === 'Canopy' || obj.name === 'CockpitOccupant') this.hidden.push(obj)
+      if (obj.name === 'Canopy' || obj.name === 'CockpitOccupant' || obj.name === 'FlightDeckShell') this.hidden.push(obj)
       if (obj instanceof THREE.Mesh) {
         const mats = Array.isArray(obj.material) ? obj.material : [obj.material]
         for (const m of mats) {

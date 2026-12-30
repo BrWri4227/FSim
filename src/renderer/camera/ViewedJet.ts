@@ -5,6 +5,6 @@ export type ViewedState = Pick<AircraftState, 'positionNED' | 'attitudeQuat'> & 
 
 /** What a camera looks from or at: the player's jet, or one played back from a recording. */
 export interface ViewedJet {
-  readonly spec: Pick<AircraftSpec, 'pilotEyePointM' | 'cockpitFovDeg'>
+  readonly spec: Pick<AircraftSpec, 'pilotEyePointM' | 'cockpitFovDeg'> & Partial<Pick<AircraftSpec, 'mass'>>
   readonly state: ViewedState
 }
