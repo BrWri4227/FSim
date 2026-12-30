@@ -49,6 +49,8 @@ export interface MultiplayerSpawnInput {
   /** The scenario's own start, used for co-op (AI is placed relative to it). */
   scenarioPositionNED: Vec3
   scenarioVelocityNED: Vec3
+  /** Co-op missions: a slow airframe's own cruise, where the scenario asks for more. */
+  maxSpeedMS?: number | undefined
 }
 
 /**
@@ -121,7 +123,7 @@ export function initialSpawn(input: MultiplayerSpawnInput): SpawnPose {
   const [n0, e0, d0] = input.scenarioPositionNED
   const [vn, ve] = input.scenarioVelocityNED
   const heading = Math.atan2(ve, vn)
-  const speed = Math.hypot(vn, ve) || SPAWN_SPEED_MS
+  const speed = Math.min(Math.hypot(vn, ve) || SPAWN_SPEED_MS, input.maxSpeedMS ?? Infinity)
   const lat = lateralOffset(input.slot)
   // Right of track is (−sin h, cos h) in (N, E).
   const n = n0 - Math.sin(heading) * lat

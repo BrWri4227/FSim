@@ -3,7 +3,9 @@ import { afterEach, expect, it, vi } from 'vitest'
 import { coopGame } from '../../test/coopGame'
 import { multiplayerClients, waitFor } from '../../test/multiplayerClients'
 import type { MultiplayerClient } from './MultiplayerClient'
+import type { AircraftSpec } from '../types/aircraft'
 import type { ScenarioDescriptor } from '../types/mission'
+import { A10C } from '../data/aircraft/a10c'
 import { legStart } from '../mission/missionSpawn'
 import { BARRIER_CAP, DEEP_STRIKE, IRON_HAND, SEA_LANE, STRIKE_PACKAGE, VALLEY_SHIELD } from '../mission/scenarios'
 import { MatchEndScreen } from '../ui/MatchEndScreen'
@@ -31,14 +33,14 @@ const flyUntil = (flying: Game[], predicate: () => boolean, message: string) => 
   return predicate()
 }, message, 15_000)
 
-async function takeOff(client: Parameters<typeof coopGame>[0]): Promise<Game> {
-  const game = await coopGame(client)
+async function takeOff(client: Parameters<typeof coopGame>[0], spec?: AircraftSpec): Promise<Game> {
+  const game = await coopGame(client, spec)
   games.push(game)
   return game
 }
 
 /** `count` pilots in the air in a live match of this mission. The first runs the battlefield. */
-async function flight(scenario: ScenarioDescriptor, count: number) {
+async function flight(scenario: ScenarioDescriptor, count: number, spec?: AircraftSpec) {
   const server = await startServer()
   const clients: MultiplayerClient[] = []
   for (let i = 0; i < count; i++) clients.push(await joinClient(server.port, `Pilot${i}`))
@@ -49,7 +51,7 @@ async function flight(scenario: ScenarioDescriptor, count: number) {
   await waitFor(() => clients.every(c => c.getMatchState().phase === 'LIVE'), 'the match did not start')
   const flying: Game[] = []
   for (const client of clients) {
-    flying.push(await takeOff(client))
+    flying.push(await takeOff(client, spec))
     await flyUntil(flying, () => client.getRemoteSnapshots().length === count - 1 && host.isSimulator(), 'not flying')
   }
   await flyUntil(flying, () => clients.every(c => c.getRemoteSnapshots().every(p => p.state)), 'not everyone is flying')
@@ -135,6 +137,40 @@ it('three pilots meet three bandits, and a new owner gets only those left', asyn
   for (const bandit of owner.ai()) bandit.damage.structuralFailure = true
   await flyUntil(left, () => left.every(g => legOf(g) === 'antiship'), 'the fight did not end')
 }, 40_000)
+
+it('the bandits come at the team, not at an owner who is rearming at base', async () => {
+  const { flying } = await flight(SEA_LANE, 2)
+  const [a, b] = flying as [Game, Game]
+  Object.assign(a.player.state, { positionNED: [-1000, 0, -20], velocityNED: [0, 0, 0], onGround: true })
+  reachWaypoint(b)
+  const [north, east] = b.player.state.positionNED
+  await flyUntil(flying, () => a.ai().length > 0, 'no bandits')
+  for (const { state: { positionNED, velocityNED } } of a.ai()) {
+    expect(positionNED[0] - north).toBeCloseTo(40_000, 0)
+    expect(Math.abs(positionNED[1] - east)).toBeLessThan(5000)
+    expect(-positionNED[2]).toBeGreaterThanOrEqual(5000)
+    expect(velocityNED[0]).toBeLessThan(0)
+  }
+}, 40_000)
+
+it('Strike Package\'s bandit is where it is solo, whichever way its new owner faces', async () => {
+  const { flying } = await flight(STRIKE_PACKAGE, 1)
+  const [a] = flying as [Game]
+  await flyUntil(flying, () => a.ai().length > 0, 'no bandit')
+  const spawn = vi.spyOn(a.manager, 'spawnEnemy')
+  Object.assign(a.player.state, { positionNED: [-1000, 5000, -20], velocityNED: [-200, 0, 0] })
+  const { mission, startedAtMs } = a.client.getMatchState()
+  a.session['spawnLegBandits'](mission!, startedAtMs + 1)
+  const [n, e, d] = spawn.mock.calls[0]![3]
+  expect([n, e, d]).toEqual([40_000, 0, -4000])
+})
+
+it('a slow jet starts a mission at its own speed', async () => {
+  const { flying } = await flight(SEA_LANE, 1, A10C)
+  const [vn, ve] = flying[0]!.player.state.velocityNED
+  expect(vn).toBeCloseTo(170)
+  expect(ve).toBeCloseTo(0)
+})
 
 it('Strike Package sends no second wave', async () => {
   const { flying } = await flight(STRIKE_PACKAGE, 1)

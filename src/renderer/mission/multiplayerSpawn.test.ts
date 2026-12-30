@@ -63,6 +63,14 @@ describe('initialSpawn — coop', () => {
     expect(two.positionNED[1]).toBeCloseTo(SLOT_SPACING_M)
     expect(two.velocityNED[0]).toBeCloseTo(250)
   })
+
+  it('holds a slow jet to its own speed, on the same heading', () => {
+    const northEast = { ...base, kind: 'coop' as const, scenarioVelocityNED: [200, 150, 0] as [number, number, number] }
+    const slow = initialSpawn({ ...northEast, maxSpeedMS: 170 }).velocityNED
+    expect(slow[0]).toBeCloseTo(136)
+    expect(slow[1]).toBeCloseTo(102)
+    expect(Math.hypot(...initialSpawn({ ...northEast, maxSpeedMS: 300 }).velocityNED)).toBeCloseTo(250)
+  })
 })
 
 describe('respawnPose', () => {

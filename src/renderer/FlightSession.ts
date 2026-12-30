@@ -67,7 +67,7 @@ import {
   type MultiplayerSpawnInput,
   type SpawnPose,
 } from './mission/multiplayerSpawn'
-import { freeRunwayPlace, legStart } from './mission/missionSpawn'
+import { fightOrigin, freeRunwayPlace, legStart } from './mission/missionSpawn'
 import type { Vec3 } from './types/common'
 import { FlareEffect } from './scene/FlareEffect'
 import { ChaffEffect } from './scene/ChaffEffect'
@@ -1154,7 +1154,7 @@ export class FlightSession {
       return
     }
     if (leg === 0 && first) {
-      this.applySpawnPose(initialSpawn(input))
+      this.applySpawnPose(initialSpawn({ ...input, maxSpeedMS: this.player.spec.airStartSpeedMS }))
       return
     }
     // A runway mission has set the jet up for takeoff by now.
@@ -1776,9 +1776,15 @@ export class FlightSession {
     this.legBanditsFor = key
     const { id, name, message, objectives, enemies = [], anchor } = this.scenario.phases?.[leg] ??
       { ...this.scenario, message: '', anchor: undefined }
+    const { positionNED, ejected } = this.player.state
+    const team = ejected ? this.remoteJets() : [positionNED, ...this.remoteJets()]
     spawnPhase({
       id, name, message, objectives, ...(anchor && { anchor }), enemies: legBandits(enemies, bandits).slice(airKills),
-    }, this.entityManager, this.player, this.scenario.id, { aiOnly: true })
+    }, this.entityManager, this.player, this.scenario.id, {
+      aiOnly: true,
+      // This pilot may be rearming at base while the others fight.
+      ...(!anchor && { origin: fightOrigin(this.scenario, leg, team) }),
+    })
   }
 
   /**

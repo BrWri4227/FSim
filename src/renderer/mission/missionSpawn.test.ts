@@ -2,8 +2,8 @@ import { describe, expect, it } from 'vitest'
 import { COOP_MISSIONS } from '../../shared/combat/coopMissions'
 import { getTerrainHeightAtNED, RUNWAY_HALF_LEN_M } from '../scene/TerrainHeight'
 import { groundPlacements } from './groundPlacement'
-import { freeRunwayPlace, legStart, runwayPlace } from './missionSpawn'
-import { BARRIER_CAP, BASE_DEFENSE, getScenarioById, IRON_HAND } from './scenarios'
+import { fightOrigin, freeRunwayPlace, legStart, runwayPlace } from './missionSpawn'
+import { BARRIER_CAP, BASE_DEFENSE, getScenarioById, IRON_HAND, SEA_LANE, STRIKE_PACKAGE } from './scenarios'
 
 const SLOTS = Array.from({ length: 16 }, (_, slot) => slot)
 /** How far the solo start is from the south end. */
@@ -89,5 +89,43 @@ describe('coming back in a later leg', () => {
         }
       }
     }
+  })
+})
+
+describe('where a fight is laid out', () => {
+  const legIndex = (scenario: typeof IRON_HAND, id: string) => scenario.phases!.findIndex(p => p.id === id)
+
+  it('is the waypoint the team has just reached, facing north', () => {
+    for (const [scenario, id, label] of [
+      [SEA_LANE, 'sweep', 'COAST'], [BARRIER_CAP, 'probe1', 'CAP-W'], [BARRIER_CAP, 'probe2', 'CAP-E'],
+    ] as const) {
+      const waypoint = scenario.objectives.map(o => o.waypoint).find(w => w?.label === label)!
+      const { positionNED: [n, e, d], velocityNED: [vn, ve] } = fightOrigin(scenario, legIndex(scenario, id), [])
+      expect([n, e, d], id).toEqual([waypoint.north, waypoint.east, scenario.playerSpawn.positionNED![2]])
+      expect(vn).toBeGreaterThan(30)
+      expect(ve).toBe(0)
+    }
+  })
+
+  it('is over the targets the team has just destroyed', () => {
+    for (const [scenario, id, targets] of [[SEA_LANE, 'response', 'antiship'], [IRON_HAND, 'alert', 'strike']] as const) {
+      const [n, e] = fightOrigin(scenario, legIndex(scenario, id), []).positionNED
+      const units = groundPlacements(scenario).filter(u => u.phaseId === targets)
+      for (const { positionNED } of units) expect(Math.hypot(positionNED[0] - n, positionNED[1] - e), id).toBeLessThan(3000)
+    }
+  })
+
+  it('is the scenario start for a mission of one leg', () => {
+    expect(fightOrigin(STRIKE_PACKAGE, 0, []).positionNED).toEqual(STRIKE_PACKAGE.playerSpawn.positionNED)
+  })
+
+  it('moves north with the foremost pilot, but not after a stray', () => {
+    const leg = legIndex(IRON_HAND, 'alert')
+    const [north, east] = fightOrigin(IRON_HAND, leg, []).positionNED
+    const origin = (...norths: number[]) =>
+      fightOrigin(IRON_HAND, leg, norths.map((n): [number, number, number] => [n, 0, -3000])).positionNED
+    expect(origin(-1500, north - 5000).slice(0, 2)).toEqual([north, east])
+    expect(origin(-1500, north + 15_000).slice(0, 2)).toEqual([north + 15_000, east])
+    expect(origin(north + 200_000).slice(0, 2)).toEqual([north + 40_000, east])
   })
 })

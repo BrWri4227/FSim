@@ -128,11 +128,32 @@ describe('ending', () => {
     const m = mission('base_defense')
     const t = toLastLeg(m, 'base_defense')
     m.objectiveMet('a', 4, 'bd_land', t)
+    expect(m.progress).toMatchObject({ landed: ['a'], landByMs: null })
     m.tick(t + 180_000, ['a', 'b'], 2)
     expect(m.complete).toBe(false)
     expect(m.timeUp()).toBe('failure')
+  })
+
+  it('the wait for the others starts at the last objective, when that comes after the first landing', () => {
+    const m = mission('base_defense')
+    const t = toLastLeg(m, 'base_defense')
+    m.objectiveMet('a', 4, 'bd_land', t)
     m.objectiveMet('b', 4, 'bd_rtb', t + 181_000)
     m.tick(t + 181_000, ['a', 'b'], 2)
+    expect(m.complete).toBe(false)
+    expect(m.timeUp()).toBe('success')
+    expect(m.progress.landByMs).toBe(t + 181_000 + LANDING_WINDOW_MS)
+    m.tick(t + 181_000 + LANDING_WINDOW_MS, ['a', 'b'], 2)
+    expect(m.complete).toBe(true)
+  })
+
+  it('ends at the last objective when everyone flying is already down', () => {
+    const m = mission('base_defense')
+    const t = toLastLeg(m, 'base_defense')
+    m.objectiveMet('a', 4, 'bd_land', t)
+    m.objectiveMet('b', 4, 'bd_land', t + 1000)
+    m.objectiveMet('b', 4, 'bd_rtb', t + 2000)
+    m.tick(t + 2000, ['a', 'b'], 2)
     expect(m.complete).toBe(true)
   })
 
