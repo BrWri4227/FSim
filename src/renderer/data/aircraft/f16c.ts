@@ -90,6 +90,8 @@ export const F16C: AircraftSpec = {
   gunMuzzleBodyM: [1.7, -0.55, -0.45],
   heatSignatureBaseKW: 35,
   rcsTableM2: [1.2, 2.0, 4.0, 2.5, 1.0, 2.5, 4.0, 2.0],
+  // AN/APG-68(V)9 (ESTIMATE).
+  radarRangeM: 105_000,
   pilotEyePointM: [3.5, 0, -1.2],
   cockpitFovDeg: 62,
   cmdsFlareCount: 90,
