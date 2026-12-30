@@ -32,7 +32,7 @@ function endsInLobby(pilot: Game) {
   Object.assign(pilot.session, {
     onComplete, simTimeSec: 0, landingRecord: { goArounds: 0, last: null }, nav: { distance: 0 },
     sortieStats: { finalize: () => ({}) }, exitPodControl() {}, endTasking() {},
-    replay: { mark() {}, recording: () => null, landing: null, snapshot: () => null, marks: () => [] },
+    replay: { mark() {}, recording: () => null, landing: null, snapshot: () => null, marks: () => [], weapons: { shots: () => ({ paths: [], hits: [] }) } },
   })
   return onComplete
 }

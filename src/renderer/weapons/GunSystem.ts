@@ -338,6 +338,7 @@ export class GunSystem {
         if (contact) {
           aircraftHit = true
           round.active = false
+          round.positionNED = contact.impactNED
           // Where the round passed closest to the target, in the target's body frame.
           const centre = contact.targetNED
           const p = contact.impactNED
@@ -391,6 +392,7 @@ export class GunSystem {
           })
           aircraftHit = true
           round.active = false
+          round.positionNED = contact.impactNED
           break
         }
       }

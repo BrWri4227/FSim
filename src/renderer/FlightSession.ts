@@ -659,6 +659,7 @@ export class FlightSession {
       this.hud.notifyHitTaken(zone, severity)
       this.pendingDamageSound = true
       this.replay.mark(this.simTimeSec, 'hit-taken', `Hit: ${ZONE_LABELS[zone].toLowerCase()}`, zone, severity)
+      this.replay.weapons.hitTaken(this.simTimeSec, this.player.state.positionNED)
     }
 
     this.postFX = new PostFXManager(
@@ -705,6 +706,7 @@ export class FlightSession {
       isMultiplayerLive: () => this.isMultiplayerLive(),
       slots: this.hudTrackSlots,
     })
+    this.combatEvents.on('HIT', e => this.replay.weapons.hit(e, LOCAL_PLAYER_SOURCE_ID))
     this.wireHitReports()
 
     this.lowFlight = new LowFlight(this.sceneManager.scene, options.timeOfDay)
@@ -1351,6 +1353,7 @@ export class FlightSession {
         Object.assign(this.previousHead, this.feedback.head)
       }
       this.tick(FIXED_DT)
+      this.recordShots()
       this.accumulator -= FIXED_DT
     }
   }
@@ -1736,6 +1739,13 @@ export class FlightSession {
     this.checklistPanel = new PreflightChecklist(checklist, () => { this.checklistPanel = null })
   }
 
+  /** The replay's record of missiles and gunfire, once everything has moved and hit this step. */
+  private recordShots(): void {
+    if (this.disposed) return
+    // Not stopped by an ejection: the hit that caused it still has to be taken down.
+    this.replay.weapons.sample(this.simTimeSec, this.player.state.positionNED, v => this.entityManager.visitShots(this.player, v))
+  }
+
   /** Per-tick practice features: landing record, replay, live weather, airfield, HUD aids. */
   private updatePractice(dt: number, controls: ControlInputs): void {
     const s = this.player.state
@@ -1769,7 +1779,7 @@ export class FlightSession {
         this.desk.root.hidden = true
         this.inputManager.releaseAllKeys()
         this.togglePause()
-        viewReplay(this.replay.landing, () => this.resumeFromPause(), { marks: this.replay.marks() })
+        viewReplay(this.replay.landing, () => this.resumeFromPause(), { marks: this.replay.marks(), shots: this.replay.weapons.shots() })
       })
     }
     const info = this.nav.lines(s, this.player.totalFuelKg, partner?.state)
@@ -2157,6 +2167,7 @@ export class FlightSession {
       landingClip: this.replay.landing,
       replay: this.replay.snapshot(),
       marks: this.replay.marks(),
+      shots: this.replay.weapons.shots(),
       damage: damageReport(this.player.damage),
       cas: this.attackAssessor?.verdict(outcome, elapsed),
       canContinue,

@@ -1,6 +1,6 @@
 import type { HeadOffset } from './FlightFeedback'
 import * as THREE from 'three'
-import type { PlayerAircraft } from '../entities/PlayerAircraft'
+import type { ViewedJet } from './ViewedJet'
 import { nedToThree, nedQuatToThree } from '../utils/MathUtils'
 import { clamp } from '../utils/MathUtils'
 
@@ -45,8 +45,9 @@ export class CockpitCamera {
     this.padlockDirBody = dirBody
   }
 
-  constructor() {
-    window.addEventListener('mousedown', this.onMouseDown)
+  /** `surface` is where a drag has to start; the replay passes its own screen. */
+  constructor(private readonly surface: Pick<HTMLElement, 'addEventListener' | 'removeEventListener'> = window) {
+    surface.addEventListener('mousedown', this.onMouseDown)
     window.addEventListener('mousemove', this.onMouseMove)
     window.addEventListener('mouseup', this.onMouseUp)
     window.addEventListener('blur', this.onBlur)
@@ -79,7 +80,7 @@ export class CockpitCamera {
 
   private onBlur = () => { this.looking = false }
 
-  update(camera: THREE.PerspectiveCamera, player: PlayerAircraft, dt = 0.016, head?: HeadOffset): void {
+  update(camera: THREE.PerspectiveCamera, player: ViewedJet, dt = 0.016, head?: HeadOffset): void {
     const { spec, state } = player
 
     // Mouse drag always wins. Otherwise the head is either being held somewhere
@@ -169,7 +170,7 @@ export class CockpitCamera {
   getHeadElDeg(): number { return this.pitch * (180 / Math.PI) }
 
   dispose(): void {
-    window.removeEventListener('mousedown', this.onMouseDown)
+    this.surface.removeEventListener('mousedown', this.onMouseDown)
     window.removeEventListener('mousemove', this.onMouseMove)
     window.removeEventListener('mouseup', this.onMouseUp)
     window.removeEventListener('blur', this.onBlur)
