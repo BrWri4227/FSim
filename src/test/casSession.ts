@@ -120,7 +120,7 @@ export async function launchSortie(scenario: ScenarioDescriptor, options: Sortie
       pollAimingActions: () => ({ sightMode: false, visualTargetCycle: false, padlockHold: false }),
     }),
     multiplayerConfig: { mode: options.mode ?? 'single' }, multiplayer: null, missionTracker: null, briefing: null, casMarks: null,
-    casBda: null, casRetask: null, casWon: false, missionAbortRequested: false, completionTimer: null, paused: false,
+    casBda: null, casRetask: null, casWon: false, missionAbortRequested: false, completionTimer: null, paused: false, matchEndScreen: null,
     podControlOn: false, sessionDeaths: 0, onComplete,
     disposed: false, completionScheduled: false, respawning: false, missionAccomplished: false,
     simTimeSec: 0, practiceClockSec: 0, previousThrottle: null, switches: {}, localNetworkId: null,

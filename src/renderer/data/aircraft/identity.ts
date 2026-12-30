@@ -1,7 +1,7 @@
 /**
  * Player-facing aircraft identity — the roster's differences, made legible.
  *
- * The sim already tells these eleven airframes apart at coefficient-table
+ * The sim already tells these airframes apart at coefficient-table
  * resolution: the F-22 has 312 kN of wet thrust and a 0.05 m² head-on RCS, the
  * MiG-29 has 163 kN and 5.0 m². The selection card showed *Nation, Max G, Max
  * AoA* — and `maxGPositive` is 9.0 on almost the whole roster — so from the UI
@@ -23,6 +23,7 @@ export type AircraftRole =
   | 'Heavy Interceptor'
   | 'Strike'
   | 'Close Air Support'
+  | 'Airliner'
 
 export interface AircraftBars {
   /** Thrust-to-weight at combat load. */
@@ -90,6 +91,10 @@ const CHARACTER: Record<string, { role: AircraftRole; blurb: string }> = {
     role: 'Close Air Support',
     blurb: 'Slow, tough and built to carry. No afterburner, no radar and no speed to spare: fight low.',
   },
+  b738: {
+    role: 'Airliner',
+    blurb: 'Seats 189. No gun, 2.5 G and a trolley service. Nobody expects the missiles.',
+  },
 }
 
 const FALLBACK: { role: AircraftRole; blurb: string } = {
@@ -140,7 +145,8 @@ const METRICS: Record<keyof AircraftBars, (spec: AircraftSpec) => number> = {
 }
 
 /**
- * Min-max range of each metric over the roster, computed once. Normalising
+ * Min-max range of each metric over the roster, computed once. Novelty aircraft
+ * are left out, or an airliner's fuel load would flatten every fighter's bar. Normalising
  * against the roster rather than an absolute scale is what makes the bars
  * answer the question the player is actually asking: *compared to what else I
  * could fly.*
@@ -148,7 +154,7 @@ const METRICS: Record<keyof AircraftBars, (spec: AircraftSpec) => number> = {
 const RANGES: Record<keyof AircraftBars, { min: number; max: number }> = (() => {
   const out = {} as Record<keyof AircraftBars, { min: number; max: number }>
   for (const key of Object.keys(METRICS) as Array<keyof AircraftBars>) {
-    const values = AIRCRAFT_ROSTER.map(METRICS[key])
+    const values = AIRCRAFT_ROSTER.filter(spec => !spec.novelty).map(METRICS[key])
     out[key] = { min: Math.min(...values), max: Math.max(...values) }
   }
   return out
@@ -162,7 +168,7 @@ function normalise(key: keyof AircraftBars, spec: AircraftSpec): number {
   if (span <= 1e-9) return 1
   // Floored at 0.08 so the worst airframe still shows a visible stub — an empty
   // bar reads as missing data rather than as a weakness.
-  return 0.08 + 0.92 * ((METRICS[key](spec) - min) / span)
+  return 0.08 + 0.92 * Math.min(1, Math.max(0, (METRICS[key](spec) - min) / span))
 }
 
 /** Ids with an editorial character entry; exists for rosterCompleteness.test.ts. */

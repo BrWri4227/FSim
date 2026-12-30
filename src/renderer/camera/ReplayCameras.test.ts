@@ -12,6 +12,24 @@ const jet: ViewedJet = {
   state: { positionNED: [0, 0, -5000], attitudeQuat: [1, 0, 0, 0] },
 }
 
+it.each([-1, 1])('allows a shoulder check and recenters after a drag in direction %i', side => {
+  const page = new EventTarget()
+  vi.stubGlobal('window', page)
+  const cockpit = new CockpitCamera()
+  const camera = new THREE.PerspectiveCamera()
+  page.dispatchEvent(mouse('mousedown', { button: 2, clientX: 0, clientY: 0 }))
+  page.dispatchEvent(mouse('mousemove', { clientX: -800 * side, clientY: 400 }))
+  cockpit.update(camera, jet)
+  expect(cockpit.getHeadAzDeg()).toBeCloseTo(side * 160)
+  expect(cockpit.getHeadElDeg()).toBeCloseTo(-60)
+  expect(camera.position.x * side).toBeGreaterThan(0.15)
+  page.dispatchEvent(mouse('mouseup', { button: 2 }))
+  cockpit.update(camera, jet, 1)
+  expect(cockpit.getHeadAzDeg()).toBe(0)
+  expect(camera.position.x).toBeCloseTo(0)
+  cockpit.dispose()
+})
+
 it('look around a recorded jet when dragged from their own surface only', () => {
   const page = new EventTarget(), screen = new EventTarget() as HTMLElement
   vi.stubGlobal('window', page)

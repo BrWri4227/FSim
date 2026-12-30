@@ -29,8 +29,8 @@ const NVIS_GREEN: CockpitLamps = { legend: 0x4dff8f, flood: 0x5cff98 }
 /** Dimmed filament lamps. The MiG-29 has a lamp over each dial, light-guide legends and a white flood. */
 const WARM_WHITE: CockpitLamps = { legend: 0xffe0b4, flood: 0xffe6c8 }
 
-/** Goggle-compatible green is the default; these older cockpits keep white lamps. */
-const WHITE_LIT = new Set(['mig29', 'su27', 'f15c'])
+/** Goggle-compatible green is the default; the older cockpits and the airliner have white lamps. */
+const WHITE_LIT = new Set(['mig29', 'su27', 'f15c', 'b738'])
 export function lampsFor(aircraftId: string): CockpitLamps {
   return WHITE_LIT.has(aircraftId) ? WARM_WHITE : NVIS_GREEN
 }

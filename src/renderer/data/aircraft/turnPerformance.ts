@@ -16,6 +16,8 @@ const SUSTAINED_TURN_RATE_DEG_S: Record<string, { min: number; max: number }> = 
   // Straight-wing attacker: ballpark band, set when the A-10C was tuned. See the
   // sustainedTurn condition and its provenance in envelopes.ts.
   a10c:  { min: 10, max: 18 },
+  // Airliner: 2.5 g is all the turn there is.
+  b738:  { min: 4, max: 11 },
 }
 
 export function sustainedTurnRateRefDegS(specId: string): { min: number; max: number } | undefined {

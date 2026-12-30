@@ -108,7 +108,7 @@ import { getTerrainHeightAtNED } from './scene/TerrainHeight'
 import { podDragDegrees, wheelNotches } from './input/podPointer'
 import { CasMarks, type CasJet } from './battlefield/CasMarks'
 import { CasBda, type CasFieldState } from './mission/cas/CasBda'
-import { CasRearm } from './mission/cas/CasRearm'
+import { GroundService, type Expended, SESSION_SERVICE, SOLO_SERVICE } from './mission/GroundService'
 import { CasRetask } from './mission/cas/CasRetask'
 import { Marks } from './battlefield/Marks'
 import { getWeather, setWeather, type WeatherConfig } from './physics/WeatherState'
@@ -321,8 +321,8 @@ export class FlightSession {
   private casRetask: CasRetask | null = null
   /** The target set is destroyed; the debrief waits for the last damage report. */
   private casWon = false
-  /** Rearming at home, solo CAS sorties only (D-15). */
-  private casRearm: CasRearm | null = null
+  /** Rearming and refuelling after a landing. */
+  private groundService: GroundService | null = null
   /** Where the active tasking is; the HUD and map view read it. */
   private taskingNav: BriefNavigation | null = null
   /** The tasking's IP and target, as they were put on the route. */
@@ -897,7 +897,7 @@ export class FlightSession {
     else if (mpSpawn) this.applySpawnPose(initialSpawn(mpSpawn))
     // Taken here, before anything is spent from the load.
     const soloCas = !!this.scenario.cas && this.multiplayerConfig.mode === 'single'
-    if (soloCas) this.casRearm = new CasRearm(this.player)
+    this.groundService = new GroundService(this.player, multiplayer ? SESSION_SERVICE : SOLO_SERVICE)
     this.attackAssessor = soloCas
       ? new AttackAssessor({
         bus: this.combatEvents,
@@ -1444,7 +1444,7 @@ export class FlightSession {
    *       They run after [5]-[7] so they consume this tick's CombatEvents.
    *  [9]  audioManager.update and the SHOOT cue.
    *  [10] Mission tracking and end: sampleFlightState, updateCoopWaves,
-   *       updateMissionEnd, updateRearm.
+   *       updateMissionEnd, updateGroundService.
    *
    * New session systems go in at their named point; do not reorder the steps.
    */
@@ -1556,7 +1556,7 @@ export class FlightSession {
     this.sampleFlightState()
     this.updateCoopWaves(dt)
     this.updateMissionEnd(dt)
-    this.updateRearm(dt)
+    this.updateGroundService(dt)
   }
 
   /** The missiles coming at the pilot: HUD, RWR, countermeasure program and radio. */
@@ -1630,16 +1630,22 @@ export class FlightSession {
     this.landedSafely = overDeck(s.positionNED[0], s.positionNED[1]) ? safeTrap(s) : safeLanding(s, this.landingRecord.last)
   }
 
-  private updateRearm(dt: number): void {
-    const rearm = this.casRearm
-    if (!rearm) return
+  private updateGroundService(dt: number): void {
+    const service = this.groundService
+    if (!service) return
     const s = this.player.state
-    const caption = rearm.update(dt, {
+    const caption = service.update(dt, {
       jet: s, aglM: getAGLM(s.positionNED), safe: this.landedSafely, touchdown: this.landingRecord.last,
-      // A won CAS mission stays closed through the debrief and Continue Flying.
-      open: !this.completionScheduled && !this.missionAccomplished && !this.casWon && !this.missionAbortRequested,
+      // Closed while a mission is being decided, a CAS win's last report included, and open again after Continue Flying.
+      open: !this.completionScheduled && !this.missionAbortRequested && !this.respawning && !this.matchEndScreen &&
+        (!this.casWon || this.missionAccomplished),
     })
     if (caption) this.hud.showCaption(caption, 1)
+  }
+
+  /** What the whole sortie used, for the debrief. */
+  private expended(): Expended {
+    return this.groundService?.expended() ?? { gunRoundsFired: 0, flaresUsed: 0, chaffUsed: 0 }
   }
 
   private updateMissionEnd(_dt: number): void {
@@ -1900,7 +1906,7 @@ export class FlightSession {
     this.landingRecord.sample(s, dt)
     this.replay.record(this.simTimeSec, s, controls, encodeDamageParts(this.player.damage), this.player.gunSight.solution)
     this.hud.setStickIndicator(controls.pitch, controls.roll, this.inputManager.precisionHeld)
-    this.airfieldLife.update(dt)
+    this.airfieldLife.update(dt, s.positionNED)
     this.practiceClockSec -= dt
     if (this.practiceClockSec > 0) return
     this.practiceClockSec = 0.25
@@ -1993,7 +1999,7 @@ export class FlightSession {
     }
     const briefLine = this.briefing?.onAir
     if (briefLine) lines.push(briefLine.text)
-    if (this.casRearm?.line) lines.push(this.casRearm.line)
+    if (this.groundService?.line) lines.push(this.groundService.line)
     const atCarrier = nearCarrier(s.positionNED[0], s.positionNED[1])
     if (atCarrier && (s.onGround || (preferences.guidance && plan.instructor !== 'Quiet'))) {
       const near = catapultInReach(s, noseGearM(this.player.spec.id))
@@ -2032,9 +2038,8 @@ export class FlightSession {
       if (!this.hasBeenAirborne && this.startedOnRunway && !this.checklistPanel) {
         say('takeoff', towerReply('Departure', s, this.runwayBusy(a.field), getWeather()))
       } else if (this.hasBeenAirborne && s.iasKts < 40) {
-        // Taxiing in would take a CAS jet off the runway it rearms on.
-        say('rollout', a.field.name + ' ground. ' +
-          (this.casRearm?.line ? 'Hold on the runway to rearm.' : 'Welcome back. Taxi to the apron.'))
+        say('rollout', a.field.name + ' ground. Welcome back. ' +
+          (this.groundService?.line ? 'Stop to rearm and refuel.' : 'Taxi to the apron.'))
       }
     }
     if (a.onFinal && s.gearDown && a.height < 600 && a.distance > -300) {
@@ -2139,6 +2144,7 @@ export class FlightSession {
     this.respawnOverlay = null
 
     this.clearPilotOut()
+    this.groundService?.newJet()
     this.player.respawn({ keepBombs: true })
     this.hud.acknowledgeDamage(true)
     this.pendingDamageSound = false
@@ -2285,14 +2291,8 @@ export class FlightSession {
     const objectivesTotal = tracker?.primaryObjectiveCount ?? 0
     const deaths = this.sessionDeaths + (outcome === 'killed' || outcome === 'ejected' ? 1 : 0)
 
-    const spec = this.player.spec
     const s = this.player.state
-    const stats = this.sortieStats.finalize({
-      gunRoundsFired: (spec.gunSpec?.totalRounds ?? 0) - this.player.gun.getRoundsRemaining() +
-        (this.casRearm?.gunRoundsReplaced ?? 0),
-      flaresUsed: (spec.cmdsFlareCount ?? 120) - this.player.cmds.flareCount,
-      chaffUsed: (spec.cmdsChaffCount ?? 120) - this.player.cmds.chaffCount,
-    })
+    const stats = this.sortieStats.finalize(this.expended())
     const goArounds = this.landingRecord.goArounds
     const touchdown = this.landingRecord.last
     const field = nearestField(s.positionNED[0], s.positionNED[1])
@@ -2735,12 +2735,7 @@ export class FlightSession {
     this.player.weaponsSafe = true
     this.exitPodControl()
 
-    const spec = this.player.spec
-    const stats = this.sortieStats.finalize({
-      gunRoundsFired: (spec.gunSpec?.totalRounds ?? 0) - this.player.gun.getRoundsRemaining(),
-      flaresUsed: (spec.cmdsFlareCount ?? 120) - this.player.cmds.flareCount,
-      chaffUsed: (spec.cmdsChaffCount ?? 120) - this.player.cmds.chaffCount,
-    })
+    const stats = this.sortieStats.finalize(this.expended())
 
     // What the logbook gets. Nobody wins or loses the other modes on his own.
     const result = match.outcome ?? 'aborted'
@@ -3044,7 +3039,7 @@ export class FlightSession {
     this.endTasking()
     this.casBda?.dispose()
     this.attackAssessor?.dispose()
-    this.casRearm = null
+    this.groundService = null
     this.checklistPanel?.dispose()
     this.checklistPanel = null
     setAirTime(null)

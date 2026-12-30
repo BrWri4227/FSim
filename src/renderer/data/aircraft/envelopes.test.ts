@@ -57,8 +57,8 @@ describe('envelope descriptors match the legacy test constants', () => {
     expect(Object.keys(ENVELOPES)).toEqual(AIRCRAFT_ROSTER.map(spec => spec.id))
   })
 
-  it('classes every roster aircraft but the A-10C as a fighter', () => {
-    expect(AIRCRAFT_ROSTER.filter(spec => !FIGHTERS.includes(spec)).map(spec => spec.id)).toEqual(['a10c'])
+  it('classes every roster aircraft but the A-10C and the airliner as a fighter', () => {
+    expect(AIRCRAFT_ROSTER.filter(spec => !FIGHTERS.includes(spec)).map(spec => spec.id)).toEqual(['a10c', 'b738'])
   })
 
   for (const spec of FIGHTERS) {

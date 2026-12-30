@@ -47,7 +47,7 @@ import { defaultDamageState } from '../types/damage'
 import { getMissileSpec, getStoreDragPenalty, LAUNCHER_DATALINK_MISSILES } from '../data/weapons/catalog'
 import { nedToThree, nedQuatToThree, MESH_BIAS_QUAT } from '../utils/MathUtils'
 import { neutralControls } from '../input/neutralControls'
-import { refillExternalTanks } from '../data/weapons/fuelTanks'
+import { externalCapacityKg, fillExternalTanks, refillExternalTanks } from '../data/weapons/fuelTanks'
 import { applyOverG, createOverGMemory } from '../systems/OverGModel'
 import { DEFAULT_PREFLIGHT, splitCountermeasures, type PreflightConfig } from '../data/preflight'
 
@@ -201,8 +201,8 @@ export class PlayerAircraft extends Aircraft {
     this.targetingPod = new TargetingPod()
     this.podMount = podMountFor(spec.id)
 
-    // A clean A-10 is a valid user loadout. Preserve the legacy fighter fallback.
-    if (stores.length === 0 && spec.id !== 'a10c') this.applyDefaultLoadout()
+    // A clean A-10 or airliner is a valid user loadout. Preserve the legacy fighter fallback.
+    if (stores.length === 0 && spec.id !== 'a10c' && !spec.novelty) this.applyDefaultLoadout()
     this.enableFirstPersonAirframe()
   }
 
@@ -851,8 +851,27 @@ export class PlayerAircraft extends Aircraft {
     for (const store of this.state.loadedStores) reloadStore(store)
     refillExternalTanks(this.state.loadedStores)
     this.gun.refill()
+    this.restoreCountermeasures()
+  }
+
+  restoreCountermeasures(): void {
     this.cmds.reloadCountermeasures()
     this.cmdsProgrammer.reset()
+  }
+
+  /** What a full service brings the jet to: the fuel it launched with, and every tank now hung full. */
+  get launchFuelKg(): number {
+    return this.startFuelKg + externalCapacityKg(this.state.loadedStores)
+  }
+
+  /** Pump fuel in, internal first. True once the jet has all it launched with. */
+  refuel(kg: number): boolean {
+    this.state.fuelDumping = false
+    const internal = Math.min(kg, Math.max(0, this.startFuelKg - this.state.fuelKg))
+    this.state.fuelKg += internal
+    fillExternalTanks(this.state.loadedStores, kg - internal)
+    if (this.state.fuelKg > 0) this.relightDryEngines()
+    return this.totalFuelKg >= this.launchFuelKg - 1e-6
   }
 
   /** A deep copy of what hangs on the stations now, for a later {@link restoreLoadout}. */

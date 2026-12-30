@@ -143,6 +143,8 @@ export interface AircraftSpec {
   damageResilience?: number
   /** Engines in separate nacelles: one engine's blast barely touches the other. */
   separatedEngines?: boolean
+  /** Just for fun: left out of the scale the roster's comparison bars are drawn on. */
+  novelty?: boolean
   id: string
   displayName: string
   nation: 'USA' | 'RUS'

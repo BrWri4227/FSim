@@ -21,7 +21,7 @@ import { getRunwaySpawnNED, sampleTerrainHeightM } from '../scene/TerrainHeight'
 import { getGroundClearance } from '../scene/PlaceholderMeshes'
 import { CARRIER, deckSpot } from '../scene/Carrier'
 import { newDeckGear, noseGearM } from '../physics/CarrierOps'
-import { parkingSpots } from '../scene/airbase/AirbaseLayout'
+import { startingSpot } from '../scene/airbase/AirbaseLayout'
 import { liftSpawnClearOfTerrain } from '../ai/TerrainAvoidance'
 import { groundPlacements } from './groundPlacement'
 import { runwayPlace } from './missionSpawn'
@@ -118,9 +118,9 @@ function applyCarrierSpawn(player: PlayerAircraft, spot: number): void {
   placeOnGround(player, [at.north, at.east, -(CARRIER.deckM + getGroundClearance(player.spec.id, true))], [q[0], q[1], q[2], q[3]], 1)
 }
 
-/** Parked in shelter 1, nose at the door facing the taxi lane: flaps up, idle. */
+/** Parked in shelter 1, or on the apron if too wide for it, facing the taxi lane: flaps up, idle. */
 function applyShelterSpawn(player: PlayerAircraft): void {
-  const spot = parkingSpots()[0]!
+  const spot = startingSpot(player.spec.mass.wingspanM)
   const clearanceM = getGroundClearance(player.spec.id, true)
   const positionNED: Vec3 = [spot.n, spot.e, -(sampleTerrainHeightM(spot.n, spot.e) + clearanceM)]
   const q = quatFromEulerZYX(spot.headingDeg * Math.PI / 180, 0, 0)

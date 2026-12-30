@@ -38,7 +38,7 @@ import { ftToM } from '../../utils/Units'
 import { DEPOT_RIDGE, OPEN_FIELD, getScenarioById } from '../scenarios'
 import { attackSnapshot, type AttackAssessor } from './AttackAssessor'
 import { releasedTowards } from './attackRules'
-import { CasRearm, REARM_SEC } from './CasRearm'
+import { GroundService, SOLO_SERVICE } from '../GroundService'
 import { distanceM, type MapPoint } from './Brief'
 import type { CasTask } from './CasCatalog'
 import { scoreSortie } from './CasScore'
@@ -2187,13 +2187,13 @@ describe('every pass, to the end of the sortie', () => {
 
   /** The sortie's own rearm service, told the jet has flown and then stopped at home. */
   function service(s: Awaited<ReturnType<typeof sortie>>) {
-    const rearm = s.flight.casRearm as CasRearm
+    const rearm = s.flight.groundService as GroundService
     const jet = { velocityNED: [0, 0, 0] as [number, number, number], ejected: false }
     const touchdown = { offsetM: 0, thresholdM: 500, bounces: 0, goArounds: 0, sinkMS: 1, gearIntact: true }
     rearm.update(DT, {
       jet: { ...jet, positionNED: [0, 0, -300], onGround: false }, aglM: 250, safe: false, touchdown: undefined, open: true,
     })
-    expect(rearm.update(REARM_SEC, {
+    expect(rearm.update(SOLO_SERVICE.rearmSec, {
       jet: { ...jet, positionNED: [0, 0, -52], onGround: true }, aglM: 2, safe: true, touchdown, open: true,
     })).toBe('REARMED')
   }

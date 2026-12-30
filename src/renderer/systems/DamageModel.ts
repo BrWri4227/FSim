@@ -178,6 +178,15 @@ export function flameOutAllEngines(dmg: DamageState): void {
   syncEngineSummary(dmg)
 }
 
+/** Start again engines that only stopped for want of fuel. */
+export function relightEngines(dmg: DamageState, dry: readonly EngineDamage[]): void {
+  for (const e of dry) {
+    e.failed = false
+    e.output = engineThrustShare(e)
+  }
+  syncEngineSummary(dmg)
+}
+
 /** How much of its lift one wing still makes. */
 function wingLiftFraction(zone: number, lost: boolean): number {
   if (lost) return 0
