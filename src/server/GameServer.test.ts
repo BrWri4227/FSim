@@ -498,6 +498,39 @@ describe('GameServer', () => {
     expect(closeCode).toBe(1002)
     expect(srv.playerCount()).toBe(0)
   })
+
+  it('a stopped server tells every player that the host ended the session', async () => {
+    const srv = await startServer()
+    const host = await connect(srv.port)
+    const flying = await connect(srv.port)
+    const silent = await connect(srv.port)
+    for (const ws of [host, flying, silent]) {
+      ws.send(JSON.stringify(joinMsg(PROFILE)))
+      await nextMessageOfType(ws, 'welcome')
+    }
+    host.send(JSON.stringify({ type: 'start-match' }))
+    await nextMessageOfType(flying, 'match-state')
+    await takeOff(flying, [host])
+
+    const ended = { code: 1001, reason: 'The host ended the session.' }
+    const closed = [host, flying].map(ws => new Promise(resolve => {
+      ws.once('close', (code, reason) => resolve({ code, reason: reason.toString() }))
+    }))
+    // ws answers a close frame by calling close() with what it carried. Replacing
+    // that shows the frame arrived, and leaves the server without an answer.
+    const heard = new Promise(resolve => {
+      silent.close = (code, reason) => resolve({ code, reason: String(reason) })
+    })
+    let stopped = false
+    const stopping = srv.close().then(() => { stopped = true })
+
+    expect(await Promise.all(closed)).toEqual([ended, ended])
+    expect(await heard).toEqual(ended)
+    expect(stopped).toBe(false)
+
+    silent.terminate()
+    await stopping
+  })
 })
 
 /**

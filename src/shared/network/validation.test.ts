@@ -4,6 +4,7 @@ import { AIRCRAFT_IDS } from '../registry/ids'
 import {
   GUN_HIT_MAX_RANGE_M,
   HIT_RANGE_SLACK_M,
+  MAX_GUN_ROUNDS,
   MAX_HIT_SEVERITY,
   MAX_NET_FLARES,
   MAX_NET_MISSILES,
@@ -298,6 +299,13 @@ describe('network validation', () => {
       expect(isValidPlayerState({ ...makeState([0, 0, -1000]), damageParts: -1 })).toBe(false)
       expect(isValidPlayerState({ ...makeState([0, 0, -1000]), damageParts: 1.5 })).toBe(false)
       expect(isValidPlayerState({ ...makeState([0, 0, -1000]), damageParts: '3' })).toBe(false)
+    })
+
+    it('accepts a round count from 0 to 100000 and nothing else', () => {
+      const base = makeState([0, 0, -1000])
+      expect(MAX_GUN_ROUNDS).toBe(100000)
+      for (const gunRounds of [undefined, 0, 511, 100000]) expect(isValidPlayerState({ ...base, gunRounds })).toBe(true)
+      for (const gunRounds of [-1, 100001, 1.5, '20', null, NaN]) expect(isValidPlayerState({ ...base, gunRounds })).toBe(false)
     })
 
     it('accepts a well-formed player state', () => {

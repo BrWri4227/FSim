@@ -4,6 +4,7 @@ import { existsSync } from 'fs'
 import { hostname, networkInterfaces } from 'os'
 import { startBeacon, startListener, type DiscoveredSession } from './lanDiscovery'
 import { getPrimaryLanIp as _getPrimaryLanIp } from './lanIp'
+import { createQuitGuard, HOST_STOP_LIMIT_MS } from './hostShutdown'
 import { pathToFileURL } from 'url'
 import { createGameServer, type GameServer } from '../server/GameServer'
 import { initUpdater } from './updater'
@@ -233,9 +234,19 @@ app.whenReady().then(() => {
   })
 })
 
+// Every way out ends in this event: the last window closing, an application quit
+// and an update install. The one place that stops the session before the app goes.
+app.on('before-quit', createQuitGuard({
+  hosting: () => lanServer !== null,
+  stop: stopLanHost,
+  // Never from inside the event it held back: Electron is still unwinding that quit.
+  quit: () => { setImmediate(() => app.quit()) },
+  limitMs: HOST_STOP_LIMIT_MS,
+}))
+
 app.on('window-all-closed', () => {
   if (process.platform !== 'darwin') {
-    stopLanHost().finally(() => app.quit())
+    app.quit()
   } else {
     void stopLanHost()
   }

@@ -27,12 +27,22 @@ const FIRE_TIMER_EPS = 1e-9
 /** Fraction of the full rate a spinning-up gun starts at. */
 const SPIN_START_FRACTION = 0.25
 /** Drawn length of a round's tracer streak (m). */
-const ROUND_STREAK_M = 7
+export const ROUND_STREAK_M = 7
 /** Every this many rounds is a tracer; the ones between are drawn dimmer. */
-const TRACER_EVERY = 4
-const DIM_ROUND_GAIN = 0.6
+export const TRACER_EVERY = 4
+export const DIM_ROUND_GAIN = 0.6
 /** For this long a round's streak is kept in front of the muzzle it left (s). */
 const LEAVING_SEC = 0.1
+
+/** How a gun's rounds are drawn. */
+export function roundStyle(spec: GunSpec | null): { color: number; radiusM: number } {
+  return { color: 0xff9a30, radiusM: spec && spec.roundDiameterM >= 0.025 ? 0.2 : 0.15 }
+}
+
+/** How a gun's rounds look and sound where they strike. */
+export function gunImpactFamily(spec: GunSpec | null): Family {
+  return spec?.id === GAU8.id ? 'heavyCannon' : 'cannon'
+}
 
 /** A ground unit's hit sphere for gun rounds: most of its footprint. */
 export function groundGunHitRadiusM(gt: GroundTarget): number {
@@ -122,18 +132,17 @@ export class GunSystem {
   }
   // Fallback muzzle position (body frame) when a spec omits gunMuzzleBodyM: 4 m
   // ahead of the CG on the centreline.
-  private static readonly DEFAULT_MUZZLE_BODY_M: [number, number, number] = [4, 0, 0]
+  static readonly DEFAULT_MUZZLE_BODY_M: [number, number, number] = [4, 0, 0]
 
   constructor(spec: GunSpec | null, scene: THREE.Scene, aircraftMesh?: THREE.Group) {
     this.impacts = new ExplosionManager(scene)
     this.spec = spec
-    this.impactFamily = spec?.id === GAU8.id ? 'heavyCannon' : 'cannon'
+    this.impactFamily = gunImpactFamily(spec)
     this.scene = scene
     this.remainingRounds = spec?.totalRounds ?? 0
     this.renderer = new RoundRenderer(scene, {
       capacity: Math.max(64, Math.ceil(((spec?.rateOfFireRPM ?? 1000) / 60) * 5.5)),
-      color: 0xff9a30,
-      radiusM: spec && spec.roundDiameterM >= 0.025 ? 0.2 : 0.15,
+      ...roundStyle(spec),
     })
 
     // 20 mm is 1; a 30 mm round burns about three times the powder.

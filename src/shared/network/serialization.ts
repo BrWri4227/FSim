@@ -108,6 +108,7 @@ export function quantizePlayerState(s: NetPlayerState): NetPlayerState {
     speedBrake: s.speedBrake,
     ...(s.deckGear ? { deckGear: s.deckGear } : {}),
     ...(s.damageParts !== undefined ? { damageParts: s.damageParts } : {}),
+    ...(s.gunRounds !== undefined ? { gunRounds: s.gunRounds } : {}),
     ...(s.stores !== undefined ? { stores: s.stores } : {}),
     radar: s.radar.trackIds !== undefined
       ? { mode: s.radar.mode, sttTargetId: s.radar.sttTargetId, trackIds: s.radar.trackIds }
