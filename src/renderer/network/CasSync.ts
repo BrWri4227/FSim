@@ -1,10 +1,10 @@
 /**
  * A co-op CAS flight beside its team: which tasking the server has open, which
- * one this pilot is on, and which match he flies in. It only decides; the
+ * one this pilot is on, which mark is his to see, and which match he flies in. It only decides; the
  * session spawns, briefs and leaves. Plain inputs: nothing from three or the
  * client class.
  */
-import type { MatchState } from './MultiplayerTypes'
+import type { CasMark, MatchState } from './MultiplayerTypes'
 
 /** Seconds from the start of the match in which a pilot still gets the spoken brief. */
 export const LATE_JOIN_SEC = 120
@@ -58,6 +58,16 @@ export class CasSync {
     while (this.spawned < open) step.spawn.push(++this.spawned)
     if (ready && this.current < open) step.begin = this.current = open
     return step
+  }
+
+  /**
+   * The team's mark as it is now, `sinceSec` after the match state came. It
+   * belongs to the open tasking: a pilot still on the last one has not been
+   * told of its target, and sees the mark when he takes the tasking.
+   */
+  mark(match: CasMatchState, sinceSec: number): CasMark | null {
+    const mark = match.mission?.mark
+    return mark && this.current === this.open(match) ? { ...mark, ageSec: mark.ageSec + sinceSec } : null
   }
 
   private open({ mission }: CasMatchState): number {

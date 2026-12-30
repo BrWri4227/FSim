@@ -172,6 +172,13 @@ export function isValidObjectiveMet(msg: Record<string, unknown>): boolean {
     typeof objectiveId === 'string' && objectiveId.length > 0 && objectiveId.length <= 64
 }
 
+/** Whether the target is one of the open task is for the mission to say. */
+export function isValidCasMarkRequest(msg: Record<string, unknown>): boolean {
+  const { startedAtMs, task, aimId } = msg
+  return Number.isFinite(startedAtMs) && Number.isInteger(task) && (task as number) >= 0 &&
+    typeof aimId === 'string' && aimId.length > 0 && aimId.length <= 96
+}
+
 export const MAX_AI_LABEL_LENGTH = 24
 
 export function isValidAIEntity(v: unknown): v is NetAIEntity {

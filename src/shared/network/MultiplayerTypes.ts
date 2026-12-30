@@ -196,6 +196,19 @@ export interface TeamScores {
   RED: number
 }
 
+/**
+ * The JTAC's one mark for the team. The number and the target decide where it
+ * stands, so every game puts it at the same point.
+ */
+export interface CasMark {
+  /** Counts the marks of a match, from 1. */
+  seq: number
+  /** The target it is aimed at. */
+  aimId: string
+  /** Seconds since it was granted, as the message was sent. Machines' clocks differ, so no time is given. */
+  ageSec: number
+}
+
 /** How far the team has come in a co-op mission. The server keeps it. */
 export interface MissionProgress {
   /** In a CAS mission, the index of the tasking. */
@@ -210,6 +223,8 @@ export interface MissionProgress {
   landed: string[]
   /** Server time at which the others are no longer waited for; null until the first landing. */
   landByMs: number | null
+  /** CAS: the last mark given in the open tasking, burnt out or not. Absent before the first and once withdrawn. */
+  mark?: CasMark
 }
 
 export interface MatchState {
@@ -550,6 +565,8 @@ export type ClientMessage =
    * the leg keep a late report from counting for another match or another leg.
    */
   | { type: 'objective-met'; startedAtMs: number; leg: number; objectiveId: string }
+  /** Co-op CAS: the sender is heading in and no mark is up. `aimId` is the target his game would mark. */
+  | { type: 'cas-mark-request'; startedAtMs: number; task: number; aimId: string }
   /**
    * Simulator only, once per live match. The ground units everyone fights over;
    * the server takes their health and armour from its own table.

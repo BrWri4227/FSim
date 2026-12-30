@@ -95,6 +95,10 @@ export const GROUND_UNIT_RULES: Readonly<Record<GroundTargetId, Readonly<GroundU
   ural: { hpMax: 25, armour: 'SOFT', worth: 'truck' },
 })
 
+/** Seconds from the JTAC's "mark on the way" to the mark on its target, and how long it then stays. */
+export const CAS_MARK_TRANSIT_SEC = 4
+export const CAS_MARK_BURN_SEC = 60
+
 /** A CAS tasking as the server knows it; a test keeps these equal to the mission catalog. */
 export interface CasTaskRule {
   id: string

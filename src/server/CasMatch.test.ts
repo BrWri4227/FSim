@@ -99,3 +99,70 @@ describe('two tasks', () => {
     expect(cas.due(4001)).toBe('failure')
   })
 })
+
+describe('the mark', () => {
+  const BOTH = [...UNITS, unit('c1', 'TARGET', 'two'), unit('c2', 'TARGET', 'two')]
+  const LASER_FIRST = [{ id: 'one', mark: 'laser' as const }, { id: 'two', mark: 'smoke' as const }]
+
+  it('the first request gets it, and its age is that of the moment', () => {
+    const { cas } = match()
+    expect(cas.markAt(0)).toBeNull()
+    expect(cas.requestMark(0, 't1', 1000)).toBe(true)
+    expect(cas.requestMark(0, 't2', 1000)).toBe(false)
+    expect(cas.markAt(1000)).toEqual({ seq: 1, aimId: 't1', ageSec: 0 })
+    expect(cas.markAt(31_500)).toEqual({ seq: 1, aimId: 't1', ageSec: 30.5 })
+  })
+
+  it('is renewed after sixty-four seconds and not before', () => {
+    const { cas } = match()
+    cas.requestMark(0, 't1', 0)
+    expect(cas.requestMark(0, 't2', 63_900)).toBe(false)
+    expect(cas.requestMark(0, 't2', 64_000)).toBe(true)
+    expect(cas.markAt(64_000)).toEqual({ seq: 2, aimId: 't2', ageSec: 0 })
+  })
+
+  it('is only for a target of the open task that stands', () => {
+    const { cas, lose } = match(TWO, BOTH)
+    lose(0, 't1')
+    for (const [task, id] of [[0, 't1'], [0, 'aaa'], [0, 'us'], [0, 'x'], [0, 'c1'], [1, 'c1'], [1, 't2'], [7, 't2']] as const) {
+      expect(cas.requestMark(task, id, 0), `${task} ${id}`).toBe(false)
+    }
+    lose(0, 't2')
+    expect(cas.requestMark(0, 't2', 0)).toBe(false)
+    expect(cas.requestMark(1, 'c1', 0)).toBe(true)
+    expect(match([{ id: 'one', mark: 'none' }]).cas.requestMark(0, 't1', 0)).toBe(false)
+    expect(match(ONE, []).cas.requestMark(0, 't1', 0)).toBe(false)
+  })
+
+  it('smoke whose target dies on the way is withdrawn; once down it burns on', () => {
+    for (const [atMs, stays] of [[3999, false], [4000, true]] as const) {
+      const { cas, lose } = match()
+      cas.requestMark(0, 't1', 0)
+      expect(lose(atMs, 't1')).toBe(!stays)
+      expect(cas.markAt(atMs) !== null).toBe(stays)
+      expect(cas.requestMark(0, 't2', atMs)).toBe(!stays)
+    }
+  })
+
+  it('a laser goes out with its target at any time', () => {
+    const { cas, lose } = match(LASER_FIRST, BOTH)
+    cas.requestMark(0, 't1', 0)
+    expect(lose(30_000, 'aaa')).toBe(false)
+    expect(cas.markAt(30_000)).not.toBeNull()
+    expect(lose(30_000, 't1')).toBe(true)
+    expect(cas.markAt(30_000)).toBeNull()
+    expect(cas.requestMark(0, 't2', 30_000)).toBe(true)
+    expect(cas.markAt(30_000)).toMatchObject({ seq: 2 })
+  })
+
+  it('goes with its task, and with a friendly lost in the same batch', () => {
+    const { cas, lose } = match(TWO, BOTH)
+    cas.requestMark(0, 't1', 0)
+    lose(10_000, 't1', 't2')
+    expect(cas.markAt(10_000)).toBeNull()
+    cas.requestMark(1, 'c1', 10_000)
+    expect(cas.markAt(10_000)).toMatchObject({ seq: 2 })
+    expect(lose(11_000, 'c1', 'us')).toBe(true)
+    expect(cas.markAt(11_000)).toBeNull()
+  })
+})

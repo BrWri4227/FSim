@@ -107,7 +107,7 @@ import { setAirTime } from './physics/TurbulenceNoise'
 import { keyLabel, preferences } from './input/PilotPreferences'
 import { getTerrainHeightAtNED } from './scene/TerrainHeight'
 import { podDragDegrees, wheelNotches } from './input/podPointer'
-import { CasMarks, type CasJet } from './battlefield/CasMarks'
+import { CasMarks, type CasJet, type CasMarkTeam } from './battlefield/CasMarks'
 import { CasBda, type CasFieldState } from './mission/cas/CasBda'
 import { GroundService, type Expended, SESSION_SERVICE, SOLO_SERVICE } from './mission/GroundService'
 import { CasRetask } from './mission/cas/CasRetask'
@@ -1069,6 +1069,7 @@ export class FlightSession {
         onText: start => this.presentJtacCall(start),
         marks: this.player.marks,
         inFlight,
+        ...(this.casSync && { team: this.casMarkTeam(this.casSync, this.multiplayer!) }),
       })
       const first = !this.casBda
       this.casBda ??= new CasBda({
@@ -1092,6 +1093,14 @@ export class FlightSession {
       this.casBda.startTask(task, this.casSync ? this.lostGround() : [])
       this.attackAssessor?.startTask(task)
       this.casRetask ??= new CasRetask()
+    }
+  }
+
+  /** In a session the server gives the marks. */
+  private casMarkTeam(sync: CasSync, client: MultiplayerClient): CasMarkTeam {
+    return {
+      mark: () => sync.mark(client.getMatchState(), client.matchStateAgeSec()),
+      ask: aimId => client.sendCasMarkRequest(sync.task, aimId),
     }
   }
 

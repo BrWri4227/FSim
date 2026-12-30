@@ -18,6 +18,7 @@ import {
   MAX_CALLSIGN_LENGTH,
   sanitizeCallsign,
   sanitizeProfile,
+  isValidCasMarkRequest,
   isValidGroundFire,
   isValidGroundManifest,
   isValidObjectiveMet,
@@ -218,6 +219,15 @@ describe('network validation', () => {
       { leg: -1 }, { leg: 0.5 }, { objectiveId: '' }, { objectiveId: 'x'.repeat(65) }, { objectiveId: 1 },
       { startedAtMs: undefined }, { startedAtMs: NaN },
     ]) expect(isValidObjectiveMet({ ...report, ...bad })).toBe(false)
+  })
+
+  it('takes a request for a mark only when it is well formed', () => {
+    const request = { startedAtMs: 1, task: 0, aimId: 'x'.repeat(96) }
+    expect(isValidCasMarkRequest(request)).toBe(true)
+    for (const bad of [
+      { task: -1 }, { task: 0.5 }, { task: '0' }, { aimId: '' }, { aimId: 'x'.repeat(97) }, { aimId: 1 },
+      { startedAtMs: undefined }, { startedAtMs: NaN },
+    ]) expect(isValidCasMarkRequest({ ...request, ...bad })).toBe(false)
   })
 
   describe('isValidGroundFire', () => {

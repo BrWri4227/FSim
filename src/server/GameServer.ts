@@ -43,6 +43,7 @@ import {
   isValidCombatBatch,
   isValidGroundFire,
   isValidGroundManifest,
+  isValidCasMarkRequest,
   isValidObjectiveMet,
   isValidPlayerState,
   isValidProfile,
@@ -275,8 +276,14 @@ export function createGameServer(opts: GameServerOptions): Promise<GameServer> {
     }
   }
 
+  /** The match as it is sent: the mark's age is that of the moment, so no message can reuse another's. */
+  function matchNow(): MatchState {
+    const mark = cas?.markAt(Date.now())
+    return mark && match.mission ? { ...match, mission: { ...match.mission, mark } } : match
+  }
+
   function broadcastMatchState(): void {
-    broadcast({ type: 'match-state', match })
+    broadcast({ type: 'match-state', match: matchNow() })
   }
 
   function endMatch(winner: Team | null, winnerId: string | null = null, outcome?: MatchState['outcome']): void {
@@ -728,7 +735,7 @@ export function createGameServer(opts: GameServerOptions): Promise<GameServer> {
           simulatorId,
           simEpoch,
           config: matchConfig,
-          match,
+          match: matchNow(),
           ...(ground.loaded ? { ground: { startedAtMs: match.startedAtMs, units: ground.snapshot() } } : {}),
         })
         // First to join owns the rules. Sent after the welcome so the new peer
@@ -867,6 +874,13 @@ export function createGameServer(opts: GameServerOptions): Promise<GameServer> {
       if (msg['type'] === 'objective-met') {
         if (!peer.profile || !isValidObjectiveMet(msg) || msg['startedAtMs'] !== match.startedAtMs) return
         advanceMission(m => m.objectiveMet(peerId, msg['leg'] as number, msg['objectiveId'] as string, Date.now()))
+        return
+      }
+
+      if (msg['type'] === 'cas-mark-request') {
+        if (!peer.state || peer.state.ejected || match.phase !== 'LIVE') return
+        if (!isValidCasMarkRequest(msg) || msg['startedAtMs'] !== match.startedAtMs) return
+        if (cas?.requestMark(msg['task'] as number, msg['aimId'] as string, Date.now())) broadcastMatchState()
         return
       }
 

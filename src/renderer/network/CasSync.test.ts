@@ -41,6 +41,28 @@ describe('the team moves on', () => {
   })
 })
 
+describe('the team\'s mark', () => {
+  const marked = (leg = 0) => {
+    const match = live(leg)
+    return { ...match, mission: { ...match.mission!, mark: { seq: 3, aimId: 'c1', ageSec: 5 } } }
+  }
+
+  it('ages from when the message came', () => {
+    const sync = flying()
+    expect(sync.mark(live(), 2)).toBeNull()
+    expect(sync.mark(marked(), 2.5)).toEqual({ seq: 3, aimId: 'c1', ageSec: 7.5 })
+  })
+
+  it('belongs to the open task, so a pilot still on the last one has none', () => {
+    const sync = flying()
+    sync.update(marked(1), false)
+    expect(sync.mark(marked(1), 0)).toBeNull()
+    sync.update(marked(1), true)
+    expect(sync.mark(marked(1), 0)).toMatchObject({ seq: 3 })
+    expect(sync.mark(lobbyMatchState(), 0)).toBeNull()
+  })
+})
+
 describe('joining', () => {
   it('late begins 120 seconds after the start or at the first loss', () => {
     expect(LATE_JOIN_SEC).toBe(120)

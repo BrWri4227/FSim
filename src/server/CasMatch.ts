@@ -1,11 +1,11 @@
 /**
  * A co-op close air support mission as the server judges it: which tasking is
- * open, and how it ends. Only losses in the server's own ledger count. Plain
- * state with the clock passed in, driven by GameServer. Imports nothing outside
- * src/shared.
+ * open, which mark is up, and how it ends. Only losses in the server's own
+ * ledger count. Plain state with the clock passed in, driven by GameServer.
+ * Imports nothing outside src/shared.
  */
-import type { CasTaskRule } from '../shared/combat/groundRules'
-import type { GroundManifestUnit, MissionProgress } from '../shared/network/MultiplayerTypes'
+import { CAS_MARK_BURN_SEC, CAS_MARK_TRANSIT_SEC, type CasTaskRule } from '../shared/combat/groundRules'
+import type { CasMark, GroundManifestUnit, MissionProgress } from '../shared/network/MultiplayerTypes'
 
 /** From the last target's loss to the end: a pass closes and its report is read. */
 export const SUCCESS_HOLD_MS = 15_000
@@ -21,6 +21,8 @@ export class CasMatch {
   /** Targets still standing, by task; empty until the unit list is there. */
   private standing: Set<string>[] = []
   private groundKills = 0
+  private mark: { seq: number; aimId: string; grantedAtMs: number } | null = null
+  private marksGiven = 0
   private friendlyLost = false
   private verdict: { outcome: CasOutcome; dueMs: number } | null = null
 
@@ -52,16 +54,44 @@ export class CasMatch {
     for (const targets of this.standing) if (targets.delete(id)) this.groundKills++
   }
 
-  /** True when the team's progress has changed. */
+  /** The team's one mark. The first pilot to ask for one while none is up gets it for everybody. */
+  requestMark(task: number, aimId: string, nowMs: number): boolean {
+    if (task !== this.task || this.tasks[task]!.mark === 'none' || !this.standing[task]?.has(aimId)) return false
+    if (this.markAgeSec(nowMs) < CAS_MARK_TRANSIT_SEC + CAS_MARK_BURN_SEC) return false
+    this.mark = { seq: ++this.marksGiven, aimId, grantedAtMs: nowMs }
+    return true
+  }
+
+  /** The mark as it is sent now. A burnt-out one stays, so that one no longer there was withdrawn. */
+  markAt(nowMs: number): CasMark | null {
+    return this.mark && { seq: this.mark.seq, aimId: this.mark.aimId, ageSec: this.markAgeSec(nowMs) }
+  }
+
+  private markAgeSec(nowMs: number): number {
+    return this.mark ? (nowMs - this.mark.grantedAtMs) / 1000 : Infinity
+  }
+
+  /** Smoke in the air and a laser are of no use without their target; smoke on the ground burns on. */
+  private withdrawMark(nowMs: number): boolean {
+    if (!this.mark || this.standing[this.task]!.has(this.mark.aimId)) return false
+    if (this.tasks[this.task]!.mark === 'smoke' && this.markAgeSec(nowMs) >= CAS_MARK_TRANSIT_SEC) return false
+    this.mark = null
+    return true
+  }
+
+  /** True when the team's progress or its mark has changed. */
   judge(nowMs: number): boolean {
+    const withdrawn = this.withdrawMark(nowMs)
     if (this.friendlyLost) {
       if (this.verdict?.outcome !== 'failure') this.verdict = { outcome: 'failure', dueMs: nowMs + FAILURE_HOLD_MS }
-      return false
+      return withdrawn
     }
-    if (this.standing.length === 0 || this.verdict || this.standing[this.task]!.size > 0) return false
+    if (this.standing.length === 0 || this.verdict || this.standing[this.task]!.size > 0) return withdrawn
     this.done.push(`${this.scenarioId}_${this.tasks[this.task]!.id}`)
-    if (this.task < this.tasks.length - 1) this.task++
-    else this.verdict = { outcome: 'success', dueMs: nowMs + SUCCESS_HOLD_MS }
+    if (this.task < this.tasks.length - 1) {
+      this.task++
+      this.mark = null
+    } else this.verdict = { outcome: 'success', dueMs: nowMs + SUCCESS_HOLD_MS }
     return true
   }
 

@@ -3,11 +3,15 @@
  * step: it watches for runs heading in, times the mark's arrival and keeps it
  * up. `transmit` runs at the comms step and puts the calls on the radio. A run
  * that finds no mark up, or loses it on the way, gets a new one.
+ * In a session the server gives the marks: a run asks for one, and the one given
+ * is shown and called in every game (`CasMarksDeps.team`).
  * Timers are sim time and geometry is map north and east; only the puffs are in
  * scene axes. Smoke is not a laser spot: only a laser mark goes into `Marks`.
  */
 import type * as THREE from 'three'
 import type { RadioStart } from '../audio/RadioVoice'
+import { CAS_MARK_BURN_SEC, CAS_MARK_TRANSIT_SEC } from '../../shared/combat/groundRules'
+import type { CasMark } from '../../shared/network/MultiplayerTypes'
 import { createSeededRng } from '../combat/rng'
 import { bearingDeg, distanceM, type MapPoint } from '../mission/cas/Brief'
 import { IP_ARRIVAL_M, MAX_REFUSALS, type BriefRadio } from '../mission/cas/BriefSequencer'
@@ -24,11 +28,11 @@ import { WP_MARK_SEC } from '../weapons/RocketSystem'
 import type { Marks } from './Marks'
 
 /** Sim seconds from "on the way" to smoke on the ground. */
-export const MARK_TRANSIT_SEC = 4
+export const MARK_TRANSIT_SEC = CAS_MARK_TRANSIT_SEC
 /** Sim seconds the smoke burns once it is down. */
-export const SMOKE_SEC = 60
+export const SMOKE_SEC = CAS_MARK_BURN_SEC
 /** Sim seconds the laser stays on once it is called. */
-export const LASER_SEC = 60
+export const LASER_SEC = CAS_MARK_BURN_SEC
 /** The source id of the JTAC's laser. */
 export const JTAC_LASER_SOURCE = 'jtac'
 /** How far from its aimpoint a mark may land. */
@@ -41,6 +45,8 @@ export const INGRESS_ENTER_DEG = 30
 export const INGRESS_RESET_DEG = 50
 /** Slower than this is not a run. */
 const MIN_RUN_SPEED_MS = 30
+/** A run without an answer asks the server again this often. */
+const ASK_EVERY_SEC = 1
 const PUFFS_PER_SEC = 8
 /** Puffs thrown up as a white-phosphorus round bursts. */
 const BURST_PUFFS = 30
@@ -64,6 +70,13 @@ export interface MarkableUnit {
   state: { positionNED: Readonly<Vec3>; destroyed: boolean }
 }
 
+/** The team's mark, which the server gives. */
+export interface CasMarkTeam {
+  /** The last one given, aged to now; null when there was none or it was withdrawn. */
+  mark: () => CasMark | null
+  ask: (aimId: string) => void
+}
+
 export interface CasMarksDeps {
   scene: THREE.Scene
   radio: BriefRadio
@@ -75,6 +88,8 @@ export interface CasMarksDeps {
   marks?: Pick<Marks, 'set'>
   /** The tasking was given in flight: a run already closing on the target counts without the IP. */
   inFlight?: boolean
+  /** Set in a session. */
+  team?: CasMarkTeam
 }
 
 function hash(text: string): number {
@@ -118,6 +133,9 @@ export class CasMarks {
   private requested = false
   private count = 0
   private mark: Mark | null = null
+  /** The number of the team's mark taken up last. */
+  private taken: number | null = null
+  private askInSec = 0
   private readonly outbox: CasCall[] = []
   /** The last call made; an older one cut off is not repeated. */
   private latest: CasCall | null = null
@@ -136,12 +154,20 @@ export class CasMarks {
    */
   update(dt: number, jet: CasJet | null, live: readonly MarkableUnit[] | null | undefined, line7Delivered: boolean): void {
     if (this.disposed || this.task.brief.mark === 'none') return
+    if (this.deps.team && (jet || !this.laser)) this.follow(this.deps.team.mark(), live)
     if (jet) this.watchRun(jet)
     if (this.mark) this.burn(this.mark, dt, live)
     if (!jet) {
       this.silence()
-      if (this.laser) this.clear()
-    } else if (this.requested && line7Delivered && !this.mark) this.dispatch(live)
+      if (this.laser) {
+        this.clear()
+        this.taken = null // the team's may still be on when he is back
+      }
+    } else if (this.requested && line7Delivered && !this.mark) {
+      if (this.deps.team) this.ask(this.deps.team, live)
+      else this.dispatch(live)
+    }
+    this.askInSec -= dt
   }
 
   /** Put the calls made this step on the radio. */
@@ -247,14 +273,62 @@ export class CasMarks {
     return best
   }
 
+  private ask(team: CasMarkTeam, live: readonly MarkableUnit[] | null | undefined): void {
+    if (this.askInSec > 1e-9) return // the margin absorbs rounding in the summed steps
+    const aim = this.aimpoint(live)
+    if (!aim) return
+    this.askInSec = ASK_EVERY_SEC
+    team.ask(aim.id)
+  }
+
+  /** Bring this game to the team's mark. */
+  private follow(given: CasMark | null, live: readonly MarkableUnit[] | null | undefined): void {
+    if (!given) {
+      if (!this.mark) return
+      // Withdrawn: the run it was meant for needs another.
+      this.clear()
+      this.requested = this.inbound
+    } else if (given.ageSec >= CAS_MARK_TRANSIT_SEC + CAS_MARK_BURN_SEC) {
+      if (this.mark) this.clear()
+    } else if (given.seq !== this.taken) this.adopt(given, live)
+  }
+
+  /** Take up a mark at its present age. One already down is not called. */
+  private adopt({ seq, aimId, ageSec }: CasMark, live: readonly MarkableUnit[] | null | undefined): void {
+    this.taken = seq
+    this.clear()
+    const unit = this.task.roster.find(u => u.id === aimId)
+    if (!unit) return
+    // A wreck is no longer among the units, but its smoke still stands.
+    const [north, east, down] = live?.find(u => u.entityId === aimId)?.state.positionNED ?? unit.positionNED
+    const aim: Aim = { id: aimId, north, east, positionNED: [north, east, down] }
+    this.count = seq - 1 // the seed, so the point, is the mark's own number in every game
+    const upSec = ageSec - MARK_TRANSIT_SEC
+    if (!this.start(aim, Math.max(0, -upSec), Math.max(0, upSec))) return
+    if (upSec < 0) {
+      this.requested = false
+      this.outbox.push(jtacCall(this.task.brief.jtac, sentence(MARK_ON_THE_WAY)))
+    } else if (this.laser) this.lase(aim)
+  }
+
   private dispatch(live: readonly MarkableUnit[] | null | undefined): void {
     const aim = this.aimpoint(live)
     if (!aim) return
     this.requested = false
+    if (this.start(aim, MARK_TRANSIT_SEC, 0)) this.outbox.push(jtacCall(this.task.brief.jtac, sentence(MARK_ON_THE_WAY)))
+  }
+
+  /** False when there is nowhere to put it. */
+  private start(aim: Aim, transitSec: number, ageSec: number): boolean {
     const originNED = this.laser ? aim.positionNED : this.landingPoint(aim)
-    if (!originNED || (this.laser && !this.deps.marks)) return
-    this.mark = { aim, originNED, transitSec: MARK_TRANSIT_SEC, ageSec: 0, owed: 1 }
-    this.outbox.push(jtacCall(this.task.brief.jtac, sentence(MARK_ON_THE_WAY)))
+    if (!originNED || (this.laser && !this.deps.marks)) return false
+    this.mark = { aim, originNED, transitSec, ageSec, owed: 1 }
+    return true
+  }
+
+  /** Exactly the unit's own point: what a laser Maverick matches. */
+  private lase({ positionNED }: Aim): void {
+    this.deps.marks!.set(JTAC_LASER_SOURCE, { code: this.task.brief.laserCode, positionNED })
   }
 
   /** A spot on the ground within reach of the aimpoint; null for a point that is nowhere. */
@@ -279,13 +353,14 @@ export class CasMarks {
     const smoke = this.smoke
     if (mark.ageSec > (smoke?.sec ?? LASER_SEC)) this.clear()
     else if (smoke) this.puff(mark, smoke, dt)
-    else if (!standing(live, mark.aim.id)) this.clear() // a spot on a wreck is no use to anyone
+    else if (!this.deps.team && !standing(live, mark.aim.id)) this.clear() // a spot on a wreck is no use to anyone
   }
 
   /** The mark arrives and is called. False when there is nothing left to mark. */
   private land(mark: Mark, live: readonly MarkableUnit[] | null | undefined): boolean {
     let from = { north: mark.originNED[0], east: mark.originNED[1] }
-    if (!standing(live, mark.aim.id)) {
+    // The team's never moves: the server withdraws it, for everyone at once.
+    if (!this.deps.team && !standing(live, mark.aim.id)) {
       const aim = this.aimpoint(live)
       if (!aim) return false
       mark.aim = aim
@@ -297,10 +372,7 @@ export class CasMarks {
         from = { north: originNED[0], east: originNED[1] }
       }
     }
-    if (this.laser) {
-      // Exactly the unit's own point: what a laser Maverick matches.
-      this.deps.marks!.set(JTAC_LASER_SOURCE, { code: this.task.brief.laserCode, positionNED: mark.aim.positionNED })
-    }
+    if (this.laser) this.lase(mark.aim)
     const correction = this.laser ? null : offsetSentence(FROM_MARK, from, mark.aim)
     this.outbox.push(jtacCall(this.task.brief.jtac, sentence(MARK_ON_TOP), correction))
     return true

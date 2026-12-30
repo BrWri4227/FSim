@@ -141,6 +141,8 @@ export class MultiplayerClient {
   private simHandover = false
   private matchConfig: MatchConfig = { ...DEFAULT_MATCH_CONFIG }
   private matchState: MatchState = lobbyMatchState()
+  /** `performance.now()` when it came. */
+  private matchStateAtMs = 0
   /** Set once when the match ends; drained by the session. */
   private pendingMatchEnd: MatchState | null = null
   private connected = false
@@ -309,6 +311,7 @@ export class MultiplayerClient {
         this.simHandover = false
         this.matchConfig = msg.config
         this.matchState = msg.match
+        this.matchStateAtMs = performance.now()
         this.scores.set(msg.playerId, msg.score)
         for (const peer of msg.peers) {
           this.remotePlayers.set(peer.playerId, {
@@ -462,6 +465,7 @@ export class MultiplayerClient {
         // it, and sends no scores then.
         if (msg.match.startedAtMs !== this.matchState.startedAtMs || msg.match.phase === 'LOBBY') this.scores.clear()
         this.matchState = msg.match
+        this.matchStateAtMs = performance.now()
         // The transition into ENDED is the moment the session has to react to —
         // queue it the way deaths are queued rather than making the session poll.
         if (previousPhase !== 'ENDED' && msg.match.phase === 'ENDED') {
@@ -743,6 +747,12 @@ export class MultiplayerClient {
     this.send({ type: 'objective-met', startedAtMs: this.matchState.startedAtMs, leg, objectiveId })
   }
 
+  /** Co-op CAS: ask for the team's mark on this target. The server gives one or ignores it. */
+  sendCasMarkRequest(task: number, aimId: string): void {
+    if (!this.isConnected()) return
+    this.send({ type: 'cas-mark-request', startedAtMs: this.matchState.startedAtMs, task, aimId })
+  }
+
   // ── Ground units (server-owned) ────────────────────────────────────────────
 
   /** Simulator only. False when the frame did not leave this machine. */
@@ -786,6 +796,8 @@ export class MultiplayerClient {
 
   getMatchConfig(): MatchConfig { return this.matchConfig }
   getMatchState(): MatchState { return this.matchState }
+  /** Seconds since the match state came: what an age in it has grown by. */
+  matchStateAgeSec(): number { return (performance.now() - this.matchStateAtMs) / 1000 }
   getHostId(): string | null { return this.hostId }
 
   /** True when this client owns the rules — gates the lobby's host controls. */
