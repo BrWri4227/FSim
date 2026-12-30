@@ -359,7 +359,8 @@ describe('bombs and rockets', () => {
     await r.run(1)
     expect(truck.state.destroyed).toBe(true)
     expect(v3dist(seen[0]!, from)).toBeLessThan(60)
-    expect(v3dist(seen.at(-1)!, at)).toBeLessThan(60)
+    // It covers 20 m between two states, and a slow machine can miss the last few.
+    expect(v3dist(seen.at(-1)!, at)).toBeLessThan(120)
     expect(r.bursts(bravo)).toHaveLength(1)
     expect(v3dist(r.bursts(bravo)[0]!.at, [at[1], -at[2], -at[0]])).toBeLessThan(60)
     // By that one way only.

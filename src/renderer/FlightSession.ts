@@ -1085,11 +1085,14 @@ export class FlightSession {
     })
     this.briefing = sequencer
     // A CAS mission's 9-line is read at the IP; the cues above are up already.
+    // The outer jets of a large team start too far to the side ever to pass the IP: a start in the air counts as there.
+    const atIP = !!this.casSync && !inFlight && !this.startedOnRunway
     if (late) sequencer.takeAsRead(brief)
-    else if (this.scenario.cas && !inFlight) sequencer.hold(brief, this.briefApproach())
-    else sequencer.start(brief)
+    else if (this.scenario.cas && !inFlight) {
+      sequencer.hold(brief, atIP ? { ...brief.ip, airborne: true } : this.briefApproach())
+    } else sequencer.start(brief)
     if (task) {
-      this.casMarks = this.marksFor(task, inFlight)
+      this.casMarks = this.marksFor(task, inFlight || atIP)
       const first = !this.casBda
       this.casBda ??= new CasBda({
         bus: this.combatEvents,

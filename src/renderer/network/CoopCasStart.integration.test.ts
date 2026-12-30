@@ -40,7 +40,7 @@ import { casStartScenario, type CasStart } from '../ui/CasBriefingScreen'
 import { MultiplayerLobbyScreen, type LobbyLaunchArgs } from '../ui/MultiplayerLobbyScreen'
 import type { MultiplayerClient } from './MultiplayerClient'
 
-const { launch, until, step, startServer, joinClient } = coopCasGames()
+const { coopCas, launch, until, step, startServer, joinClient } = coopCasGames()
 
 const linesOf = (task: CasTask) => briefLines(task.brief).map(l => l.text)
 const [ARMOUR] = OPEN_FIELD.cas!.tasks as [CasTask]
@@ -321,3 +321,13 @@ describe('the brief', () => {
     expect(times(late, LINE_1)).toBe(0)
   }, 20_000)
 })
+
+it('in a large team every air pilot hears the brief and can bring the mark', async () => {
+  const { pilots } = await coopCas(OPEN_FIELD, 9)
+  const { ip } = OPEN_FIELD.cas!.tasks[0]!.brief
+  const wide = pilots.at(-1)!
+  const [north, east] = wide.player.state.positionNED
+  expect(Math.hypot(north - ip.north, east - ip.east)).toBeGreaterThan(3000)
+  await until(pilots, () => pilots.every(p => p.flight.briefing.delivered.length > 0 || p.texts().length > 0), 'somebody was not briefed')
+  expect(wide.flight.casMarks['reachedIP']).toBe(true)
+}, 20_000)
