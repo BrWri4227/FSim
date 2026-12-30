@@ -2,19 +2,21 @@
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import { coopGame } from '../../test/coopGame'
 import { settle } from '../../test/casSession'
-import { multiplayerClients } from '../../test/multiplayerClients'
+import { multiplayerClients, pushState, waitFor } from '../../test/multiplayerClients'
 import type { CombatEvent } from '../combat/CombatEvents'
 import { createSeededRng } from '../combat/rng'
 import { URAL } from '../data/groundTargets/catalog'
-import { MK82, type BombSpec } from '../data/weapons/bombs'
-import { HYDRA70_HE, type RocketSpec } from '../data/weapons/rockets'
+import { CBU87, GBU12, GBU38, MK82, type BombSpec } from '../data/weapons/bombs'
+import { HYDRA70_HE, HYDRA70_WP, type RocketSpec } from '../data/weapons/rockets'
 import { LOCAL_PLAYER_SOURCE_ID } from '../entities/EntityManager'
 import { ExplosionManager } from '../scene/ExplosionEffect'
 import { getTerrainHeightAtNED } from '../scene/TerrainHeight'
 import type { Vec3 } from '../types/common'
 import { quatRotateVec, v3add, v3dist, v3dot, v3norm, v3scale, v3sub } from '../utils/MathUtils'
 import { predictBombImpact } from '../weapons/BombBallistics'
+import type { SpotSeeker } from '../weapons/BombSystem'
 import { setNearMissListener } from '../weapons/NearMiss'
+import { WP_MARK_SEC } from '../weapons/RocketSystem'
 
 const DT = 1 / 60
 const { startServer, joinClient } = multiplayerClients()
@@ -28,12 +30,13 @@ afterEach(() => {
 })
 
 /** Alpha and Bravo, on opposite sides, each seeing the other; Alpha level at 200 m/s, or nose down. */
-async function twoGames(start: Vec3, noseDownDeg = 0) {
+async function twoGames(start: Vec3, noseDownDeg = 0, before = async (_port: number) => {}) {
   // A test runs faster than the clock the server counts messages by.
   const server = await startServer({ msgRateLimit: 100_000 })
+  await before(server.port)
   const clients = [await joinClient(server.port, 'Alpha'), await joinClient(server.port, 'Bravo', 'f16c', 'RED')]
   for (const client of clients) games.push(await coopGame(client))
-  const [alpha, bravo] = games as [Game, Game]
+  const [alpha, bravo] = games.slice(-2) as [Game, Game]
   const half = -noseDownDeg * Math.PI / 360
   const attitudeQuat: [number, number, number, number] = [Math.cos(half), 0, Math.sin(half), 0]
   const nose = quatRotateVec(attitudeQuat, [1, 0, 0])
@@ -145,10 +148,10 @@ it('remote rounds puff where they meet the ground', async () => {
 
 describe('bombs and rockets', () => {
   /** Two games, with Alpha's bombs and rockets flying and reported as his session does. */
-  async function range(heightM: number, noseDownDeg = 0) {
+  async function range(heightM: number, noseDownDeg = 0, before?: (port: number) => Promise<void>) {
     const at: Vec3 = [0, 20_000, 0]
     const spawn = vi.spyOn(ExplosionManager.prototype, 'spawn')
-    const games = await twoGames([at[0], at[1], -(getTerrainHeightAtNED(at) + heightM)], noseDownDeg)
+    const games = await twoGames([at[0], at[1], -(getTerrainHeightAtNED(at) + heightM)], noseDownDeg, before)
     const { alpha, bravo } = games
     const { player, manager, session } = alpha
     Object.assign(session, { combatEvents: manager.combatEvents })
@@ -165,15 +168,15 @@ describe('bombs and rockets', () => {
       for (const s of copies(bravo)) note(copied, s.releaseId.split('|')[1]!, s.positionNED)
       expect(copies(alpha)).toEqual([])
     }
-    const run = (seconds: number) => games.run(seconds, false, () => {
-      player.bombs.update(DT, [])
+    const run = (seconds: number, seeker?: SpotSeeker) => games.run(seconds, false, () => {
+      player.bombs.update(DT, [], seeker)
       player.rockets.update(DT, [])
       look()
     })
     return {
-      ...games, run, flown, copied, copies: () => copies(bravo),
-      drop(spec: BombSpec = MK82) {
-        player.bombs.drop(spec, player.state.positionNED, player.state.velocityNED, player.state.attitudeQuat, [0, 3, 1])
+      ...games, games, run, flown, copied, copies: () => copies(bravo),
+      drop(spec: BombSpec = MK82, aimNED: Vec3 | null = null) {
+        player.bombs.drop(spec, player.state.positionNED, player.state.velocityNED, player.state.attitudeQuat, [0, 3, 1], aimNED)
         look()
       },
       fire(spec: RocketSpec = HYDRA70_HE) {
@@ -266,6 +269,201 @@ describe('bombs and rockets', () => {
     await r.run(11)
     expect(r.bursts(r.bravo).map(b => b.family)).toEqual(['bomb'])
     expect(r.copied.size).toBe(1)
+  })
+
+  /** Each game's smoke, his own and the copies'. */
+  const marks = ({ player, manager }: Game) =>
+    [...player.rockets.getMarks(), ...manager.remoteOrdnance['systems']?.rockets.getMarks() ?? []]
+
+  /** Alpha's Mk-82 would land here; `off` metres to the side of it. */
+  function landing({ alpha }: { alpha: Game }, off: number): Vec3 {
+    const s = alpha.player.state
+    const [n, e] = predictBombImpact(MK82, s.positionNED, s.velocityNED, getTerrainHeightAtNED)!.impactNED
+    return [n, e + off, -getTerrainHeightAtNED([n, e + off, 0])]
+  }
+
+  it('guided copies burst where the shooter\'s bombs did', async () => {
+    for (const spec of [GBU38, GBU12]) {
+      const r = await range(1000)
+      const aim = landing(r, 150)
+      r.drop(spec, spec.gpsGuided ? aim : null)
+      // Only Alpha's own game knows his laser.
+      await r.run(18, () => aim)
+      const [own, seen] = [r.bursts(r.alpha), r.bursts(r.bravo)]
+      expect(own.map(b => b.family)).toEqual(['bomb'])
+      expect(v3dist(own[0]!.at, [aim[1], -aim[2], -aim[0]])).toBeLessThan(15)
+      expect(seen.map(b => [b.family, b.surface])).toEqual(own.map(b => [b.family, b.surface]))
+      expect(v3dist(seen[0]!.at, own[0]!.at)).toBeLessThan(0.1)
+      const [id] = [...r.flown.keys()]
+      const off = Math.max(...r.copied.get(id!)!.map(p => offTrack(p, r.flown.get(id!)!)))
+      // A copy flies to the coordinates it left with. Without the laser it falls straight on.
+      if (spec.gpsGuided) expect(off).toBeLessThan(3)
+      else expect(off).toBeGreaterThan(20)
+      expect(r.copies()).toEqual([])
+      vi.restoreAllMocks()
+    }
+  })
+
+  it('a cluster bomb opens once in every game', async () => {
+    const r = await range(1000)
+    r.drop(CBU87)
+    await r.run(20)
+    const [own, seen] = [r.bursts(r.alpha), r.bursts(r.bravo)]
+    expect(own.length).toBeGreaterThan(20)
+    expect(seen).toHaveLength(own.length)
+    expect(new Set(seen.map(b => b.family))).toEqual(new Set(['cannon']))
+    const centre = (all: typeof own) => v3scale(all.reduce<Vec3>((sum, b) => v3add(sum, b.at), [0, 0, 0]), 1 / all.length)
+    expect(v3dist(centre(seen), centre(own))).toBeLessThan(30)
+    expect(r.copies()).toEqual([])
+  })
+
+  it('white phosphorus smoke stands at the same point for every player', async () => {
+    const r = await range(500, 20)
+    r.fire(HYDRA70_WP)
+    for (let i = 0; i < 20 && marks(r.bravo).length === 0; i++) await r.run(0.5)
+    const [[own], [seen]] = [marks(r.alpha), marks(r.bravo)]
+    expect(v3dist(seen!.p, own!.p)).toBeLessThan(0.1)
+    expect(r.bursts(r.bravo)).toEqual([])
+    for (const [game, step] of [
+      [r.alpha, () => r.alpha.player.rockets.update(DT, [])],
+      [r.bravo, () => r.bravo.manager.remoteOrdnance.update(DT)],
+    ] as const) {
+      const leftSec = WP_MARK_SEC - marks(game)[0]!.ageSec
+      for (let t = 0; t < leftSec - 0.5; t += DT) step()
+      expect(marks(game)).toHaveLength(1)
+      for (let t = 0; t < 1; t += DT) step()
+      expect(marks(game)).toEqual([])
+    }
+  })
+
+  it('another player sees a Maverick from launch to burst, once', async () => {
+    const r = await range(800, 20)
+    const { alpha: { player, manager }, bravo } = r
+    const sent = vi.spyOn(r.alpha.client, 'sendWeaponFx')
+    const at = landing(r, 0)
+    const truck = manager.spawnGroundTarget(URAL, at)
+    player.missiles.launch('agm65', player.state, truck.entityId, LOCAL_PLAYER_SOURCE_ID, at, [0, 0, 0])
+    const from = player.state.positionNED
+    const seen: Vec3[] = []
+    for (let i = 0; i < 30 / DT && (player.missiles.getMissiles().length > 0 || i < 30); i++) {
+      await r.run(DT)
+      player.missiles.update(DT, player.state, [], player, undefined, [truck])
+      bravo.manager.updateMeshes()
+      const shown = bravo.manager.getRemotePlayers()[0]!.getNetMissiles()
+      expect(shown.length).toBeLessThanOrEqual(1)
+      for (const m of shown) {
+        expect(m.weaponId).toBe('agm65')
+        seen.push(m.positionNED)
+      }
+    }
+    await r.run(1)
+    expect(truck.state.destroyed).toBe(true)
+    expect(v3dist(seen[0]!, from)).toBeLessThan(60)
+    expect(v3dist(seen.at(-1)!, at)).toBeLessThan(60)
+    expect(r.bursts(bravo)).toHaveLength(1)
+    expect(v3dist(r.bursts(bravo)[0]!.at, [at[1], -at[2], -at[0]])).toBeLessThan(60)
+    // By that one way only.
+    expect(sent).not.toHaveBeenCalled()
+    expect(r.copied.size).toBe(0)
+  })
+
+  /** All of Alpha's weapons at once on Bravo's screen: rounds, bombs, open bomblets, a rocket and smoke. */
+  async function busySky(r: Awaited<ReturnType<typeof range>>) {
+    r.drop(CBU87)
+    r.fire(HYDRA70_WP)
+    for (let i = 0; i < 20 && marks(r.bravo).length === 0; i++) await r.run(0.5)
+    const { bombs } = r.bravo.manager.remoteOrdnance['systems']!
+    for (let i = 0; i < 40 && bombs['pendingClusters'].length === 0; i++) await r.run(0.25)
+    r.drop()
+    r.fire()
+    await r.games.run(0.4, true)
+    expect(r.copies()).toHaveLength(2)
+    expect(r.bravo.manager.remoteOrdnance.getRounds().length).toBeGreaterThan(5)
+    expect(bombs['pendingClusters']).toHaveLength(1)
+    expect(marks(r.bravo)).toHaveLength(1)
+    return {
+      bombs,
+      empty() {
+        expect(r.copies()).toEqual([])
+        expect(r.bravo.manager.remoteOrdnance.getRounds()).toEqual([])
+        expect(bombs['pendingClusters']).toEqual([])
+        expect(marks(r.bravo)).toEqual([])
+      },
+    }
+  }
+
+  it('a player who leaves takes his weapons with him', async () => {
+    for (const leave of ['disconnect', 'returnToLobby'] as const) {
+      const r = await range(900, 10)
+      const { bravo, alpha } = r
+      const sky = await busySky(r)
+      const before = r.bursts(bravo).length
+      // His last word, on its way as he goes.
+      alpha.client.sendWeaponFx({ impact: [{ id: [...r.copied.keys()].at(-1)!, weaponId: 'hydra70_he', positionNED: [0, 20_000, 0] }] })
+      alpha.client[leave]()
+      for (let i = 0; i < 100 && bravo.manager.getRemotePlayers().length > 0; i++) {
+        bravo.tick()
+        await settle()
+      }
+      expect(bravo.manager.getRemotePlayers()).toEqual([])
+      sky.empty()
+      for (let t = 0; t < 20; t += DT) bravo.manager.update(DT, bravo.player)
+      expect(r.bursts(bravo)).toHaveLength(before)
+      vi.restoreAllMocks()
+    }
+  })
+
+  it('a new match starts with an empty sky', async () => {
+    const r = await range(900, 10)
+    const { alpha, bravo } = r
+    const sky = await busySky(r)
+    const late = (id: string) => ({ impact: [{ id, weaponId: 'mk82', positionNED: [0, 20_000, 0] as Vec3 }] })
+    const live = () => [alpha, bravo].every(g => g.client.getMatchState().phase === 'LIVE')
+    await r.run(0.3)
+    const before = r.bursts(bravo).length
+    // One reaches Bravo before the news of the match, one leaves Alpha before he has heard it.
+    alpha.client.sendWeaponFx(late('early'))
+    alpha.client.startMatch()
+    alpha.client.sendWeaponFx(late('late'))
+    // This one waits for its message.
+    alpha.session['weaponFxBatcher'].add({
+      kind: 'IMPACT', t: 0, shooterId: LOCAL_PLAYER_SOURCE_ID, weaponId: 'mk82', weaponClass: 'BOMB', releaseId: 'queued', impactNED: [0, 20_000, 0],
+    }, [])
+    for (let i = 0; i < 200 && !live(); i++) await settle()
+    expect(live()).toBe(true)
+    await r.run(DT)
+    sky.empty()
+    // Alpha's bomb and rocket still come down in his own game.
+    expect(r.alpha.player.bombs.outstandingCount).toBeGreaterThan(0)
+    await r.run(15)
+    expect(alpha.player.bombs.outstandingCount).toBe(0)
+    expect(r.bursts(bravo)).toHaveLength(before)
+    // The new match has weapons of its own.
+    alpha.player.state.positionNED = [0, 20_000, -(getTerrainHeightAtNED([0, 20_000, 0]) + 500)]
+    await r.run(0.2)
+    r.drop()
+    await r.run(12)
+    expect(r.bursts(bravo).slice(before).map(b => b.family)).toEqual(['bomb'])
+  })
+
+  it('a handover of the battlefield changes no copy', async () => {
+    let charlie!: Awaited<ReturnType<typeof joinClient>>
+    const r = await range(1500, 0, async port => {
+      charlie = await joinClient(port, 'Charlie')
+      pushState(charlie, [0, 0, -5000])
+      await waitFor(() => charlie.isSimulator(), 'the first pilot to fly did not get the battlefield')
+    })
+    r.drop()
+    await r.run(1)
+    const { client } = r.bravo
+    const epoch = client.getSimEpoch()
+    const [copy] = r.copies()
+    charlie.disconnect()
+    for (let i = 0; i < 100 && client.getSimEpoch() === epoch; i++) await r.run(DT)
+    expect(client.getSimEpoch()).not.toBe(epoch)
+    await r.run(0.2)
+    expect(r.copies()).toEqual([copy])
+    expect(r.copies()[0]).toBe(copy)
   })
 
   it('a bomb that did not arm shows no burst', async () => {

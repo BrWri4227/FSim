@@ -15,26 +15,43 @@ export interface StoreInFlight {
   releaseId: string
   positionNED: Vec3
   velocityNED: Vec3
+  /** The coordinates it steers for; null or unset for one that flies to none. */
+  aimNED?: Vec3 | null
 }
 
 export class WeaponFxBatcher {
   /** Oldest first, each with the time it waits here counted in `ageSec`. */
-  private readonly releases: Required<Omit<NetWeaponRelease, 'aimNED'>>[] = []
+  private readonly releases: (NetWeaponRelease & { ageSec: number })[] = []
   private readonly impacts: Required<NetWeaponImpact>[] = []
   private ageSec = 0
+  /** Stores still in the air from an earlier match: the others no longer show them. */
+  private readonly stale = new Set<string>()
 
   /** Take a RELEASE or an IMPACT. `inFlight` holds the store released: the event has only its jet. */
   add(e: Extract<CombatEvent, { kind: 'RELEASE' | 'IMPACT' }>, inFlight: readonly StoreInFlight[]): void {
     const { releaseId: id, weaponId } = e
     if ((e.weaponClass !== 'BOMB' && e.weaponClass !== 'ROCKET') || id === undefined) return
     if (e.kind === 'IMPACT') {
+      if (this.stale.delete(id)) return
       // A cluster bomb's copy opens and lands by itself; one burst at its centre would be wrong.
       if (!BOMB_SPECS[weaponId]?.cluster) this.impacts.push({ id, weaponId, positionNED: [...e.impactNED], ageSec: 0 })
       return
     }
     const store = inFlight.find(s => s.releaseId === id)
     if (!store) return
-    this.releases.push({ id, weaponId, positionNED: [...store.positionNED], velocityNED: [...store.velocityNED], ageSec: 0 })
+    this.releases.push({
+      id, weaponId, positionNED: [...store.positionNED], velocityNED: [...store.velocityNED], ageSec: 0,
+      ...(store.aimNED && { aimNED: [...store.aimNED] }),
+    })
+  }
+
+  /** A new match: nothing of the last one goes out, nor where the stores now in the air come down. */
+  clear(inFlight: readonly StoreInFlight[]): void {
+    this.releases.length = 0
+    this.impacts.length = 0
+    this.ageSec = 0
+    this.stale.clear()
+    for (const s of inFlight) this.stale.add(s.releaseId)
   }
 
   /** The next message once it is due, or null. Call once per step. */

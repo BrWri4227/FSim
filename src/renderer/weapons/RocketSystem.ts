@@ -41,6 +41,8 @@ interface Mark {
   p: Vec3
   ageSec: number
   owed: number
+  /** The other player whose rocket made it; unset for this system's own. */
+  playerId?: string | undefined
 }
 
 /** Nose and tail of the model from the rocket's position (m). */
@@ -135,9 +137,14 @@ export class RocketSystem {
   }
 
   /** Draw a warhead going off: a blast, or the start of a white phosphorus mark. */
-  burst(spec: RocketSpec, atNED: Vec3, wall: boolean): void {
-    if (spec.marking) this.marks.push({ p: atNED, ageSec: 0, owed: 0 })
+  burst(spec: RocketSpec, atNED: Vec3, wall: boolean, playerId?: string): void {
+    if (spec.marking) this.marks.push({ p: atNED, ageSec: 0, owed: 0, playerId })
     else this.explosions.spawn(nedToThree(atNED), 'missile', wall ? 'skin' : impactSurface(atNED[0], atNED[1]))
+  }
+
+  /** Another player's marks stop smoking; what they have laid drifts off. */
+  removeMarks(playerId: string): void {
+    for (let i = this.marks.length - 1; i >= 0; i--) if (this.marks[i]!.playerId === playerId) this.marks.splice(i, 1)
   }
 
   getRockets(): ReadonlyArray<Rocket> {

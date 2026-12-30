@@ -531,8 +531,8 @@ export type ClientMessage =
   | { type: 'return-to-lobby' }
   /** Joined players report their own hits. The server authorizes each source. */
   | { type: 'combat-batch'; batch: CombatBatch }
-  /** The sender's bombs and rockets, for show only: their damage travels in the batch. */
-  | ({ type: 'weapon-fx' } & NetWeaponFx)
+  /** The sender's bombs and rockets, for show only: their damage travels in the batch. `startedAtMs`: the match they are of. */
+  | ({ type: 'weapon-fx'; startedAtMs?: number } & NetWeaponFx)
   /**
    * "I was shot down." The victim reports its own death because damage is
    * client-authoritative — only the victim knows its damage state crossed the

@@ -1872,6 +1872,17 @@ describe('weapon-fx', () => {
     ])
   })
 
+  it('weapons of an earlier match are dropped, and unmarked ones pass', async () => {
+    const p = await pilots()
+    p.send({ startedAtMs: 1, impact: [impact('b1')] })
+    p.send({ startedAtMs: 0, impact: [impact('b2')] })
+    p.send({ impact: [impact('b3')] })
+    expect(await p.relayed()).toEqual([
+      { type: 'weapon-fx', playerId: p.id, impact: [impact('b2')] },
+      { type: 'weapon-fx', playerId: p.id, impact: [impact('b3')] },
+    ])
+  })
+
   it('a broken weapon message is refused whole', async () => {
     const p = await pilots()
     p.send({ release: [release('b1'), { ...release('b2'), weaponId: 'nuke' }], impact: [impact('b3')] })

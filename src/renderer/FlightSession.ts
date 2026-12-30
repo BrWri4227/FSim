@@ -2562,6 +2562,7 @@ export class FlightSession {
     }
     const batch = this.combatBatcher.flush(dt)
     if (batch) this.multiplayer.sendCombatBatch(batch)
+    this.clearLastMatchWeapons(this.multiplayer)
     const weaponFx = this.weaponFxBatcher.flush(dt)
     if (weaponFx) this.multiplayer.sendWeaponFx(weaponFx)
 
@@ -2647,6 +2648,14 @@ export class FlightSession {
     if (!ended) return
     if (scenarioRules(this.scenario.id).kind === 'CAS') this.finishCasMatch(ended)
     else this.showMatchEnd(ended)
+  }
+
+  /** A new match starts with an empty sky. Ahead of the flush, which would send the last one's weapons as its own. */
+  private clearLastMatchWeapons(client: MultiplayerClient): void {
+    if (!this.battlefield || this.battlefield.startedAtMs === client.getMatchState().startedAtMs) return
+    const { bombs, rockets } = this.player
+    this.weaponFxBatcher.clear([...bombs.getBombs(), ...rockets.getRockets()])
+    this.entityManager.remoteOrdnance.clear()
   }
 
   /** The server's word that the local pilot got one. */

@@ -7,13 +7,17 @@ import {
 } from '../../shared/network/validation'
 import { DT, defenceGames } from '../../test/defenceGame'
 import { multiplayerClients, playerState, pushState, waitFor } from '../../test/multiplayerClients'
+import { A10C } from '../data/aircraft/a10c'
 import { F16C } from '../data/aircraft/f16c'
 import { ZSU234 } from '../data/groundTargets/catalog'
+import { MK82 } from '../data/weapons/bombs'
 import { GSH301 } from '../data/weapons/gsh301'
 import { M61A1 } from '../data/weapons/m61a1'
+import { HYDRA70_HE } from '../data/weapons/rockets'
 import { LOCAL_PLAYER_SOURCE_ID } from '../entities/EntityManager'
 import { GROUND_WAR } from '../mission/groundWar'
 import { respawnSharedGroundTargets } from '../mission/ScenarioSpawner'
+import type { AircraftSpec } from '../types/aircraft'
 import type { ScenarioDescriptor } from '../types/mission'
 import { CombatBatcher } from './CombatBatcher'
 import type { MultiplayerClient } from './MultiplayerClient'
@@ -192,15 +196,15 @@ const FIELD_SECONDS = 6
  * under the whole of it. The guns are aimed without error: the most hits that
  * this many of them can land.
  */
-async function thirtyGuns() {
+async function thirtyGuns(spec: AircraftSpec = F16C) {
   const server = await field.startServer()
-  const red = await field.joinClient(server.port, 'Host', 'f16c', 'RED')
+  const red = await field.joinClient(server.port, 'Host', spec.id, 'RED')
   const blue = await field.joinClient(server.port, 'Guest', 'f16c', 'BLUE')
   red.setMatchConfig({ ...red.getMatchConfig(), mode: 'TDM', scenarioId: GROUND_WAR.id, scoreLimit: 500 })
   await waitFor(() => blue.getMatchConfig().scoreLimit === 500, 'the rules did not reach the guest')
   red.startMatch()
   await waitFor(() => [red, blue].every(c => c.getMatchState().phase === 'LIVE'), 'Ground War did not start')
-  const host = await field.game(red)
+  const host = await field.game(red, spec)
   Object.assign(host.session, { scenario: THIRTY_GUNS })
   respawnSharedGroundTargets(THIRTY_GUNS, host.manager)
   const units = host.manager.getGroundTargets()
@@ -333,6 +337,85 @@ it('thirty firing units stay under the message and size limits', async () => {
   expect(Buffer.byteLength(JSON.stringify({ type: 'ground-fire', epoch: Number.MAX_SAFE_INTEGER, ...worst })))
     .toBeLessThan(MAX_MESSAGE_BYTES)
 }, 30_000)
+
+it('every weapon firing at once stays under the message limit', async () => {
+  const { host, guest, units, wingmen } = await thirtyGuns(A10C)
+  const { player, manager } = host
+  const guestId = guest.client.getLocalPlayerId()!
+  player.setCombatEventBus(manager.combatEvents, LOCAL_PLAYER_SOURCE_ID)
+  field.engage(host, () => manager['samMissiles'].getMissiles().length === 8, 20)
+  const events = { RELEASE: 0, IMPACT: 0 }
+  for (const kind of ['RELEASE', 'IMPACT'] as const) {
+    manager.combatEvents.on(kind, e => {
+      if (e.shooterId === LOCAL_PLAYER_SOURCE_ID && e.weaponClass !== 'GUN') events[kind]++
+    })
+  }
+  const heard = { release: 0, impact: 0 }
+  guest.client['ws']!.addEventListener('message', event => {
+    const message = JSON.parse(String(event.data)) as ServerMessage
+    if (message.type !== 'weapon-fx') return
+    heard.release += message.release?.length ?? 0
+    heard.impact += message.impact?.length ?? 0
+  })
+  const clock = { tick: 0 }
+  const sent = record(host.client, clock)
+  const epoch = Date.now()
+  const now = vi.spyOn(Date, 'now').mockReturnValue(epoch)
+  const [n, e, d] = player.state.positionNED
+  const perTick = (rpm: number, frame: number) =>
+    Math.floor((frame + 1) * rpm / 60 / TICKS_PER_SECOND) - Math.floor(frame * rpm / 60 / TICKS_PER_SECOND)
+  let shots = 0
+  async function second(index: number, firing: boolean): Promise<void> {
+    now.mockReturnValue(epoch + 1000 * (index + 1))
+    for (let frame = 0; frame < TICKS_PER_SECOND; frame++) {
+      clock.tick = index * TICKS_PER_SECOND + frame
+      if (firing) {
+        player.gun.fire(player.state, player.spec)
+        // Every round of his and of his wingmen's finds the other pilot.
+        for (let i = perTick(A10C.gunSpec!.rateOfFireRPM, frame); i > 0; i--) {
+          manager.combatEvents.emit({
+            kind: 'HIT', shooterId: LOCAL_PLAYER_SOURCE_ID, targetId: guestId, targetKind: 'AIR',
+            weaponId: A10C.gunSpec!.id, weaponClass: 'GUN', zone: 'FUSELAGE', damage: 0.03, impactNED: [0, 0, 0],
+          })
+        }
+        for (const ai of wingmen) {
+          for (let i = perTick(GSH301.rateOfFireRPM, frame); i > 0; i--) manager.onAIHitRemotePlayer!(ai.entityId, guestId, 'FUSELAGE', 0.03, 'GUN')
+        }
+        // One press of the release is one store, and a press needs a tick down and a tick up.
+        if (frame % 2 === 0) {
+          if (shots++ % 2) player.bombs.drop(MK82, [n, e, d], [0, 0, 0], [1, 0, 0, 0])
+          else player.rockets.fire(HYDRA70_HE, [n, e, d], [0, 0, 0], [0, 0, 1])
+        }
+        manager.update(DT, player)
+      }
+      // No targets: the thirty units keep firing.
+      player.gun.update(DT, [])
+      player.bombs.update(DT, [])
+      player.rockets.update(DT, [])
+      host.tick()
+      await new Promise(resolve => setImmediate(resolve))
+    }
+    await ping(host.client)
+    await ping(guest.client)
+  }
+  const seconds = 16
+  for (let i = 0; i < seconds; i++) await second(i, true)
+  // What is still in the air comes down.
+  for (let i = 0; i < 14; i++) await second(seconds + i, false)
+
+  const firing = sent.filter(m => m.tick < seconds * TICKS_PER_SECOND)
+  const peak = (type?: ClientMessage['type']) =>
+    busiestSecond(firing.filter(m => !type || m.message.type === type).map(m => m.tick))
+  const peaks = Object.fromEntries([...new Set(firing.map(m => m.message.type))].map(type => [type, peak(type)]))
+  const largestBytes = Math.max(...sent.map(m => m.bytes))
+  expect(peak()).toBeLessThan(100)
+  expect(peaks['weapon-fx']).toBe(10)
+  expect(largestBytes).toBeLessThan(MAX_MESSAGE_BYTES)
+  // The whole field was firing, and not one store was lost on the way.
+  expect(new Set(groundFire(firing).flatMap(f => f.bursts.map(b => b.unitId)))).toEqual(new Set(units.map(u => u.entityId)))
+  expect(events).toEqual({ RELEASE: 30 * seconds, IMPACT: 30 * seconds })
+  expect(heard).toEqual({ release: events.RELEASE, impact: events.IMPACT })
+}, 60_000)
 
 it('a quiet battlefield sends no ground fire', async () => {
   const { host, guest } = await field.groundWar()

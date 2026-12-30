@@ -460,6 +460,7 @@ export class MultiplayerClient {
           this.groundField.clear()
           this.groundAmmo = []
           this.inboundGroundFire = null
+          this.inboundWeaponFx.length = 0
         }
         // The server zeroes every tally for a new match and for the lobby before
         // it, and sends no scores then.
@@ -688,7 +689,7 @@ export class MultiplayerClient {
   /** Our bombs and rockets, for the others to draw. */
   sendWeaponFx(fx: NetWeaponFx): void {
     if (!this.isConnected()) return
-    this.send({ type: 'weapon-fx', ...quantizeWeaponFx(fx) })
+    this.send({ type: 'weapon-fx', startedAtMs: this.matchState.startedAtMs, ...quantizeWeaponFx(fx) })
   }
 
   consumeWeaponFx(): WeaponFxEvent[] {
