@@ -77,6 +77,8 @@ export interface CasBdaDeps {
   onText: (start: RadioStart, lost: boolean) => void
   /** Sim seconds per real second, for time acceleration. */
   simRate?: () => number
+  /** Others attack the same targets: a pass is credited only with the player's own kills. */
+  team?: boolean
   /** A pass has closed into this report. */
   onPassClosed?: (passId: number, taskId: string, closedSec: number, report: CasReport) => void
   /** The check-fire for damaged friendlies is on the air. */
@@ -92,6 +94,8 @@ interface Pass {
   impactAtSec: number | null
   /** Required targets that took damage. */
   damaged: Set<string>
+  /** Required targets credited to it. Read only in a team; alone, every death not yet reported is the pass's. */
+  destroyed: Set<string>
   /** Some other enemy unit was damaged or destroyed. */
   otherHit: boolean
 }
@@ -267,7 +271,7 @@ export class CasBda {
   private attack(e: WeaponEvent): Pass | null {
     if (!this.task || this.closing || this.lost || this.leftover || e.shooterId !== this.deps.shooterId) return null
     return this.pass ??= {
-      id: ++this.passCount, airborneAtSec: e.t, impactAtSec: null, damaged: new Set(), otherHit: false,
+      id: ++this.passCount, airborneAtSec: e.t, impactAtSec: null, damaged: new Set(), destroyed: new Set(), otherHit: false,
     }
   }
 
@@ -291,10 +295,12 @@ export class CasBda {
   private destroyed(e: Extract<CombatEvent, { kind: 'DESTROYED' }>): void {
     if (!this.task || this.closing || this.lost || e.targetKind !== 'GROUND') return
     const unit = this.task.roster.find(u => u.id === e.targetId)
+    const credited = !this.deps.team || e.killerId === this.deps.shooterId
     if (unit?.role !== 'TARGET') {
-      if (this.pass && this.enemies.has(e.targetId)) this.pass.otherHit = true
+      if (this.pass && credited && this.enemies.has(e.targetId)) this.pass.otherHit = true
     } else if (!this.dead.has(unit.id)) {
       this.dead.set(unit.id, e.t)
+      if (credited) this.pass?.destroyed.add(unit.id)
       if (this.dead.size === this.task.targetIds.length) this.allDownAtSec = e.t
     }
   }
@@ -324,14 +330,15 @@ export class CasBda {
     const pass = this.pass
     this.pass = null
     // Both lists run in roster order, however the deaths arrived.
-    const gone = task.targetIds.filter(id => this.dead.has(id) && (kind === 'summary' || !this.reported.has(id)))
+    const gone = task.targetIds.filter(id => this.dead.has(id) && (
+      kind === 'summary' || (this.deps.team ? pass!.destroyed.has(id) : !this.reported.has(id))))
     const left = task.targetIds.filter(id => !this.dead.has(id))
     for (const id of gone) this.reported.add(id)
 
     let effect: PassEffect | null = null
     if (kind === 'pass') {
       if (gone.length) effect = 'destroyed'
-      else if (left.some(id => pass!.damaged.has(id))) effect = 'damaged'
+      else if ((this.deps.team ? task.targetIds : left).some(id => pass!.damaged.has(id))) effect = 'damaged'
       else effect = pass!.otherHit ? 'other' : 'none'
     }
     const destroyed = this.tally(gone)

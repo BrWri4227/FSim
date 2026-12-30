@@ -23,7 +23,7 @@ import { CARRIER, deckSpot } from '../scene/Carrier'
 import { newDeckGear, noseGearM } from '../physics/CarrierOps'
 import { startingSpot } from '../scene/airbase/AirbaseLayout'
 import { liftSpawnClearOfTerrain } from '../ai/TerrainAvoidance'
-import { groundPlacements } from './groundPlacement'
+import { groundPlacements, WORLD_HEADING, WORLD_ORIGIN } from './groundPlacement'
 import { runwayPlace } from './missionSpawn'
 
 const DEFAULT_IR_STORES: LoadedStore[] = [
@@ -255,10 +255,6 @@ export function spawnScenario(
   }
 }
 
-/** The airbase, facing north: the frame a `world`-anchored phase is laid out in. */
-const WORLD_ORIGIN: Vec3 = [0, 0, -5000]
-const WORLD_HEADING: Vec3 = [250, 0, 0]
-
 /**
  * Spawn one leg of a chained mission. Enemies keep the player's altitude even
  * in the world frame, so a bandit pair does not appear at 5 km above a pilot
@@ -302,6 +298,8 @@ function spawnSharedGroundTargets(scenario: ScenarioDescriptor, phaseId: string 
     const spec = GROUND_TARGET_SPECS[placement.unitType]!
     const unit = entityManager.spawnGroundTarget(spec, placement.positionNED, placement.headingDeg, placement.id)
     unit.team = placement.team
+    unit.role = placement.role ?? null
+    if (unit.role === 'FRIENDLY') unit.addRecognitionPanels()
     unit.groupId = placement.groupId
     unit.serverOwned = true
   }

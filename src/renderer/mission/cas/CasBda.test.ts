@@ -43,11 +43,11 @@ const AAA = TASK.roster.find(u => u.role === 'THREAT')!.id
 const LEFT = 'Two tanks, one truck remaining'
 
 /** A report keeper on its own bus and clock, for what a flown sortie cannot arrange. */
-function bench(task: CasTask = TASK, radio = fakeRadio(), simRate = () => 1) {
+function bench(task: CasTask = TASK, radio = fakeRadio(), simRate = () => 1, team = false) {
   let now = 0
   const bus = new CombatEventBus(() => now)
   const shown: RadioStart[] = []
-  const bda = new CasBda({ bus, shooterId: 'player', radio, onText: start => shown.push(start), simRate })
+  const bda = new CasBda({ bus, shooterId: 'player', radio, onText: start => shown.push(start), simRate, team })
   bda.startTask(task)
   const wrecks: { entityId: string; positionNED: Readonly<[number, number, number]> }[] = []
   let outstanding = 0
@@ -65,9 +65,9 @@ function bench(task: CasTask = TASK, radio = fakeRadio(), simRate = () => 1) {
     kind: 'HIT', shooterId: 'player', weaponId: 'gau8', weaponClass: 'GUN', targetId, targetKind: 'GROUND',
     damage, impactNED: [0, 0, 0],
   })
-  const destroyed = (targetId: string) => bus.emit({
+  const destroyed = (targetId: string, killerId: string | null = 'player') => bus.emit({
     kind: 'DESTROYED', targetId, targetKind: 'GROUND', targetDisplayName: 'x', friendlyToLocal: false,
-    killerId: 'player', weaponClass: 'GUN',
+    killerId, weaponClass: 'GUN',
   })
   /** The wreck a destroyed roster unit leaves. */
   const wreck = (id: string) =>
@@ -504,5 +504,44 @@ describe('each of the jet\'s weapons', () => {
     const counted = s.flight.casBda.history[0].destroyed
       .reduce((sum: number, c: { count: number }) => sum + c.count, 0)
     expect(counted).toBe(gone.length)
+  })
+})
+
+describe('a team on one target set', () => {
+  const team = () => bench(TASK, fakeRadio(), () => 1, true)
+
+  it('a team report credits only the pilot\'s own kills', async () => {
+    const b = team()
+    b.hit(TANK_A, 5)
+    b.destroyed(TANK_A)
+    b.destroyed(TANK_B, 'wingman')
+    await b.quiet()
+    expect(b.bda.history).toHaveLength(1)
+    expect(b.bda.history[0]).toMatchObject({
+      effect: 'destroyed', destroyed: [{ targetId: 't90', count: 1 }], remaining: [{ targetId: 'ural', count: 1 }],
+    })
+  })
+
+  it('a team report counts every loss in what remains', async () => {
+    const b = team()
+    b.destroyed(TANK_A, 'wingman')
+    await b.quiet()
+    expect(b.bda.history).toEqual([])
+    b.impact()
+    await b.quiet()
+    expect(b.bda.history[0]).toMatchObject({ effect: 'none', destroyed: [] })
+    expect(b.bda.history[0]!.remaining.reduce((n, t) => n + t.count, 0)).toBe(2)
+    b.destroyed(TANK_B, 'wingman')
+    b.destroyed(TRUCK, 'wingman')
+    expect(b.bda.allTargetsDown).toBe(true)
+  })
+
+  it('a loss with no known killer is credited to nobody', async () => {
+    const b = team()
+    b.impact()
+    b.destroyed(TANK_A, null)
+    await b.quiet()
+    expect(b.bda.history[0]).toMatchObject({ effect: 'none', destroyed: [] })
+    expect(b.bda.history[0]!.remaining.reduce((n, t) => n + t.count, 0)).toBe(2)
   })
 })
