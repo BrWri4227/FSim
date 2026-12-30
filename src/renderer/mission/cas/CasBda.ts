@@ -170,7 +170,7 @@ export class CasBda {
   private readonly enemies = new Set<string>()
   /** Friendlies the player's weapons have damaged since the last step. */
   private readonly hurt = new Set<string>()
-  /** A friendly has lost health since the last step, by anyone's weapon. */
+  /** Since the last step a friendly has lost health by anyone's weapon, or a teammate's went off close to one. */
   private teamHurt = false
   /** The check-fire not yet heard to its end. */
   private warning: AbortController | null = null
@@ -233,7 +233,8 @@ export class CasBda {
     this.task = task
     for (const unit of task.roster) {
       if (unit.role === 'FRIENDLY') this.friendlies.add(unit.id)
-      else if (unit.team === 'RED') this.enemies.add(unit.id)
+      // A team hears every report: one that lets on that a bystander was hit would tell on its pilot.
+      else if (unit.team === 'RED' && !(this.deps.team && unit.role === 'NEUTRAL')) this.enemies.add(unit.id)
     }
     this.generationCount++
     this.latest = null
@@ -291,6 +292,16 @@ export class CasBda {
   /** The server has confirmed damage to a unit, by whoever it was. Nobody is told whose it was. */
   friendlyDamaged(unitId: string): void {
     if (this.friendlies.has(unitId)) this.teamHurt = true
+  }
+
+  /** A teammate's weapon went off too close to a friendly. Nobody is told whose it was. */
+  teamNearMiss(): void {
+    this.teamHurt = true
+  }
+
+  /** The pilot has been called off for a near miss of his own. That call covers the damage around it too. */
+  ownNearMiss(): void {
+    this.warnedAtSec = this.nowSec
   }
 
   /**

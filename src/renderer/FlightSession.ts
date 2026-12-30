@@ -906,9 +906,8 @@ export class FlightSession {
     else if (mpSpawn && this.scenario.playerSpawn.onCarrier) this.spawnOnDeck(mpSpawn.slot)
     else if (mpSpawn) this.applySpawnPose(initialSpawn(mpSpawn))
     // Taken here, before anything is spent from the load.
-    const soloCas = !!this.scenario.cas && this.multiplayerConfig.mode === 'single'
     this.groundService = new GroundService(this.player, multiplayer ? SESSION_SERVICE : SOLO_SERVICE)
-    this.attackAssessor = soloCas
+    this.attackAssessor = this.scenario.cas
       ? new AttackAssessor({
         bus: this.combatEvents,
         shooterId: LOCAL_PLAYER_SOURCE_ID,
@@ -916,8 +915,12 @@ export class FlightSession {
         onText: start => this.presentJtacCall(start),
         takeoff: { stores: this.player.snapshotLoadout(), gunRounds: this.player.gun.getRoundsRemaining() },
         skill: this.aiSkill,
-        parUnits: this.scenario.cas!.parUnits,
+        parUnits: this.scenario.cas.parUnits,
         simRate: () => this.desk.rate,
+        ...(multiplayer && { onNearMiss: () => {
+          this.casBda?.ownNearMiss()
+          this.multiplayer?.sendCasCheckFire()
+        } }),
       })
       : null
     this.missionTracker = new MissionTracker(this.scenario, spawnCounts)
@@ -952,6 +955,7 @@ export class FlightSession {
     this.syncBattlefield(client)
     // What was said before he came is not news to him.
     client.consumeCasReports()
+    client.consumeCasCheckFire()
     return joined
   }
 
@@ -1091,9 +1095,13 @@ export class FlightSession {
       })
       // Joining late: the friendlies and defences of the taskings before still count.
       const { tasks } = this.scenario.cas!
-      if (first) for (const earlier of tasks.slice(0, tasks.indexOf(task))) this.casBda.startTask(earlier)
-      this.casBda.startTask(task, this.casSync ? this.lostGround() : [])
-      this.attackAssessor?.startTask(task)
+      const gone = this.casSync ? this.lostGround() : []
+      if (first) for (const earlier of tasks.slice(0, tasks.indexOf(task))) {
+        this.casBda.startTask(earlier)
+        this.attackAssessor?.startTask(earlier)
+      }
+      this.casBda.startTask(task, gone)
+      this.attackAssessor?.startTask(task, gone)
       this.casRetask ??= new CasRetask()
     }
   }
@@ -1116,8 +1124,9 @@ export class FlightSession {
     }
   }
 
-  /** What the JTAC tells the team of the others' passes. */
+  /** What the JTAC tells the team of the others' passes and near misses. */
   private hearCasTeam(client: MultiplayerClient): void {
+    if (client.consumeCasCheckFire()) this.casBda?.teamNearMiss()
     for (const report of client.consumeCasReports()) {
       const task = this.scenario.cas!.tasks[report.task]
       if (task) this.casBda?.heardFromTeam(teamReport(task, this.displayNameFor(report.playerId) ?? report.playerId, report))
@@ -2450,7 +2459,8 @@ export class FlightSession {
       marks: this.replay.marks(),
       shots: this.replay.weapons.shots(),
       damage: damageReport(this.player.damage),
-      cas: this.attackAssessor?.verdict(outcome, elapsed),
+      // One pilot's grade is not the team's.
+      cas: this.multiplayerConfig.mode === 'single' ? this.attackAssessor?.verdict(outcome, elapsed) : undefined,
       canContinue,
     })
 

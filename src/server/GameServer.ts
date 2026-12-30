@@ -123,6 +123,8 @@ interface PeerRecord {
   combatBatchCount: number
   weaponFxCount: number
   casReportCount: number
+  /** When a near miss of his was last passed on. */
+  casCheckFireAtMs: number
   /** Server-authoritative score, so every client shows the same standings. */
   kills: number
   deaths: number
@@ -143,6 +145,7 @@ const DEATH_DEBOUNCE_MS = 3000
 const COMBAT_BATCH_RATE_LIMIT = 20
 const WEAPON_FX_RATE_LIMIT = 20
 const CAS_REPORT_RATE_LIMIT = 2
+const CAS_CHECK_FIRE_GAP_MS = 2000
 
 export function createGameServer(opts: GameServerOptions): Promise<GameServer> {
   const host = opts.host ?? '0.0.0.0'
@@ -571,6 +574,7 @@ export function createGameServer(opts: GameServerOptions): Promise<GameServer> {
       combatBatchCount: 0,
       weaponFxCount: 0,
       casReportCount: 0,
+      casCheckFireAtMs: 0,
       kills: 0,
       deaths: 0,
       groundKills: 0,
@@ -909,6 +913,15 @@ export function createGameServer(opts: GameServerOptions): Promise<GameServer> {
         return
       }
 
+      if (msg['type'] === 'cas-check-fire') {
+        if (!cas || !peer.state || match.phase !== 'LIVE' || msg['startedAtMs'] !== match.startedAtMs) return
+        const now = Date.now()
+        if (now - peer.casCheckFireAtMs < CAS_CHECK_FIRE_GAP_MS) return
+        peer.casCheckFireAtMs = now
+        broadcast({ type: 'cas-check-fire', startedAtMs: match.startedAtMs }, peerId)
+        return
+      }
+
       if (msg['type'] === 'weapon-fx') {
         if (!peer.profile || ++peer.weaponFxCount > WEAPON_FX_RATE_LIMIT || !isValidWeaponFx(msg)) return
         // Sent before the news of this match had reached him.
@@ -946,9 +959,12 @@ export function createGameServer(opts: GameServerOptions): Promise<GameServer> {
           if (cas && !cas.isOpen(ground.get(hit.targetId)?.phaseId ?? null)) continue
           const change = ground.applyHit(hit, shooter, friendlyGroundHits)
           if (!change) continue
+          const role = ground.get(change.id)!.role
+          // The rest of a CAS team must not learn who made a mistake, from a name or from a score.
+          const mistake = cas !== null && role !== 'TARGET' && role !== 'THREAT'
           // A unit is destroyed once, so this pays once.
           if (change.destroyed) {
-            peer.groundKills++
+            if (!mistake) peer.groundKills++
             if (kind === 'GROUND_WAR') {
               match.teamScores[side] += GROUND_WAR_POINTS[ground.get(change.id)!.rule.worth]
               scored = true
@@ -956,10 +972,14 @@ export function createGameServer(opts: GameServerOptions): Promise<GameServer> {
             }
           }
           // The sender included: nobody's game changes a unit on its own.
-          broadcast({
+          const delta: ServerMessage = {
             type: 'ground-delta', ...change, startedAtMs: match.startedAtMs,
             killerScore: change.destroyed ? scoreOf(peer) : null,
-          })
+          }
+          if (mistake) {
+            send(socket, delta)
+            broadcast({ ...delta, killerId: null, killerScore: null }, peerId)
+          } else broadcast(delta)
           if (change.destroyed) {
             advanceMission(m => m.groundLost(ground.get(change.id)!.phaseId, Date.now()))
             cas?.lost(change.id)

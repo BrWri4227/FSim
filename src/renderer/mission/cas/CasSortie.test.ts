@@ -790,10 +790,9 @@ it('compares real CAS wins by grade, then by the time the verdict froze', async 
   expect(recordCasBest(OPEN_FIELD.id, 'A-10C', record.score.grade, time / 2).improved).toBe(true)
 })
 
-it('gives no attack assessor to a multiplayer CAS session or to a mission that is not CAS', async () => {
-  for (const mode of ['host', 'join'] as const) {
-    expect((await launchSortie(OPEN_FIELD, { mode })).flight.attackAssessor).toBeNull()
+it('gives an attack assessor to every CAS flight, alone or in a session, and to no other mission', async () => {
+  for (const mode of ['single', 'host', 'join'] as const) {
+    expect((await launchSortie(OPEN_FIELD, { mode })).flight.attackAssessor).not.toBeNull()
   }
   expect((await launchSortie(FREE_FLIGHT)).flight.attackAssessor).toBeNull()
-  expect((await launchSortie(OPEN_FIELD)).flight.attackAssessor).not.toBeNull()
 })

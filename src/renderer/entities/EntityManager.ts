@@ -600,8 +600,9 @@ export class EntityManager {
       ...credit,
     })
     this.leaveGroundWreck(gt)
-    // A friendly is a casualty, not a kill: nothing is counted or credited.
-    if (!friendly) {
+    // A friendly is a casualty, not a kill: nothing is counted or credited. In a
+    // session the server counts no neutral either.
+    if (!friendly && !(gt.serverOwned && gt.role === 'NEUTRAL')) {
       this.groundKillCount++
       if (credit.killerId === LOCAL_PLAYER_SOURCE_ID) {
         this.playerGroundKillCount++

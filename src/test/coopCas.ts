@@ -6,6 +6,7 @@
  */
 import { afterEach } from 'vitest'
 import type { MultiplayerClient } from '../renderer/network/MultiplayerClient'
+import type { Vec3 } from '../renderer/types/common'
 import type { ScenarioDescriptor } from '../renderer/types/mission'
 import { getTerrainHeightAtNED } from '../renderer/scene/TerrainHeight'
 import { matchConfigForScenario } from '../shared/combat/groundRules'
@@ -19,6 +20,7 @@ async function launchPilot(client: MultiplayerClient, scenario: ScenarioDescript
   sortie.controls.fireGun = false
   sortie.player.state.invincible = true // The air defences are not what is on trial.
   const id = client.getLocalPlayerId()!
+  let releases = 0
   const unit = (unitId: string) => sortie.em.getGroundTargets().find(u => u.entityId === unitId)
   return {
     ...sortie, client, id, unit,
@@ -37,6 +39,18 @@ async function launchPilot(client: MultiplayerClient, scenario: ScenarioDescript
           kind: 'HIT', shooterId: 'player', weaponId: 'mk82', weaponClass: 'BOMB', targetId, targetKind: 'GROUND',
           damage: raw, rawDamage: raw, damageKind: 'BOMB', impactNED: [...positionNED],
         })
+      }
+    },
+    /** A weapon of this pilot's that the JTAC judges, let go far from everything unless told otherwise. */
+    release(weaponId = 'mk82', shooterState: { positionNED: Vec3; velocityNED: Vec3 } = { positionNED: [0, 0, -3000], velocityNED: [150, 0, 0] }) {
+      const own = { shooterId: 'player', weaponId, weaponClass: 'BOMB', releaseId: `by_hand_${++releases}` } as const
+      sortie.bus.emit({ kind: 'RELEASE', ...own, shooterState })
+      return {
+        impact: (north: number, east: number) => sortie.bus.emit({ kind: 'IMPACT', ...own, impactNED: [north, east, 0] }),
+        hit: (targetId: string, raw: number) => sortie.bus.emit({
+          kind: 'HIT', ...own, targetId, targetKind: 'GROUND', damage: raw, rawDamage: raw, damageKind: 'BOMB',
+          impactNED: [...unit(targetId)!.state.positionNED],
+        }),
       }
     },
     /** Back to the lobby on the same connection: the real teardown of the sortie. */

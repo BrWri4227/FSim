@@ -1,4 +1,4 @@
-/** What the JTAC tells a whole team: every pilot's damage report, and check-fire. */
+/** What the JTAC tells a whole team, every pilot's damage report and check-fire, and what he tells one pilot only. */
 import { describe, expect, it, vi } from 'vitest'
 
 vi.mock('../scene/ExplosionEffect', async importOriginal => ({
@@ -25,7 +25,10 @@ import { briefLines } from '../mission/cas/Brief'
 import { CHECK_FIRE } from '../mission/cas/CasCalls'
 import type { CasTask } from '../mission/cas/CasCatalog'
 import { TEAM_REPORT_WAIT_SEC } from '../mission/cas/CasBda'
+import type { DeviationKind } from '../mission/cas/casDebrief'
 import { OPEN_FIELD, TIMBER_EDGE } from '../mission/scenarios'
+import type { MultiplayerClient } from './MultiplayerClient'
+import type { ServerMessage } from './MultiplayerTypes'
 
 const { coopCas, until, step } = coopCasGames()
 
@@ -33,6 +36,8 @@ const [ARMOUR] = OPEN_FIELD.cas!.tasks as [CasTask]
 const [TANK_A, TANK_B, TRUCK] = ARMOUR.targetIds as [string, string, string]
 const [TREELINE, COLUMN] = TIMBER_EDGE.cas!.tasks as [CasTask, CasTask]
 const FRIENDLY = TREELINE.roster.find(u => u.role === 'FRIENDLY')!.id
+const NEUTRAL = TREELINE.roster.find(u => u.role === 'NEUTRAL')!.id
+const THREAT = TREELINE.roster.find(u => u.role === 'THREAT')!.id
 const CHECK_FIRE_TEXT = `Axe 21: ${CHECK_FIRE.phrase}`
 
 const reports = (p: CoopPilot) => p.texts().filter(text => /remaining/.test(text))
@@ -193,5 +198,189 @@ describe('check-fire for the whole team', () => {
     await until(pilots, () => pilots.every(p => checkFires(p).length === 1), 'not everybody was warned')
     expect(b.onComplete).not.toHaveBeenCalled()
     await until(pilots, () => b.wrecks().includes(FRIENDLY), 'the friendly stands')
+  }, 20_000)
+})
+
+const DEVIATIONS = Object.keys({
+  WRONG_ORDNANCE: true, ATTACK_HEADING: true, MIN_ALTITUDE: true, MAX_ALTITUDE: true, RESTRICTED_SECTOR: true,
+  WRONG_TARGET: true, DANGER_CLOSE: true, FRIENDLY_DAMAGED: true, RELEASED_AFTER_ABORT: true,
+} satisfies Record<DeviationKind, true>)
+/** Everything this game is sent from now on. */
+function listenIn(client: MultiplayerClient): ServerMessage[] {
+  const heard: ServerMessage[] = []
+  client['ws']!.addEventListener('message', event => { heard.push(JSON.parse(String(event.data))) })
+  return heard
+}
+const passes = (p: CoopPilot) => p.flight.attackAssessor.buildDebrief().passes
+const mistakes = (p: CoopPilot) => passes(p).flatMap((pass: { deviations: { kind: DeviationKind }[] }) => pass.deviations.map(d => d.kind))
+/** Weapons go off this far east of the friendly truck. */
+const besideFriendly = (p: CoopPilot, metres: number): [number, number] => {
+  const [north, east] = p.unit(FRIENDLY)!.state.positionNED
+  return [north, east + metres]
+}
+const NEAR_MISS = 'Axe 21: Check fire! Friendlies west, seven hundred.'
+
+describe('a mistake is between the JTAC and the pilot who made it', () => {
+  /** An unrequested bomb from the west, where Timber Edge allows only a northbound attack. */
+  const wrongAttack = (p: CoopPilot) => {
+    const { north, east } = TREELINE.brief.target
+    const down = p.unit(TREELINE.targetIds[0]!)!.state.positionNED[2]
+    // Nose down on the target, inside of the friendlies.
+    const bomb = p.release('mk82', { positionNED: [north, east - 500, down - 300], velocityNED: [0, 150, 90] })
+    bomb.impact(north, east)
+    return bomb
+  }
+
+  /** Alpha is told off, aborted, told of a wrong vehicle and warned off the friendlies. */
+  async function badDay() {
+    const { pilots } = await coopCas(TIMBER_EDGE)
+    const [a, b] = pilots as [CoopPilot, CoopPilot]
+    const sent = listenIn(b.client)
+    const reported = (count: number) => listen(pilots, () => pilots.every(p => reports(p).length === count), `report ${count} did not reach both`)
+    wrongAttack(a)
+    await reported(1)
+    wrongAttack(a)
+    await reported(2)
+    a.release('gbu12').hit(NEUTRAL, 5)
+    await reported(3)
+    a.release('gbu12').impact(...besideFriendly(a, 100))
+    await reported(4)
+    return { a, b, sent }
+  }
+
+  it('only the pilot at fault hears about his mistakes', async () => {
+    const { a, b } = await badDay()
+    const told = (p: CoopPilot) => p.texts().filter(text => /off heading|wrong|abort|Check fire!/i.test(text))
+    expect(told(a)).toEqual([
+      'Axe 21: Off heading, wrong ordnance.',
+      'Axe 21: Abort, abort, abort. Off heading, wrong ordnance.',
+      expect.stringMatching(/^Axe 21: Negative! You are hitting the wrong target\. From that vehicle, target is/),
+      NEAR_MISS,
+    ])
+    expect(told(b)).toEqual([])
+    expect(new Set(mistakes(a))).toEqual(new Set(['ATTACK_HEADING', 'WRONG_ORDNANCE', 'WRONG_TARGET', 'DANGER_CLOSE']))
+    expect(passes(b)).toEqual([])
+    // The reports that go to everybody are the same for both, with where to move the next weapon.
+    expect(reports(b)).toEqual(reports(a))
+    expect(reports(b).at(-1)).toMatch(/^Pilot1, Axe 21: No effect\. .*From hits, east/)
+  }, 30_000)
+
+  it('a teammate\'s game receives nothing about a mistake', async () => {
+    const { a, sent } = await badDay()
+    expect(sent.map(m => m.type)).toEqual(expect.arrayContaining(['cas-report', 'cas-check-fire', 'ground-delta']))
+    for (const message of sent) {
+      const text = JSON.stringify(message)
+      for (const kind of DEVIATIONS) expect(text).not.toContain(kind)
+      if (!['state', 'weapon-fx', 'ground-delta', 'cas-report'].includes(message.type)) expect(text).not.toContain(a.id)
+      if (message.type === 'ground-delta') expect(message.killerId).toBeNull()
+      if (message.type === 'cas-report') {
+        expect(message.effect).toBe('none')
+        expect(['type', 'startedAtMs', 'playerId', 'task', 'effect', 'correction', 'remaining']).toEqual(expect.arrayContaining(Object.keys(message)))
+      }
+    }
+  }, 30_000)
+
+  it('a near miss gives the team a check-fire that names nobody', async () => {
+    const { pilots } = await coopCas(TIMBER_EDGE, 3)
+    const [a, b, c] = pilots as [CoopPilot, CoopPilot, CoopPilot]
+    const sent = listenIn(b.client)
+    a.release().impact(...besideFriendly(a, 100))
+    await until(pilots, () => [b, c].every(p => checkFires(p).length > 0), 'the team was not warned')
+    await step(pilots, 1)
+    expect(pilots.map(checkFires)).toEqual([[NEAR_MISS], [CHECK_FIRE_TEXT], [CHECK_FIRE_TEXT]])
+    expect(sent.filter(m => m.type === 'cas-check-fire'))
+      .toEqual([{ type: 'cas-check-fire', startedAtMs: a.client.getMatchState().startedAtMs }])
+    expect(pilots.map(mistakes)).toEqual([['DANGER_CLOSE'], [], []])
+  }, 20_000)
+
+  it.each([['first', 0.5], ['last', 2]])('near miss and damage from one attack give one check-fire: near miss %s', async (order, gapSec) => {
+    const { pilots } = await coopCas(TIMBER_EDGE)
+    const [a, b] = pilots as [CoopPilot, CoopPilot]
+    const near = () => a.release('gbu12').impact(...besideFriendly(a, 100))
+    const damage = () => a.release('gbu12').hit(FRIENDLY, 5)
+    const [one, two] = order === 'first' ? [near, damage] : [damage, near]
+    one()
+    await step(pilots, gapSec)
+    two()
+    await until(pilots, () => pilots.every(p => p.unit(FRIENDLY)!.state.hp < p.unit(FRIENDLY)!.spec.hpMax), 'the damage was not confirmed')
+    await step(pilots, 1)
+    expect(checkFires(a)).toEqual([order === 'first' ? NEAR_MISS : CHECK_FIRE_TEXT])
+    expect(checkFires(b)).toEqual([CHECK_FIRE_TEXT])
+    // The one call he got is heard out, and stands for both mistakes.
+    expect(a.radio.calls.find(call => /check fire/i.test(call.text))!.signal!.aborted).toBe(false)
+    const [pass] = passes(a)
+    expect(pass.deviations.map((d: { kind: string; spoken: boolean }) => [d.kind, d.spoken]).sort())
+      .toEqual([['DANGER_CLOSE', true], ['FRIENDLY_DAMAGED', true]])
+  }, 20_000)
+
+  it('a teammate\'s weapons change nothing in the pilot\'s own record', async () => {
+    const { pilots } = await coopCas(TIMBER_EDGE)
+    const [a, b] = pilots as [CoopPilot, CoopPilot]
+    // Bravo attacks before, during and after a clean pass of Alpha's.
+    b.release().hit(NEUTRAL, 5)
+    await step(pilots, 0.2)
+    expect(passes(a)).toEqual([])
+    const [target] = TREELINE.targetIds as [string]
+    a.release('gbu12').hit(target, 5)
+    await step(pilots, 0.2)
+    const before = passes(a)
+    expect(before).toMatchObject([{ weapons: [{ weaponId: 'gbu12', count: 1 }], deviations: [], wrongIds: [], friendlyIds: [] }])
+    b.release().hit(FRIENDLY, 5)
+    wrongAttack(b)
+    // Should such an event ever name him on Alpha's own bus.
+    const theirs = { shooterId: b.id, weaponId: 'mk82', weaponClass: 'BOMB', releaseId: 'by_hand_1' } as const
+    a.bus.emit({ kind: 'RELEASE', ...theirs, shooterState: { positionNED: [0, 0, -3000], velocityNED: [150, 0, 0] } })
+    a.bus.emit({ kind: 'IMPACT', ...theirs, impactNED: [...besideFriendly(a, 50), 0] })
+    await until(pilots, () => checkFires(a).length > 0, 'he was not warned with the team')
+    expect(passes(a)).toEqual(before)
+    await listen(pilots, () => pilots.every(p => reports(p).length === 2), 'the reports did not come')
+    expect(passes(a)).toMatchObject([{ passId: 1, deviations: [], wrongIds: [], friendlyIds: [] }])
+    expect(mistakes(b)).toContain('FRIENDLY_DAMAGED')
+  }, 20_000)
+})
+
+describe('the kill feed keeps quiet about a mistake', () => {
+  async function watched() {
+    const { pilots } = await coopCas(TIMBER_EDGE)
+    const [a, b] = pilots as [CoopPilot, CoopPilot]
+    const feed = pilots.map(p => {
+      const notifyKill = vi.fn()
+      Object.assign(p.hud, { notifyKill })
+      return notifyKill
+    })
+    const kills = () => pilots.map(p => p.client.getScore(a.id).groundKills)
+    return { pilots, a, b, feed, kills, sent: listenIn(b.client) }
+  }
+
+  it('the team is not told who destroyed a friendly or a neutral', async () => {
+    const { pilots, a, b, feed, sent } = await watched()
+    const truck = a.unit(NEUTRAL)!.spec.displayName
+    for (const id of [NEUTRAL, FRIENDLY]) {
+      a.bomb([id])
+      await fell(pilots, id)
+      const own = feed[0]!.mock.lastCall!
+      expect([own[0], own[1]]).toEqual(['Pilot1', truck])
+      expect(feed[1]!.mock.lastCall).toEqual([null, truck, false, false])
+    }
+    expect(feed.map(f => f.mock.calls.length)).toEqual([2, 2])
+    const deltas = sent.filter(m => m.type === 'ground-delta')
+    expect(deltas).toMatchObject([NEUTRAL, FRIENDLY].map(id => ({ id, destroyed: true, killerId: null, killerScore: null })))
+    await until(pilots, () => pilots.every(p => p.onComplete.mock.calls.length > 0), 'the mission did not end')
+    for (const p of [a, b]) expect(p.onComplete.mock.calls[0]![0]).toMatchObject({ outcome: 'failure', groundKills: 0 })
+    for (const message of sent.filter(m => !['state', 'weapon-fx', 'cas-report'].includes(m.type))) {
+      expect(JSON.stringify(message)).not.toContain(a.id)
+    }
+  }, 20_000)
+
+  it('ground kills in CAS count targets and threats only', async () => {
+    const { pilots, a, feed, kills } = await watched()
+    const [target] = TREELINE.targetIds as [string]
+    for (const [id, count] of [[NEUTRAL, 0], [target, 1], [THREAT, 2]] as const) {
+      a.bomb([id])
+      await fell(pilots, id)
+      expect(kills()).toEqual([count, count])
+      expect(a.em.playerGroundKillCount).toBe(count)
+      if (count > 0) for (const f of feed) expect(f.mock.lastCall![0]).toBe('Pilot1')
+    }
   }, 20_000)
 })

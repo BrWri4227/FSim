@@ -171,6 +171,19 @@ describe('one ending for the team', () => {
     expect([result(a).groundKills, result(b).groundKills]).toEqual([OPEN_FIELD.cas!.tasks[0]!.targetIds.length, 0])
   }, 15_000)
 
+  it('the debrief shows no personal grade, and the pilot\'s record is kept', async () => {
+    const { pilots } = await coopCas(OPEN_FIELD, 2, { timeLimitSec: 5 })
+    const a = pilots[0]!
+    for (const id of OPEN_FIELD.cas!.tasks[0]!.targetIds) a.release('agm65d').hit(id, 187)
+    await until(pilots, () => pilots.every(ended), 'the match never ended')
+    // With no grade, nothing is saved as a solo best or logged as one.
+    for (const p of pilots) {
+      expect(result(p).outcome).toBe('success')
+      expect(result(p).cas).toBeUndefined()
+    }
+    expect(pilots.map(p => p.flight.attackAssessor.buildDebrief().passes.length)).toEqual([1, 0])
+  }, 15_000)
+
   it('a lost friendly ends the mission for everyone', async () => {
     const { pilots } = await coopCas(TIMBER_EDGE)
     const friendly = TIMBER_EDGE.cas!.tasks[0]!.roster.find(u => u.role === 'FRIENDLY')!
@@ -326,6 +339,15 @@ describe('joining late', () => {
     // The friendlies of the task he never flew are still not to be hit.
     charlie.bomb([TREELINE.roster.find(u => u.role === 'FRIENDLY')!.id], 1)
     await listen([charlie], () => charlie.texts().some(text => /check fire/i.test(text)), 'he was not warned')
+  }, 20_000)
+
+  it('a late pilot is judged with what the team did and must not hit', async () => {
+    const { charlie, everyone } = await lateJoin()
+    const { remaining } = charlie.flight.attackAssessor.buildDebrief()
+    expect(count(remaining)).toBe(COLUMN.targetIds.length - 1)
+    const [north, east] = charlie.unit(TREELINE.roster.find(u => u.role === 'FRIENDLY')!.id)!.state.positionNED
+    charlie.release().impact(north, east + 100)
+    await listen(everyone, () => charlie.texts().some(text => /Check fire! Friendlies/.test(text)), 'he was not warned')
   }, 20_000)
 
   it('a loss between his launch and his first step is still counted', async () => {

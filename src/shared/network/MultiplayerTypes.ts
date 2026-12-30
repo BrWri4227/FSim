@@ -589,6 +589,8 @@ export type ClientMessage =
   | { type: 'cas-mark-request'; startedAtMs: number; task: number; aimId: string }
   /** Co-op CAS: a pass of the sender's is over. His own game has told him already. */
   | ({ type: 'cas-report'; startedAtMs: number } & CasPassFacts)
+  /** Co-op CAS: a weapon of the sender's went off too close to a friendly and damaged none. */
+  | { type: 'cas-check-fire'; startedAtMs: number }
   /**
    * Simulator only, once per live match. The ground units everyone fights over;
    * the server takes their health and armour from its own table.
@@ -678,7 +680,10 @@ export type ServerMessage =
     }
   /** Server only. Delivers accepted hits to the peer that applies their damage. */
   | { type: 'combat-hits'; hits: AirHit[] }
-  /** Server only, to everyone: a ground unit lost health. */
+  /**
+   * Server only, to everyone: a ground unit lost health. In a CAS match only the
+   * pilot who destroyed a friendly or a neutral is told that it was him.
+   */
   | ({
       type: 'ground-delta'
       /** The match the change belongs to; unit ids repeat from one to the next. */
@@ -694,6 +699,8 @@ export type ServerMessage =
   | ({ type: 'weapon-fx'; playerId: string } & NetWeaponFx)
   /** Relayed from a pilot. `remaining` is the server's own count of the task's targets, left out when none stand. */
   | ({ type: 'cas-report'; startedAtMs: number; playerId: string; remaining?: readonly CasTally[] } & CasPassFacts)
+  /** Relayed to the others with no word of whose weapon it was: that is between him and the JTAC. */
+  | { type: 'cas-check-fire'; startedAtMs: number }
   /** An AI was destroyed. `killerScore` is the killer's new authoritative total. */
   | {
       type: 'ai-death'

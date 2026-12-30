@@ -166,6 +166,8 @@ export class MultiplayerClient {
   private inboundGroundFire: NetGroundFire | null = null
   private inboundWeaponFx: WeaponFxEvent[] = []
   private inboundCasReports: CasReportEvent[] = []
+  /** A teammate's near miss has come in. */
+  private inboundCasCheckFire = false
   /** What the units of this match had left when the battlefield last changed hands. */
   private groundAmmo: NetGroundAmmo[] = []
   private inboundAIDeaths: AIDeathEvent[] = []
@@ -431,6 +433,11 @@ export class MultiplayerClient {
         return
       }
 
+      if (msg.type === 'cas-check-fire') {
+        if (msg.startedAtMs === this.matchState.startedAtMs) this.inboundCasCheckFire = true
+        return
+      }
+
       if (msg.type === 'ai-death') {
         if (msg.killerId && msg.killerScore) this.scores.set(msg.killerId, msg.killerScore)
         if (this.inboundAIDeaths.length < MAX_INBOUND_DEATHS) {
@@ -472,6 +479,7 @@ export class MultiplayerClient {
           this.inboundGroundFire = null
           this.inboundWeaponFx.length = 0
           this.inboundCasReports.length = 0
+          this.inboundCasCheckFire = false
         }
         // The server zeroes every tally for a new match and for the lobby before
         // it, and sends no scores then.
@@ -516,6 +524,7 @@ export class MultiplayerClient {
       this.inboundGroundFire = null
       this.inboundWeaponFx.length = 0
       this.inboundCasReports.length = 0
+      this.inboundCasCheckFire = false
       this.notifyRosterChanged()
 
       // A close we asked for is not news. One we did not is the thing that used
@@ -778,6 +787,19 @@ export class MultiplayerClient {
   /** Teammates' reports since the last call, oldest first. */
   consumeCasReports(): CasReportEvent[] {
     return this.inboundCasReports.splice(0)
+  }
+
+  /** Co-op CAS: a weapon of this pilot's went off too close to a friendly. The others are not told whose. */
+  sendCasCheckFire(): void {
+    if (!this.isConnected()) return
+    this.send({ type: 'cas-check-fire', startedAtMs: this.matchState.startedAtMs })
+  }
+
+  /** Whether a teammate has had a near miss since the last call. */
+  consumeCasCheckFire(): boolean {
+    const heard = this.inboundCasCheckFire
+    this.inboundCasCheckFire = false
+    return heard
   }
 
   // ── Ground units (server-owned) ────────────────────────────────────────────
