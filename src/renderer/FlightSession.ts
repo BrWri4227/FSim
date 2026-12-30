@@ -1051,6 +1051,7 @@ export class FlightSession {
           if (lost) this.hud.showCaption(start.text, 2, start.durationSec)
         },
         simRate: () => this.desk.rate,
+        team: this.isMultiplayerLive(),
         onPassClosed: (...closed) => this.attackAssessor?.onPassClosed(...closed),
         onCheckFire: () => this.attackAssessor?.onCheckFire(),
         correctionFor: passId => this.attackAssessor?.correctionFor(passId) ?? null,

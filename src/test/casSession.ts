@@ -12,6 +12,8 @@ import type { RadioOutcome, RadioRequest, RadioVoice } from '../renderer/audio/R
 import { A10C } from '../renderer/data/aircraft/a10c'
 import { EntityManager, LOCAL_PLAYER_SOURCE_ID } from '../renderer/entities/EntityManager'
 import { PlayerAircraft } from '../renderer/entities/PlayerAircraft'
+import { CombatBatcher } from '../renderer/network/CombatBatcher'
+import type { MultiplayerClient } from '../renderer/network/MultiplayerClient'
 import { neutralControls } from '../renderer/input/neutralControls'
 import { applyPlayerSpawn } from '../renderer/mission/ScenarioSpawner'
 import { getTerrainHeightAtNED } from '../renderer/scene/TerrainHeight'
@@ -72,7 +74,7 @@ export function stubBrowser(): void {
   // Keeps the canvas stub the aircraft needs.
   const createElement = (tag: string) => canvasDocument.createElement(tag)
   vi.stubGlobal('document', { createElement, getElementById: () => null, addEventListener: vi.fn(), removeEventListener: vi.fn() })
-  vi.stubGlobal('window', { removeEventListener: vi.fn() })
+  vi.stubGlobal('window', { addEventListener: vi.fn(), removeEventListener: vi.fn() })
   vi.stubGlobal('cancelAnimationFrame', vi.fn())
 }
 
@@ -86,6 +88,8 @@ export interface SortieOptions {
   skill?: AISkill
   /** The session the sortie is flown in; omitted, solo. */
   mode?: 'single' | 'host' | 'join'
+  /** A connected pilot: the flight then runs the real session code against the server. */
+  client?: MultiplayerClient
   /** A radio to use in place of the fake one. */
   voice?: Pick<RadioVoice, 'play' | 'whenIdle'>
 }
@@ -111,6 +115,17 @@ export async function launchSortie(scenario: ScenarioDescriptor, options: Sortie
   const desk = { setTasking: vi.fn(), rate: 1 }
   const onComplete = vi.fn()
   const nav = { route: [] as { name: string }[] }
+  const { client } = options
+  const onMultiplayerFailed = vi.fn()
+  const session = client ? {
+    multiplayer: client, onMultiplayerFailed, unsubscribeDisconnect: null,
+    combatBatcher: new CombatBatcher(), battlefield: null, manifestSentFor: null, simEpochHeld: null, openingOrigin: null,
+    sharedMatch: null, matchResult: 'aborted', flownThisLeg: false, sharedLeg: 0, legBanditsFor: '', objectivesReported: new Set(),
+    trackedAIIds: new Set(), _aiIdSwap: new Set(), trackedRemoteIds: new Set(), _remoteIdSwap: new Set(),
+    aiSendAccumSec: 0, aiCmSync: new Map(), reportedAIDeaths: new Set(), aiLastDamageBy: new Map(), groundFireSent: false,
+    shotDownByGround: false, lastDamageSourceId: null, lastDamageAtMs: 0, respawnTimer: null, respawnOverlay: null,
+    awayTimer: null, carrierQualified: false, coopWaveTimerSec: 15, landedSafely: false,
+  } : { isMultiplayerLive: () => false, initMultiplayer: async () => null, multiplayerSpawnInput: () => null }
   const flight = lenient(Object.assign(Object.create(FlightSession.prototype), {
     scenario, player, entityManager: em, combatEvents: bus, radioVoice: options.voice ?? radio, aiSkill: options.skill,
     audioManager: lenient(audioManager), hud: lenient(hud), desk: lenient(desk), nav,
@@ -119,7 +134,7 @@ export async function launchSortie(scenario: ScenarioDescriptor, options: Sortie
       getControls: () => neutralControls({ ...controls }),
       pollAimingActions: () => ({ sightMode: false, visualTargetCycle: false, padlockHold: false }),
     }),
-    multiplayerConfig: { mode: options.mode ?? 'single' }, multiplayer: null, missionTracker: null, briefing: null, casMarks: null,
+    multiplayerConfig: { mode: options.mode ?? (client ? 'join' : 'single') }, multiplayer: null, missionTracker: null, briefing: null, casMarks: null,
     casBda: null, casRetask: null, casWon: false, missionAbortRequested: false, completionTimer: null, paused: false, matchEndScreen: null,
     podControlOn: false, sessionDeaths: 0, onComplete,
     disposed: false, completionScheduled: false, respawning: false, missionAccomplished: false,
@@ -128,12 +143,14 @@ export async function launchSortie(scenario: ScenarioDescriptor, options: Sortie
     taskingNav: null, taskingPoints: [], kneeboard: null, pilotOutHandled: false, ejection: null,
     radioText: '', radioUntil: 0, requestIndex: -1,
     wasRadarShootCueActive: false, seenInboundMissileIds: new Set<string>(),
-    isMultiplayerLive: () => false, initMultiplayer: async () => null, multiplayerSpawnInput: () => null,
+    ...session,
     openChecklist: vi.fn(), onVisibility: vi.fn(), loop: vi.fn(), updatePractice: vi.fn(),
     updateAimingControls: vi.fn(), syncPodControl: vi.fn(),
     ...(options.judged ? {} : { updateMissionEnd: vi.fn() }),
   }))
   clock.now = () => flight.simTimeSec
+  // As the session's constructor does.
+  if (client) flight.wireHitReports()
   await flight.startInternal()
 
   const run = async (ticks: number) => {
@@ -148,7 +165,7 @@ export async function launchSortie(scenario: ScenarioDescriptor, options: Sortie
   }
   const heard = () => radio.calls.map(call => call.text)
   return {
-    flight, scene, player, em, bus, flew, radio, controls, audioManager, hud, desk, nav, onComplete,
+    flight, scene, player, em, bus, flew, radio, controls, audioManager, hud, desk, nav, onComplete, onMultiplayerFailed,
     run, placeAt, heard,
   }
 }

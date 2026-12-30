@@ -1001,7 +1001,8 @@ export class MultiplayerLobbyScreen {
         `border:1px solid ${active ? '#00ff88' : '#226644'};padding:6px;` +
         `background:${active ? '#0f2a1a' : '#0a150a'};` +
         `cursor:${isHost ? 'pointer' : 'default'};${isHost ? '' : 'opacity:0.55'}`
-      const mission = scenarioRules(scenario.id).kind === 'MISSION'
+      const { kind } = scenarioRules(scenario.id)
+      const mission = kind === 'MISSION' || kind === 'CAS'
       card.innerHTML =
         `<div style="font-size:11px;color:${active ? '#00ff88' : '#cceecc'}">${scenario.name}` +
         `<span style="font-size:9px;color:#66886e;margin-left:6px">${scenario.multiplayer === 'coop' ? 'CO-OP' : 'VERSUS'}</span></div>` +

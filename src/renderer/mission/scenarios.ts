@@ -646,7 +646,7 @@ function casScenario(mission: CasMission): ScenarioDescriptor {
     loseConditions: ['player_killed', 'player_ejected', ...(hasFriendlies ? ['fratricide' as const] : [])],
     timeOfDay: mission.timeOfDay,
     weather: mission.weather,
-    multiplayer: 'none',
+    multiplayer: 'coop',
   })
 }
 
