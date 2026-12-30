@@ -18,7 +18,7 @@ import { GunDoor } from '../scene/GunPorts'
 import { createPlaceholderAircraftMesh, buildDistantAircraftMesh, buildStoreMesh, disposeStoreMesh, createNozzlePoints, applyDamageTint, setGearAnimT, setFlapsVisible, setStoreMeshRounds } from '../scene/PlaceholderMeshes'
 import { detachStore, isStoreAttached } from '../data/weapons/racks'
 import { getContactHull, groundContact, type ContactHull } from '../scene/ContactHull'
-import { nosewheelYawRate } from '../physics/NosewheelSteering'
+import { nosewheelYawRate, stepSteering } from '../physics/NosewheelSteering'
 import { createControlSurfaceRig, updateControlSurfaceRig, type ControlSurfaceCommand, type ControlSurfaceRig } from '../scene/ControlSurfaces'
 import { createDeckGearRig, updateDeckGearRig, type DeckGearRig } from '../scene/DeckGearRig'
 import type { Vec3 } from '../types/common'
@@ -372,6 +372,7 @@ export class Aircraft {
   }
 
   private readonly suspension = new LandingGear()
+  private steeringTravel = 0
   private groundContactNow() {
     const contact = groundContact(this.contactHull, this.state.attitudeQuat, this.state.gearPosition, this.state.gearCollapsed)
     if (contact.onWheels) contact.clearanceM -= this.suspension.travel
@@ -606,6 +607,9 @@ export class Aircraft {
     // Ground roll: rolling + lateral tire friction whenever on ground.
     // Decompose velocity into longitudinal (along nose) and lateral (perpendicular)
     // and decay each separately — much higher coefficient laterally so tires grip.
+    this.steeringTravel = this.state.onGround && wheelsOk && !this.state.gearCollapsed
+      ? stepSteering(this.steeringTravel, controls.yaw, dt)
+      : 0
     if (this.state.onGround) {
       const vN = this.state.velocityNED[0]
       const vE = this.state.velocityNED[1]
@@ -617,9 +621,10 @@ export class Aircraft {
         const vFwd = vN * fwdN + vE * fwdE
         const vLat = -vN * fwdE + vE * fwdN
 
-        const gearOk = wheelsOk
+        const gearOk = wheelsOk && !this.state.gearCollapsed
+        const wet = isRaining(terrainNowM)
         const [newVFwd, newVLat] = this.suspension.friction(
-          vFwd, vLat, dt, isRaining(terrainNowM), gearOk,
+          vFwd, vLat, dt, wet, gearOk,
         )
 
         const newVN = newVFwd * fwdN - newVLat * fwdE
@@ -629,13 +634,20 @@ export class Aircraft {
         this.state.sv[3] = newVN
         this.state.sv[4] = newVE
 
-        // Nosewheel steering from the pedals.
+        // Relax the integrated yaw rate toward the rolling constraint. As
+        // the nose rises off the runway, leave yaw to the rudder and mains.
         if (gearOk) {
-          const r = nosewheelYawRate(controls.yaw, newVFwd, this.contactHull.wheelbaseM)
+          const pitchAboveRest = this.state.pitchDeg - (this.spec.groundRestPitchDeg ?? 0)
+          const load = Math.max(0, Math.min(1, 1 - pitchAboveRest / 2))
+          const grip = (wet ? 0.7 : 1) * Math.sqrt(1 - 0.5 * this.suspension.pressure ** 2)
+          const target = nosewheelYawRate(this.steeringTravel, newVFwd, this.contactHull.wheelbaseM, grip)
+          const current = this.state.sv[12]!
+          const r = newVFwd === 0 ? 0 : current + (target - current) * (1 - Math.exp(-12 * load * dt))
           this.state.sv[12] = r
           this.state.angularRateBody[2] = r
         }
       } else {
+        if (wheelsOk) this.state.angularRateBody[2] = this.state.sv[12] = 0
         this.state.velocityNED[0] = 0
         this.state.velocityNED[1] = 0
         this.state.sv[3] = 0
