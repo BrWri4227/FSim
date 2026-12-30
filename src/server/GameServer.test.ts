@@ -1172,7 +1172,7 @@ describe('GameServer match', () => {
         batch: { ground: [{ targetId: units[index]!.id, kind: 'BOMB', raw: 150, rounds: 1, startedAtMs }] },
       }))
       const state = async () => (await nextMessageOfType(other, 'match-state'))['match']
-      return { ...pilots, bomb, state }
+      return { ...pilots, bomb, state, startedAtMs }
     }
 
     it('a lost friendly ends the match for everyone as a failure with no winner', async () => {
@@ -1191,6 +1191,47 @@ describe('GameServer match', () => {
       expect(await m.state()).toMatchObject({ phase: 'LIVE', mission: { leg: 0, done: ['cas_open_field_armour'] } })
       m.host.close(); m.other.close()
     })
+
+    it('relays a damage report with its sender and the targets the server still counts', async () => {
+      const m = await cas()
+      const report = { type: 'cas-report', startedAtMs: m.startedAtMs, task: 0, effect: 'none' }
+      const truck = [{ targetId: 'ural', count: 1 }]
+      m.host.send(JSON.stringify({
+        ...report, playerId: m.otherId, remaining: [{ targetId: 't90', count: 9 }], text: 'Bandit on your six',
+      }))
+      expect(await nextMessageOfType(m.other, 'cas-report')).toEqual({ ...report, playerId: m.hostId, remaining: truck })
+      await expectNo('cas-report', m.host, m.host)
+      // The last target ends the task at once; the report on it comes later.
+      m.bomb(0)
+      m.host.send(JSON.stringify({ ...report, effect: 'destroyed', destroyed: truck }))
+      expect(await nextMessageOfType(m.other, 'cas-report'))
+        .toEqual({ ...report, effect: 'destroyed', destroyed: truck, playerId: m.hostId })
+      m.host.close(); m.other.close()
+    })
+
+    it('drops a damage report that claims too much, comes too often or is not of this match', async () => {
+      const m = await cas()
+      const report = { type: 'cas-report', startedAtMs: m.startedAtMs, task: 0, effect: 'none' }
+      const claim = { ...report, effect: 'destroyed', destroyed: [{ targetId: 'ural', count: 1 }] }
+      for (const bad of [
+        claim, { ...report, task: 1 }, { ...report, startedAtMs: m.startedAtMs - 1 },
+      ]) {
+        m.host.send(JSON.stringify(bad))
+        await expectNo('cas-report', m.host, m.other)
+      }
+      m.bomb(0)
+      // More than he destroyed, and another pilot's kill.
+      m.host.send(JSON.stringify({ ...claim, destroyed: [{ targetId: 'ural', count: 2 }] }))
+      await expectNo('cas-report', m.host, m.other)
+      m.other.send(JSON.stringify({ type: 'state', state: playerState([0, 0, -5000]) }))
+      m.other.send(JSON.stringify(claim))
+      await expectNo('cas-report', m.other, m.host)
+      await new Promise(resolve => setTimeout(resolve, 1100))
+      for (let i = 0; i < 4; i++) m.host.send(JSON.stringify(report))
+      const relayed = [...await drain(m.host), ...await drain(m.other)].filter(msg => msg['type'] === 'cas-report')
+      expect(relayed).toHaveLength(2)
+      m.host.close(); m.other.close()
+    }, 10_000)
 
     it('the time limit fails a CAS mission and names no winner', async () => {
       const m = await cas({ timeLimitSec: 1 })

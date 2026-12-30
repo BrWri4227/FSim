@@ -44,6 +44,7 @@ import {
   isValidGroundFire,
   isValidGroundManifest,
   isValidCasMarkRequest,
+  isValidCasReport,
   isValidObjectiveMet,
   isValidPlayerState,
   isValidProfile,
@@ -121,6 +122,7 @@ interface PeerRecord {
   msgCount: number
   combatBatchCount: number
   weaponFxCount: number
+  casReportCount: number
   /** Server-authoritative score, so every client shows the same standings. */
   kills: number
   deaths: number
@@ -140,6 +142,7 @@ function scoreOf({ kills, deaths, groundKills }: PeerRecord): NetScore {
 const DEATH_DEBOUNCE_MS = 3000
 const COMBAT_BATCH_RATE_LIMIT = 20
 const WEAPON_FX_RATE_LIMIT = 20
+const CAS_REPORT_RATE_LIMIT = 2
 
 export function createGameServer(opts: GameServerOptions): Promise<GameServer> {
   const host = opts.host ?? '0.0.0.0'
@@ -515,6 +518,7 @@ export function createGameServer(opts: GameServerOptions): Promise<GameServer> {
       peer.msgCount = 0
       peer.combatBatchCount = 0
       peer.weaponFxCount = 0
+      peer.casReportCount = 0
     }
     peer.msgCount++
     return peer.msgCount <= msgRateLimit
@@ -566,6 +570,7 @@ export function createGameServer(opts: GameServerOptions): Promise<GameServer> {
       msgCount: 0,
       combatBatchCount: 0,
       weaponFxCount: 0,
+      casReportCount: 0,
       kills: 0,
       deaths: 0,
       groundKills: 0,
@@ -881,6 +886,26 @@ export function createGameServer(opts: GameServerOptions): Promise<GameServer> {
         if (!peer.state || peer.state.ejected || match.phase !== 'LIVE') return
         if (!isValidCasMarkRequest(msg) || msg['startedAtMs'] !== match.startedAtMs) return
         if (cas?.requestMark(msg['task'] as number, msg['aimId'] as string, Date.now())) broadcastMatchState()
+        return
+      }
+
+      if (msg['type'] === 'cas-report') {
+        // A pilot shot down reports his last pass too.
+        if (!peer.state || match.phase !== 'LIVE' || ++peer.casReportCount > CAS_REPORT_RATE_LIMIT) return
+        if (!isValidCasReport(msg) || msg['startedAtMs'] !== match.startedAtMs) return
+        const { startedAtMs, task, effect, destroyed, correction } = msg
+        // His last target may have opened the next task already.
+        const taskId = cas?.givenTask(task)
+        if (!taskId) return
+        const own = ground.targetTally(taskId, unit => unit.killerId === peerId)
+        if (destroyed?.some(({ targetId, count }) => count > (own.find(t => t.targetId === targetId)?.count ?? 0))) return
+        const remaining = ground.targetTally(taskId, unit => !unit.destroyed)
+        broadcast({
+          type: 'cas-report', startedAtMs, playerId: peerId, task, effect,
+          ...(destroyed && { destroyed: destroyed.map(({ targetId, count }) => ({ targetId, count })) }),
+          ...(correction && { correction: { direction: correction.direction, metres: correction.metres } }),
+          ...(remaining.length > 0 && { remaining }),
+        }, peerId)
         return
       }
 

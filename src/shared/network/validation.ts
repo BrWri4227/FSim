@@ -1,12 +1,12 @@
 import type {
-  AirHit, GroundHit, GroundManifestUnit, CombatBatch, HitEvent, MatchConfig, NetAIEntity, NetGroundFire, NetPlayerProfile, NetPlayerState,
+  AirHit, CasPassFacts, CasTally, GroundHit, GroundManifestUnit, CombatBatch, HitEvent, MatchConfig, NetAIEntity, NetGroundFire, NetPlayerProfile, NetPlayerState,
   NetRadarState, NetWeaponFx, NetWeaponImpact,
 } from './MultiplayerTypes'
-import { DEFAULT_TEAM, GROUND_SPAWN_ROLES, type GroundSpawnRole, MAX_NET_AI_ENTITIES, MAX_NET_RADAR_TRACKS, MAX_NET_STORES, MAX_NET_DAMAGE_PARTS, isTeam } from './MultiplayerTypes'
+import { CAS_PASS_EFFECTS, DEFAULT_TEAM, GROUND_SPAWN_ROLES, type GroundSpawnRole, MAX_NET_AI_ENTITIES, MAX_NET_RADAR_TRACKS, MAX_NET_STORES, MAX_NET_DAMAGE_PARTS, isTeam } from './MultiplayerTypes'
 // Wire ids only: the registry is pure literals, so the standalone server stays
 // independent of renderer assets.
 import { isAircraftId, WEAPON_IDS } from '../registry/ids'
-import { GROUND_UNIT_RULES, isGroundDamageKind, scenarioRules } from '../combat/groundRules'
+import { COMPASS, CORRECTION_MAX_M, GROUND_UNIT_RULES, isGroundDamageKind, scenarioRules } from '../combat/groundRules'
 
 export const MAX_MESSAGE_BYTES = 64 * 1024
 export const MAX_BATCH_AIR = 32
@@ -177,6 +177,35 @@ export function isValidCasMarkRequest(msg: Record<string, unknown>): boolean {
   const { startedAtMs, task, aimId } = msg
   return Number.isFinite(startedAtMs) && Number.isInteger(task) && (task as number) >= 0 &&
     typeof aimId === 'string' && aimId.length > 0 && aimId.length <= 96
+}
+
+/** Known unit types, each once; left out, not empty, when there are none. */
+function isCasTallyList(v: unknown): boolean {
+  const seen = new Set<string>()
+  return v === undefined || isBoundedList(v, MAX_GROUND_UNITS, (entry): entry is CasTally => {
+    if (typeof entry !== 'object' || entry === null) return false
+    const { targetId, count } = entry as Record<string, unknown>
+    if (typeof targetId !== 'string' || !Object.hasOwn(GROUND_UNIT_RULES, targetId) || seen.has(targetId)) return false
+    seen.add(targetId)
+    return Number.isInteger(count) && (count as number) >= 1 && (count as number) <= MAX_GROUND_UNITS
+  })
+}
+
+/** Only what the JTAC has words for: fifty metres, then the hundreds. */
+function isCasCorrection(v: unknown): boolean {
+  if (typeof v !== 'object' || v === null) return false
+  const { direction, metres } = v as Record<string, unknown>
+  return COMPASS.includes(direction as string) && typeof metres === 'number' &&
+    (metres === 50 || (metres >= 100 && metres <= CORRECTION_MAX_M && metres % 100 === 0))
+}
+
+/** Either way over the wire. Whether the sender destroyed that much is for the ledger to say. */
+export function isValidCasReport(msg: object): msg is { startedAtMs: number } & CasPassFacts {
+  const { startedAtMs, task, effect, destroyed, correction, remaining } = msg as Record<string, unknown>
+  return Number.isFinite(startedAtMs) && Number.isInteger(task) && (task as number) >= 0 &&
+    CAS_PASS_EFFECTS.includes(effect as CasPassFacts['effect']) &&
+    (effect === 'destroyed') === (destroyed !== undefined) && isCasTallyList(destroyed) && isCasTallyList(remaining) &&
+    (correction === undefined || (destroyed === undefined && isCasCorrection(correction)))
 }
 
 export const MAX_AI_LABEL_LENGTH = 24

@@ -228,12 +228,13 @@ describe('the second task', () => {
       expect(p.flight.taskingPoints[0].name).toContain(COLUMN.brief.ip.name)
       expect(ids(p)).toEqual(standing)
       const heard = p.texts()
-      const [report] = p.flight.casBda.history as CasReport[]
-      expect(heard.indexOf(report!.call.text)).toBeGreaterThanOrEqual(0)
-      expect(heard.indexOf(linesOf(COLUMN)[0]!)).toBeGreaterThan(heard.indexOf(report!.call.text))
+      const report = heard.findIndex(text => text.endsWith('no targets remaining'))
+      expect(report).toBeGreaterThanOrEqual(0)
+      expect(heard.indexOf(linesOf(COLUMN)[0]!)).toBeGreaterThan(report)
       expect(heard.filter(text => text === linesOf(COLUMN)[0])).toHaveLength(1)
     }
-    expect([a, b].map(p => p.flight.casBda.history.length)).toEqual([1, 1])
+    // Bravo heard Alpha's: he had no pass of his own.
+    expect([a, b].map(p => p.flight.casBda.history.length)).toEqual([1, 0])
   }, 20_000)
 
   it('the mission ends after the last task, not the first', async () => {

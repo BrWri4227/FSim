@@ -48,6 +48,11 @@ export class CasMatch {
     return index >= 0 && index <= this.task
   }
 
+  /** The id of a tasking the team has been given, done or not. */
+  givenTask(index: number): string | null {
+    return index <= this.task ? this.tasks[index]!.id : null
+  }
+
   /** A unit is destroyed. Judged only once the whole batch is in, so its order decides nothing. */
   lost(id: string): void {
     if (this.friendlies.has(id)) this.friendlyLost = true

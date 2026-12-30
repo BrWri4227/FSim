@@ -7,7 +7,7 @@ import {
   armouredDamage, GROUND_UNIT_RULES, MAX_GROUND_RANGE_M, MAX_RAW_DAMAGE, type GroundUnitRule,
 } from '../shared/combat/groundRules'
 import type {
-  GroundDelta, GroundHit, GroundManifestUnit, GroundSnapshotUnit, GroundSpawnRole, NetGroundAmmo, Team,
+  CasTally, GroundDelta, GroundHit, GroundManifestUnit, GroundSnapshotUnit, GroundSpawnRole, NetGroundAmmo, Team,
 } from '../shared/network/MultiplayerTypes'
 import { HIT_RANGE_SLACK_M } from '../shared/network/validation'
 import type { GroundTargetId } from '../shared/registry/ids'
@@ -16,6 +16,7 @@ import type { GroundTargetId } from '../shared/registry/ids'
 const DESTROYED_HP = 1e-6
 
 export interface LedgerUnit {
+  readonly unitType: string
   readonly rule: Readonly<GroundUnitRule>
   readonly team: Team
   readonly positionNED: [number, number, number]
@@ -55,7 +56,7 @@ export class GroundLedger {
       const rule = GROUND_UNIT_RULES[unitType as GroundTargetId]
       const sam = rule.samRounds
       this.units.set(id, {
-        rule, team, positionNED, phaseId, role, hp: rule.hpMax, destroyed: false, killerId: null, sam,
+        unitType, rule, team, positionNED, phaseId, role, hp: rule.hpMax, destroyed: false, killerId: null, sam,
       })
     }
   }
@@ -111,6 +112,16 @@ export class GroundLedger {
     const units: GroundSnapshotUnit[] = []
     for (const [id, { hp, destroyed, rule }] of this.units) if (hp < rule.hpMax) units.push([id, hp, destroyed])
     return units
+  }
+
+  /** A task's targets that pass the test, by type, in the unit list's order. */
+  targetTally(phaseId: string, counts: (unit: Readonly<LedgerUnit>) => boolean): CasTally[] {
+    const tally = new Map<string, number>()
+    for (const unit of this.units.values()) {
+      if (unit.role !== 'TARGET' || unit.phaseId !== phaseId || !counts(unit)) continue
+      tally.set(unit.unitType, (tally.get(unit.unitType) ?? 0) + 1)
+    }
+    return [...tally].map(([targetId, count]) => ({ targetId, count }))
   }
 
   /** Units of a side still standing. */

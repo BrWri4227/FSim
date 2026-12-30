@@ -33,7 +33,10 @@ import { getTerrainHeightAtNED } from '../../scene/TerrainHeight'
 import type { Vec3 } from '../../types/common'
 import { OPEN_FIELD } from '../scenarios'
 import { CombatEventBus } from '../../combat/CombatEventBus'
-import { CasBda, PASS_QUIET_SEC, PLAYBACK_GRACE_SEC, PLAYBACK_START_SEC, TERMINAL_PASS_SEC } from './CasBda'
+import {
+  CasBda, MAX_TEAM_WAITING, PASS_QUIET_SEC, PLAYBACK_GRACE_SEC, PLAYBACK_START_SEC, TEAM_REPORT_WAIT_SEC, TERMINAL_PASS_SEC,
+  type CasReport, type TeamReport,
+} from './CasBda'
 import { buildCasMission, OPEN_FIELD_CAS, OPEN_FIELD_DEFINITION, type CasTask } from './CasCatalog'
 
 const QUIET_TICKS = Math.round(PASS_QUIET_SEC / DT)
@@ -47,7 +50,12 @@ function bench(task: CasTask = TASK, radio = fakeRadio(), simRate = () => 1, tea
   let now = 0
   const bus = new CombatEventBus(() => now)
   const shown: RadioStart[] = []
-  const bda = new CasBda({ bus, shooterId: 'player', radio, onText: start => shown.push(start), simRate, team })
+  const sent: CasReport[] = []
+  const onCheckFire = vi.fn()
+  const bda = new CasBda({
+    bus, shooterId: 'player', radio, onText: start => shown.push(start), simRate, onCheckFire,
+    ...(team && { team: { callsign: () => 'Viper', onReport: (report: CasReport) => sent.push(report) } }),
+  })
   bda.startTask(task)
   const wrecks: { entityId: string; positionNED: Readonly<[number, number, number]> }[] = []
   let outstanding = 0
@@ -74,7 +82,7 @@ function bench(task: CasTask = TASK, radio = fakeRadio(), simRate = () => 1, tea
     wrecks.push({ entityId: id, positionNED: task.roster.find(u => u.id === id)!.positionNED })
   const said = () => radio.calls.map(call => call.text)
   return {
-    bus, bda, radio, shown, step, impact, hit, destroyed, wreck, said,
+    bus, bda, radio, shown, sent, onCheckFire, step, impact, hit, destroyed, wreck, said,
     hold: (rounds: number) => { outstanding = rounds },
     quiet: () => step(PASS_QUIET_SEC + 0.5),
   }
@@ -559,5 +567,159 @@ describe('a team on one target set', () => {
     await b.quiet()
     expect(b.bda.history[0]).toMatchObject({ effect: 'none', destroyed: [] })
     expect(b.bda.history[0]!.remaining.reduce((n, t) => n + t.count, 0)).toBe(2)
+  })
+
+  /** A teammate's report as it comes in. */
+  const heard = (text: string, part: Partial<TeamReport> = {}): TeamReport =>
+    ({ taskId: TASK.id, final: false, corrected: false, call: () => ({ text, clips: ['c'] }), ...part })
+  const downAll = (b: ReturnType<typeof team>) => { for (const id of TASK.targetIds) b.destroyed(id, 'wingman') }
+
+  it('a closed pass is told to the team under the pilot\'s callsign, a lost pilot\'s too', async () => {
+    const b = team()
+    b.impact()
+    await b.quiet()
+    expect(b.said()).toEqual([`Viper, Axe 21: No effect. ${LEFT}`])
+    b.hit(TANK_A, 5)
+    b.bda.lose()
+    expect(b.sent).toEqual(b.bda.history)
+    expect(b.sent.map(r => r.effect)).toEqual(['none', 'damaged'])
+    expect(b.shown.at(-1)!.text).toBe(`Viper, Axe 21: Damage only. ${LEFT}`)
+  })
+
+  it('reports are heard in turn, and none replaces another', async () => {
+    const b = team()
+    b.impact()
+    await b.step(PASS_QUIET_SEC - 0.1)
+    b.bda.heardFromTeam(heard('one'))
+    b.bda.heardFromTeam(heard('two'))
+    await b.step(0.2)
+    expect(b.said()).toEqual(['one'])
+    // Cut off by something urgent: it is said again, ahead of the rest.
+    b.radio.finish('interrupted')
+    await settle()
+    expect(b.said()).toEqual(['one', 'one'])
+    b.radio.finish()
+    await settle()
+    expect(b.said()).toEqual(['one', 'one', 'two'])
+    // One the radio never ends does not hold up the next, whose own time starts with it.
+    await b.step(1 + PLAYBACK_GRACE_SEC + 0.1)
+    expect(b.said().at(-1)).toMatch(/^Viper, /)
+  })
+
+  it('a flood of reports is shown at once past the first few', async () => {
+    const b = team()
+    for (let i = 0; i <= MAX_TEAM_WAITING; i++) b.bda.heardFromTeam(heard(`${i}`))
+    await b.step(0.1)
+    expect(b.said()).toEqual(['0'])
+    expect(b.shown.map(s => s.text)).toEqual([`${MAX_TEAM_WAITING}`, '0'])
+  })
+
+  it('a teammate\'s report gets its bearing from the smoke here', async () => {
+    const b = team()
+    b.destroyed(TANK_A, 'wingman')
+    b.wreck(TANK_A)
+    const call = vi.fn(() => ({ text: 'x', clips: [] }))
+    b.bda.heardFromTeam(heard('', { call }))
+    b.bda.heardFromTeam(heard('', { call, corrected: true }))
+    b.bda.heardFromTeam(heard('', { call, taskId: 'another' }))
+    await b.step(0.1)
+    expect(call.mock.calls).toEqual([
+      [expect.objectContaining({ phrase: expect.stringMatching(/^From the smoke, /) })], [null], [null],
+    ])
+  })
+
+  it('a teammate\'s last report closes the task, and no other does', async () => {
+    const b = team()
+    b.bda.heardFromTeam(heard('early', { final: true }))
+    await b.step(0.1)
+    downAll(b)
+    b.bda.heardFromTeam(heard('old', { final: true, taskId: 'another' }))
+    b.bda.heardFromTeam(heard('late', { final: false }))
+    await b.step(0.1)
+    for (let i = 0; i < 3; i++) { b.radio.finish(); await settle() }
+    await b.step(0.1)
+    expect(b.bda.taskReported).toBe(false)
+    b.bda.heardFromTeam(heard('last', { final: true }))
+    await b.step(0.1)
+    expect(b.bda.taskReported).toBe(false)
+    b.radio.finish()
+    await b.step(0.1)
+    expect(b.bda.taskReported).toBe(true)
+    expect(b.bda.history).toEqual([])
+  })
+
+  it('without a last report the task is closed with a line of text', async () => {
+    const b = team()
+    downAll(b)
+    await b.step(TEAM_REPORT_WAIT_SEC - 0.1)
+    expect(b.said()).toEqual([])
+    await b.step(0.2)
+    expect(b.said()).toEqual(['Axe 21: Two tanks, one truck destroyed, no targets remaining'])
+    expect(b.radio.calls[0]!.clips).toEqual([])
+    b.radio.finish('unavailable')
+    await b.step(0.1)
+    expect(b.bda.taskReported).toBe(true)
+    expect(b.sent).toEqual([])
+  })
+
+  it('the task stays open for a report still to be heard, but not for ever', async () => {
+    const b = team()
+    for (const id of TASK.targetIds) { b.hit(id, 5); b.destroyed(id) }
+    await b.quiet()
+    b.bda.heardFromTeam(heard('mine too'))
+    await b.step(0.1)
+    b.radio.finish()
+    await b.step(0.1)
+    expect(b.said()).toHaveLength(2)
+    expect(b.bda.taskReported).toBe(false)
+    b.radio.finish()
+    await b.step(0.1)
+    expect(b.bda.taskReported).toBe(true)
+    for (let i = 0; i < PLAYBACK_START_SEC; i++) {
+      b.bda.heardFromTeam(heard('noise'))
+      await b.step(1)
+    }
+    expect(b.bda.taskReported).toBe(true)
+  })
+
+  describe('check-fire', () => {
+    const FRIENDLY = 'friend'
+    const withFriendly = () => bench(
+      { ...TASK, roster: [...TASK.roster, { ...TASK.roster[0]!, id: FRIENDLY, role: 'FRIENDLY', team: 'BLUE' }] },
+      fakeRadio(), () => 1, true)
+
+    it('a teammate\'s check-fire is not booked as an own mistake', async () => {
+      const b = withFriendly()
+      b.bda.friendlyDamaged(TANK_A)
+      await b.step(0.1)
+      expect(b.said()).toEqual([])
+      b.bda.friendlyDamaged(FRIENDLY)
+      await b.step(0.1)
+      expect(b.said()).toEqual(['Axe 21: Check fire, check fire, friendlies'])
+      expect(b.onCheckFire).not.toHaveBeenCalled()
+      // The pilot's own hit on it is covered by the same call.
+      b.hit(FRIENDLY, 1)
+      await b.step(0.1)
+      expect(b.said()).toHaveLength(1)
+      expect(b.onCheckFire).toHaveBeenCalledTimes(1)
+    })
+
+    it('is not repeated for five seconds, whoever hits', async () => {
+      const b = withFriendly()
+      b.hit(FRIENDLY, 1)
+      await b.step(0.1)
+      expect(b.onCheckFire).toHaveBeenCalledTimes(1)
+      b.radio.finish()
+      const calls = () => b.said().filter(text => text.includes('Check fire'))
+      await b.step(4.8)
+      b.bda.friendlyDamaged(FRIENDLY)
+      await b.step(0.1)
+      expect(calls()).toHaveLength(1)
+      await b.step(1)
+      b.bda.friendlyDamaged(FRIENDLY)
+      await b.step(0.1)
+      expect(calls()).toHaveLength(2)
+      expect(b.onCheckFire).toHaveBeenCalledTimes(1)
+    })
   })
 })

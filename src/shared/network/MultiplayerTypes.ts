@@ -209,6 +209,26 @@ export interface CasMark {
   ageSec: number
 }
 
+/** What a pass did to its task's targets: `other` struck only some other enemy unit. */
+export const CAS_PASS_EFFECTS = ['destroyed', 'damaged', 'other', 'none'] as const
+
+/** How many ground units of one type. */
+export interface CasTally {
+  targetId: string
+  count: number
+}
+
+/** The JTAC's damage report on one pass, as facts: every game makes the call out of them itself. */
+export interface CasPassFacts {
+  /** Index of the tasking it was flown on. */
+  task: number
+  effect: typeof CAS_PASS_EFFECTS[number]
+  /** Targets the pilot destroyed; left out when there are none. */
+  destroyed?: readonly CasTally[]
+  /** Where to move the next weapon, for a pass that destroyed nothing. */
+  correction?: { direction: string; metres: number }
+}
+
 /** How far the team has come in a co-op mission. The server keeps it. */
 export interface MissionProgress {
   /** In a CAS mission, the index of the tasking. */
@@ -567,6 +587,8 @@ export type ClientMessage =
   | { type: 'objective-met'; startedAtMs: number; leg: number; objectiveId: string }
   /** Co-op CAS: the sender is heading in and no mark is up. `aimId` is the target his game would mark. */
   | { type: 'cas-mark-request'; startedAtMs: number; task: number; aimId: string }
+  /** Co-op CAS: a pass of the sender's is over. His own game has told him already. */
+  | ({ type: 'cas-report'; startedAtMs: number } & CasPassFacts)
   /**
    * Simulator only, once per live match. The ground units everyone fights over;
    * the server takes their health and armour from its own table.
@@ -670,6 +692,8 @@ export type ServerMessage =
   | ({ type: 'ground-fire'; epoch: number } & Omit<NetGroundFire, 'ammo'>)
   /** Relayed from a pilot, to draw only. */
   | ({ type: 'weapon-fx'; playerId: string } & NetWeaponFx)
+  /** Relayed from a pilot. `remaining` is the server's own count of the task's targets, left out when none stand. */
+  | ({ type: 'cas-report'; startedAtMs: number; playerId: string; remaining?: readonly CasTally[] } & CasPassFacts)
   /** An AI was destroyed. `killerScore` is the killer's new authoritative total. */
   | {
       type: 'ai-death'

@@ -1,4 +1,4 @@
-import type { AirHit, CombatBatch, MultiplayerConfig, NetPlayerProfile, NetPlayerState, ServerMessage, ClientMessage, NetScore, MatchConfig, MatchState, JoinRejectionReason, NetAIEntity, GroundDelta, GroundManifestUnit, GroundSnapshotUnit, NetGroundFire, NetGroundAmmo, NetWeaponFx } from './MultiplayerTypes'
+import type { AirHit, CombatBatch, MultiplayerConfig, NetPlayerProfile, NetPlayerState, ServerMessage, ClientMessage, NetScore, MatchConfig, MatchState, JoinRejectionReason, NetAIEntity, GroundDelta, GroundManifestUnit, GroundSnapshotUnit, NetGroundFire, NetGroundAmmo, NetWeaponFx, CasPassFacts } from './MultiplayerTypes'
 
 import { DEFAULT_MATCH_CONFIG, PROTOCOL_VERSION, lobbyMatchState, isTeam } from './MultiplayerTypes'
 
@@ -6,10 +6,12 @@ import { DEFAULT_MATCH_CONFIG, PROTOCOL_VERSION, lobbyMatchState, isTeam } from 
 export type DeathEvent = Extract<ServerMessage, { type: 'death' }>
 /** One pilot's bombs and rockets, as handed to the session. */
 export type WeaponFxEvent = Extract<ServerMessage, { type: 'weapon-fx' }>
+/** What a teammate's pass did, as handed to the session. */
+export type CasReportEvent = Extract<ServerMessage, { type: 'cas-report' }>
 /** The server's `ai-death` broadcast, as handed to the session. */
 export type AIDeathEvent = Extract<ServerMessage, { type: 'ai-death' }>
 import { quantizeGroundFire, quantizePlayerState, quantizeWeaponFx, missileSetKey } from '../../shared/network/serialization'
-import { isValidCombatBatch, isValidWeaponFx } from '../../shared/network/validation'
+import { isValidCasReport, isValidCombatBatch, isValidWeaponFx } from '../../shared/network/validation'
 import { resolveSessionUrl } from './sessionAddress'
 export { resolveSessionUrl } from './sessionAddress'
 import { APP_BUILD } from '../buildInfo'
@@ -32,6 +34,7 @@ const RTT_SMOOTHING = 0.3
 const MAX_INBOUND_HITS = 256
 const MAX_INBOUND_BURSTS = 256
 const MAX_INBOUND_WEAPON_FX = 256
+const MAX_INBOUND_CAS_REPORTS = 16
 /** Deaths are far rarer than hits, but the queue still needs a ceiling. */
 const MAX_INBOUND_DEATHS = 64
 /** Ground changes wait here while the player is in the lobby. */
@@ -162,6 +165,7 @@ export class MultiplayerClient {
   /** The simulator's newest ground fire, until the session takes it. */
   private inboundGroundFire: NetGroundFire | null = null
   private inboundWeaponFx: WeaponFxEvent[] = []
+  private inboundCasReports: CasReportEvent[] = []
   /** What the units of this match had left when the battlefield last changed hands. */
   private groundAmmo: NetGroundAmmo[] = []
   private inboundAIDeaths: AIDeathEvent[] = []
@@ -421,6 +425,12 @@ export class MultiplayerClient {
         return
       }
 
+      if (msg.type === 'cas-report') {
+        if (msg.startedAtMs !== this.matchState.startedAtMs || !isValidCasReport(msg)) return
+        if (this.inboundCasReports.length < MAX_INBOUND_CAS_REPORTS) this.inboundCasReports.push(msg)
+        return
+      }
+
       if (msg.type === 'ai-death') {
         if (msg.killerId && msg.killerScore) this.scores.set(msg.killerId, msg.killerScore)
         if (this.inboundAIDeaths.length < MAX_INBOUND_DEATHS) {
@@ -461,6 +471,7 @@ export class MultiplayerClient {
           this.groundAmmo = []
           this.inboundGroundFire = null
           this.inboundWeaponFx.length = 0
+          this.inboundCasReports.length = 0
         }
         // The server zeroes every tally for a new match and for the lobby before
         // it, and sends no scores then.
@@ -504,6 +515,7 @@ export class MultiplayerClient {
       this.remoteAI = []
       this.inboundGroundFire = null
       this.inboundWeaponFx.length = 0
+      this.inboundCasReports.length = 0
       this.notifyRosterChanged()
 
       // A close we asked for is not news. One we did not is the thing that used
@@ -752,6 +764,20 @@ export class MultiplayerClient {
   sendCasMarkRequest(task: number, aimId: string): void {
     if (!this.isConnected()) return
     this.send({ type: 'cas-mark-request', startedAtMs: this.matchState.startedAtMs, task, aimId })
+  }
+
+  /** Co-op CAS: tell the others what a pass of this pilot's did. The server adds what remains. */
+  sendCasReport({ task, effect, destroyed, correction }: CasPassFacts): void {
+    if (!this.isConnected()) return
+    this.send({
+      type: 'cas-report', startedAtMs: this.matchState.startedAtMs, task, effect,
+      ...(destroyed?.length && { destroyed }), ...(correction && { correction }),
+    })
+  }
+
+  /** Teammates' reports since the last call, oldest first. */
+  consumeCasReports(): CasReportEvent[] {
+    return this.inboundCasReports.splice(0)
   }
 
   // ── Ground units (server-owned) ────────────────────────────────────────────

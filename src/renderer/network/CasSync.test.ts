@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest'
 import { lobbyMatchState, type MatchState } from './MultiplayerTypes'
-import { CasSync, LATE_JOIN_SEC } from './CasSync'
+import { OPEN_FIELD } from '../mission/scenarios'
+import { CasSync, LATE_JOIN_SEC, teamReport } from './CasSync'
 
 const TWO = [['t1', 't2'], ['c1', 'c2']]
 const NONE: readonly string[] = []
@@ -97,5 +98,26 @@ describe('one flight, one match', () => {
     expect(sync.over(live())).toBe(false)
     sync.update(live(), false)
     expect(sync.over(live(0, 2000))).toBe(true)
+  })
+})
+
+describe('a teammate\'s damage report', () => {
+  const task = OPEN_FIELD.cas!.tasks[0]!
+  const tank = { targetId: 't90', count: 1 }
+
+  it('is put together from the facts, behind his callsign', () => {
+    const report = teamReport(task, 'Viper', { task: 0, effect: 'destroyed', destroyed: [tank], remaining: [tank] })
+    expect(report).toMatchObject({ taskId: task.id, final: false, corrected: false })
+    expect(report.call(null)).toEqual({
+      text: 'Viper, Axe 21: One tank destroyed, one tank remaining',
+      clips: ['jtac.count_1', 'jtac.unit_tank', 'jtac.destroyed', 'jtac.count_1', 'jtac.unit_tank', 'jtac.remaining'],
+    })
+    expect(report.call({ phrase: 'From the smoke, west fifty', parts: null }).text).toMatch(/remaining\. From the smoke, west fifty$/)
+  })
+
+  it('carries the correction, and is the last with nothing remaining', () => {
+    const report = teamReport(task, 'Viper', { task: 0, effect: 'none', correction: { direction: 'north', metres: 100 } })
+    expect(report).toMatchObject({ final: true, corrected: true })
+    expect(report.call(null).text).toBe('Viper, Axe 21: No effect. From hits, north one hundred. No targets remaining')
   })
 })

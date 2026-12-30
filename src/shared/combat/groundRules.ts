@@ -99,6 +99,11 @@ export const GROUND_UNIT_RULES: Readonly<Record<GroundTargetId, Readonly<GroundU
 export const CAS_MARK_TRANSIT_SEC = 4
 export const CAS_MARK_BURN_SEC = 60
 
+/** The directions a JTAC gives, clockwise from north. */
+export const COMPASS = ['north', 'north east', 'east', 'south east', 'south', 'south west', 'west', 'north west']
+/** The furthest a JTAC moves the next weapon. */
+export const CORRECTION_MAX_M = 9900
+
 /** A CAS tasking as the server knows it; a test keeps these equal to the mission catalog. */
 export interface CasTaskRule {
   id: string

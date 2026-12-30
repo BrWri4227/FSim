@@ -4,7 +4,11 @@
  * session spawns, briefs and leaves. Plain inputs: nothing from three or the
  * client class.
  */
-import type { CasMark, MatchState } from './MultiplayerTypes'
+import type { TeamReport } from '../mission/cas/CasBda'
+import { addressed, jtacCall, reportSentences } from '../mission/cas/CasCalls'
+import type { CasTask } from '../mission/cas/CasCatalog'
+import { fromHitsSentence } from '../mission/cas/JtacCalls'
+import type { CasMark, CasPassFacts, CasTally, MatchState } from './MultiplayerTypes'
 
 /** Seconds from the start of the match in which a pilot still gets the spoken brief. */
 export const LATE_JOIN_SEC = 120
@@ -16,6 +20,20 @@ export interface CasStep {
   spawn: number[]
   /** The tasking to give this pilot now, or null. */
   begin: number | null
+}
+
+/** The JTAC's call about a teammate's pass, in this game's own words. */
+export function teamReport(
+  task: CasTask, callsign: string,
+  { effect, destroyed = [], correction, remaining = [] }: CasPassFacts & { remaining?: readonly CasTally[] },
+): TeamReport {
+  const sentences = reportSentences(effect, destroyed, remaining, correction ? fromHitsSentence(correction) : null)
+  return {
+    taskId: task.id,
+    final: remaining.length === 0,
+    corrected: !!correction,
+    call: reference => addressed(callsign, jtacCall(task.brief.jtac, ...sentences, reference)),
+  }
 }
 
 export class CasSync {

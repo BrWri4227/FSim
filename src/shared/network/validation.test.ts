@@ -19,6 +19,7 @@ import {
   sanitizeCallsign,
   sanitizeProfile,
   isValidCasMarkRequest,
+  isValidCasReport,
   isValidGroundFire,
   isValidGroundManifest,
   isValidObjectiveMet,
@@ -228,6 +229,33 @@ describe('network validation', () => {
       { task: -1 }, { task: 0.5 }, { task: '0' }, { aimId: '' }, { aimId: 'x'.repeat(97) }, { aimId: 1 },
       { startedAtMs: undefined }, { startedAtMs: NaN },
     ]) expect(isValidCasMarkRequest({ ...request, ...bad })).toBe(false)
+  })
+
+  it('refuses a damage report with anything but known facts', () => {
+    const tank = { targetId: 't90', count: 1 }
+    const report = { startedAtMs: 1, task: 0, effect: 'none' }
+    const hit = { ...report, effect: 'destroyed', destroyed: [tank, { targetId: 'ural', count: 2 }] }
+    for (const good of [
+      report, hit, { ...report, effect: 'damaged' }, { ...report, effect: 'other', correction: { direction: 'north west', metres: 50 } },
+      { ...report, correction: { direction: 'south', metres: 9900 } },
+    ]) expect(isValidCasReport(good), JSON.stringify(good)).toBe(true)
+    for (const bad of [
+      { task: -1 }, { task: 0.5 }, { startedAtMs: NaN }, { effect: 'splendid' }, { effect: undefined },
+      { destroyed: [tank] }, { effect: 'destroyed' }, { effect: 'destroyed', destroyed: [] },
+    ]) expect(isValidCasReport({ ...report, ...bad }), JSON.stringify(bad)).toBe(false)
+    for (const list of [
+      [{ targetId: 'ufo', count: 1 }], [{ targetId: 'toString', count: 1 }], [{ targetId: 't90', count: 0 }],
+      [{ targetId: 't90', count: 1.5 }], [{ targetId: 't90', count: 65 }], [tank, tank], [null], 'tank',
+    ]) {
+      expect(isValidCasReport({ ...hit, destroyed: list }), JSON.stringify(list)).toBe(false)
+      expect(isValidCasReport({ ...report, remaining: list }), JSON.stringify(list)).toBe(false)
+    }
+    for (const correction of [
+      null, 'north', { direction: 'up', metres: 100 }, { direction: 'north', metres: 0 }, { direction: 'north', metres: 150 },
+      { direction: 'north', metres: 10_000 }, { direction: 'north', metres: '100' },
+    ]) expect(isValidCasReport({ ...report, correction }), JSON.stringify(correction)).toBe(false)
+    // Whoever hits nothing is told where to aim, not one who destroyed something.
+    expect(isValidCasReport({ ...hit, correction: { direction: 'north', metres: 100 } })).toBe(false)
   })
 
   describe('isValidGroundFire', () => {

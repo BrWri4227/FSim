@@ -108,10 +108,10 @@ import { keyLabel, preferences } from './input/PilotPreferences'
 import { getTerrainHeightAtNED } from './scene/TerrainHeight'
 import { podDragDegrees, wheelNotches } from './input/podPointer'
 import { CasMarks, type CasJet, type CasMarkTeam } from './battlefield/CasMarks'
-import { CasBda, type CasFieldState } from './mission/cas/CasBda'
+import { CasBda, type CasBdaTeam, type CasFieldState } from './mission/cas/CasBda'
 import { GroundService, type Expended, SESSION_SERVICE, SOLO_SERVICE } from './mission/GroundService'
 import { CasRetask } from './mission/cas/CasRetask'
-import { CasSync } from './network/CasSync'
+import { CasSync, teamReport } from './network/CasSync'
 import { Marks } from './battlefield/Marks'
 import { getWeather, setWeather, type WeatherConfig } from './physics/WeatherState'
 import { gateRadius, gates, relayAltitude, type RelayStatus } from '../shared/network/Formation'
@@ -950,6 +950,8 @@ export class FlightSession {
     this.updateCasTeam()
     // Now rather than on the first tick: a unit lost in between is then news like any other.
     this.syncBattlefield(client)
+    // What was said before he came is not news to him.
+    client.consumeCasReports()
     return joined
   }
 
@@ -1082,7 +1084,7 @@ export class FlightSession {
           if (lost) this.hud.showCaption(start.text, 2, start.durationSec)
         },
         simRate: () => this.desk.rate,
-        team: this.isMultiplayerLive(),
+        ...(this.casSync && { team: this.casReportTeam(this.casSync, this.multiplayer!) }),
         onPassClosed: (...closed) => this.attackAssessor?.onPassClosed(...closed),
         onCheckFire: () => this.attackAssessor?.onCheckFire(),
         correctionFor: passId => this.attackAssessor?.correctionFor(passId) ?? null,
@@ -1101,6 +1103,24 @@ export class FlightSession {
     return {
       mark: () => sync.mark(client.getMatchState(), client.matchStateAgeSec()),
       ask: aimId => client.sendCasMarkRequest(sync.task, aimId),
+    }
+  }
+
+  /** In a session a pilot's damage reports go to everybody. */
+  private casReportTeam(sync: CasSync, client: MultiplayerClient): CasBdaTeam {
+    return {
+      callsign: () => this.localDisplayName(),
+      onReport: ({ effect, destroyed, correction }) => {
+        if (effect) client.sendCasReport({ task: sync.task, effect, destroyed, ...(correction && { correction }) })
+      },
+    }
+  }
+
+  /** What the JTAC tells the team of the others' passes. */
+  private hearCasTeam(client: MultiplayerClient): void {
+    for (const report of client.consumeCasReports()) {
+      const task = this.scenario.cas!.tasks[report.task]
+      if (task) this.casBda?.heardFromTeam(teamReport(task, this.displayNameFor(report.playerId) ?? report.playerId, report))
     }
   }
 
@@ -2572,6 +2592,7 @@ export class FlightSession {
     if (tookOver) this.entityManager.restoreGroundAmmo(this.multiplayer.getGroundAmmo())
     this.receiveGroundFire(this.multiplayer)
     for (const { playerId, ...fx } of this.multiplayer.consumeWeaponFx()) this.entityManager.applyWeaponFx(playerId, fx)
+    if (this.casSync) this.hearCasTeam(this.multiplayer)
     // One machine runs the air defences. A fresh field comes with them off.
     // Before and after a match the server has no units, and could pass on no hit of theirs.
     this.entityManager.setGroundDefenceEnabled(
@@ -3108,7 +3129,9 @@ export class FlightSession {
       if (!current) sync.restore(client.getGroundSnapshot())
       this.battlefield = { startedAtMs, sync }
     }
-    return this.battlefield!.sync.sync(client.consumeGroundDeltas(), this.localNetworkId)
+    const changes = client.consumeGroundDeltas()
+    for (const { id } of changes) this.casBda?.friendlyDamaged(id)
+    return this.battlefield!.sync.sync(changes, this.localNetworkId)
   }
 
   private applyInboundAirHit(hit: AirHit): void {
