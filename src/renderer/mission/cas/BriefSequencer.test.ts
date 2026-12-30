@@ -450,6 +450,19 @@ describe('the full brief', () => {
     expect(context.playing()).toEqual([])
   })
 
+  it('taken as read, it is all there without a word, until Say Again', async () => {
+    const { sequencer, finishLines, texts, numbers } = briefing()
+    sequencer.takeAsRead(DEV_TASKING)
+    sequencer.tick(60, { north: DEV_TASKING.ip.north, east: DEV_TASKING.ip.east, airborne: true })
+    await finishLines(1)
+    expect(sequencer.brief).toBe(DEV_TASKING)
+    expect(numbers()).toEqual([1, 2, 3, 4, 5, 6, 7, 8, 9])
+    expect(texts()).toEqual([])
+    sequencer.sayAgain()
+    await finishLines(9)
+    expect(texts()).toEqual(ALL_TEXT)
+  })
+
   it('delivers a line when it goes on the air, not before', async () => {
     const { sequencer, finishLines, numbers } = briefing()
     sequencer.start(DEV_TASKING)

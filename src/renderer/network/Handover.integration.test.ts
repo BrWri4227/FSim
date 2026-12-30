@@ -1,14 +1,17 @@
 /** The battlefield changes hands: real clients, a real server and the real session sync. */
-import { afterEach, expect, it, vi } from 'vitest'
+import { afterEach, describe, expect, it, vi } from 'vitest'
+import { coopCasGames, type CoopPilot } from '../../test/coopCas'
 import { coopGame } from '../../test/coopGame'
 import { defenceGames, type Game as Defender } from '../../test/defenceGame'
 import { droppableLink } from '../../test/droppableLink'
 import { groundGame } from '../../test/groundGame'
 import { multiplayerClients, pushState, waitFor } from '../../test/multiplayerClients'
+import { briefLines } from '../mission/cas/Brief'
+import type { CasTask } from '../mission/cas/CasCatalog'
 import { groundPlacements } from '../mission/groundPlacement'
 import { GROUND_WAR } from '../mission/groundWar'
 import { spawnEnemies } from '../mission/ScenarioSpawner'
-import { CAP_WITH_WINGMAN, HEAD_ON_BVR } from '../mission/scenarios'
+import { CAP_WITH_WINGMAN, HEAD_ON_BVR, TIMBER_EDGE } from '../mission/scenarios'
 import type { Vec3 } from '../types/common'
 import { MatchEndScreen } from '../ui/MatchEndScreen'
 import type { NetworkAircraft } from '../entities/NetworkAircraft'
@@ -20,6 +23,23 @@ vi.mock('../ui/MatchEndScreen', () => ({
   MatchEndScreen: vi.fn(class {
     dispose = vi.fn()
   }),
+}))
+
+vi.mock('../scene/ExplosionEffect', async importOriginal => ({
+  ...await importOriginal<typeof import('../scene/ExplosionEffect')>(),
+  stepExplosionPool: vi.fn(),
+}))
+vi.mock('../scene/AircraftExplosion', async importOriginal => ({
+  ...await importOriginal<typeof import('../scene/AircraftExplosion')>(),
+  stepAircraftExplosions: vi.fn(),
+}))
+vi.mock('../ui/BriefKneeboard', () => ({
+  BriefKneeboard: class {
+    update = vi.fn()
+    toggle = vi.fn()
+    setSuppressed = vi.fn()
+    dispose = vi.fn()
+  },
 }))
 
 const { startServer, joinClient } = multiplayerClients()
@@ -594,4 +614,94 @@ it('a new match takes the drawn ground fire with it', async () => {
   await waitFor(() => guest.client.getMatchState().phase === 'LOBBY', 'the rematch was not heard')
   guest.tick()
   expect(copies(guest)).toEqual([0, 0])
+})
+
+describe('a CAS mission', () => {
+  const cas = coopCasGames()
+  afterEach(() => { vi.unstubAllGlobals() })
+  const [treeline, column] = TIMBER_EDGE.cas!.tasks as [CasTask, CasTask]
+  const friendly = treeline.roster.find(u => u.role === 'FRIENDLY')!.id
+  const opening = briefLines(column.brief)[0]!.text
+  const openings = (p: CoopPilot) => p.texts().filter(text => text === opening).length
+  const listen = (pilots: CoopPilot[], predicate: () => boolean, message: string) => cas.until(pilots, () => {
+    for (const p of pilots) p.radio.finish()
+    return predicate()
+  }, message)
+
+  /** Both in the second task, briefed, with one of its targets gone and a friendly damaged. Alpha runs the battlefield. */
+  async function secondTask() {
+    const game = await cas.coopCas(TIMBER_EDGE)
+    const [alpha, bravo] = game.pilots as [CoopPilot, CoopPilot]
+    alpha.bomb(treeline.targetIds)
+    await listen(game.pilots, () => game.pilots.every(p => p.texts().includes(briefLines(column.brief)[8]!.text)),
+      'the second brief was not read')
+    alpha.bomb([column.targetIds[0]!])
+    bravo.bomb([friendly], 5)
+    await cas.until(game.pilots, () => bravo.wrecks().length === treeline.targetIds.length + 1 &&
+      bravo.unit(friendly)!.state.hp < bravo.unit(friendly)!.spec.hpMax, 'the hits did not land')
+    expect(game.host.isSimulator()).toBe(true)
+    return { ...game, alpha, bravo }
+  }
+
+  const stands = (p: CoopPilot) => {
+    const { phase, startedAtMs, mission } = p.client.getMatchState()
+    return {
+      phase, startedAtMs, mission, brief: p.flight.briefing.brief, wrecks: p.wrecks(),
+      units: p.units().map(u => [u.entityId, u.state.hp]).sort(), openings: openings(p),
+    }
+  }
+
+  it.each(['goes to the lobby', 'loses his connection'])(
+    'a handover keeps the task, the targets and the friendlies\' status: the host %s', async how => {
+      const { alpha, bravo } = await secondTask()
+      const before = stands(bravo)
+      const clockSec = bravo.client.matchSeconds()
+      expect(before).toMatchObject({ mission: { leg: 1 }, brief: column.brief, openings: 1 })
+      if (how === 'goes to the lobby') alpha.leaveCockpit()
+      else {
+        alpha.flight.disposed = true // His own game stops with the link; only the others are looked at.
+        ;(alpha.client['ws'] as unknown as { close(code: number): void }).close(4000)
+      }
+      await cas.until([bravo], () => bravo.client.isSimulator(), 'the battlefield was not handed over')
+      await cas.step([bravo], 5)
+      expect(stands(bravo)).toEqual(before)
+      expect(bravo.client.matchSeconds()).toBeGreaterThanOrEqual(clockSec)
+
+      bravo.bomb(column.targetIds.slice(1))
+      await cas.until([bravo], () => bravo.client.getMatchState().mission!.done.length === 2, 'he could not finish alone')
+      if (how !== 'goes to the lobby') return
+      await cas.until([bravo], () => bravo.onComplete.mock.calls.length > 0, 'the mission did not end', 20_000)
+      expect(bravo.onComplete.mock.calls[0]![0]).toMatchObject({ outcome: 'success', objectivesCompleted: 2 })
+    }, 40_000)
+
+  it('a pilot who relaunches gets the current task', async () => {
+    const { alpha, bravo } = await secondTask()
+    alpha.leaveCockpit()
+    await cas.until([bravo], () => bravo.client.isSimulator(), 'the battlefield was not handed over')
+    const again = await cas.launch(alpha.client, TIMBER_EDGE)
+    expect(again.flight.briefing.brief).toBe(column.brief)
+    expect(again.flight.briefing.delivered).toHaveLength(9)
+    await cas.step([bravo, again], 3)
+    expect(stands(again)).toEqual({ ...stands(bravo), openings: 0 })
+    expect(bravo.client.isSimulator()).toBe(true)
+  }, 20_000)
+
+  it('a CAS flight ends with its match', async () => {
+    const { alpha, bravo, host } = await secondTask()
+    alpha.leaveCockpit()
+    await cas.until([bravo], () => bravo.client.isSimulator(), 'the battlefield was not handed over')
+    bravo.onComplete.mockImplementation(() => bravo.leaveCockpit())
+    host.requestRematch()
+    host.startMatch()
+    await cas.until([bravo], () => bravo.flight.disposed, 'he flew on')
+    expect(bravo.onComplete).toHaveBeenCalledOnce()
+    expect(bravo.onComplete.mock.calls[0]![0]).toMatchObject({ fromMatchEnd: true })
+
+    await waitFor(() => bravo.client.getMatchState().phase === 'LIVE', 'the next match did not start')
+    const next = await cas.launch(bravo.client, TIMBER_EDGE)
+    await cas.step([next], 0.5)
+    expect(next.flight.briefing.brief).toBe(treeline.brief)
+    expect(next.wrecks()).toEqual([])
+    expect(next.client.getMatchState().mission).toMatchObject({ leg: 0, done: [] })
+  }, 20_000)
 })

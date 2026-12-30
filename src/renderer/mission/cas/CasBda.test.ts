@@ -536,6 +536,22 @@ describe('a team on one target set', () => {
     expect(b.bda.allTargetsDown).toBe(true)
   })
 
+  it('targets that fell before this pilot came are gone, and unreported to him', async () => {
+    const b = team()
+    b.bda.startTask(TASK, [TANK_A, AAA])
+    await b.quiet()
+    expect(b.said()).toEqual([])
+    b.impact()
+    b.destroyed(TRUCK)
+    await b.quiet()
+    expect(b.bda.history).toHaveLength(1)
+    expect(b.bda.history[0]).toMatchObject({
+      destroyed: [{ targetId: 'ural', count: 1 }], remaining: [{ targetId: 't90', count: 1 }],
+    })
+    b.bda.startTask(TASK, TASK.targetIds)
+    expect(b.bda.allTargetsDown).toBe(true)
+  })
+
   it('a loss with no known killer is credited to nobody', async () => {
     const b = team()
     b.impact()

@@ -24,9 +24,16 @@ import { GroundLedger } from '../../server/GroundLedger'
 import { DT, settle } from '../../test/casSession'
 import { waitFor } from '../../test/multiplayerClients'
 import { matchConfigForScenario } from '../../shared/combat/groundRules'
+import { A10C } from '../data/aircraft/a10c'
+import { briefLines } from '../mission/cas/Brief'
+import type { CasTask } from '../mission/cas/CasCatalog'
+import type { CasReport } from '../mission/cas/CasBda'
+import { SESSION_SERVICE } from '../mission/GroundService'
 import { DEPOT_RIDGE, OPEN_FIELD, TIMBER_EDGE } from '../mission/scenarios'
+import { HOME } from '../scene/Fields'
+import { getTerrainHeightAtNED } from '../scene/TerrainHeight'
 
-const { coopCas, until, step, startServer, joinClient } = coopCasGames()
+const { coopCas, launch, until, step, startServer, joinClient } = coopCasGames()
 
 const field = ({ units }: CoopPilot) => units().map(u =>
   ({ id: u.entityId, role: u.role, north: u.state.positionNED[0], east: u.state.positionNED[1] }))
@@ -183,4 +190,167 @@ describe('one ending for the team', () => {
     expect(down.flight.respawnTimer).toBeNull()
     expect(respawn).not.toHaveBeenCalled()
   }, 15_000)
+})
+
+const [TREELINE, COLUMN] = TIMBER_EDGE.cas!.tasks as [CasTask, CasTask]
+const linesOf = (task: CasTask) => briefLines(task.brief).map(l => l.text)
+const ids = (pilot: CoopPilot) => pilot.units().map(u => u.entityId).sort()
+const rosterIds = (...tasks: CasTask[]) => tasks.flatMap(t => t.roster.map(u => u.id)).sort()
+/** Everyone hears out what is on the air as time passes, until it holds. */
+const listen = (pilots: readonly CoopPilot[], predicate: () => boolean, message: string) => until(pilots, () => {
+  for (const pilot of pilots) pilot.radio.finish()
+  return predicate()
+}, message)
+const count = (tallies: CasReport['remaining']) => tallies.reduce((n, t) => n + t.count, 0)
+
+/** Timber Edge with its first task done and its units gone in every world. */
+async function secondTask(pilotCount = 2, options?: Parameters<typeof coopCas>[2]) {
+  const game = await coopCas(TIMBER_EDGE, pilotCount, options)
+  game.pilots[0]!.bomb(TREELINE.targetIds)
+  await until(game.pilots, () => game.pilots.every(p => TREELINE.targetIds.every(id => p.wrecks().includes(id))),
+    'the first task was not done')
+  return game
+}
+
+describe('the second task', () => {
+  it('both pilots get the second task with its own nine lines', async () => {
+    const { pilots } = await secondTask()
+    const [a, b] = pilots as [CoopPilot, CoopPilot]
+    await until(pilots, () => pilots.every(p => p.unit(COLUMN.roster[0]!.id)), 'the second units did not appear')
+    const standing = rosterIds(TREELINE, COLUMN).filter(id => !TREELINE.targetIds.includes(id))
+    for (const p of pilots) {
+      expect(ids(p)).toEqual(standing)
+      expect(lines(p)).toEqual(linesOf(TREELINE))
+    }
+    await listen(pilots, () => pilots.every(p => p.texts().includes(linesOf(COLUMN)[8]!)), 'the second brief was not read')
+    for (const p of pilots) {
+      expect(lines(p)).toEqual(linesOf(COLUMN))
+      expect(p.flight.taskingPoints[0].name).toContain(COLUMN.brief.ip.name)
+      expect(ids(p)).toEqual(standing)
+      const heard = p.texts()
+      const [report] = p.flight.casBda.history as CasReport[]
+      expect(heard.indexOf(report!.call.text)).toBeGreaterThanOrEqual(0)
+      expect(heard.indexOf(linesOf(COLUMN)[0]!)).toBeGreaterThan(heard.indexOf(report!.call.text))
+      expect(heard.filter(text => text === linesOf(COLUMN)[0])).toHaveLength(1)
+    }
+    expect([a, b].map(p => p.flight.casBda.history.length)).toEqual([1, 1])
+  }, 20_000)
+
+  it('the mission ends after the last task, not the first', async () => {
+    const { pilots, host } = await secondTask(2, { timeLimitSec: 6 })
+    const [a, b] = pilots as [CoopPilot, CoopPilot]
+    await until(pilots, () => pilots.every(p => p.unit(COLUMN.targetIds[0]!)), 'the second units did not appear')
+    expect(host.getMatchState()).toMatchObject({ phase: 'LIVE', mission: { leg: 1 } })
+    b.bomb(COLUMN.targetIds)
+    await until(pilots, () => pilots.every(p => p.onComplete.mock.calls.length > 0), 'the mission did not end')
+    for (const p of [a, b]) {
+      expect(p.onComplete.mock.calls[0]![0]).toMatchObject({ outcome: 'success', objectivesCompleted: 2, objectivesTotal: 2 })
+    }
+  }, 20_000)
+
+  it('a unit of a later task that falls early does not open or finish that task', async () => {
+    const { pilots, host } = await coopCas(TIMBER_EDGE)
+    const a = pilots[0]!
+    host.sendCombatBatch({ ground: COLUMN.targetIds.map(targetId => ({ targetId, kind: 'BOMB', raw: 187, rounds: 1 })) })
+    a.bomb(TREELINE.targetIds.slice(0, 1))
+    await until(pilots, () => pilots.every(p => p.wrecks().length === 1), 'the tank did not fall')
+    expect(host.getMatchState().mission).toMatchObject({ leg: 0, done: [] })
+    a.bomb(TREELINE.targetIds.slice(1))
+    await until(pilots, () => pilots.every(p => COLUMN.targetIds.every(id => p.unit(id))), 'the column does not stand')
+    await step(pilots, 1)
+    expect(host.getMatchState()).toMatchObject({ phase: 'LIVE', mission: { leg: 1, done: ['cas_timber_edge_treeline'] } })
+    expect(COLUMN.targetIds.every(id => a.unit(id))).toBe(true)
+  }, 20_000)
+
+  it('a pilot who was down when the task changed gets it with his new jet', async () => {
+    const { pilots } = await coopCas(TIMBER_EDGE)
+    const [a, b] = pilots as [CoopPilot, CoopPilot]
+    b.player.state.ejected = true
+    await step([b], 0.1)
+    expect(b.flight.respawning).toBe(true)
+    a.bomb(TREELINE.targetIds)
+    await until(pilots, () => !!b.unit(COLUMN.targetIds[0]!), 'his world did not keep up')
+    expect(b.flight.briefing.brief).toBeNull()
+    b.flight.completeRespawn()
+    await until(pilots, () => b.texts().includes(linesOf(COLUMN)[0]!), 'he never got the second task')
+  }, 20_000)
+})
+
+describe('joining late', () => {
+  /** A third pilot in the second task, with one of its targets already gone. */
+  async function lateJoin() {
+    const game = await secondTask()
+    const [gone, next] = COLUMN.targetIds as [string, string]
+    await until(game.pilots, () => game.pilots.every(p => p.unit(gone)), 'the second units did not appear')
+    game.pilots[1]!.bomb([gone])
+    await until(game.pilots, () => game.pilots.every(p => p.wrecks().includes(gone)), 'the target did not fall')
+    const charlie = await launch(await joinClient(game.server.port, 'Charlie', 'a10c'), TIMBER_EDGE)
+    return { ...game, charlie, gone, next, everyone: [...game.pilots, charlie] }
+  }
+
+  it('a late pilot reads the current task and hears nothing', async () => {
+    const { charlie, gone, everyone, pilots } = await lateJoin()
+    expect(lines(charlie)).toEqual(linesOf(COLUMN))
+    expect(charlie.flight.briefing.delivered).toHaveLength(9)
+    expect(charlie.flight.taskingPoints[0].name).toContain(COLUMN.brief.ip.name)
+    const lost = [...TREELINE.targetIds, gone].sort()
+    expect(charlie.wrecks()).toEqual(lost)
+    expect(ids(charlie)).toEqual(rosterIds(TREELINE, COLUMN).filter(id => !lost.includes(id)))
+    expect(charlie.flight.missionTracker.currentPhaseIndex).toBe(1)
+    charlie.over(COLUMN.brief.ip.north, COLUMN.brief.ip.east)
+    await step(everyone, 8)
+    expect(charlie.texts().filter(text => linesOf(COLUMN).includes(text))).toEqual([])
+    expect(charlie.flight.casBda.history).toEqual([])
+    expect(charlie.wrecks()).toEqual(pilots[0]!.wrecks())
+  }, 20_000)
+
+  it('Say Again works for a pilot who joined late', async () => {
+    const { charlie, pilots, everyone } = await lateJoin()
+    const before = pilots.map(p => p.texts().length)
+    charlie.controls.sayAgain = true
+    charlie.flight.tick(DT)
+    charlie.controls.sayAgain = false
+    await settle()
+    expect(charlie.texts()).toEqual([linesOf(COLUMN)[0]])
+    await step(everyone, 0.5)
+    expect(pilots.map(p => p.texts().length)).toEqual(before)
+  }, 20_000)
+
+  it('a late pilot\'s reports count the targets that were already gone', async () => {
+    const { charlie, next, everyone } = await lateJoin()
+    charlie.bomb([next])
+    await until(everyone, () => charlie.flight.casBda.history.length > 0, 'his pass was not reported')
+    const [report] = charlie.flight.casBda.history as CasReport[]
+    expect([count(report!.destroyed), count(report!.remaining)]).toEqual([1, COLUMN.targetIds.length - 2])
+    // The friendlies of the task he never flew are still not to be hit.
+    charlie.bomb([TREELINE.roster.find(u => u.role === 'FRIENDLY')!.id], 1)
+    await listen([charlie], () => charlie.texts().some(text => /check fire/i.test(text)), 'he was not warned')
+  }, 20_000)
+
+  it('a loss between his launch and his first step is still counted', async () => {
+    const { charlie, next, pilots, everyone } = await lateJoin()
+    pilots[0]!.bomb([next])
+    await until(pilots, () => pilots.every(p => p.wrecks().includes(next)), 'the target did not fall')
+    await waitFor(() => charlie.client.getGroundSnapshot().some(([id, , down]) => id === next && down), 'he was not told')
+    charlie.bomb(COLUMN.targetIds.slice(2))
+    await until(everyone, () => charlie.flight.casBda.history.length > 0, 'his pass was not reported')
+    expect(count(charlie.flight.casBda.history[0].remaining)).toBe(0)
+  }, 20_000)
+})
+
+it('a co-op pilot can land and rearm', async () => {
+  const { pilots } = await coopCas(OPEN_FIELD)
+  const b = pilots[1]!
+  await step(pilots, 0.2)
+  b.player.gun['remainingRounds'] = 100
+  Object.assign(b.player.state, {
+    positionNED: [HOME.north, HOME.east, -(getTerrainHeightAtNED([HOME.north, HOME.east, 0]) + 2)], velocityNED: [0, 0, 0],
+    onGround: true, gearDown: true, gearPosition: 1, iasKts: 0, lastTouchdownSinkMS: 1,
+  })
+  b.flight.landingRecord = { last: {
+    offsetM: 0, runwayLengthM: HOME.half * 2, thresholdM: HOME.half, bounces: 0, goArounds: 0, sinkMS: 1, gearIntact: true,
+  } }
+  await step(pilots, SESSION_SERVICE.rearmSec + 0.5)
+  expect(b.hud.showCaption).toHaveBeenCalledWith('REARMED', 1)
+  expect(b.player.gun.getRoundsRemaining()).toBe(A10C.gunSpec!.totalRounds)
 })

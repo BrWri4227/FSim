@@ -110,6 +110,7 @@ import { CasMarks, type CasJet } from './battlefield/CasMarks'
 import { CasBda, type CasFieldState } from './mission/cas/CasBda'
 import { GroundService, type Expended, SESSION_SERVICE, SOLO_SERVICE } from './mission/GroundService'
 import { CasRetask } from './mission/cas/CasRetask'
+import { CasSync } from './network/CasSync'
 import { Marks } from './battlefield/Marks'
 import { getWeather, setWeather, type WeatherConfig } from './physics/WeatherState'
 import { gateRadius, gates, relayAltitude, type RelayStatus } from '../shared/network/Formation'
@@ -321,6 +322,8 @@ export class FlightSession {
   private attackAssessor: AttackAssessor | null = null
   private readonly aiSkill: AISkill | undefined
   private casRetask: CasRetask | null = null
+  /** Where this pilot stands beside his team; null outside a co-op CAS mission. */
+  private casSync: CasSync | null = null
   /** The target set is destroyed; the debrief waits for the last damage report. */
   private casWon = false
   /** Rearming and refuelling after a landing. */
@@ -914,6 +917,7 @@ export class FlightSession {
       : null
     this.missionTracker = new MissionTracker(this.scenario, spawnCounts)
     this.watchObjectiveDeaths()
+    const joined = this.joinCasTeam()
     if (this.isSharedMission()) this.updateSharedMission()
     else this.announcePhase()
     this.openChecklist()
@@ -928,7 +932,25 @@ export class FlightSession {
     }
     this.onVisibility()
     this.loop(this.sessionStartTime)
-    this.startBriefing()
+    this.startBriefing(this.scenario.cas?.tasks[joined.task], false, joined.late)
+  }
+
+  /** A co-op CAS mission is taken up where the team stands, before anything is shown or said. */
+  private joinCasTeam(): { task: number; late: boolean } {
+    const { cas } = this.scenario
+    this.casSync = cas && this.isMultiplayerLive() ? new CasSync(cas.tasks.map(t => t.targetIds)) : null
+    if (!this.casSync) return { task: 0, late: false }
+    const client = this.multiplayer!
+    const joined = this.casSync.launch(client.getMatchState(), client.matchSeconds(), this.lostGround())
+    this.updateCasTeam()
+    // Now rather than on the first tick: a unit lost in between is then news like any other.
+    this.syncBattlefield(client)
+    return joined
+  }
+
+  /** The ground units the server holds as destroyed. */
+  private lostGround(): string[] {
+    return this.multiplayer!.getGroundSnapshot().filter(([, , destroyed]) => destroyed).map(([id]) => id)
   }
 
   /** Solo only: a target set is met by its units' confirmed deaths, not by a kill count. */
@@ -1000,8 +1022,9 @@ export class FlightSession {
   /**
    * Read a tasking's 9-line, if it has one. Controls are not involved.
    * `inFlight`: it replaces the tasking now being flown, and is read at once.
+   * `late`: the team has heard it, and it is not read again.
    */
-  private startBriefing(task = this.scenario.cas?.tasks[0], inFlight = false): void {
+  private startBriefing(task = this.scenario.cas?.tasks[0], inFlight = false, late = false): void {
     const brief = task?.brief ?? this.scenario.brief
     if (!brief || this.disposed) return
     this.endTasking(inFlight)
@@ -1031,7 +1054,8 @@ export class FlightSession {
     })
     this.briefing = sequencer
     // A CAS mission's 9-line is read at the IP; the cues above are up already.
-    if (this.scenario.cas && !inFlight) sequencer.hold(brief, this.briefApproach())
+    if (late) sequencer.takeAsRead(brief)
+    else if (this.scenario.cas && !inFlight) sequencer.hold(brief, this.briefApproach())
     else sequencer.start(brief)
     if (task) {
       this.casMarks = new CasMarks(task, {
@@ -1041,6 +1065,7 @@ export class FlightSession {
         marks: this.player.marks,
         inFlight,
       })
+      const first = !this.casBda
       this.casBda ??= new CasBda({
         bus: this.combatEvents,
         shooterId: LOCAL_PLAYER_SOURCE_ID,
@@ -1056,7 +1081,10 @@ export class FlightSession {
         onCheckFire: () => this.attackAssessor?.onCheckFire(),
         correctionFor: passId => this.attackAssessor?.correctionFor(passId) ?? null,
       })
-      this.casBda.startTask(task)
+      // Joining late: the friendlies and defences of the taskings before still count.
+      const { tasks } = this.scenario.cas!
+      if (first) for (const earlier of tasks.slice(0, tasks.indexOf(task))) this.casBda.startTask(earlier)
+      this.casBda.startTask(task, this.casSync ? this.lostGround() : [])
       this.attackAssessor?.startTask(task)
       this.casRetask ??= new CasRetask()
     }
@@ -1656,6 +1684,7 @@ export class FlightSession {
     // The others fly on while this pilot is down, so his world keeps up with them.
     const sharedMission = this.isSharedMission()
     if (sharedMission) this.updateSharedMission()
+    this.updateCasTeam()
     if (this.respawning) return
 
     const elapsed = this.simTimeSec
@@ -1769,6 +1798,29 @@ export class FlightSession {
     }
     if (this.isSimulator()) this.spawnLegBandits(mission, startedAtMs)
     if (!this.respawning && !this.player.state.ejected) this.reportObjectives(mission, startedAtMs)
+  }
+
+  /** Bring this game to the team's tasking: its units at once, its brief after this pilot's own last report. */
+  private updateCasTeam(): void {
+    if (!this.casSync || !this.isMultiplayerLive()) return
+    const match = this.multiplayer!.getMatchState()
+    const { spawn, begin } = this.casSync.update(match, this.readyForTasking())
+    for (const index of spawn) {
+      spawnPhase(this.scenario.phases![index]!, this.entityManager, this.player, this.scenario.id, {
+        multiplayerScenario: this.scenario, suppressAI: true,
+      })
+    }
+    if (match.mission) this.missionTracker?.setShared(this.casSync.task, match.mission.done)
+    if (begin === null) return
+    this.announcePhase()
+    this.startBriefing(this.scenario.cas!.tasks[begin], true)
+  }
+
+  private readyForTasking(): boolean {
+    if (this.respawning || this.player.state.ejected) return false
+    // The last one went down with his jet: there is no report to wait for.
+    if (!this.briefing?.brief) return true
+    return !!this.casBda && !!this.casRetask?.due(this.simTimeSec, this.casBda)
   }
 
   /** The bandits of the leg that are still to be beaten, once for each turn as owner of the battlefield. */
@@ -2819,12 +2871,18 @@ export class FlightSession {
    * A flight left up from another mission, or from practice, has no place in the
    * match that has now started. If its pilot ran the battlefield, he would run
    * the wrong one for everybody. The same goes for a mission that has started again:
-   * this flight is far along, and would report the new one's legs as flown.
+   * this flight is far along, and would report the new one's legs as flown. A CAS
+   * flight ends with its match, also when that only goes back to the lobby.
    */
   private leaveOtherMission(): boolean {
     if (!this.isMultiplayerLive()) return false
     const client = this.multiplayer!
-    const { phase, startedAtMs } = client.getMatchState()
+    const match = client.getMatchState()
+    if (this.casSync?.over(match)) {
+      this.leaveToLobby('aborted')
+      return true
+    }
+    const { phase, startedAtMs } = match
     if (phase !== 'LIVE') return false
     const again = this.isSharedMission() && this.sharedMatch !== null && this.sharedMatch !== startedAtMs
     if (!again && getMultiplayerScenario(client.getMatchConfig().scenarioId).id === this.scenario.id) return false

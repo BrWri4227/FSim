@@ -9,7 +9,8 @@
  * - A line with no usable audio is shown as text once and the brief moves on.
  *
  * A tasking is either read at once (`start`) or taken on in silence (`hold`)
- * until the jet is at the IP, which `tick` watches on sim time.
+ * until the jet is at the IP, which `tick` watches on sim time. A pilot who joins
+ * a team late takes it as read (`takeAsRead`) and hears it only on "say again".
  */
 import type { RadioVoice } from '../../audio/RadioVoice'
 import { briefLines, distanceM, type BriefLine, type CasBrief, type MapPoint } from './Brief'
@@ -71,6 +72,13 @@ export class BriefSequencer {
     this.take(brief)
     const atIP = launch.airborne && distanceM(launch, brief.ip) <= IP_ARRIVAL_M
     this.waiting = { graceSec: atIP ? AIR_BRIEF_DELAY_SEC : null }
+    this.onChange()
+  }
+
+  /** Take on a tasking the team has already heard: every line is delivered, and nothing is read. */
+  takeAsRead(brief: CasBrief): void {
+    this.take(brief)
+    for (const line of this.script) this.heard.add(line.number)
     this.onChange()
   }
 

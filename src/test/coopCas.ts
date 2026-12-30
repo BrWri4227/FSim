@@ -39,6 +39,10 @@ async function launchPilot(client: MultiplayerClient, scenario: ScenarioDescript
         })
       }
     },
+    /** Back to the lobby on the same connection: the real teardown of the sortie. */
+    leaveCockpit() {
+      sortie.flight.dispose({ preserveMultiplayer: true })
+    },
     /** What his comms line has shown. */
     texts: () => sortie.heard(),
   }
@@ -51,7 +55,8 @@ export function coopCasGames() {
   const flying: CoopPilot[] = []
 
   afterEach(() => {
-    for (const { em, player } of flying.splice(0)) {
+    for (const { em, player, flight } of flying.splice(0)) {
+      if (flight.disposed) continue
       em.dispose()
       player.dispose()
     }

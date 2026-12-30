@@ -181,8 +181,11 @@ export class CasBda {
     return this.taskReported && this.nowSec - this.closingHeardAtSec! >= END_PAUSE_SEC - EPSILON_SEC
   }
 
-  /** Report on a new tasking. Earlier reports are kept; nothing still waiting is. */
-  startTask(task: CasTask): void {
+  /**
+   * Report on a new tasking. Earlier reports are kept; nothing still waiting is.
+   * `gone`: units lost before this pilot took it on. They count, but are no news.
+   */
+  startTask(task: CasTask, gone: readonly string[] = []): void {
     this.silence()
     this.task = task
     for (const unit of task.roster) {
@@ -194,7 +197,12 @@ export class CasBda {
     this.pass = null
     this.dead.clear()
     this.reported.clear()
-    this.allDownAtSec = null
+    for (const id of task.targetIds) {
+      if (!gone.includes(id)) continue
+      this.dead.set(id, -Infinity) // Long burnt out: no report points from its smoke.
+      this.reported.add(id)
+    }
+    this.allDownAtSec = this.dead.size === task.targetIds.length ? this.nowSec : null
     this.closing = null
     this.closingHeardAtSec = null
     this.lost = false
