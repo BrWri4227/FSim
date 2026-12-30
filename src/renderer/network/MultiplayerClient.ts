@@ -748,7 +748,8 @@ export class MultiplayerClient {
     this.send({
       type: 'ground-manifest',
       epoch: this.simEpoch,
-      units: units.map(({ id, unitType, team, positionNED, phaseId }) => ({ id, unitType, team, positionNED, phaseId })),
+      units: units.map(({ id, unitType, team, positionNED, phaseId, role }) =>
+        ({ id, unitType, team, positionNED, phaseId, ...(role && { role }) })),
     })
   }
 

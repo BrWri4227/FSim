@@ -31,6 +31,7 @@ import {
 import { isValidMatchConfig } from '../shared/network/validation'
 import { GROUND_WAR_POINTS, scenarioRules } from '../shared/combat/groundRules'
 import { COOP_MISSIONS } from '../shared/combat/coopMissions'
+import { CasMatch } from './CasMatch'
 import { CoopMission } from './CoopMission'
 import { GroundLedger } from './GroundLedger'
 import {
@@ -184,6 +185,8 @@ export function createGameServer(opts: GameServerOptions): Promise<GameServer> {
   let relayScorer: RelayScorer | null = null
   /** The co-op mission being flown; null in any other match. */
   let mission: CoopMission | null = null
+  /** The close air support mission being flown; null in any other match. */
+  let cas: CasMatch | null = null
   /** The last match's start stamp. Changes are told apart by it, so no two may share one. */
   let lastStartedAtMs = 0
   /** Ground health for the match in progress, loaded from the simulator's unit list. */
@@ -364,7 +367,10 @@ export function createGameServer(opts: GameServerOptions): Promise<GameServer> {
     mission = rules().kind === 'MISSION'
       ? new CoopMission(COOP_MISSIONS[matchConfig.scenarioId!]!, playerCount())
       : null
-    if (mission) match.mission = mission.progress
+    const { casTasks } = rules()
+    cas = casTasks ? new CasMatch(matchConfig.scenarioId!, casTasks) : null
+    const progress = (mission ?? cas)?.progress
+    if (progress) match.mission = progress
     for (const peer of peers.values()) {
       peer.kills = 0
       peer.deaths = 0
@@ -375,7 +381,7 @@ export function createGameServer(opts: GameServerOptions): Promise<GameServer> {
     ground.reset()
     if (matchConfig.timeLimitSec > 0) {
       timeLimitTimer = setTimeout(
-        () => (mission ? endMission(mission.timeUp()) : isFFA() ? endMatch(null, leadingPilot()) : endMatch(leadingTeam())),
+        () => (mission || cas ? endMission((mission ?? cas)!.timeUp()) : isFFA() ? endMatch(null, leadingPilot()) : endMatch(leadingTeam())),
         matchConfig.timeLimitSec * 1000,
       )
       if (typeof timeLimitTimer.unref === 'function') timeLimitTimer.unref()
@@ -392,6 +398,7 @@ export function createGameServer(opts: GameServerOptions): Promise<GameServer> {
     match = lobbyMatchState()
     relayScorer = null
     mission = null
+    cas = null
     for (const peer of peers.values()) {
       peer.kills = 0
       peer.deaths = 0
@@ -817,6 +824,7 @@ export function createGameServer(opts: GameServerOptions): Promise<GameServer> {
         const units = msg['units']
         if (!isValidGroundManifest(units, matchConfig.scenarioId ?? DEFAULT_MATCH_SCENARIO_ID)) return
         ground.load(units)
+        cas?.load(units)
         return
       }
 
@@ -876,6 +884,7 @@ export function createGameServer(opts: GameServerOptions): Promise<GameServer> {
         for (const hit of batch.ground ?? []) {
           // Fired in an earlier match, at units that have since been replaced.
           if (hit.startedAtMs !== match.startedAtMs) continue
+          if (cas && !cas.isOpen(ground.get(hit.targetId)?.phaseId ?? null)) continue
           const change = ground.applyHit(hit, shooter, friendlyGroundHits)
           if (!change) continue
           // A unit is destroyed once, so this pays once.
@@ -892,9 +901,16 @@ export function createGameServer(opts: GameServerOptions): Promise<GameServer> {
             type: 'ground-delta', ...change, startedAtMs: match.startedAtMs,
             killerScore: change.destroyed ? scoreOf(peer) : null,
           })
-          if (change.destroyed) advanceMission(m => m.groundLost(ground.get(change.id)!.phaseId, Date.now()))
+          if (change.destroyed) {
+            advanceMission(m => m.groundLost(ground.get(change.id)!.phaseId, Date.now()))
+            cas?.lost(change.id)
+          }
           // Whatever follows the deciding hit is too late.
           if (winner) break
+        }
+        if (cas?.judge(Date.now())) {
+          match.mission = cas.progress
+          scored = true
         }
         if (scored) broadcastMatchState()
         if (winner) endMatch(winner)
@@ -1022,6 +1038,8 @@ export function createGameServer(opts: GameServerOptions): Promise<GameServer> {
   const missionTimer = setInterval(() => {
     const flying = [...peers.values()].filter(p => p.state && !p.state.ejected).map(p => p.id)
     advanceMission(m => m.tick(Date.now(), flying, playerCount()))
+    const outcome = match.phase === 'LIVE' && cas?.due(Date.now())
+    if (outcome) endMission(outcome)
   }, 200)
   missionTimer.unref()
 

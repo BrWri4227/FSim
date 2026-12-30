@@ -2,11 +2,11 @@ import type {
   AirHit, GroundHit, GroundManifestUnit, CombatBatch, HitEvent, MatchConfig, NetAIEntity, NetGroundFire, NetPlayerProfile, NetPlayerState,
   NetRadarState,
 } from './MultiplayerTypes'
-import { DEFAULT_TEAM, MAX_NET_AI_ENTITIES, MAX_NET_RADAR_TRACKS, MAX_NET_STORES, MAX_NET_DAMAGE_PARTS, isTeam } from './MultiplayerTypes'
+import { DEFAULT_TEAM, GROUND_SPAWN_ROLES, type GroundSpawnRole, MAX_NET_AI_ENTITIES, MAX_NET_RADAR_TRACKS, MAX_NET_STORES, MAX_NET_DAMAGE_PARTS, isTeam } from './MultiplayerTypes'
 // Wire ids only: the registry is pure literals, so the standalone server stays
 // independent of renderer assets.
 import { isAircraftId } from '../registry/ids'
-import { GROUND_UNIT_RULES, isGroundDamageKind } from '../combat/groundRules'
+import { GROUND_UNIT_RULES, isGroundDamageKind, scenarioRules } from '../combat/groundRules'
 
 export const MAX_MESSAGE_BYTES = 64 * 1024
 export const MAX_BATCH_AIR = 32
@@ -148,15 +148,21 @@ export function isValidCombatBatch(batch: unknown): batch is CombatBatch {
 export function isValidGroundManifest(units: unknown, scenarioId: string): units is GroundManifestUnit[] {
   const prefix = `gt:${scenarioId}:`
   const seen = new Set<string>()
-  return isBoundedList(units, MAX_GROUND_UNITS, (entry): entry is GroundManifestUnit => {
+  const { casTasks } = scenarioRules(scenarioId)
+  const valid = isBoundedList(units, MAX_GROUND_UNITS, (entry): entry is GroundManifestUnit => {
     if (typeof entry !== 'object' || entry === null) return false
-    const { id, unitType, team, positionNED, phaseId } = entry as Record<string, unknown>
+    const { id, unitType, team, positionNED, phaseId, role } = entry as Record<string, unknown>
     if (typeof id !== 'string' || id.length > 96 || !id.startsWith(prefix) || seen.has(id)) return false
     seen.add(id)
     return typeof unitType === 'string' && Object.hasOwn(GROUND_UNIT_RULES, unitType) &&
       isTeam(team) && isVec3(positionNED) &&
-      (phaseId === null || (typeof phaseId === 'string' && phaseId.length <= 64))
+      (phaseId === null || (typeof phaseId === 'string' && phaseId.length <= 64)) &&
+      (role === undefined ? !casTasks : GROUND_SPAWN_ROLES.includes(role as GroundSpawnRole)) &&
+      (role !== 'TARGET' || team === 'RED') && (role !== 'FRIENDLY' || team === 'BLUE') &&
+      (!casTasks || casTasks.some(t => t.id === phaseId))
   })
+  // A tasking with nothing to destroy could never be finished.
+  return valid && (!casTasks || casTasks.every(t => units.some(u => u.phaseId === t.id && u.role === 'TARGET')))
 }
 
 /** Whether the objective exists and is open is for the mission to say. */

@@ -18,6 +18,7 @@ import {
   sanitizeCallsign,
   sanitizeProfile,
   isValidGroundFire,
+  isValidGroundManifest,
   isValidObjectiveMet,
 } from './validation'
 
@@ -450,5 +451,31 @@ describe('network validation', () => {
       expect(nedDistanceM([0, 0, 0], [3, 4, 0])).toBe(5)
       expect(nedDistanceM([0, 0, -1000], [0, 0, -1500])).toBe(500)
     })
+  })
+})
+
+describe('the ground unit list', () => {
+  const unit = (index: number, patch: Record<string, unknown> = {}) => ({
+    id: `gt:cas_timber_edge:treeline:${index}`, unitType: 'ural', team: 'RED', positionNED: [0, 0, 0],
+    phaseId: 'treeline', role: 'TARGET', ...patch,
+  })
+  const list = () => [unit(0), unit(1, { phaseId: 'column' })]
+  const valid = (...units: unknown[]) => isValidGroundManifest(units, 'cas_timber_edge')
+
+  it('refuses a CAS unit list with a missing or impossible role', () => {
+    expect(valid(...list())).toBe(true)
+    expect(valid(...list(), unit(2, { role: 'FRIENDLY', team: 'BLUE' }), unit(3, { role: 'NEUTRAL' }), unit(4, { role: 'THREAT' }))).toBe(true)
+    for (const patch of [
+      { role: undefined }, { role: 'BOSS' }, { role: 7 }, { team: 'BLUE' }, { role: 'FRIENDLY' }, { phaseId: 'elsewhere' }, { phaseId: null },
+    ]) expect(valid(...list(), unit(2, patch)), JSON.stringify(patch)).toBe(false)
+    // Every tasking needs something to destroy.
+    expect(valid(unit(0))).toBe(false)
+    expect(valid()).toBe(false)
+  })
+
+  it('a Ground War unit list needs no roles', () => {
+    expect(isValidGroundManifest([{
+      id: 'gt:ground_war:main:0', unitType: 'ural', team: 'BLUE', positionNED: [0, 0, 0], phaseId: null,
+    }], 'ground_war')).toBe(true)
   })
 })

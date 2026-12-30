@@ -198,6 +198,7 @@ export interface TeamScores {
 
 /** How far the team has come in a co-op mission. The server keeps it. */
 export interface MissionProgress {
+  /** In a CAS mission, the index of the tasking. */
   leg: number
   /** Objectives met in every leg so far. */
   done: string[]
@@ -418,6 +419,10 @@ export interface CombatBatch {
   epoch?: number
 }
 
+/** What a ground unit is to a close air support tasking. */
+export const GROUND_SPAWN_ROLES = ['TARGET', 'THREAT', 'FRIENDLY', 'NEUTRAL'] as const
+export type GroundSpawnRole = typeof GROUND_SPAWN_ROLES[number]
+
 /** One ground unit as the simulator's game placed it. */
 export interface GroundManifestUnit {
   id: string
@@ -425,6 +430,8 @@ export interface GroundManifestUnit {
   team: Team
   positionNED: [number, number, number]
   phaseId: string | null
+  /** Every unit of a CAS mission has one; the server judges by it. */
+  role?: GroundSpawnRole
 }
 
 /** The server's word on one ground unit after a hit. */

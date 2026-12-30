@@ -83,7 +83,9 @@ export interface ScenarioOffsetM {
 export type AISkill = 'ROOKIE' | 'REGULAR' | 'VETERAN' | 'ACE'
 import type { GroundTeam } from './groundTarget'
 
-export type GroundSpawnRole = 'TARGET' | 'THREAT' | 'FRIENDLY' | 'NEUTRAL'
+import type { GroundSpawnRole } from '../../shared/network/MultiplayerTypes'
+
+export type { GroundSpawnRole }
 
 export interface ScenarioEnemySpawn {
   /** Track 1, phase 3 AI difficulty. */

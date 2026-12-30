@@ -70,6 +70,15 @@ async function nextMessageOfType(ws: WebSocket, type: string): Promise<Record<st
   throw new Error(`never received a "${type}" message`)
 }
 
+/** The next match state, however long the server holds the match open. */
+async function nextLong(ws: WebSocket): Promise<Record<string, unknown>> {
+  const inbox = inboxes.get(ws)!
+  for (;;) {
+    const msg = inbox.queue.shift() ?? await new Promise<Record<string, unknown>>(resolve => inbox.waiters.push(resolve))
+    if (msg['type'] === 'match-state') return msg
+  }
+}
+
 /** Everything that reached `ws` before the server's answer to a ping sent now. */
 async function drain(ws: WebSocket): Promise<Record<string, unknown>[]> {
   const t = Math.random()
@@ -1106,6 +1115,61 @@ describe('GameServer match', () => {
       const m = await mission('iron_hand')
       m.host.send(JSON.stringify({ type: 'request-rematch' }))
       expect(await m.until(m.other, s => s['phase'] === 'LOBBY')).not.toHaveProperty('mission')
+      m.host.close(); m.other.close()
+    })
+  })
+
+  describe('close air support', () => {
+    async function cas(limits = {}, send = true) {
+      const srv = await startServer()
+      const pilots = await twoSides(srv.port)
+      const { host, other } = pilots
+      const config = { mode: 'TDM', scoreLimit: 1, timeLimitSec: 0, scenarioId: 'cas_open_field', ...limits }
+      host.send(JSON.stringify({ type: 'set-match-config', config }))
+      host.send(JSON.stringify({ type: 'start-match' }))
+      const { startedAtMs } = (await nextMessageOfType(other, 'match-state'))['match'] as { startedAtMs: number }
+      const epoch = await takeOff(host, [host, other])
+      const units = (['TARGET', 'FRIENDLY'] as const).map((role, i) => ({
+        id: `gt:cas_open_field:armour:${i}`, unitType: 'ural', team: role === 'TARGET' ? 'RED' : 'BLUE',
+        positionNED: [0, 0, 0], phaseId: 'armour', role,
+      }))
+      if (send) host.send(JSON.stringify({ type: 'ground-manifest', epoch, units }))
+      const bomb = (index: number) => host.send(JSON.stringify({
+        type: 'combat-batch',
+        batch: { ground: [{ targetId: units[index]!.id, kind: 'BOMB', raw: 150, rounds: 1, startedAtMs }] },
+      }))
+      const state = async () => (await nextMessageOfType(other, 'match-state'))['match']
+      return { ...pilots, bomb, state }
+    }
+
+    it('a lost friendly ends the match for everyone as a failure with no winner', async () => {
+      const m = await cas()
+      m.bomb(1)
+      const atMs = Date.now()
+      const ended = (await nextLong(m.other))['match']
+      expect(ended).toMatchObject({ phase: 'ENDED', outcome: 'failure', winner: null })
+      expect(Date.now() - atMs).toBeGreaterThan(3500)
+      m.host.close(); m.other.close()
+    }, 10_000)
+
+    it('the last target is told at once and kept open for the reports', async () => {
+      const m = await cas()
+      m.bomb(0)
+      expect(await m.state()).toMatchObject({ phase: 'LIVE', mission: { leg: 0, done: ['cas_open_field_armour'] } })
+      m.host.close(); m.other.close()
+    })
+
+    it('the time limit fails a CAS mission and names no winner', async () => {
+      const m = await cas({ timeLimitSec: 1 })
+      expect(await m.state()).toMatchObject({ phase: 'ENDED', outcome: 'failure', winner: null })
+      m.host.close(); m.other.close()
+    })
+
+    it('a time limit that runs out during the success hold keeps the success', async () => {
+      const m = await cas({ timeLimitSec: 1 })
+      m.bomb(0)
+      await m.state()
+      expect(await m.state()).toMatchObject({ phase: 'ENDED', outcome: 'success', winner: 'BLUE' })
       m.host.close(); m.other.close()
     })
   })

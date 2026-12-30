@@ -7,7 +7,7 @@ import {
   armouredDamage, GROUND_UNIT_RULES, MAX_GROUND_RANGE_M, MAX_RAW_DAMAGE, type GroundUnitRule,
 } from '../shared/combat/groundRules'
 import type {
-  GroundDelta, GroundHit, GroundManifestUnit, GroundSnapshotUnit, NetGroundAmmo, Team,
+  GroundDelta, GroundHit, GroundManifestUnit, GroundSnapshotUnit, GroundSpawnRole, NetGroundAmmo, Team,
 } from '../shared/network/MultiplayerTypes'
 import { HIT_RANGE_SLACK_M } from '../shared/network/validation'
 import type { GroundTargetId } from '../shared/registry/ids'
@@ -21,6 +21,8 @@ export interface LedgerUnit {
   readonly positionNED: [number, number, number]
   /** The mission phase it belongs to, if any. */
   readonly phaseId: string | null
+  /** Only in a CAS mission. */
+  readonly role: GroundSpawnRole | null
   hp: number
   destroyed: boolean
   killerId: string | null
@@ -49,10 +51,12 @@ export class GroundLedger {
   /** The list must have passed isValidGroundManifest. */
   load(units: readonly GroundManifestUnit[]): void {
     this.reset()
-    for (const { id, unitType, team, positionNED, phaseId } of units) {
+    for (const { id, unitType, team, positionNED, phaseId, role = null } of units) {
       const rule = GROUND_UNIT_RULES[unitType as GroundTargetId]
       const sam = rule.samRounds
-      this.units.set(id, { rule, team, positionNED, phaseId, hp: rule.hpMax, destroyed: false, killerId: null, sam })
+      this.units.set(id, {
+        rule, team, positionNED, phaseId, role, hp: rule.hpMax, destroyed: false, killerId: null, sam,
+      })
     }
   }
 
