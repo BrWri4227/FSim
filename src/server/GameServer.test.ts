@@ -1240,15 +1240,17 @@ describe('GameServer match', () => {
       expect(Date.now() - atMs).toBeLessThan(2600)
       m.end()
 
-      const n = await toTheEnd()
-      tell(n.other, n.startedAtMs, [pass(2)])
-      await n.over()
-      const goneMs = Date.now()
-      tell(n.host, n.startedAtMs, [pass(1)], { final: true })
-      n.other.send(JSON.stringify({ type: 'return-to-lobby' }))
-      expect(loads(await nextMessageOfType(n.host, 'cas-result'))).toEqual([1, 2])
-      expect(Date.now() - goneMs).toBeLessThan(1000)
-      n.end()
+      for (const go of [(ws: WebSocket) => ws.send(JSON.stringify({ type: 'return-to-lobby' })), (ws: WebSocket) => ws.terminate()]) {
+        const n = await toTheEnd()
+        tell(n.other, n.startedAtMs, [pass(2)])
+        await n.over()
+        const goneMs = Date.now()
+        tell(n.host, n.startedAtMs, [pass(1)], { final: true })
+        go(n.other)
+        expect(loads(await nextMessageOfType(n.host, 'cas-result'))).toEqual([1, 2])
+        expect(Date.now() - goneMs).toBeLessThan(1000)
+        n.end()
+      }
     }, 15_000)
 
     it('keeps the passes and losses of a pilot whose seat has expired', async () => {
