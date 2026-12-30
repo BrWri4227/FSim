@@ -89,6 +89,26 @@ describe('respawnPose', () => {
   })
 })
 
+describe('a slow jet', () => {
+  const speed = ({ velocityNED }: { velocityNED: [number, number, number] }) => Math.hypot(...velocityNED)
+
+  it.each([
+    ['BLUE', base],
+    ['RED', { ...base, team: 'RED' }],
+    ['free-for-all', { ...base, freeForAll: true }],
+    ['co-op', { ...base, kind: 'coop' }],
+  ] satisfies [string, MultiplayerSpawnInput][])('starts and comes back at its own speed, in the same place: %s', (_, input) => {
+    for (const spawn of [initialSpawn, (i: MultiplayerSpawnInput) => respawnPose(i, [], seq([0.5, 0.3, 0.7]))]) {
+      const usual = spawn(input)
+      const slow = spawn({ ...input, maxSpeedMS: 170 })
+      expect(speed(usual)).toBeCloseTo(250)
+      expect(speed(slow)).toBeCloseTo(170)
+      expect(slow.positionNED).toEqual(usual.positionNED)
+      expect(slow.attitudeQuat).toEqual(usual.attitudeQuat)
+    }
+  })
+})
+
 describe('free-for-all', () => {
   const ffa: MultiplayerSpawnInput = { ...base, freeForAll: true }
 

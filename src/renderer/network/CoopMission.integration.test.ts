@@ -7,7 +7,9 @@ import type { AircraftSpec } from '../types/aircraft'
 import type { ScenarioDescriptor } from '../types/mission'
 import { A10C } from '../data/aircraft/a10c'
 import { legStart } from '../mission/missionSpawn'
-import { BARRIER_CAP, DEEP_STRIKE, IRON_HAND, SEA_LANE, STRIKE_PACKAGE, VALLEY_SHIELD } from '../mission/scenarios'
+import {
+  BARRIER_CAP, BASE_DEFENSE, DEEP_STRIKE, DOGFIGHT, getMultiplayerScenario, IRON_HAND, SEA_LANE, STRIKE_PACKAGE, VALLEY_SHIELD,
+} from '../mission/scenarios'
 import { MatchEndScreen } from '../ui/MatchEndScreen'
 
 vi.mock('../ui/MatchEndScreen', () => ({
@@ -163,6 +165,46 @@ it('Strike Package\'s bandit is where it is solo, whichever way its new owner fa
   a.session['spawnLegBandits'](mission!, startedAtMs + 1)
   const [n, e, d] = spawn.mock.calls[0]![3]
   expect([n, e, d]).toEqual([40_000, 0, -4000])
+})
+
+it.each([DEEP_STRIKE, BASE_DEFENSE])('$name: bandits with a fixed place come in high, with their owner on the runway', async scenario => {
+  const { flying } = await flight(scenario, 1)
+  const [a] = flying as [Game]
+  expect(a.player.state.onGround).toBe(true)
+  const spawn = vi.spyOn(a.manager, 'spawnEnemy')
+  const { mission, startedAtMs } = a.client.getMatchState()
+  const legs = scenario.phases!.map((phase, leg) => ({ leg, enemies: phase.enemies ?? [] })).filter(l => l.enemies.length > 0)
+  for (const { leg, enemies } of legs) {
+    const spawned = (match: number) => {
+      spawn.mockClear()
+      a.session['spawnLegBandits']({ ...mission!, leg, bandits: enemies.length, airKills: 0 }, match)
+      return spawn.mock.calls.map(call => ({ positionNED: call[3], velocityNED: call[4] }))
+    }
+    a.player.state.positionNED = [-1000, 0, -20]
+    const bandits = spawned(startedAtMs + 1)
+    expect(bandits).toHaveLength(enemies.length)
+    bandits.forEach(({ positionNED: [n, e, d], velocityNED }, i) => {
+      const { forward, right, up = 0 } = enemies[i]!.offsetM
+      expect([n, e]).toEqual([forward, right])
+      expect(-d).toBeGreaterThanOrEqual(3000 - up)
+      expect(velocityNED[0]).toBeLessThan(0)
+      expect(velocityNED[1]).toBeCloseTo(0)
+    })
+    a.player.state.positionNED = [30_000, 8000, -9000]
+    expect(spawned(startedAtMs + 2)).toEqual(bandits)
+  }
+})
+
+it.each([
+  DOGFIGHT, ...['ground_war', 'head_on_bvr', 'cap_wingman'].map(getMultiplayerScenario),
+])('$name: a slow jet starts and comes back at its own speed', async scenario => {
+  const { flying } = await flight(scenario, 1, A10C)
+  const [a] = flying as [Game]
+  const speed = () => Math.hypot(...a.player.state.velocityNED)
+  expect(speed(), 'first start').toBeCloseTo(170)
+  Object.assign(a.session, { clearPilotOut() {} })
+  a.session['completeRespawn']()
+  expect(speed(), 'respawn').toBeCloseTo(170)
 })
 
 it('a slow jet starts a mission at its own speed', async () => {

@@ -1129,6 +1129,7 @@ export class FlightSession {
       slot: spawnSlot(this.localNetworkId, sharing),
       scenarioPositionNED: spawn.positionNED ?? [0, 0, -5000],
       scenarioVelocityNED: spawn.velocityNED ?? [250, 0, 0],
+      maxSpeedMS: this.player.spec.airStartSpeedMS,
     }
   }
 
@@ -1154,13 +1155,13 @@ export class FlightSession {
       return
     }
     if (leg === 0 && first) {
-      this.applySpawnPose(initialSpawn({ ...input, maxSpeedMS: this.player.spec.airStartSpeedMS }))
+      this.applySpawnPose(initialSpawn(input))
       return
     }
     // A runway mission has set the jet up for takeoff by now.
     Object.assign(this.player.state, { onGround: false, gearDown: false, gearPosition: 0, flaps: 0 })
     this.hasBeenAirborne = true
-    this.applySpawnPose(legStart(this.scenario, leg, input.slot, Math.min(230, this.player.spec.airStartSpeedMS ?? 230)))
+    this.applySpawnPose(legStart(this.scenario, leg, input.slot, Math.min(230, input.maxSpeedMS ?? 230)))
   }
 
   /** Where the other pilots' jets are. */
@@ -1782,8 +1783,8 @@ export class FlightSession {
       id, name, message, objectives, ...(anchor && { anchor }), enemies: legBandits(enemies, bandits).slice(airKills),
     }, this.entityManager, this.player, this.scenario.id, {
       aiOnly: true,
-      // This pilot may be rearming at base while the others fight.
-      ...(!anchor && { origin: fightOrigin(this.scenario, leg, team) }),
+      // This pilot may be rearming at base while the others fight. A world anchor takes only the height.
+      origin: fightOrigin(this.scenario, leg, team),
     })
   }
 

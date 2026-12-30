@@ -46,6 +46,8 @@ and rockets in flight (Part 2 adds that; the damage is already shared).
   bandits still to be beaten.
 - Bandits without a fixed place in the mission start 40 km north of the last waypoint reached or targets destroyed, not
   of the player running the AI. With a pilot up to 40 km further north, they start 40 km north of that pilot.
+  Bandits with a fixed place keep it. The height of neither depends on the player running the AI: 3,000 m or higher,
+  give or take what the mission sets for them.
 - A respawn or late join is in the air, 10 km back toward base from the last waypoint reached: 600 m above ground on
   legs with ground targets, to hide behind terrain, and 3,000 m or higher otherwise. During the takeoff leg it is on the runway.
 - An AI wingman stays, as in CAP with Wingman. It does not come back after a handover.
