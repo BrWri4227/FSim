@@ -22,13 +22,14 @@ export async function coopGame(client: MultiplayerClient, spec: AircraftSpec = F
   // As the session's constructor leaves him: on the scenario start.
   applyPlayerSpawn(player, scenario)
   const hud = {
-    setLocalNetworkId() {}, setScoreboard() {}, setLinkQuality() {}, setMatchStatus() {}, notifyKill: vi.fn(), notifyPhase: vi.fn(), setMissionStatus() {}, notifyKillScored() {},
+    setLocalNetworkId() {}, setScoreboard() {}, setLinkQuality() {}, setMatchStatus() {}, notifyKill: vi.fn(), notifyPhase: vi.fn(), setMissionStatus() {}, notifyKillScored() {}, acknowledgeDamage() {},
   }
   let torn = false
   const session: FlightSession = Object.assign(Object.create(FlightSession.prototype), {
     multiplayer: client, multiplayerConfig: { mode: 'join' }, scenario, player, entityManager: manager,
     hud, transmit() {}, audioManager: { play() {}, speakUtterance() {} }, replay: { mark() {} }, combatBatcher: new CombatBatcher(),
     sharedMatch: null, sharedLeg: 0, legBanditsFor: '', objectivesReported: new Set(),
+    seenInboundMissileIds: new Set(),
     coopWaveTimerSec: FlightSession['COOP_WAVE_DELAY_SEC'],
     trackedAIIds: new Set(), _aiIdSwap: new Set(), trackedRemoteIds: new Set(), _remoteIdSwap: new Set(),
     aiSendAccumSec: 0, aiCmSync: new Map(), reportedAIDeaths: new Set(), aiLastDamageBy: new Map(), sessionDeaths: 0,

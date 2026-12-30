@@ -56,7 +56,7 @@ import { MissionTracker } from './mission/MissionTracker'
 import { NO_RADAR_KEY_MESSAGE, getMultiplayerScenario, hasOnboardRadar, phaseMessageFor } from './mission/scenarios'
 import type { MissionHudStatus } from './ui/HUD'
 import {
-  applyPlayerSpawn, respawnSharedGroundTargets, spawnEnemies, spawnPhase, spawnScenario, type SpawnOptions,
+  applyPlayerSpawn, applyRunwaySpawn, respawnSharedGroundTargets, spawnEnemies, spawnPhase, spawnScenario, type SpawnOptions,
 } from './mission/ScenarioSpawner'
 import { groundPlacements } from './mission/groundPlacement'
 import { HANDOVER_HOLD_FIRE_SEC } from './mission/spawnRules'
@@ -67,6 +67,8 @@ import {
   type MultiplayerSpawnInput,
   type SpawnPose,
 } from './mission/multiplayerSpawn'
+import { freeRunwayPlace, legStart } from './mission/missionSpawn'
+import type { Vec3 } from './types/common'
 import { FlareEffect } from './scene/FlareEffect'
 import { ChaffEffect } from './scene/ChaffEffect'
 import { stepTrailFields, disposeTrailFields } from './scene/TrailSmoke'
@@ -889,7 +891,8 @@ export class FlightSession {
       multiplayer,
     })
     const mpSpawn = this.multiplayerSpawnInput()
-    if (mpSpawn && this.scenario.playerSpawn.onCarrier) this.spawnOnDeck(mpSpawn.slot)
+    if (mpSpawn && this.isSharedMission()) this.spawnForMission(mpSpawn, true)
+    else if (mpSpawn && this.scenario.playerSpawn.onCarrier) this.spawnOnDeck(mpSpawn.slot)
     else if (mpSpawn) this.applySpawnPose(initialSpawn(mpSpawn))
     // Taken here, before anything is spent from the load.
     const soloCas = !!this.scenario.cas && this.multiplayerConfig.mode === 'single'
@@ -1137,8 +1140,29 @@ export class FlightSession {
 
   /** Everyone gets their own spot on the ship; jets already there keep theirs. */
   private spawnOnDeck(slot: number): void {
-    const others = this.multiplayer!.getRemoteSnapshots().flatMap(r => r.state && !r.state.ejected ? [r.state.positionNED] : [])
-    applyPlayerSpawn(this.player, this.scenario, false, freeDeckSpot(slot, others, noseGearM(this.player.spec.id)))
+    applyPlayerSpawn(this.player, this.scenario, false, freeDeckSpot(slot, this.remoteJets(), noseGearM(this.player.spec.id)))
+  }
+
+  /** A co-op mission: with the team, on the leg it is flying. */
+  private spawnForMission(input: MultiplayerSpawnInput, first: boolean): void {
+    const leg = this.multiplayer!.getMatchState().mission?.leg ?? 0
+    if (leg === 0 && this.scenario.playerSpawn.onRunway) {
+      applyRunwaySpawn(this.player, freeRunwayPlace(input.slot, this.remoteJets()))
+      return
+    }
+    if (leg === 0 && first) {
+      this.applySpawnPose(initialSpawn(input))
+      return
+    }
+    // A runway mission has set the jet up for takeoff by now.
+    Object.assign(this.player.state, { onGround: false, gearDown: false, gearPosition: 0, flaps: 0 })
+    this.hasBeenAirborne = true
+    this.applySpawnPose(legStart(this.scenario, leg, input.slot, Math.min(230, this.player.spec.airStartSpeedMS ?? 230)))
+  }
+
+  /** Where the other pilots' jets are. */
+  private remoteJets(): Vec3[] {
+    return this.multiplayer!.getRemoteSnapshots().flatMap(r => r.state && !r.state.ejected ? [r.state.positionNED] : [])
   }
 
   private applySpawnPose(pose: SpawnPose): void {
@@ -2112,7 +2136,9 @@ export class FlightSession {
     this.feedback = new FlightFeedback()
     applyPlayerSpawn(this.player, this.scenario)
     const mpSpawn = this.multiplayerSpawnInput()
-    if (mpSpawn && this.scenario.playerSpawn.onCarrier) {
+    if (mpSpawn && this.isSharedMission()) {
+      this.spawnForMission(mpSpawn, false)
+    } else if (mpSpawn && this.scenario.playerSpawn.onCarrier) {
       this.spawnOnDeck(0)
     } else if (mpSpawn) {
       const enemies = this.entityManager.getHostiles().map(a => a.state.positionNED)

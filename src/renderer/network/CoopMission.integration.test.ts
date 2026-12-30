@@ -4,7 +4,8 @@ import { coopGame } from '../../test/coopGame'
 import { multiplayerClients, waitFor } from '../../test/multiplayerClients'
 import type { MultiplayerClient } from './MultiplayerClient'
 import type { ScenarioDescriptor } from '../types/mission'
-import { IRON_HAND, SEA_LANE, STRIKE_PACKAGE } from '../mission/scenarios'
+import { legStart } from '../mission/missionSpawn'
+import { DEEP_STRIKE, IRON_HAND, SEA_LANE, STRIKE_PACKAGE } from '../mission/scenarios'
 
 const { startServer, joinClient } = multiplayerClients()
 type Game = Awaited<ReturnType<typeof coopGame>>
@@ -55,6 +56,13 @@ function reachWaypoint(game: Game): void {
   game.player.state.positionNED = [waypoint!.north, waypoint!.east, waypoint!.altitudeM ? -waypoint!.altitudeM : down]
 }
 
+/** Metres over the ground between the jet and where a pilot of this leg starts. */
+function fromLegStart(game: Game, scenario: ScenarioDescriptor, leg: number, slot: number): number {
+  const [n, e] = legStart(scenario, leg, slot, 230).positionNED
+  const [north, east] = game.player.state.positionNED
+  return Math.hypot(north - n, east - e)
+}
+
 const legOf = (game: Game) => game.tracker().currentPhase?.id
 const units = (game: Game) => [...game.manager.getGroundTargets(), ...game.manager.getGroundWrecks()].map(u => u.entityId).sort()
 const wrecks = (game: Game) => game.manager.getGroundWrecks().map(u => u.entityId).sort()
@@ -79,7 +87,14 @@ it('one pilot moves everyone on, another\'s kills count, and a late joiner finds
   await flyUntil(flying, () => flying.every(g => legOf(g) === 'strike'), 'the kills did not count for the team')
   expect(a.tracker().isLatched('ih_sams')).toBe(true)
 
+  // Shot down now, he comes back to this leg, in the air and cleaned up.
+  Object.assign(b.session, { clearPilotOut() {} })
+  b.session['completeRespawn']()
+  expect(fromLegStart(b, IRON_HAND, 2, 1)).toBeLessThan(1)
+  expect(b.player.state).toMatchObject({ onGround: false, gearDown: false })
+
   const late = await takeOff(await joinClient(server.port, 'Late'))
+  expect(fromLegStart(late, IRON_HAND, 2, 2)).toBeLessThan(1)
   await flyUntil([...flying, late], () => wrecks(late).length === 2, 'the wrecks did not reach the late joiner')
   expect(legOf(late)).toBe('strike')
   expect(units(late)).toEqual(units(a))
@@ -129,6 +144,30 @@ it('Strike Package sends no second wave', async () => {
   }
   expect(spawn).not.toHaveBeenCalled()
 })
+
+it('a runway mission starts everyone on the ground at a place of their own', async () => {
+  const { server, flying } = await flight(DEEP_STRIKE, 2)
+  const [a, b] = flying as [Game, Game]
+  for (const { player: { state } } of flying) expect(state).toMatchObject({ onGround: true, gearDown: true, velocityNED: [0, 0, 0] })
+  const apart = Math.hypot(...[0, 1].map(i => a.player.state.positionNED[i]! - b.player.state.positionNED[i]!))
+  expect(apart).toBeGreaterThan(40)
+
+  // Lost on the takeoff leg: back on the runway, clear of the jet that now stands on his place.
+  const place = [...b.player.state.positionNED]
+  a.player.state.positionNED = [...b.player.state.positionNED]
+  await flyUntil(flying, () => b.client.getRemoteSnapshots()[0]!.state!.positionNED[0] === place[0], 'a did not move')
+  Object.assign(b.session, { clearPilotOut() {} })
+  b.session['completeRespawn']()
+  expect(b.player.state.onGround).toBe(true)
+  expect(Math.hypot(b.player.state.positionNED[0] - place[0]!, b.player.state.positionNED[1] - place[1]!)).toBeGreaterThan(40)
+
+  // Too late for the takeoff: he starts in the air.
+  a.client.sendObjectiveMet(0, 'lr_takeoff')
+  await flyUntil(flying, () => legOf(a) === 'ingress', 'the takeoff did not count')
+  const late = await takeOff(await joinClient(server.port, 'Late'))
+  expect(late.player.state).toMatchObject({ onGround: false, gearDown: false, flaps: 0 })
+  expect(-late.player.state.positionNED[2]).toBeGreaterThanOrEqual(3000)
+}, 40_000)
 
 it('a pilot who is down reports nothing', async () => {
   const { flying } = await flight(IRON_HAND, 1)
