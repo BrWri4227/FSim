@@ -18,15 +18,9 @@ export class CockpitCamera {
   private looking = false
   private lastMouse = { x: 0, y: 0 }
 
-  private readonly MAX_YAW   = Math.PI / 2.2   // ±80°
-  private readonly MAX_PITCH = 0.7              // ±40°
-  /**
-   * Wider limits for the assisted looks (look-back, padlock). A pilot craning
-   * over the shoulder reaches much further than a comfortable mouse-drag, and
-   * "check six" is unreachable inside MAX_YAW by definition.
-   */
-  private readonly MAX_YAW_ASSISTED   = 2.79    // ±160°
-  private readonly MAX_PITCH_ASSISTED = 1.05    // ±60°
+  // Mouse and assisted looks share the same over-the-shoulder limits.
+  private readonly MAX_YAW = THREE.MathUtils.degToRad(160)
+  private readonly MAX_PITCH = THREE.MathUtils.degToRad(60)
   /** Sideways / upward eye travel at full lean (looking straight aft), metres. */
   private readonly LEAN_SIDE_M = 0.17
   private readonly LEAN_UP_M = 0.06
@@ -155,15 +149,15 @@ export class CockpitCamera {
       const [fwd, right, down] = dir
       const horizontal = Math.hypot(fwd, right)
       return {
-        yaw: clamp(Math.atan2(right, fwd), -this.MAX_YAW_ASSISTED, this.MAX_YAW_ASSISTED),
-        pitch: clamp(-Math.atan2(down, horizontal), -this.MAX_PITCH_ASSISTED, this.MAX_PITCH_ASSISTED),
+        yaw: clamp(Math.atan2(right, fwd), -this.MAX_YAW, this.MAX_YAW),
+        pitch: clamp(-Math.atan2(down, horizontal), -this.MAX_PITCH, this.MAX_PITCH),
       }
     }
     if (this.lookBack) {
       // Go over whichever shoulder the head is already nearer, so a check-six
       // from a right-hand freelook does not whip across the nose to get there.
       const side = this.yaw < -0.05 ? -1 : 1
-      return { yaw: side * this.MAX_YAW_ASSISTED, pitch: 0 }
+      return { yaw: side * this.MAX_YAW, pitch: 0 }
     }
     return null
   }

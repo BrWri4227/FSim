@@ -1,3 +1,4 @@
+import { deckCrew } from './GroundCrew'
 import * as THREE from 'three'
 import { carrierFinal } from '../mission/CarrierApproach'
 import { HOOK, HOOK_ON_DECK_RAD } from '../physics/CarrierOps'
@@ -26,6 +27,7 @@ const lit = (color: number) => new THREE.MeshBasicMaterial({ color, toneMapped: 
 /** The parts of the ship that move: landing light, wire in use, blast shields, catapult shuttle and steam. */
 export class CarrierVisuals {
   readonly group = new THREE.Group()
+  private readonly crew = deckCrew()
   private readonly light = new THREE.Group()
   private readonly ball = new THREE.Mesh(new THREE.SphereGeometry(0.6, 14, 10), lit(0xffb020))
   /** Both halves of each wire, drawn while a jet has it pulled out. */
@@ -62,7 +64,7 @@ export class CarrierVisuals {
     this.light.position.set(CARRIER.east + LIGHT_AT.right, CARRIER.deckM, -CARRIER.north - LIGHT_AT.fwd)
     this.light.rotation.y = -LANDING_AREA.headingDeg * DEG
     this.buildShields()
-    this.group.add(this.light, ...this.catapults.flatMap(c => [c.shuttle, c.steam]), ...this.wires.flat())
+    this.group.add(this.crew.mesh, this.light, ...this.catapults.flatMap(c => [c.shuttle, c.steam]), ...this.wires.flat())
     parent.add(this.group)
   }
 
@@ -123,6 +125,13 @@ export class CarrierVisuals {
     this.updateLight(s, n, e)
     const jets = [s, ...others].filter(jet => jet.deck && !jet.ejected)
     this.updateWires(jets, time)
+    this.crew.mesh.visible = nearCarrier(n, e, 1000)
+    if (this.crew.mesh.visible) {
+      this.crew.stations.forEach((station, index) => {
+        station.update(jets.find(j => j.deck?.cat?.index === index)?.deck?.cat?.phase, time)
+      })
+      this.crew.update(time)
+    }
     this.updateCatapults(jets, time)
     this.updateShields(jets, time)
   }
@@ -196,6 +205,7 @@ export class CarrierVisuals {
   }
 
   dispose(): void {
+    this.crew.mesh.dispose()
     this.group.removeFromParent()
     this.group.traverse(o => {
       if (!(o instanceof THREE.Mesh || o instanceof THREE.Points)) return

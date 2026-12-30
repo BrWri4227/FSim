@@ -1800,7 +1800,7 @@ export class FlightSession {
     this.landingRecord.sample(s, dt)
     this.replay.record(this.simTimeSec, s, controls, encodeDamageParts(this.player.damage), this.player.gunSight.solution)
     this.hud.setStickIndicator(controls.pitch, controls.roll, this.inputManager.precisionHeld)
-    this.airfieldLife.update(dt)
+    this.airfieldLife.update(dt, s.positionNED)
     this.practiceClockSec -= dt
     if (this.practiceClockSec > 0) return
     this.practiceClockSec = 0.25
