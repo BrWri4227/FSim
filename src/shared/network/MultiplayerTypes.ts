@@ -229,6 +229,45 @@ export interface CasPassFacts {
   correction?: { direction: string; metres: number }
 }
 
+/** Weapons as a CAS attack is judged by them. */
+export const CAS_WEAPON_FAMILIES = [
+  'gun', 'maverick', 'bomb', 'lgb', 'jdam', 'cluster', 'rocket', 'rocket_wp', 'aam',
+] as const
+/** The mistakes a CAS pass can hold. */
+export const CAS_DEVIATION_KINDS = [
+  'ATTACK_HEADING', 'MIN_ALTITUDE', 'MAX_ALTITUDE', 'RESTRICTED_SECTOR', 'WRONG_ORDNANCE',
+  'WRONG_TARGET', 'RELEASED_AFTER_ABORT', 'DANGER_CLOSE', 'FRIENDLY_DAMAGED',
+] as const
+
+export interface NetCasWeapon {
+  /** A store's own id; 'gun' for any gun, whose own id would tell whose jet it is in. */
+  weaponId: string
+  family: typeof CAS_WEAPON_FAMILIES[number]
+  /** Stores, or gun rounds; then how many of them went to listed defences, and how many only marked. */
+  count: number
+  onThreat: number
+  exemptWp: number
+}
+
+/** A pass as everyone gets it once the mission is over: what the grade is made of, and nothing of whose it was. */
+export interface NetCasResultPass {
+  taskId: string
+  weapons: readonly NetCasWeapon[]
+  deviations: readonly typeof CAS_DEVIATION_KINDS[number][]
+  /** Neutral and friendly vehicles it damaged. */
+  wrongIds: readonly string[]
+  friendlyIds: readonly string[]
+}
+
+/** A pass as its pilot's game tells the server, which keeps its number to itself. */
+export interface NetCasPass extends NetCasResultPass {
+  passId: number
+}
+
+/** Passes the server keeps of one pilot, over all his sorties in a match, and of all together. */
+export const MAX_CAS_PASSES_PER_PILOT = 64
+export const MAX_CAS_PASSES = 256
+
 /** How far the team has come in a co-op mission. The server keeps it. */
 export interface MissionProgress {
   /** In a CAS mission, the index of the tasking. */
