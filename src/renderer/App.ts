@@ -385,7 +385,8 @@ export class App {
       flightTimeSec: result.flightTimeSec,
       landingSinkMS: result.landing?.sinkMS ?? null,
       stats: result.stats ?? EMPTY_SORTIE_STATS,
-      ...(result.cas?.score ? { casGrade: result.cas.score.grade } : {}),
+      // A grade in the logbook was earned alone.
+      ...(!this.inMultiplayer && result.cas?.score ? { casGrade: result.cas.score.grade } : {}),
     })
   }
 }

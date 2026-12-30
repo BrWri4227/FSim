@@ -111,6 +111,21 @@ describe('the personal best a debrief records', () => {
     expect('casGrade' in loadLogbook()[2]!).toBe(false)
   })
 
+  it('a co-op CAS win sets no personal best and logs no grade', () => {
+    const app = newApp()
+    app['inMultiplayer'] = true
+    // Even one that came with a grade in the place of a solo pilot's.
+    const flown = { ...cas('A', 300), team: { score: { grade: 'A' }, groundKills: 3 } } as CasDebrief
+    app['enterDebrief'](result({ cas: flown, deaths: 2 }))
+
+    expect(backend.getItem('fsim.v1.casBests')).toBeNull()
+    expect(backend.getItem('fsim.v1.bests')).toBeNull()
+    expect(shown()[3]).toMatchObject({ casBest: null, personalBest: null })
+    expect(loadLogbook()).toHaveLength(1)
+    expect(loadLogbook()[0]).toMatchObject({ outcome: 'success', flightTimeSec: 600, groundKills: 3, deaths: 2 })
+    expect('casGrade' in loadLogbook()[0]!).toBe(false)
+  })
+
   it.each([[true, 'B'], [false, 'B'], [true, null]] as const)('takes nothing from a team\'s grade (in a session: %s, %s)', (inMultiplayer, grade) => {
     const app = newApp()
     app['inMultiplayer'] = inMultiplayer
