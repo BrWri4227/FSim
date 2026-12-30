@@ -1,4 +1,4 @@
-import type { RadarState } from '../../types/radar'
+import type { DataLinkContact, RadarState } from '../../types/radar'
 import type { Vec3, Quat } from '../../types/common'
 import { drawRadarScope, type RadarDLZ } from '../../ui/HUDElements/RadarScope'
 
@@ -16,8 +16,9 @@ export function drawRadarPage(
   ownAttitudeQuat?: Quat,
   ownVelNED?: Vec3,
   dlz?: RadarDLZ,
+  picture?: readonly DataLinkContact[],
 ): void {
   ctx.fillStyle = '#001100'
   ctx.fillRect(0, 0, w, h)
-  drawRadarScope(ctx, 4, 18, w - 8, h - 26, radar, ownPos, ownAttitudeQuat, ownVelNED, dlz)
+  drawRadarScope(ctx, 3, 3, w - 6, h - 6, radar, ownPos, ownAttitudeQuat, ownVelNED, dlz, undefined, picture, true)
 }

@@ -1,3 +1,4 @@
+import type { DataLinkContact } from '../types/radar'
 import { deckGearLabels } from '../physics/CarrierOps'
 import { aimingGeometry, drawAimingGeometry, refusalText } from './HUDElements/AimingAids'
 import { threatPicture } from './ThreatPicture'
@@ -369,7 +370,7 @@ export class HUD {
     this.forceRedraw = true
   }
 
-  render(camera?: THREE.PerspectiveCamera, cameraMode: CameraMode = 'COCKPIT'): void {
+  render(camera?: THREE.PerspectiveCamera, cameraMode: CameraMode = 'COCKPIT', picture?: readonly DataLinkContact[]): void {
     if (this.ejectionView) {
       this.drawEjectionView(this.ejectionView)
       return
@@ -448,15 +449,15 @@ export class HUD {
     const altimeterX = Math.min(W - edgePadX - 44, Math.round(cx + sideTapeOffset - 22))
     const gMeterX = airspeedX + 2
     const leftInfoX = airspeedX + 2
-    const radarW = Math.round(THREE.MathUtils.clamp(230 * uiScale, 200, 290))
-    const radarH = Math.round(THREE.MathUtils.clamp(180 * uiScale, 160, 230))
+    const radarW = Math.round(THREE.MathUtils.clamp(264 * uiScale, 220, 320))
+    const radarH = Math.round(THREE.MathUtils.clamp(204 * uiScale, 174, 252))
     // Sensors flank the aircraft, just below it: close enough to read without
     // leaving the fight, while the chase-view airframe itself stays clear.
     const sensorOffsetX = Math.round(THREE.MathUtils.clamp(250 * uiScale, 205, 330))
     const sensorCy = Math.round(H * 0.77)
-    const radarX = Math.round(cx + sensorOffsetX - radarW / 2)
+    const radarX = Math.min(W - radarW - 4, Math.round(cx + sensorOffsetX - radarW / 2))
     const radarY = Math.round(sensorCy - radarH / 2)
-    const threatR = Math.round(radarH / 2 - 6)
+    const threatR = Math.round(THREE.MathUtils.clamp(180 * uiScale, 160, 230) / 2 - 6)
     const threatCx = Math.round(cx - sensorOffsetX)
     const threatCy = sensorCy
     // The targeting-pod FLIR square owns the top-right corner while the pod is
@@ -609,15 +610,16 @@ export class HUD {
 
     // Dim backing so both scopes read against a bright sky or terrain.
     ctx.save()
-    ctx.fillStyle = 'rgba(0, 12, 4, 0.45)'
+    ctx.fillStyle = 'rgba(0, 12, 4, 0.68)'
     ctx.fillRect(radarX, radarY, radarW, radarH)
+    ctx.fillStyle = 'rgba(0, 12, 4, 0.45)'
     ctx.beginPath()
     ctx.arc(threatCx, threatCy, threatR + 4, 0, Math.PI * 2)
     ctx.fill()
     ctx.restore()
 
     // Radar B-scope — right of the aircraft (with DLZ staple for the selected missile)
-    drawRadarScope(ctx, radarX, radarY, radarW, radarH, radar, state.positionNED, state.attitudeQuat, state.velocityNED, this.computeRadarDLZ(), this.datalinkGuidedTrackIds())
+    drawRadarScope(ctx, radarX, radarY, radarW, radarH, radar, state.positionNED, state.attitudeQuat, state.velocityNED, this.computeRadarDLZ(), this.datalinkGuidedTrackIds(), picture)
 
     // RWR threat ring — left of the aircraft
     drawThreatDisplay(ctx, threatCx, threatCy, rwr, performance.now() / 1000, this.rwrDisplayState, threatR)

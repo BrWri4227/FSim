@@ -203,7 +203,7 @@ export class MFDRenderer {
       case 'RADAR':
         drawRadarPage(
           this.ctx, w, h, radar, state.positionNED, state.attitudeQuat, state.velocityNED,
-          lar ? { rMinM: lar.rMinM, rNeM: lar.rNeM, rMaxM: lar.rMaxM, rangeM: lar.rangeM } : undefined,
+          lar ? { rMinM: lar.rMinM, rNeM: lar.rNeM, rMaxM: lar.rMaxM, rangeM: lar.rangeM } : undefined, dataLink,
         )
         break
       case 'EW':

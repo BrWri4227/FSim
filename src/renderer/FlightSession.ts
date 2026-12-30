@@ -1088,7 +1088,7 @@ export class FlightSession {
     this.hud.setPracticeLines([])
     this.practiceClockSec = 0
     // The debrief freezes the last frame behind it; redraw it without the cues.
-    if (!replacing) this.hud.render(this.sceneManager.camera, this.cameraManager.getMode())
+    if (!replacing) this.hud.render(this.sceneManager.camera, this.cameraManager.getMode(), this.awacs.picture)
   }
 
   /**
@@ -2784,7 +2784,7 @@ export class FlightSession {
     this.desk.update(playerState)
     this.showTasking(pilotOut)
     this.hud.setCinematic(this.desk.cinematic && !pilotOut)
-    this.hud.render(this.sceneManager.camera, this.cameraManager.getMode())
+    this.hud.render(this.sceneManager.camera, this.cameraManager.getMode(), this.awacs.picture)
 
     // Debug overlay telemetry (cheap — only updates text when visible)
     this.debugOverlay.update(playerState)
