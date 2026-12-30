@@ -41,6 +41,24 @@ function touchdown(sinkMS: number, gearPosition = 1): PlayerAircraft {
 }
 
 describe('ground handling', () => {
+  it('builds yaw gradually and rolls out after releasing the pedals', () => {
+    const p = onRunway()
+    const hdg = p.state.headingDeg * Math.PI / 180
+    p.state.sv[3] = p.state.velocityNED[0] = 5 * Math.cos(hdg)
+    p.state.sv[4] = p.state.velocityNED[1] = 5 * Math.sin(hdg)
+    const steer = (yaw: number) => p.update(dt, neutralControls({ yaw, throttle: 0 }), [])
+    steer(1)
+    const first = p.state.angularRateBody[2]
+    for (let i = 0; i < 45; i++) steer(1)
+    const sustained = p.state.angularRateBody[2]
+    expect(sustained).toBeGreaterThan(0.15)
+    expect(Math.abs(first)).toBeLessThan(sustained / 10)
+    steer(0)
+    expect(p.state.angularRateBody[2]).toBeGreaterThan(sustained / 2)
+    for (let i = 0; i < 45; i++) steer(0)
+    expect(Math.abs(p.state.angularRateBody[2])).toBeLessThan(0.01)
+  })
+
   it('steers on the nosewheel at taxi speed', () => {
     const p = onRunway()
     for (let i = 0; i < 20 * 60 && p.state.iasKts < 12; i++) p.update(dt, neutralControls({ throttle: 0.5 }), [])
