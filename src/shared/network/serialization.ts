@@ -105,6 +105,7 @@ export function quantizePlayerState(s: NetPlayerState): NetPlayerState {
     fuelDumping: s.fuelDumping,
     gearDown: s.gearDown,
     speedBrake: s.speedBrake,
+    ...(s.deckGear ? { deckGear: s.deckGear } : {}),
     ...(s.damageParts !== undefined ? { damageParts: s.damageParts } : {}),
     ...(s.stores !== undefined ? { stores: s.stores } : {}),
     radar: s.radar.trackIds !== undefined

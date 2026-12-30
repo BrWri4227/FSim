@@ -1,5 +1,6 @@
 import { aiDifficultyControl, element } from './PilotOptions'
 import type { ScenarioDescriptor } from '../types/mission'
+import { recommendedPicks } from '../mission/recommendations'
 import { SOLO_SCENARIOS, DEFAULT_SCENARIO } from '../mission/scenarios'
 
 export class MissionSelectScreen {
@@ -105,6 +106,12 @@ export class MissionSelectScreen {
     } else if (this.selectedScenario.objectives.length > 0) {
       line('OBJECTIVES', heading)
       for (const o of this.selectedScenario.objectives) line(`• ${o.description}`, `${body};margin-top:4px`)
+    }
+
+    line('RECOMMENDED', heading)
+    for (const pick of recommendedPicks(this.selectedScenario)) {
+      line(`• ${pick.label}`, `${body};margin-top:4px;color:#ffe66d`)
+      line(pick.reason, `${body};margin-left:14px`)
     }
 
     if (this.selectedScenario.timeLimitSec) {

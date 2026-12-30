@@ -8,6 +8,7 @@ import { casLaunchIssue, storeLabel } from './LoadoutScreen'
 import { MAP_COLOURS, briefNavigation, fitView, type MapView } from './BriefNavigation'
 import { getAircraftById } from '../data/aircraft/catalog'
 import { buildPreset, presetsFor } from '../data/hardpoints/presets'
+import { recommendedPicks } from '../mission/recommendations'
 import type { CasMission, CasTask } from '../mission/cas/CasCatalog'
 import { briefRestrictions, type CasBrief, type MapPoint } from '../mission/cas/Brief'
 import { WEATHER_PRESET_LABELS } from '../physics/WeatherPresets'
@@ -263,6 +264,7 @@ export class CasBriefingScreen {
       .map(([station, choice]) => `${station} ${storeLabel(choice)}`)
     return this.section('RECOMMENDED',
       `${spec.displayName}, ${preset.label}`, preset.hint, stores.join('  ·  '),
+      ...recommendedPicks(mission).slice(1).map(pick => `Or ${pick.label}. ${pick.reason}`),
       'Any jet can fly. Change the aircraft or stores on the loadout screen.')
   }
 

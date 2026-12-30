@@ -24,6 +24,10 @@ export interface KeyBindings {
   brake:      string
   /** Set or release the parking brake. */
   parkingBrake: string
+  /** Lower or raise the tailhook. */
+  tailhook: string
+  /** Lower the launch bar, then fire the catapult. */
+  catapult: string
   speedBrake: string
   radarAirGround: string
   radarSelectNext: string
@@ -101,6 +105,8 @@ export const DEFAULT_BINDINGS: KeyBindings = {
   flaps:        'KeyV',
   brake:        'KeyB',
   parkingBrake: 'ArrowLeft',
+  tailhook: 'Enter',
+  catapult: 'ArrowRight',
   speedBrake:   'KeyH',
   radarAirGround: 'KeyR',
   radarSelectNext: 'KeyT',
@@ -158,7 +164,7 @@ export const DEFAULT_BINDINGS: KeyBindings = {
  *   - Left stick   → roll (X) / pitch (Y)
  *   - Right stick  → yaw (X) / throttle (Y, push up for more thrust)
  * Actions with no controller binding (wingman calls, TGP unlock, eject,
- * parking brake, look-back, padlock, say again, kneeboard) stay keyboard-only by design — the standard layout has no
+ * parking brake, tailhook, catapult, look-back, padlock, say again, kneeboard) stay keyboard-only by design — the standard layout has no
  * free buttons left. TGP control mode borrows buttons while it is on: hold L3
  * toggles it, hold R3 recenters, and the D-pad works the pod instead of the radar. `countermeasures` still dispenses flares *and* chaff on the
  * pad for the same reason, though the keyboard now separates them.

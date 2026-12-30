@@ -128,6 +128,15 @@ describe('InputManager — parking brake', () => {
   })
 })
 
+describe('InputManager — carrier keys', () => {
+  it.each([['tailhook', 'tailhookToggle'], ['catapult', 'catapultAction']] as const)('%s acts once per key press', (key, control) => {
+    const im = harness(() => null)
+    im.handleKey(DEFAULT_BINDINGS[key], true)
+    expect(im.getControls(DT)[control]).toBe(true)
+    expect(im.getControls(DT)[control]).toBe(false)
+  })
+})
+
 describe('InputManager — frame actions (work while paused)', () => {
   it('emits one camera-toggle edge per View press', () => {
     let down = false

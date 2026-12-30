@@ -16,7 +16,8 @@ import { encodeStationSelection } from '../weapons/stationLoadout'
 
 type FighterPreset = 'DOGFIGHT' | 'BALANCED' | 'BVR'
 type CASPreset = 'TANK_KILLER' | 'BOMBS' | 'MIXED_CAS' | 'AIR_TO_AIR'
-export type LoadoutPreset = FighterPreset | CASPreset
+type F16GroundPreset = 'STRIKE' | 'BOMBS'
+export type LoadoutPreset = FighterPreset | CASPreset | F16GroundPreset
 
 interface PresetDefinition {
   id: LoadoutPreset
@@ -37,7 +38,15 @@ const CAS_PRESETS: readonly PresetDefinition[] = [
   { id: 'AIR_TO_AIR', label: 'Air-to-air', hint: 'Short-range missiles and the internal gun.' },
 ]
 
-export const LOADOUT_PRESET_IDS = [...LOADOUT_PRESETS, ...CAS_PRESETS].map(preset => preset.id)
+/** The F-16C is the only fighter with ground-attack stations. */
+const F16_GROUND_PRESETS: readonly PresetDefinition[] = [
+  { id: 'STRIKE', label: 'STRIKE', hint: 'Four Mavericks, two AIM-120s and two AIM-9Xs. Hits ground targets and can still fight.' },
+  { id: 'BOMBS', label: 'BOMBS', hint: 'Three GBU-38s, two Mk-82s, two AIM-120s and two AIM-9Xs. GBU-38s need a JTAC 9-line; Mk-82s drop anywhere.' },
+]
+const F16_PRESETS: readonly PresetDefinition[] = [...LOADOUT_PRESETS, ...F16_GROUND_PRESETS]
+
+export const LOADOUT_PRESET_IDS: readonly LoadoutPreset[] =
+  [...new Set([...F16_PRESETS, ...CAS_PRESETS].map(preset => preset.id))]
 
 const CAS_LOADOUTS: Record<CASPreset, Record<string, string>> = {
   TANK_KILLER: { W2: A10_POD_ID, W3: encodeStationSelection('agm65d', 3), E3: encodeStationSelection('agm65h', 3) },
@@ -52,8 +61,21 @@ const CAS_LOADOUTS: Record<CASPreset, Record<string, string>> = {
   AIR_TO_AIR: { W1: encodeStationSelection('aim9x', 2), E1: encodeStationSelection('aim9x', 2) },
 }
 
+const F16_AIR_TO_AIR = { W1: 'aim9x', E1: 'aim9x', WC: 'aim120b', EC: 'aim120b' }
+const F16_LOADOUTS: Record<F16GroundPreset, Record<string, string>> = {
+  STRIKE: { ...F16_AIR_TO_AIR, W2: 'agm65', W3: 'agm65', E3: 'agm65', E2: 'agm65' },
+  BOMBS: { ...F16_AIR_TO_AIR, W2: 'gbu38', CL: 'gbu38', E2: 'gbu38', W3: 'mk82', E3: 'mk82' },
+}
+
+/** Presets written out station by station; the rest are worked out from what each station accepts. */
+const STATION_LOADOUTS: Readonly<Record<string, Partial<Record<LoadoutPreset, Record<string, string>>>>> = {
+  a10c: CAS_LOADOUTS,
+  f16c: F16_LOADOUTS,
+}
+
 export function presetsFor(spec: AircraftSpec): readonly PresetDefinition[] {
-  return spec.id === 'a10c' ? CAS_PRESETS : LOADOUT_PRESETS
+  if (spec.id === 'a10c') return CAS_PRESETS
+  return spec.id === 'f16c' ? F16_PRESETS : LOADOUT_PRESETS
 }
 
 export function presetForAircraft(spec: AircraftSpec, preset?: LoadoutPreset): LoadoutPreset {
@@ -113,10 +135,11 @@ function accepts(types: WeaponCategory[], category: WeaponCategory): boolean {
  */
 export function buildPreset(spec: AircraftSpec, preset: LoadoutPreset): Record<string, string> {
   const resolved = presetForAircraft(spec, preset)
-  if (resolved === 'TANK_KILLER' || resolved === 'BOMBS' || resolved === 'MIXED_CAS' || resolved === 'AIR_TO_AIR') {
-    const selection = CAS_LOADOUTS[resolved]
+  const selection = STATION_LOADOUTS[spec.id]?.[resolved]
+  if (selection) {
     return Object.fromEntries(spec.hardpoints.map(hp => [hp.id, selection[hp.id] ?? 'none']))
   }
+  const role = resolved as FighterPreset
   const { ir, radar } = weaponsFor(spec)
   const out: Record<string, string> = {}
   const flexible: string[] = []
@@ -140,9 +163,9 @@ export function buildPreset(spec: AircraftSpec, preset: LoadoutPreset): Record<s
 
   // Flexible stations first, since those are the ones the preset is really
   // choosing between; radar-only bays then take whatever cap is left.
-  const budget = MAX_RADAR_MISSILES[resolved]
+  const budget = MAX_RADAR_MISSILES[role]
   let radarUsed = 0
-  const flexRadarWanted = Math.round(flexible.length * RADAR_SHARE[resolved])
+  const flexRadarWanted = Math.round(flexible.length * RADAR_SHARE[role])
   flexible.forEach((hpId, i) => {
     if (i < flexRadarWanted && radarUsed < budget) {
       out[hpId] = radar

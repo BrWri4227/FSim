@@ -27,6 +27,8 @@ export function neutralControls(overrides: Partial<ControlInputs> = {}): Control
     cycleFlaps: false,
     brakeHeld: false,
     parkingBrakeToggle: false,
+    tailhookToggle: false,
+    catapultAction: false,
     speedBrakeToggle: false,
     radarAirGroundToggle: false,
     radarSelectNext: false,

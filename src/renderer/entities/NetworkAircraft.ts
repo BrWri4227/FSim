@@ -13,6 +13,8 @@ import { RemoteMissileVisual } from '../weapons/RemoteMissileVisual'
 import { ArrivalJitterTracker } from '../network/interpolationDelay'
 import { reconcileAged } from '../network/countermeasureSync'
 import { ExplosionManager } from '../scene/ExplosionEffect'
+import { applyDeckGear, moveDeckGear, noseGearM } from '../physics/CarrierOps'
+import { alongLine, CARRIER, CATAPULTS, overDeck } from '../scene/Carrier'
 import { RemoteControlEstimator, type ControlSurfaceCommand } from '../scene/ControlSurfaces'
 
 // Reusable temporaries — avoids per-frame Quaternion allocations
@@ -117,6 +119,7 @@ export class NetworkAircraft extends Aircraft {
     this.state.fuelDumping = net.fuelDumping ?? false
     this.state.gearDown = net.gearDown ?? false
     this.state.speedBrake = net.speedBrake ?? false
+    if (this.state.deck) applyDeckGear(this.state.deck, net.deckGear ?? 0)
     if (net.stores !== undefined) this.applyNetStores(net.stores)
     this._netRadarState = net.radar ?? null
     this._netMissiles = net.missiles ?? []
@@ -172,12 +175,29 @@ export class NetworkAircraft extends Aircraft {
     this.jettisoned.visitMovers(v)
   }
 
+  /** A remote jet never runs the deck physics: move its hook and bar, and ride the shuttle where the jet is drawn. */
+  private advanceDeckGear(dt: number): void {
+    const d = this.state.deck
+    if (!d) return
+    moveDeckGear(d, dt)
+    if (!d.cat) return
+    const [n, e] = this.state.positionNED
+    const cat = CATAPULTS[d.cat.index]!
+    d.cat.along = Math.min(cat.lengthM, Math.max(0, alongLine(cat, n, e).along + noseGearM(this.spec.id)))
+  }
+
+  protected override hookOnDeck(): boolean {
+    const [n, e, down] = this.state.positionNED
+    return -down - CARRIER.deckM < 3 && overDeck(n, e)
+  }
+
   /** `nowMs` is when the frame is for; time spent simulating before the draw is not motion. */
   override updateMesh(dt?: number, nowMs = performance.now()): void {
     const step = dt ?? 1 / 60
     this.applySnapshotInterpolation(nowMs)
     // A remote jet never integrates, so its gear travel is advanced here.
     this.advanceGear(step)
+    this.advanceDeckGear(step)
     super.updateMesh(dt)
     this.ageCountermeasures(step)
     for (const visual of this._missileVisuals.values()) visual.update(step)

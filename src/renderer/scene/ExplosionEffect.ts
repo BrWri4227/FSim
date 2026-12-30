@@ -1,6 +1,7 @@
 import * as THREE from 'three'
 
 import { getTerrainHeightAtNED, WATER_LEVEL_M } from './TerrainHeight'
+import { overDeck } from './Carrier'
 import { FIELDS } from './Fields'
 import { buildAirbaseLayout } from './airbase/AirbaseLayout'
 import { layImpactResidue, stepScorchMarks } from './ImpactResidue'
@@ -10,6 +11,7 @@ export type Family = 'cannon' | 'heavyCannon' | 'missile' | 'bomb'
 export type Surface = 'air' | 'skin' | 'water' | 'pavement' | 'soil'
 const pavement = buildAirbaseLayout().pavements
 export function impactSurface(n: number, e: number): Surface {
+  if (overDeck(n, e)) return 'pavement'
   if (getTerrainHeightAtNED([n, e, 0]) <= WATER_LEVEL_M) return 'water'
   if (pavement.some(r => n >= r.n0 && n <= r.n1 && e >= r.e0 && e <= r.e1) ||
       FIELDS.some(f => Math.abs(n - f.north) <= f.half && Math.abs(e - f.east) <= 30)) return 'pavement'

@@ -1,6 +1,7 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { createMemoryBackend, setStorageBackend } from '../persistence/Storage'
 import { loadoutFor, saveLoadoutFor, saveSettings } from '../persistence'
+import { IRON_HAND } from '../mission/scenarios'
 import { LoadoutScreen } from './LoadoutScreen'
 
 vi.mock('./HandlingCard', () => ({ handlingCard: () => document.createElement('div') }))
@@ -58,6 +59,39 @@ beforeEach(() => {
 afterEach(() => {
   setStorageBackend(null)
   vi.unstubAllGlobals()
+})
+
+describe('mission recommendations', () => {
+  const pressed = () => body.descendants.filter(node =>
+    node.attributes.get('aria-pressed') === 'true' && node.children[0]?.textContent.includes('Equipped'))
+  const pickButton = (label: string) =>
+    body.descendants.find(node => node.tag === 'button' && node.children[0]?.textContent.startsWith(label))!
+
+  it('keeps the saved jet until a pick is clicked, then launches the pick', () => {
+    const launch = vi.fn()
+    const screen = new LoadoutScreen(document.body, launch, { scenario: IRON_HAND })
+    expect(pressed()).toHaveLength(0)
+    pickButton('F-16C').onclick!()
+    expect(preset('STRIKE').textContent).toContain('Equipped')
+    expect(pressed()).toHaveLength(1)
+    find('LAUNCH MISSION').onclick!()
+    const [spec, stores] = launch.mock.calls[0]!
+    expect(spec.id).toBe('f16c')
+    expect(stores.filter((store: { weaponId: string }) => store.weaponId === 'agm65')).toHaveLength(4)
+    screen.dispose()
+  })
+
+  it('loads a pick that changes stations, and unmarks it once a station is edited', () => {
+    const screen = new LoadoutScreen(document.body, vi.fn(), { scenario: IRON_HAND })
+    pickButton('A-10C').onclick!()
+    const station = body.descendants.find(node => node.attributes.get('aria-label') === 'Station W1')!
+    expect(station.value).toBe('aim9x*2')
+    expect(pressed()).toHaveLength(1)
+    station.value = 'none'
+    station.onchange!()
+    expect(pressed()).toHaveLength(0)
+    screen.dispose()
+  })
 })
 
 describe('A-10 preflight loadout', () => {

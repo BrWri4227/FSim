@@ -1,5 +1,12 @@
+import * as THREE from 'three'
+import { HOOK } from '../../physics/CarrierOps'
+import { BAR_STOWED_RAD, type DeckPart } from '../../scene/DeckGearRig'
 import { ProceduralAirframe, type HullStation } from '../core/AirframeKit'
 import type { JetVariant } from '../core/jetVariant'
+
+/** The hook's black and white bands. */
+const hookPaint = (white: boolean): THREE.Material =>
+  new THREE.MeshStandardMaterial({ color: white ? 0xd8d8d4 : 0x1c1d1f, roughness: 0.6 })
 
 export interface HornetExteriorOptions { landingGearDown?: boolean; canopyOpen?: boolean; variant?: JetVariant }
 
@@ -123,7 +130,15 @@ abstract class HornetExterior extends ProceduralAirframe {
       { s: finH, le: 4.95 * k, c: 1.4, t: 0.05 },
     ], { pos: [0.85, 0.45, 0], vertical: true, angle: 0.35, controls: [{ role: 'rudder', s0: 0.3, s1: 1.8, from: 0.7, to: 1, brakeDeg: super_ ? 20 : 0 }] })
 
-    b.box('Tailhook', [0.08, 0.08, 1.4], [0, -0.42, 6.6 * k], m.gear, [0.12, 0, 0])
+    // Tailhook, hinged at its front end (see DeckGearRig).
+    const hook = new THREE.Group()
+    hook.name = 'TailhookPivot'
+    hook.position.set(0, -HOOK.downM, HOOK.aftM * k)
+    hook.userData.deckPart = 'hook' satisfies DeckPart
+    this.add(hook)
+    b.box('Tailhook', [0.09, 0.09, HOOK.lengthM], [0, 0, HOOK.lengthM / 2], hookPaint(true), [0, 0, 0], hook)
+    b.box('TailhookBand', [0.095, 0.095, 0.3], [0, 0, HOOK.lengthM * 0.55], hookPaint(false), [0, 0, 0], hook)
+    b.box('TailhookPoint', [0.16, 0.14, 0.2], [0, 0.03, HOOK.lengthM], m.gear, [0, 0, 0], hook)
     b.box('DorsalAntenna', [0.04, 0.22, 0.32], [0, 0.76, 1.2], m.accent, [-0.3, 0, 0])
     b.navLights([tip - 0.05, -0.02, super_ ? 3.6 : 3.0], [0, 0.44, 7.15 * k])
 
@@ -133,6 +148,18 @@ abstract class HornetExterior extends ProceduralAirframe {
       nose: { z: -5.6 * k, topY: -0.5, r: 0.23, w: 0.12, twin: true },
       main: { z: 0.95, x: super_ ? 1.6 : 1.55, topY: -0.45, attachX: 1.0, r: 0.39, w: 0.2, fold: 'aft' },
     }, options.landingGearDown ?? true)
+    // Launch bar, folded up the front of the nose leg until it is lowered to the shuttle.
+    const noseLeg = this.getObjectByName('NoseGearLeg')
+    if (noseLeg) {
+      const bar = new THREE.Group()
+      bar.name = 'LaunchBarPivot'
+      bar.position.set(0, (super_ ? -1.6 : -1.53) + 0.26 + 0.5, -0.09)
+      bar.rotation.x = BAR_STOWED_RAD
+      bar.userData.deckPart = 'bar' satisfies DeckPart
+      noseLeg.add(bar)
+      for (const x of [-0.05, 0.05]) b.box('LaunchBar', [0.035, 0.05, 0.8], [x, 0, -0.4], m.gear, [0, 0, 0], bar)
+      b.box('LaunchBarHead', [0.2, 0.07, 0.1], [0, 0, -0.82], m.gear, [0, 0, 0], bar)
+    }
 
     this.complete(options)
   }

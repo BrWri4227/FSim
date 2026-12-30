@@ -228,7 +228,7 @@ Default keyboard bindings are defined in [`src/renderer/input/ControlMapping.ts`
 
 | Category | Keys |
 |----------|------|
-| **Flight** | W/S pitch, A/D roll, Q/E yaw, Shift/Ctrl throttle, G gear, V flaps, B brakes, Left arrow parking brake, H speed brake |
+| **Flight** | W/S pitch, A/D roll, Q/E yaw, Shift/Ctrl throttle, G gear, V flaps, B brakes, Left arrow parking brake, Enter tailhook and Right arrow launch bar / catapult (F/A-18s), H speed brake |
 | **Weapons** | Space gun, F missile, C cycle missile |
 | **Countermeasures** | Z flares, X chaff, Caps Lock both, [ program, ] MAN/SEMI mode |
 | **Radar** | R mode, T next track, L lock, U unlock |

@@ -97,6 +97,8 @@ export class EntityManager {
   /** Wingmen spawned this session, lost ones included, so callsigns are not reused. */
   private wingmenSpawned = 0
   private remotePlayers = new Map<string, NetworkAircraft>()
+  /** The other pilots' jets. */
+  getRemotePlayers(): NetworkAircraft[] { return [...this.remotePlayers.values()] }
   private groundTargets: GroundTarget[] = []
   private scene: THREE.Scene
   private player: PlayerAircraft

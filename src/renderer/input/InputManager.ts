@@ -78,6 +78,8 @@ export class InputManager {
   private radarUnlockPrev = false
   private speedBrakePrev = false
   private parkingBrakePrev = false
+  private tailhookPrev = false
+  private catapultPrev = false
   private tgpTogglePrev = false
   private tgpLockPrev = false
   private tgpUnlockPrev = false
@@ -209,7 +211,7 @@ export class InputManager {
   /** Keys whose defaults the flight panel's sliders and lists also use. */
   private panelKeys(): string[] {
     const k = preferences.keys
-    return [k.tgpSnap, k.podControl, k.podRecenter, k.podZoomIn, k.podZoomOut, k.podHelp, k.laserToggle, k.parkingBrake]
+    return [k.tgpSnap, k.podControl, k.podRecenter, k.podZoomIn, k.podZoomOut, k.podHelp, k.laserToggle, k.parkingBrake, k.tailhook, k.catapult]
   }
 
   /** Test seam: feed a key event without a DOM. */
@@ -338,6 +340,8 @@ export class InputManager {
     const speedBrake  = this.keys.has(preferences.keys.speedBrake)      || this.padDown(gb.speedBrake)
     const brakeHeld   = this.keys.has(preferences.keys.brake)           || this.padDown(gb.wheelBrake)
     const parkingBrake = this.keys.has(preferences.keys.parkingBrake)
+    const tailhook = this.keys.has(preferences.keys.tailhook)
+    const catapult = this.keys.has(preferences.keys.catapult)
     const wmEngage = this.keys.has(preferences.keys.wingmanEngage)
     const wmCover  = this.keys.has(preferences.keys.wingmanCover)
     const wmRtb    = this.keys.has(preferences.keys.wingmanRTB)
@@ -406,6 +410,8 @@ export class InputManager {
     const tgpUnlockEdge = tgpUnlock && !this.tgpUnlockPrev
     const speedBrakeToggle = speedBrake && !this.speedBrakePrev
     const parkingBrakeToggle = parkingBrake && !this.parkingBrakePrev
+    const tailhookToggle = tailhook && !this.tailhookPrev
+    const catapultAction = catapult && !this.catapultPrev
     const wmEngageEdge = wmEngage && !this.wmEngagePrev
     const wmCoverEdge = wmCover && !this.wmCoverPrev
     const wmRtbEdge = wmRtb && !this.wmRtbPrev
@@ -429,6 +435,8 @@ export class InputManager {
     this.tgpUnlockPrev = tgpUnlock
     this.speedBrakePrev = speedBrake
     this.parkingBrakePrev = parkingBrake
+    this.tailhookPrev = tailhook
+    this.catapultPrev = catapult
     this.wmEngagePrev = wmEngage
     this.wmCoverPrev = wmCover
     this.wmRtbPrev = wmRtb
@@ -507,6 +515,8 @@ export class InputManager {
       cycleFlaps: flapsEdge,
       brakeHeld,
       parkingBrakeToggle,
+      tailhookToggle,
+      catapultAction,
       speedBrakeToggle,
       radarAirGroundToggle: radarAirGndEdge,
       radarSelectNext: radarSelectEdge,

@@ -265,7 +265,9 @@ describe('every existing single-player mission in the A-10C', () => {
     expect(MULTIPLAYER_ROSTER).toContain(A10C)
   })
 
-  it.each(SOLO_SCENARIOS.map(s => [s.id, s] as const))('%s: starts, spawns its opening and can be completed', (_id, scenario) => {
+  // Missions for named aircraft only, such as the carrier's, never offer the A-10C.
+  const open = SOLO_SCENARIOS.filter(s => !s.aircraftIds || s.aircraftIds.includes(A10C.id))
+  it.each(open.map(s => [s.id, s] as const))('%s: starts, spawns its opening and can be completed', (_id, scenario) => {
     const read = scenarioForAircraft(scenario, A10C)
     const scene = new THREE.Scene()
     const player = new PlayerAircraft(A10C, [], scene, true, false)

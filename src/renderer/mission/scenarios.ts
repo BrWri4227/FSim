@@ -1,3 +1,4 @@
+import { CARRIER, LANDING_AREA, onLine } from '../scene/Carrier'
 import type { AircraftSpec } from '../types/aircraft'
 import type { MissionPhase, ScenarioDescriptor } from '../types/mission'
 import { hasOnboardRadar } from '../data/aircraft/capabilities'
@@ -784,6 +785,39 @@ export const CROSSWIND: ScenarioDescriptor = {
   objectives: [{ id: 'land', description: 'Land on the centerline', type: 'land' }],
 }
 
+const deckPoint = (along: number, off = 0) => {
+  const p = onLine(LANDING_AREA, along, off)
+  return { north: CARRIER.north + p.fwd, east: CARRIER.east + p.right }
+}
+
+export const CARRIER_QUAL: ScenarioDescriptor = chainedMission({
+  id: 'carrier_qual', name: 'Carrier Qualification', multiplayer: 'coop', wingmen: [],
+  aircraftIds: ['fa18c', 'fa18e'],
+  description: 'Catapult off a carrier, fly the circuit and catch a wire. F/A-18C or F/A-18E.',
+  briefing:
+    'You start on the deck near catapult 1. Line up behind a free catapult, lower the launch bar and roll slowly forward until the crew hook you up, set full ' +
+    'throttle and fire. Fly the left-hand circuit with the hook down. On final, keep the amber ball level with the green ' +
+    'lights and fly onto the deck without a flare. Go to full power as you touch: if you miss every wire, go around. ' +
+    'Prompts on the HUD name the keys.',
+  playerSpawn: { onCarrier: true },
+  weather: 'CLEAR', timeOfDay: 'DAY', loseConditions: ['player_killed', 'player_ejected'],
+  phases: [
+    { id: 'launch', name: 'Launch', message: 'Launch bar down, roll onto the catapult, full throttle, then fire.',
+      objectives: [{ id: 'cq_launch', type: 'takeoff', description: 'Launch from the catapult' }] },
+    { id: 'upwind', name: 'Upwind', message: 'Good launch. Gear and flaps up, climb to 1,200 feet, then turn left.',
+      objectives: [{ id: 'cq_upwind', type: 'reach_waypoint', description: 'Climb out ahead of the ship',
+        waypoint: { ...deckPoint(5000, -900), radiusM: 1200, label: 'TURN' } }] },
+    { id: 'downwind', name: 'Downwind', message: 'Fly south past the ship at 1,200 feet. Slow down, then gear, flaps and hook down.',
+      objectives: [{ id: 'cq_downwind', type: 'reach_waypoint', description: 'Pass the ship on its left side',
+        waypoint: { ...deckPoint(-1500, -3200), radiusM: 1100, label: 'ABEAM' } }] },
+    { id: 'final', name: 'Final', message: 'Turn left onto final, about five kilometres behind the ship.',
+      objectives: [{ id: 'cq_final', type: 'reach_waypoint', description: 'Line up behind the ship',
+        waypoint: { ...deckPoint(-5000), radiusM: 900, label: 'FINAL' } }] },
+    { id: 'trap', name: 'Trap', message: 'Call the ball. Hold the glide path to the deck, no flare, full power at touchdown.',
+      objectives: [{ id: 'cq_trap', type: 'land', description: 'Catch a wire and stop on the deck' }] },
+  ],
+})
+
 export const FRONT: ScenarioDescriptor = {
   ...FREE_FLIGHT, id: 'front', name: 'Weather Crossing', multiplayer: 'none',
   description: 'Fly north from clear skies into a moving cloud bank.',
@@ -857,7 +891,7 @@ export const CAS_BRIEF_DEV: ScenarioDescriptor = {
 }
 
 export const SCENARIO_CATALOG: ScenarioDescriptor[] = [
-  LEARN, CROSSWIND, FRONT, RELAY,
+  LEARN, CROSSWIND, CARRIER_QUAL, FRONT, RELAY,
   TRAFFIC_PATTERN,
   RAMP_START,
   FREE_FLIGHT,

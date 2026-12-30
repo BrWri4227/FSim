@@ -1,3 +1,4 @@
+import { deckGearLabels } from '../physics/CarrierOps'
 import { aimingGeometry, drawAimingGeometry, refusalText } from './HUDElements/AimingAids'
 import { threatPicture } from './ThreatPicture'
 import type { InboundMissile } from '../entities/EntityManager'
@@ -657,6 +658,7 @@ export class HUD {
         items.push({ label: state.flaps === 1 ? 'FLAP TO' : 'FLAP LDG', color: blownBack ? '#ffaa00' : '#00ff44' })
       }
       if (state.speedBrake) items.push({ label: 'SB', color: '#00ff44' })
+      for (const [label, set] of deckGearLabels(state)) items.push({ label, color: set ? '#00ff44' : '#ffaa00' })
       if (state.parkingBrake) items.push({ label: 'PARK BRK', color: '#ffaa00' })
       else if (state.brakeHeld) items.push({ label: 'BRK', color: '#00ff44' })
 
@@ -1471,10 +1473,17 @@ export class HUD {
     ctx.fillStyle = HUD_GREEN
     ctx.textAlign = 'center'
     ctx.fillText(label, cx, ctx.canvas.height - Math.max(10, edgePadY))
-    // The modelled panels have no parking brake light, so it reads here.
+    // The modelled panels have no parking brake, hook or launch bar light, so they read here.
+    let row = 18
     if (this.player.state.parkingBrake) {
       ctx.fillStyle = HUD_AMBER
-      ctx.fillText('PARK BRK', cx, ctx.canvas.height - Math.max(10, edgePadY) - 18)
+      ctx.fillText('PARK BRK', cx, ctx.canvas.height - Math.max(10, edgePadY) - row)
+      row += 18
+    }
+    const deckGear = deckGearLabels(this.player.state)
+    if (deckGear.length > 0) {
+      ctx.fillStyle = deckGear.every(([, set]) => set) ? HUD_GREEN : HUD_AMBER
+      ctx.fillText(deckGear.map(([label]) => label).join('   '), cx, ctx.canvas.height - Math.max(10, edgePadY) - row)
     }
     ctx.restore()
   }

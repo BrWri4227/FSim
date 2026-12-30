@@ -1,3 +1,4 @@
+import { CARRIER } from '../scene/Carrier'
 import { FIELDS } from '../scene/Fields'
 import { DEFAULT_BINDINGS } from './ControlMapping'
 import { readJSON, writeJSON } from '../persistence/Storage'
@@ -21,7 +22,7 @@ export function restore(raw: unknown): Preferences {
   if (!raw || typeof raw !== 'object') return prefs
   const x = raw as Partial<Preferences>
   if (x.chase && ['Close', 'Standard', 'Wide'].includes(x.chase)) prefs.chase = x.chase
-  if (x.approach && FIELDS.some(field => field.name === x.approach)) prefs.approach = x.approach
+  if (x.approach && (x.approach === CARRIER.name || FIELDS.some(field => field.name === x.approach))) prefs.approach = x.approach
   for (const key of ['rollArrest', 'wheelThrottle', 'speedFov', 'guidance', 'flareCue', 'reducedMotion', 'stabilize', 'pilotBody', 'canopy', 'energy', 'outline', 'captions', 'crew', 'checklist', 'onboarded'] as const) {
     if (typeof x[key] === 'boolean') prefs[key] = x[key]
   }
@@ -36,7 +37,7 @@ export function restore(raw: unknown): Preferences {
   // collision left unresolved drops all of the saved keys.
   const occupied = new Set(actions.filter(action => x.keys?.[action] !== undefined).map(action => keys[action]))
   for (const action of ['sightMode', 'padlockHold', 'visualTargetCycle', 'sayAgain', 'kneeboard',
-    'podControl', 'podRecenter', 'podZoomIn', 'podZoomOut', 'podHelp', 'tgpSnap', 'laserToggle', 'parkingBrake'] as const) {
+    'podControl', 'podRecenter', 'podZoomIn', 'podZoomOut', 'podHelp', 'tgpSnap', 'laserToggle', 'parkingBrake', 'tailhook', 'catapult'] as const) {
     if (x.keys?.[action] !== undefined || !occupied.has(keys[action])) continue
     const free = ['F6', 'F7', 'F8', 'F9', 'F10', 'PageUp', 'PageDown', 'ArrowUp', 'ArrowDown', 'ArrowLeft', 'ArrowRight',
       'NumpadAdd', 'NumpadSubtract', 'NumpadMultiply', 'NumpadDivide', ...Object.values(defaults)].find(code =>
@@ -71,6 +72,7 @@ export function rememberLabel(event: KeyboardEvent): void {
 }
 const actionLabels: Partial<Record<Action, string>> = {
   precision: 'Precision (hold)', gear: 'Landing gear', brake: 'Wheel brakes (hold)', parkingBrake: 'Parking brake',
+  tailhook: 'Tailhook (Hornets)', catapult: 'Launch bar / catapult (Hornets)',
   gLimiter: 'G-limiter override', cmdsMode: 'CMDS mode', cmdsProgram: 'CMDS program',
   wingmanRTB: 'Return to base', wingmanEngage: 'Engage', wingmanCover: 'Cover me', wingmanRejoin: 'Rejoin',
   apMaster: 'Autopilot master', apHdg: 'Heading hold', apAlt: 'Altitude hold', apVs: 'Vertical speed hold',

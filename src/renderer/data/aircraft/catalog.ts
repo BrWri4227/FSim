@@ -20,6 +20,12 @@ export const AIRCRAFT_ROSTER: AircraftSpec[] = [
 /** The lobby offers the same aircraft in the same order as the solo picker. */
 export const MULTIPLAYER_ROSTER = AIRCRAFT_ROSTER
 
+/** The aircraft that can fly a mission. */
+export function missionRoster(scenario: { aircraftIds?: readonly string[] }): readonly AircraftSpec[] {
+  const ids = scenario.aircraftIds
+  return ids ? AIRCRAFT_ROSTER.filter(spec => ids.includes(spec.id)) : AIRCRAFT_ROSTER
+}
+
 export function getAircraftById(id: string): AircraftSpec | null {
   return AIRCRAFT_ROSTER.find(spec => spec.id === id) ?? null
 }

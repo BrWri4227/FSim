@@ -1,3 +1,4 @@
+import type { DeckEvent } from '../physics/CarrierOps'
 import { preferences } from '../input/PilotPreferences'
 import type { ControlInputs } from '../types/aircraft'
 import { getMissileSpec } from '../data/weapons/catalog'
@@ -1250,6 +1251,26 @@ export class AudioManager {
   }
 
   // ── Private helpers ───────────────────────────────────────────────────────
+
+  /** Catapult, wire, hook and launch bar. */
+  playDeckEvent(event: DeckEvent): void {
+    switch (event) {
+      case 'launch':
+        this.synthWhoosh(0.9, 2.8, 0, 0, 1400)
+        this.subThump(0.5, 0)
+        break
+      case 'airborne': this.subThump(0.8, 0); break
+      case 'wire':
+        this.subThump(0.9, 0)
+        this.synthWhoosh(0.7, 2.6, 0, 0, 900)
+        break
+      case 'shuttle_hooked': this.subThump(0.35, 0); break
+      case 'bar_down': case 'bar_up': case 'hook_down': case 'hook_up': case 'unhooked':
+        this.synthWhoosh(0.2, 0.5, 0, 0, 500)
+        break
+      default: break
+    }
+  }
 
   playThrottleClick(): void {
     this.playTone(420, 0.06, 0.035)

@@ -3,11 +3,14 @@ import { makeGlowSprite } from './Scenery'
 import * as THREE from 'three'
 import type { AircraftState } from '../types/aircraft'
 import { isRaining } from '../physics/WeatherState'
+import { CARRIER, overDeck } from './Carrier'
+import { CarrierVisuals } from './CarrierVisuals'
 import { nearestField } from './Fields'
 import { FieldScenery } from './FieldScenery'
 import { airfieldClearance, getTerrainHeightAtNED, sampleTerrainHeightM, SNOWLINE_M, WATER_LEVEL_M } from './TerrainHeight'
 
 export function wakeKind(n: number, e: number, ground: number, wet: boolean) {
+  if (ground === CARRIER.deckM && overDeck(n, e)) return 'pavement'
   if (ground <= WATER_LEVEL_M || wet) return 'spray'
   if (ground > SNOWLINE_M) return 'snow'
   const f = nearestField(n, e)
@@ -23,6 +26,7 @@ const SIDE = 29
 /** Fixed pools with world-anchored scatter. No per-frame mesh creation. */
 export class LowFlight {
   private readonly fields: FieldScenery
+  private readonly carrier: CarrierVisuals
   private readonly scatter = new THREE.InstancedMesh(new THREE.DodecahedronGeometry(),
     new THREE.MeshStandardMaterial({ flatShading: true }), SIDE * SIDE)
   private readonly plants: Array<{ i: number; x: number; z: number; y: number; size: number }> = []
@@ -40,6 +44,7 @@ export class LowFlight {
 
   constructor(scene: THREE.Scene, time: TimeOfDayPreset = 'DAY') {
     this.fields = new FieldScenery(scene, time)
+    this.carrier = new CarrierVisuals(scene)
     this.scatter.castShadow = this.scatter.receiveShadow = true
     this.scatter.frustumCulled = false
     this.particles.frustumCulled = false
@@ -82,10 +87,12 @@ export class LowFlight {
     if (this.scatter.instanceColor) this.scatter.instanceColor.needsUpdate = true
   }
 
-  update(s: AircraftState, time: number): void {
+  /** `others` are the other pilots' jets, for what they are doing on the carrier. */
+  update(s: AircraftState, time: number, others: readonly AircraftState[] = []): void {
     if (time === this.lastTime) return
     this.lastTime = time
     this.fields.update(time)
+    this.carrier.update(s, time, others)
     const [n, e] = s.positionNED
     const ground = getTerrainHeightAtNED(s.positionNED)
     const height = s.altitudeM - ground
@@ -135,6 +142,7 @@ export class LowFlight {
 
   dispose(): void {
     this.fields.dispose()
+    this.carrier.dispose()
     this.particles.material.map?.dispose()
     this.scatter.dispose()
     for (const obj of [this.scatter, this.particles, this.shade]) {

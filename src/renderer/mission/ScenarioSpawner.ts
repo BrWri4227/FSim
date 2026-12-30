@@ -19,6 +19,8 @@ import { getStoreDragPenalty } from '../data/weapons/catalog'
 import { RAD2DEG, quatFromEulerZYX } from '../utils/MathUtils'
 import { getRunwaySpawnNED, sampleTerrainHeightM } from '../scene/TerrainHeight'
 import { getGroundClearance } from '../scene/PlaceholderMeshes'
+import { CARRIER, deckSpot } from '../scene/Carrier'
+import { newDeckGear, noseGearM } from '../physics/CarrierOps'
 import { parkingSpots } from '../scene/airbase/AirbaseLayout'
 import { liftSpawnClearOfTerrain } from '../ai/TerrainAvoidance'
 import { groundPlacements } from './groundPlacement'
@@ -48,7 +50,7 @@ export interface SpawnCounts {
 }
 
 /** Apply scenario player start position/velocity and sync the RK4 state vector. */
-export function applyPlayerSpawn(player: PlayerAircraft, scenario: ScenarioDescriptor, approach = false): void {
+export function applyPlayerSpawn(player: PlayerAircraft, scenario: ScenarioDescriptor, approach = false, deckSlot = 0): void {
   const spawn = scenario.playerSpawn
 
   if (spawn.inShelter) {
@@ -57,6 +59,10 @@ export function applyPlayerSpawn(player: PlayerAircraft, scenario: ScenarioDescr
   }
   if (spawn.onRunway) {
     applyRunwaySpawn(player)
+    return
+  }
+  if (spawn.onCarrier) {
+    applyCarrierSpawn(player, deckSlot)
     return
   }
 
@@ -72,7 +78,7 @@ export function applyPlayerSpawn(player: PlayerAircraft, scenario: ScenarioDescr
     : wantedVel
   const final = approach || scenario.id === 'crosswind'
   const pitch = approach ? ((player.spec.approachAoADeg ?? DEFAULT_APPROACH_AOA_DEG) - 5) * Math.PI / 180 : 0.075
-  const q = final ? quatFromEulerZYX(0, pitch, 0) : player.state.attitudeQuat
+  const q = final ? quatFromEulerZYX((spawn.headingDeg ?? 0) * Math.PI / 180, pitch, 0) : player.state.attitudeQuat
   if (final) {
     player.state.gearDown = true
     player.state.gearPosition = 1
@@ -95,6 +101,13 @@ function applyRunwaySpawn(player: PlayerAircraft): void {
   const clearanceM = getGroundClearance(player.spec.id, true)
   const { positionNED } = getRunwaySpawnNED(clearanceM)
   placeOnGround(player, positionNED, [1, 0, 0, 0], 1)  // level, heading north
+}
+
+/** On the carrier's deck, by default a short roll behind catapult 1: takeoff flaps, idle. */
+function applyCarrierSpawn(player: PlayerAircraft, spot: number): void {
+  const at = deckSpot(noseGearM(player.spec.id), spot)
+  const q = quatFromEulerZYX(at.headingDeg * Math.PI / 180, 0, 0)
+  placeOnGround(player, [at.north, at.east, -(CARRIER.deckM + getGroundClearance(player.spec.id, true))], [q[0], q[1], q[2], q[3]], 1)
 }
 
 /** Parked in shelter 1, nose at the door facing the taxi lane: flaps up, idle. */
@@ -131,6 +144,7 @@ function placeOnGround(
   player.state.throttle = 0
   player.state.speedBrake = false
   player.state.parkingBrake = false
+  if (player.state.deck) player.state.deck = newDeckGear()
 }
 
 /** Unit vectors along the direction of travel (u) and to its right (r), in north/east. */

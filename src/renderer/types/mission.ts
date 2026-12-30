@@ -149,7 +149,13 @@ export interface ScenarioDescriptor {
     onRunway?: boolean
     /** Start parked in hardened shelter 1, nose at the door: taxi out to the runway. */
     inShelter?: boolean
+    /** Start on the carrier's deck, lined up behind catapult 1. */
+    onCarrier?: boolean
+    /** Which way an airborne start points, for finals that are not due north. */
+    headingDeg?: number
   }
+  /** Only these aircraft can fly the mission. Absent means any. */
+  aircraftIds?: readonly string[]
   enemies: ScenarioEnemySpawn[]
   wingmen: ScenarioWingmanSpawn[]
   groundTargets: ScenarioGroundSpawn[]

@@ -21,7 +21,7 @@ describe('A-10 role presets', () => {
     }
     expect(selections.slice(0, 3).every(selection => Object.values(selection).includes(A10_POD_ID))).toBe(true)
     expect(Object.values(selections[3]!).filter(id => id !== 'none')).toEqual(['aim9x*2', 'aim9x*2'])
-    expect(presetsFor(getAircraftById('f16c')!).map(preset => preset.id)).toEqual(['DOGFIGHT', 'BALANCED', 'BVR'])
+    expect(presetsFor(getAircraftById('f16c')!).map(preset => preset.id)).toEqual(['DOGFIGHT', 'BALANCED', 'BVR', 'STRIKE', 'BOMBS'])
   })
 })
 

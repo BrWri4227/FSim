@@ -1,6 +1,7 @@
 import type { HitVolume } from '../combat/HitVolume'
 import type { Vec3, StateVec } from './common'
 import type { LoadedStore } from './weapons'
+import type { DeckGear } from '../physics/CarrierOps'
 
 export interface AeroTable {
   alphaBreakpointsDeg: number[]
@@ -238,6 +239,10 @@ export interface ControlInputs {
   brakeHeld: boolean
   /** Set or release the parking brake (one-shot edge). */
   parkingBrakeToggle: boolean
+  /** Edge-triggered: lower or raise the tailhook. */
+  tailhookToggle: boolean
+  /** Edge-triggered: launch bar down, then fire the catapult at full throttle or unhook below it. */
+  catapultAction: boolean
   speedBrakeToggle: boolean
   /** Swap the radar between air search and ground search (one-shot edge). */
   radarAirGroundToggle: boolean
@@ -346,6 +351,8 @@ export interface AircraftState {
   brakeHeld: boolean
   /** Holds the wheel brakes on until released. Only sets on the ground. */
   parkingBrake: boolean
+  /** Tailhook, launch bar, catapult and wire. Only on jets that can use the carrier. */
+  deck?: DeckGear
   /** Fuel dump valves open: fuel streams overboard until the dump floor. */
   fuelDumping: boolean
   /**

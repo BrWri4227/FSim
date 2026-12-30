@@ -20,6 +20,7 @@ import { detachStore, isStoreAttached } from '../data/weapons/racks'
 import { getContactHull, groundContact, type ContactHull } from '../scene/ContactHull'
 import { nosewheelYawRate } from '../physics/NosewheelSteering'
 import { createControlSurfaceRig, updateControlSurfaceRig, type ControlSurfaceCommand, type ControlSurfaceRig } from '../scene/ControlSurfaces'
+import { createDeckGearRig, updateDeckGearRig, type DeckGearRig } from '../scene/DeckGearRig'
 import type { Vec3 } from '../types/common'
 import { nedToThree, nedQuatToThree, quatRotateVec, makeStateVec, quatFromEulerZYX, clamp, MESH_BIAS_QUAT, RAD2DEG, DEG2RAD } from '../utils/MathUtils'
 import { applyHit, computeFlightPenalties, flameOutAllEngines, overallDamage, updateDamage } from '../systems/DamageModel'
@@ -32,11 +33,17 @@ import { drawExternalFuel, externalFuelKg as sumExternalFuel } from '../data/wea
 import { applyFCSLimits, createFCSMemory, landingLawsActive } from '../avionics/FCS'
 import { heldPullOverrideFraction } from '../systems/OverGModel'
 import { FirstPersonAirframe } from './FirstPersonAirframe'
+import { deckHeightAt } from '../scene/Carrier'
+import { isCarrierJet, newDeckGear } from '../physics/CarrierOps'
 import { terrainGradient, terrainImpactSpeedMS, isLethalGroundContact } from '../physics/GroundImpact'
 
 /** Water-clamped surface elevation by north/east, for the contact gradient. */
 /** Hitting a building faster than this (m/s) destroys the jet; slower is a taxi bump. */
 const STRUCTURE_CRASH_SPEED_MS = 10
+/** Wheels meeting the edge of the carrier deck this far below its top (m) hit the ship. */
+const RAMP_STRIKE_M = 0.6
+/** Sink rate (m/s) a carrier jet's gear takes; the others fold above 5. */
+const CARRIER_GEAR_LIMIT_MS = 7.5
 
 const surfaceHeightAt = (northM: number, eastM: number): number =>
   getTerrainHeightAtNED([northM, eastM, 0])
@@ -163,6 +170,9 @@ export class Aircraft {
   private readonly vaporCone: VaporConeEffect
   /** Hinged stabilators, rudders, ailerons, flaps and LE flaps on the external mesh. */
   private controlSurfaceRig: ControlSurfaceRig
+  private readonly deckGearRig: DeckGearRig
+  /** Standing on its wheels, so a lowered hook trails along the ground. */
+  protected hookOnDeck(): boolean { return this.state.onGround }
   private readonly gunDoor: GunDoor
   private storeMeshes = new Map<string, THREE.Group>()  // hardpointId → store mesh
   /** Where the airframe and gear can touch the ground (built once per type). */
@@ -241,6 +251,7 @@ export class Aircraft {
       onGround: false, ejected: false, invincible: false,
       gearDown: false, gearPosition: 0, gearCollapsed: false, lastTouchdownSinkMS: null,
       flaps: 0, speedBrake: false, brakeHeld: false, parkingBrake: false, fuelDumping: false,
+      ...(isCarrierJet(spec.id) ? { deck: newDeckGear() } : {}),
       sv,
     }
 
@@ -248,6 +259,7 @@ export class Aircraft {
     this.mesh = createPlaceholderAircraftMesh(spec.id, spec.nation)
     scene.add(this.mesh)
     this.controlSurfaceRig = createControlSurfaceRig(this.mesh)
+    this.deckGearRig = createDeckGearRig(this.mesh)
     this.gunDoor = new GunDoor(this.mesh)
 
     this.lodMesh = buildDistantAircraftMesh(spec.id, spec.nation)
@@ -523,6 +535,10 @@ export class Aircraft {
       // The step tilted a lower point (tail, wingtip) into the ground: lift the
       // jet onto it rather than let it sink through.
       const lift = contact.clearanceM - aglM
+      // Wheels below the edge of the carrier deck: that is the stern, not a landing.
+      if (lift > RAMP_STRIKE_M && deckHeightAt(this.state.positionNED) !== null && vH > STRUCTURE_CRASH_SPEED_MS) {
+        this.damage.structuralFailure = true
+      }
       this.state.sv[2] -= lift
       this.state.positionNED[2] = this.state.sv[2]!
       this.state.altitudeM += lift
@@ -550,8 +566,8 @@ export class Aircraft {
           if (rebound > 0) this.state.velocityNED[2] = this.state.sv[5] = -rebound
         }
 
-        // Gear collapse on hard landing (>5 m/s sink on the wheels)
-        if (wheelsOk && impactMS > 5) {
+        // Gear collapse on hard landing: carrier jets are built to be flown onto the deck.
+        if (wheelsOk && impactMS > (this.state.deck ? CARRIER_GEAR_LIMIT_MS : 5)) {
           this.state.gearCollapsed = true
           // The gear folds as it absorbs the hit: the jet settles onto its
           // belly in the same contact. Left to fall the gear's height, it
@@ -1063,6 +1079,7 @@ export class Aircraft {
     setFlapsVisible(this.mesh, this.state.flaps > 0)
 
     if (!useLOD) updateControlSurfaceRig(this.controlSurfaceRig, this.surfaceCommand(dt), dt)
+    if (!useLOD && this.state.deck) updateDeckGearRig(this.deckGearRig, this.state.deck, this.hookOnDeck())
     this.gunDoor.update(this.gunFiring() && !this.state.ejected, dt)
 
     // Keep attached adapters and empty pods, and hide each fired round.
