@@ -178,7 +178,7 @@ export function layMissileSmoke(
   if (f.frozen || intensity <= 0) return
   // Burning tail: rides with the missile for a moment, so it streaks.
   f.fire.pushTransient(nx, ny, nz, 1.6, 1.0, 0.85, 0.55, 0.9 * intensity)
-  const n = em.step(nx, ny, nz, 3.2)
+  const n = em.step(nx, ny, nz, 2.8)
   for (let k = 0; k < n; k++) {
     const x = em.out[k * 3]!, y = em.out[k * 3 + 1]!, z = em.out[k * 3 + 2]!
     const shade = rnd(0.84, 0.95)
@@ -187,7 +187,8 @@ export function layMissileSmoke(
       vx: rnd(-1.5, 1.5), vy: rnd(-1.5, 1.5), vz: rnd(-1.5, 1.5),
       life: rnd(7, 10),
       fadeIn: 0.06,
-      size0: 1.0,
+      // Wide enough from the start that the puffs merge into one trail.
+      size0: 3.0,
       size1: rnd(9, 13),
       r: shade, g: shade, b: shade * 0.99,
       alpha: 0.5 * intensity,
@@ -204,6 +205,35 @@ export function layMissileSmoke(
       r: 1.0, g: rnd(0.55, 0.75), b: 0.25,
       alpha: 0.75 * intensity,
       drag: 6,
+    })
+  }
+}
+
+/**
+ * The motor lighting: a flash, and a ball of smoke blown back out of the nozzle
+ * that the air stops almost at once. `d*` is the missile's nose direction.
+ */
+export function layIgnitionBurst(
+  f: TrailFields, x: number, y: number, z: number,
+  vx: number, vy: number, vz: number, dx: number, dy: number, dz: number,
+): void {
+  if (f.frozen) return
+  for (let k = 0; k < 18; k++) {
+    const back = rnd(5, 45), shade = rnd(0.8, 0.95)
+    f.smoke.spawn({
+      x, y, z,
+      vx: vx * 0.7 - dx * back + rnd(-7, 7), vy: vy * 0.7 - dy * back + rnd(-7, 7), vz: vz * 0.7 - dz * back + rnd(-7, 7),
+      life: rnd(1.2, 2.6), fadeIn: 0.03, size0: 0.6, size1: rnd(4, 7),
+      r: shade, g: shade, b: shade, alpha: 0.5, drag: 5, rise: 0.3,
+    })
+  }
+  for (let k = 0; k < 10; k++) {
+    const back = rnd(4, 22)
+    f.fire.spawn({
+      x, y, z,
+      vx: vx - dx * back + rnd(-3, 3), vy: vy - dy * back + rnd(-3, 3), vz: vz - dz * back + rnd(-3, 3),
+      life: rnd(0.08, 0.2), size0: rnd(1.4, 2.4), size1: 0.5,
+      r: 1, g: rnd(0.6, 0.85), b: 0.4, alpha: 0.9, drag: 1,
     })
   }
 }

@@ -22,6 +22,9 @@ const _interpQuatA   = new THREE.Quaternion()
 const _interpQuatB   = new THREE.Quaternion()
 const _interpQuatOut = new THREE.Quaternion()
 
+/** A missile whose motor has run less than this is still beside the jet that fired it. */
+const FRESH_LAUNCH_SEC = 0.5
+
 interface TimedSnapshot {
   receivedAtMs: number
   state: NetPlayerState
@@ -120,6 +123,7 @@ export class NetworkAircraft extends Aircraft {
     this.state.gearDown = net.gearDown ?? false
     this.state.speedBrake = net.speedBrake ?? false
     if (this.state.deck) applyDeckGear(this.state.deck, net.deckGear ?? 0)
+    this.bayDoors.follow(net.openBays ?? 0)
     if (net.stores !== undefined) this.applyNetStores(net.stores)
     this._netRadarState = net.radar ?? null
     this._netMissiles = net.missiles ?? []
@@ -129,7 +133,12 @@ export class NetworkAircraft extends Aircraft {
       if (existing) {
         existing.onNetUpdate(m.positionNED, m.velocityNED)
       } else {
-        this._missileVisuals.set(m.id, new RemoteMissileVisual(this.scene, m.positionNED, m.velocityNED, m.weaponId))
+        // The jet is drawn a little behind its newest snapshot, so a missile that
+        // has just left it starts beside the drawn jet, not metres ahead of it.
+        const drawn = this.state.positionNED
+        const fromJet: [number, number, number] | undefined = m.motorSec !== undefined && m.motorSec < FRESH_LAUNCH_SEC
+          ? [drawn[0] - net.positionNED[0], drawn[1] - net.positionNED[1], drawn[2] - net.positionNED[2]] : undefined
+        this._missileVisuals.set(m.id, new RemoteMissileVisual(this.scene, m.positionNED, m.velocityNED, m.weaponId, m.motorSec, fromJet))
       }
     }
     const live = new Set(this._netMissiles.map(m => m.id))
@@ -199,6 +208,7 @@ export class NetworkAircraft extends Aircraft {
     // A remote jet never integrates, so its gear travel is advanced here.
     this.advanceGear(step)
     this.advanceDeckGear(step)
+    this.bayDoors.step(step)
     super.updateMesh(dt)
     this.ageCountermeasures(step)
     for (const visual of this._missileVisuals.values()) visual.update(step)

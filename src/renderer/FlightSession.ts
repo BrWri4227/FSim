@@ -2268,6 +2268,7 @@ export class FlightSession {
       gearDown: this.player.state.gearDown,
       speedBrake: this.player.state.speedBrake,
       deckGear: encodeDeckGear(this.player.state.deck),
+      openBays: this.player.bayDoors.openMask,
       damageParts: encodeDamageParts(this.player.damage),
       stores: netStores(this.player.state.loadedStores),
       radar: {
@@ -2284,6 +2285,7 @@ export class FlightSession {
           targetEntityId: m.targetEntityId,
           active: m.active,
           weaponId: m.spec.id,
+          motorSec: m.ageSec - (m.launch?.igniteSec ?? 0),
         })),
       countermeasures: {
         flares: this.player.cmds.getActiveFlares().map(f => ({
@@ -2476,6 +2478,7 @@ export class FlightSession {
           ejected: ai.state.ejected,
           structuralFailure: ai.damage.structuralFailure,
           gearDown: ai.state.gearDown,
+          openBays: ai.bayDoors.openMask,
           damageParts: encodeDamageParts(ai.damage),
           stores: netStores(ai.state.loadedStores),
           // Real radar state, so a pilot the AI has locked gets an RWR warning.
@@ -2491,6 +2494,7 @@ export class FlightSession {
             targetEntityId: toNetId(m.targetEntityId) ?? m.targetEntityId,
             active: true,
             weaponId: m.spec.id,
+            motorSec: m.ageSec - (m.launch?.igniteSec ?? 0),
           })),
           countermeasures: this.aiCountermeasures(ai.entityId, ai.cmds, FlightSession.AI_SEND_INTERVAL_SEC),
         }),

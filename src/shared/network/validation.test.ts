@@ -311,6 +311,8 @@ describe('network validation', () => {
       expect(isValidPlayerState({ ...base, stores: [['hp1', 'aim9x', 'IR_MISSILE']] })).toBe(true)
       expect(isValidPlayerState({ ...base, gearDown: 'yes' })).toBe(false)
       expect(isValidPlayerState({ ...base, deckGear: 1023 })).toBe(true)
+      expect(isValidPlayerState({ ...base, openBays: 0b10001 })).toBe(true)
+      for (const openBays of [-1, 256, 1.5, '1']) expect(isValidPlayerState({ ...base, openBays })).toBe(false)
       for (const deckGear of [-1, 1024, 1.5, '1']) expect(isValidPlayerState({ ...base, deckGear })).toBe(false)
       expect(isValidPlayerState({ ...base, stores: [['hp1', 'aim9x']] })).toBe(false)
       expect(isValidPlayerState({ ...base, stores: [['hp1', 'x'.repeat(40), 'IR_MISSILE']] })).toBe(false)

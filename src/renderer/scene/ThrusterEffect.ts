@@ -162,7 +162,10 @@ export class ThrusterEffect {
 
   update(intensity: number, isAfterburner = false, dt = 0.016): void {
     this.time += dt
-    const i = Math.max(0, Math.min(1, intensity))
+    // A missile's motor may overshoot 1 for the flash as it lights.
+    const i = Math.max(0, Math.min(this.usesSharedAssets ? 2 : 1, intensity))
+    // A dying motor's flame shrinks to nothing instead of going out at full size.
+    const size = this.usesSharedAssets ? this.baseScale * Math.min(1, i * 2) : this.baseScale
     // Slight flicker — ±8 % random variation
     const flicker = 1 + (Math.sin(this.time * 47) * 0.05 + Math.sin(this.time * 83) * 0.03)
     const eff = i * flicker
@@ -173,12 +176,12 @@ export class ThrusterEffect {
     this.plume.visible = active
     this.abDiamond.visible = active && isAfterburner
 
-    this.core.scale.setScalar(this.baseScale * (0.95 + eff * 1.35))
-    this.glow.scale.setScalar(this.baseScale * (2.2 + eff * 3.1))
+    this.core.scale.setScalar(size * (0.95 + eff * 1.35))
+    this.glow.scale.setScalar(size * (2.2 + eff * 3.1))
 
     const plumeMat = this.plume.material as THREE.MeshBasicMaterial
-    const plumeLen = this.baseScale * (isAfterburner ? (4.8 + eff * 3.1) : (2.7 + eff * 1.6))
-    const plumeRadius = this.baseScale * (isAfterburner ? (0.32 + eff * 0.18) : (0.20 + eff * 0.1))
+    const plumeLen = size * (isAfterburner ? (4.8 + eff * 3.1) : (2.7 + eff * 1.6))
+    const plumeRadius = size * (isAfterburner ? (0.32 + eff * 0.18) : (0.20 + eff * 0.1))
     this.plume.scale.set(
       plumeRadius / (this.baseScale * 0.42),
       plumeLen / (this.baseScale * 4.2),

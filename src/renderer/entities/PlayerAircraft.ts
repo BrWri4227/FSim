@@ -390,11 +390,12 @@ export class PlayerAircraft extends Aircraft {
     this.updateTargetingPod(dt, controls, groundTargets)
     this.maverickMarkers = groundTargets
 
-    if (controls.fireMissile) this.fireMissile(enemies, groundTargets)
-
     // Midcourse support for every missile whose target the radar still holds:
     // the STT lock, or each firm TWS track.
     this.missiles.update(dt, this.state, enemies, undefined, id => this.radar.getDatalinkTrack(id), groundTargets)
+    // After the missiles have moved, or a new one would get a tick's flight ahead of the jet.
+    if (controls.fireMissile) this.fireMissile(enemies, groundTargets)
+    this.bayDoors.step(dt)
     this.updateBombs(dt, groundTargets)
     this.rockets.update(dt, groundTargets)
     this.simTimeSec += dt
@@ -657,10 +658,11 @@ export class PlayerAircraft extends Aircraft {
 
     // The launch publishes a RELEASE event; combatFeedback plays the IR or
     // radar launch sound and counts it for the sortie stats.
-    const tgtPos = target.state.positionNED as [number,number,number]
-    const tgtVel = target.state.velocityNED as [number,number,number]
-    this.missiles.launch(store.weaponId, this.state, target.entityId, 'player', tgtPos, tgtVel, this.hardpointBody(store))
-    spendStoreRound(store)
+    this.fireFromStation(store, (bodyM, mode) => {
+      const tgtPos = [...target.state.positionNED] as [number,number,number]
+      const tgtVel = [...target.state.velocityNED] as [number,number,number]
+      this.missiles.launch(store.weaponId, this.state, target.entityId, 'player', tgtPos, tgtVel, bodyM, mode)
+    })
     return null
   }
 
@@ -697,7 +699,7 @@ export class PlayerAircraft extends Aircraft {
     const air = new Set<string>()
     const ground = new Set<string>()
     for (const store of this.state.loadedStores) {
-      if (store.remainingRounds <= 0) continue
+      if (!this.canFire(store)) continue
       if (store.category === 'IR_MISSILE' || store.category === 'ARH_MISSILE') air.add(store.weaponId)
       else if (store.category === 'AGM_MISSILE' || store.category === 'BOMB' || store.category === 'LGB' ||
         store.category === 'ROCKET_POD') ground.add(store.weaponId)
@@ -722,7 +724,7 @@ export class PlayerAircraft extends Aircraft {
   private getSelectedMissileStore(): LoadedStore | null {
     const selectedWeaponId = this.resolveSelectedWeaponId()
     if (!selectedWeaponId) return null
-    return this.state.loadedStores.find(s => s.weaponId === selectedWeaponId && s.remainingRounds > 0) ?? null
+    return this.state.loadedStores.find(s => s.weaponId === selectedWeaponId && this.canFire(s)) ?? null
   }
 
   private emitMissileRadarModeTransitions(): void {
@@ -1067,6 +1069,7 @@ export class PlayerAircraft extends Aircraft {
     this.resetFlightControlShaping()
     this.radar.unlockSTT()
     this.missiles.clear()
+    this.bayDoors.reset()
     if (!keepBombs) this.bombs.clear()
     this.rockets.clear()
     this.ccrpPending = null

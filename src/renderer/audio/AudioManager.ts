@@ -557,14 +557,15 @@ export class AudioManager {
 
   // ── One-shot audio events ─────────────────────────────────────────────────
 
-  play(event: AudioEvent): void {
+  /** `motorDelaySec`: how long a launched missile falls before its motor is heard. */
+  play(event: AudioEvent, motorDelaySec = 0): void {
     switch (event) {
       case 'MISSILE_LAUNCH_IR':
-        this.playMissileLaunch('IR')
+        this.playMissileLaunch('IR', motorDelaySec)
         this.speak('Fox Two')
         break
       case 'MISSILE_LAUNCH_ARH':
-        this.playMissileLaunch('ARH')
+        this.playMissileLaunch('ARH', motorDelaySec)
         this.speak('Fox Three')
         break
       case 'PITBULL':
@@ -614,15 +615,16 @@ export class AudioManager {
    * now each one varies in pitch, alternates sides like the rails, and an
    * AMRAAM-class motor sits lower and heavier than a Sidewinder.
    */
-  private playMissileLaunch(kind: 'IR' | 'ARH'): void {
+  private playMissileLaunch(kind: 'IR' | 'ARH', delaySec: number): void {
     this.launchPanSide = -this.launchPanSide
     const heavy = kind === 'ARH'
     const played = this.playOnce('missile_launch', {
       gain: heavy ? 0.9 : 0.8,
       rate: jitter(heavy ? 0.88 : 1.04, 0.05),
       pan: this.launchPanSide * 0.35,
+      delaySec,
     })
-    if (!played) this.synthWhoosh(heavy ? 0.9 : 0.75, heavy ? 1.6 : 1.2, this.launchPanSide * 0.35)
+    if (!played) this.synthWhoosh(heavy ? 0.9 : 0.75, heavy ? 1.6 : 1.2, this.launchPanSide * 0.35, delaySec)
   }
 
   /**

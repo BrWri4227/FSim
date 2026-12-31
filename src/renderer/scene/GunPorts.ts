@@ -10,7 +10,7 @@ import type { ProceduralAirframe } from '../aircraftmodels/core/AirframeKit'
  *
  * Airframe space: +X starboard, +Y up, −Z forward.
  */
-type XZ = readonly [number, number]
+export type XZ = readonly [number, number]
 
 interface PortSpec {
   /** Convex outline seen from above; the first point is the front tip. */
@@ -38,7 +38,7 @@ const DOOR_THICKNESS_M = 0.02
 const DOOR_OPEN_RAD = 80 * Math.PI / 180
 
 /** A corner of a clipped triangle: its weights on the triangle's own corners, and where it is from above. */
-interface Corner { w: [number, number, number]; x: number; z: number }
+export interface Corner { w: [number, number, number]; x: number; z: number }
 
 interface Built {
   /** Skin with the opening cut out, by mesh name. */
@@ -84,7 +84,7 @@ export function splitByOutline(piece: Corner[], outline: readonly XZ[]): { outsi
 }
 
 /** Outline moved inwards by `gap` on every edge. */
-function inset(outline: readonly XZ[], gap: number): XZ[] {
+export function inset(outline: readonly XZ[], gap: number): XZ[] {
   const n = outline.length
   const line = (i: number) => {
     const a = outline[i % n]!, b = outline[(i + 1) % n]!, len = Math.hypot(b[0] - a[0], b[1] - a[1])
@@ -98,7 +98,7 @@ function inset(outline: readonly XZ[], gap: number): XZ[] {
 }
 
 /** Copy `src` keeping `keep` whole triangles and adding fans over `pieces` (triangle number, corners). */
-function rebuild(src: THREE.BufferGeometry, ids: (t: number) => number[], keep: number[], pieces: { t: number; corners: Corner[] }[]): THREE.BufferGeometry {
+export function rebuild(src: THREE.BufferGeometry, ids: (t: number) => number[], keep: number[], pieces: { t: number; corners: Corner[] }[]): THREE.BufferGeometry {
   const out = new THREE.BufferGeometry(), index: number[] = []
   const base = keep.length > 0 ? src.getAttribute('position').count : 0
   for (const t of keep) index.push(...ids(t))
@@ -124,16 +124,16 @@ function rebuild(src: THREE.BufferGeometry, ids: (t: number) => number[], keep: 
 }
 
 /** Points every few centimetres round an outline, so walls follow the curve of the skin. */
-function sampled(outline: readonly XZ[]): XZ[] {
+export function sampled(outline: readonly XZ[], stepM = 0.04): XZ[] {
   return outline.flatMap((a, i) => {
     const b = outline[(i + 1) % outline.length]!
-    const n = Math.max(1, Math.ceil(Math.hypot(b[0] - a[0], b[1] - a[1]) / 0.04))
+    const n = Math.max(1, Math.ceil(Math.hypot(b[0] - a[0], b[1] - a[1]) / stepM))
     return Array.from({ length: n }, (_, j) => [a[0] + (b[0] - a[0]) * j / n, a[1] + (b[1] - a[1]) * j / n] as const)
   })
 }
 
 /** An open box: walls from `top` down to `floor` round an outline, closed underneath. */
-function pan(rim: readonly XZ[], top: (p: XZ) => number, floor: (p: XZ) => number): THREE.BufferGeometry {
+export function pan(rim: readonly XZ[], top: (p: XZ) => number, floor: (p: XZ) => number): THREE.BufferGeometry {
   const n = rim.length, pos: number[] = [], index: number[] = []
   for (const p of rim) pos.push(p[0], top(p), p[1])
   // The floor has its own corners, so its edge with the walls stays crisp.

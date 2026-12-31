@@ -59,7 +59,9 @@ export function createCombatFeedback(bus: CombatEventBus, deps: CombatFeedbackDe
     if (e.shooterId !== deps.localShooterId || e.weaponClass !== 'MISSILE') return
     const category = MISSILE_SPECS[e.weaponId]?.category
     if (category !== 'IR_MISSILE' && category !== 'ARH_MISSILE') return
-    deps.audio.play(category === 'IR_MISSILE' ? 'MISSILE_LAUNCH_IR' : 'MISSILE_LAUNCH_ARH')
+    const sound = category === 'IR_MISSILE' ? 'MISSILE_LAUNCH_IR' : 'MISSILE_LAUNCH_ARH'
+    if (e.motorDelaySec) deps.audio.play(sound, e.motorDelaySec)
+    else deps.audio.play(sound)
     deps.stats.onMissileLaunch()
   })
 
