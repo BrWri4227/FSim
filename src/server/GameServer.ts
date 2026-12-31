@@ -146,6 +146,8 @@ function scoreOf({ kills, deaths, groundKills }: PeerRecord): NetScore {
  * simply buggy — would otherwise inflate its killer's score without limit.
  */
 const DEATH_DEBOUNCE_MS = 3000
+/** How long the players have to answer the goodbye before the closing server cuts them off. */
+const CLOSE_GRACE_MS = 1000
 const COMBAT_BATCH_RATE_LIMIT = 20
 const WEAPON_FX_RATE_LIMIT = 20
 const CAS_REPORT_RATE_LIMIT = 2
@@ -1218,7 +1220,12 @@ export function createGameServer(opts: GameServerOptions): Promise<GameServer> {
               try { peer.socket.close(HOST_ENDED_CODE, HOST_ENDED_REASON) } catch { /* noop */ }
             }
             peers.clear()
-            wss.close(() => res())
+            // One that has stalled never answers the goodbye, and would hold the server open for 30 s.
+            const cutOff = setTimeout(() => { for (const socket of wss.clients) socket.terminate() }, CLOSE_GRACE_MS)
+            wss.close(() => {
+              clearTimeout(cutOff)
+              res()
+            })
           }),
       })
     })
