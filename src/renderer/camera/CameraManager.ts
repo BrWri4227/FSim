@@ -74,6 +74,9 @@ export class CameraManager {
 
   isOverrideActive(): boolean { return this.override !== null }
 
+  /** Whether the view travels with the jet, rather than watching it fly by or following the pilot out. */
+  ridesWithJet(): boolean { return !this.override && this.passSeconds <= 0 }
+
   /**
    * Both views draw the player's exterior: in the cockpit it is cut around the
    * tub (see FirstPersonAirframe) so the pilot sees their own wings and nose.
