@@ -82,6 +82,8 @@ export const SU57: AircraftSpec = {
   gunMuzzleBodyM: [2.2, 1.4, -0.5],
   heatSignatureBaseKW: 28,
   rcsTableM2: [0.15, 0.25, 0.50, 0.30, 0.12, 0.30, 0.50, 0.25],
+  // N036 (ESTIMATE).
+  radarRangeM: 240_000,
   pilotEyePointM: [4.5, 0, -1.45],
   cockpitFovDeg: 64,
   cmdsFlareCount: 128,

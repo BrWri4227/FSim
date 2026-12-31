@@ -15,6 +15,7 @@ import { Su35SExterior } from '../aircraftmodels/su35s/Su35SExterior'
 import { Su57Exterior } from '../aircraftmodels/su57/Su57Exterior'
 import { ProceduralAirframe } from '../aircraftmodels/core/AirframeKit'
 import { addGunPort } from './GunPorts'
+import { addWeaponBays } from './WeaponBays'
 import { tagVectorNozzle } from './ControlSurfaces'
 import { FA18CExterior, FA18EExterior } from '../aircraftmodels/fa18/HornetFamily'
 
@@ -235,8 +236,11 @@ function addGearGroup(
   gear.add(nStrut)
   const nWheel = new THREE.Mesh(new THREE.CylinderGeometry(wheelR, wheelR, 0.18, 8), gm)
   nWheel.rotation.x = Math.PI / 2
-  nWheel.position.set(noseX, bellyY - strutH - wheelR, 0)
-  gear.add(nWheel)
+  const swivel = new THREE.Group()
+  swivel.name = 'NoseSteering'
+  swivel.position.set(noseX, bellyY - strutH - wheelR, 0)
+  swivel.add(nWheel)
+  gear.add(swivel)
 
   // Left main strut + wheel
   const lStrut = new THREE.Mesh(new THREE.BoxGeometry(0.10, strutH, 0.10), gm)
@@ -385,6 +389,7 @@ const cannonStations = new Map<string, THREE.Vector3>()
 export function createPlaceholderAircraftMesh(aircraftId: string, nation: 'USA' | 'RUS'): THREE.Group {
   if (!(aircraftId in EXTERIORS)) return buildGeneric(nation)
   const exterior = createExterior(aircraftId as ExteriorId)
+  addWeaponBays(exterior, aircraftId)
   const offset = getAircraftById(aircraftId)?.gunMuzzleBodyM
   if (offset) {
     const port = addGunPort(exterior, aircraftId)
@@ -502,12 +507,12 @@ export function applyDamageTint(group: THREE.Group, damageLevel: number, onFire:
  * t = 0 → fully retracted (hidden), t = 1 → fully deployed (normal position).
  * Call each frame with a smoothly changing t value.
  */
-export function setGearAnimT(group: THREE.Group, t: number): void {
+export function setGearAnimT(group: THREE.Group, t: number, steeringRad = 0): void {
   const gear = group.getObjectByName('gear-group')
   if (!gear) return
   // Fully stowed: doors shut flush, so the clean belly skin is all there is.
   gear.visible = t > 0.005
-  if (poseGear(gear, t)) return
+  if (poseGear(gear, t, steeringRad)) return
   // Generic fallback mesh has no rig: raise the whole group into the fuselage.
   gear.position.y = (1 - t) * GEAR_RETRACT_RISE_M
 }
@@ -520,13 +525,15 @@ export const GEAR_DOOR_PHASE = 0.25
  * the first quarter of travel opens the doors, the rest swings the legs down.
  * Retraction is the same in reverse. Returns false when there is no rig.
  */
-export function poseGear(gear: THREE.Object3D, t: number): boolean {
+export function poseGear(gear: THREE.Object3D, t: number, steeringRad = 0): boolean {
   const doorT = Math.min(1, Math.max(0, t / GEAR_DOOR_PHASE))
   const legT = Math.min(1, Math.max(0, (t - GEAR_DOOR_PHASE) / (1 - GEAR_DOOR_PHASE)))
   // Ease the swing so legs start and lock gently, as hydraulic actuators do.
   const legEase = legT * legT * (3 - 2 * legT)
   let rigged = false
   gear.traverse(obj => {
+    // Positive pedal turns the nose right, clockwise seen from above.
+    if (obj.name === 'NoseSteering') obj.rotation.y = t >= 1 ? -steeringRad : 0
     const rig = obj.userData.gearRig as GearRig | undefined
     if (!rig) return
     rigged = true

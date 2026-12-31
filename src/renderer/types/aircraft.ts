@@ -198,6 +198,11 @@ export interface AircraftSpec {
   gunMuzzleBodyM?: Vec3
   heatSignatureBaseKW: number
   rcsTableM2: number[]   // 8-point: 0°/45°/90°/135°/180°/225°/270°/315°
+  /**
+   * Range at which this jet's radar picks up a 5 m² (conventional fighter, head-on) target.
+   * Other target sizes scale from it. Absent means a basic 65 km set.
+   */
+  radarRangeM?: number
   pilotEyePointM: Vec3
   cockpitFovDeg: number
   /** Maximum flares carried. Defaults to 120 when omitted. */

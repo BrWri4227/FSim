@@ -78,6 +78,8 @@ export const FA18C: AircraftSpec = {
   gunMuzzleBodyM: [5.2, 0.0, -0.4],
   heatSignatureBaseKW: 40,
   rcsTableM2: [1.0, 1.8, 3.5, 2.2, 0.9, 2.2, 3.5, 1.8],
+  // AN/APG-73 (ESTIMATE).
+  radarRangeM: 110_000,
   pilotEyePointM: [3.8, 0, -1.3],
   cockpitFovDeg: 64,
   cmdsFlareCount: 60,

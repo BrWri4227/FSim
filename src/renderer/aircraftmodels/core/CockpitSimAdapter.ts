@@ -48,7 +48,9 @@ export type AnimatedCockpit = THREE.Group & {
  * Adapts a DetailedCockpit (v3) for FSim: eye-origin shift, pilot-facing MFD
  * planes, and animated stick + throttle.
  */
-export function prepareCockpitForSim(aircraftId: string, cockpit: THREE.Group): AnimatedCockpit {
+export function prepareCockpitForSim(aircraftId: string, cockpit: THREE.Group & {
+  animateControls?: AnimatedCockpit['setControls']
+}): AnimatedCockpit {
   applyInteriorEmissive(cockpit)
 
   const stickShaft = cockpit.getObjectByName('ControlStickShaft')
@@ -81,6 +83,7 @@ export function prepareCockpitForSim(aircraftId: string, cockpit: THREE.Group): 
     animRoll += (clamp(roll, -1, 1) - animRoll) * k
     animThrottle += (clamp(throttle, 0, 1) - animThrottle) * k
     animYaw += (clamp(yaw, -1, 1) - animYaw) * k
+    cockpit.animateControls?.(animPitch, animRoll, animThrottle, animYaw)
 
     if (stickPivot) {
       stickPivot.rotation.x = animPitch * STICK_PITCH_RANGE

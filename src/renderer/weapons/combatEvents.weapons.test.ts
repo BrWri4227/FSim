@@ -225,6 +225,7 @@ describe('missile release', () => {
       shooterId: 'player',
       weaponId: 'aim120b',
       weaponClass: 'MISSILE',
+      motorDelaySec: 0.4,
       shooterState: { positionNED: [100, 200, -3000], velocityNED: [250, 0, 0] },
       releaseId: ms.getMissiles()[0]!.id,
       aimTargetId: 'bandit',

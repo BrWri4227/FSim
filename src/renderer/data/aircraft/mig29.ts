@@ -75,6 +75,8 @@ export const MIG29: AircraftSpec = {
   gunMuzzleBodyM: [2.4, -0.85, -0.45],
   heatSignatureBaseKW: 50,
   rcsTableM2: [5.0, 8.0, 14.0, 8.5, 3.5, 8.5, 14.0, 8.0],
+  // N019 (ESTIMATE).
+  radarRangeM: 80_000,
   pilotEyePointM: [3.6, 0, -1.3],
   cockpitFovDeg: 62,
   cmdsFlareCount: 60,

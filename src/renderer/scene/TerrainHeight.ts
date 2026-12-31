@@ -134,14 +134,18 @@ function heightImpl(N: number, E: number, coarse: boolean): number {
   return h
 }
 
-/** 0 on the runway apron, rising to 1 clear of it — keeps trees off the airfield. */
-export function airfieldClearance(northM: number, eastM: number): number {
+/** 0 on the airfield, rising to 1 clear of it. Scale local distances only,
+ * so wider scenery buffers never shift the centre of a satellite field. */
+export function airfieldClearance(northM: number, eastM: number, northScale = 1, eastScale = 1): number {
   for (const field of SATELLITES) {
-    const d = Math.max(Math.abs(northM - field.north) - field.half, Math.abs(eastM - field.east))
+    const d = Math.max((Math.abs(northM - field.north) - field.half) * northScale,
+      Math.abs(eastM - field.east) * eastScale)
     if (d < 1200) return smoothstep(550, 1200, d)
   }
-  const n = smoothstep(RUNWAY_HALF_LEN_M + 600, RUNWAY_HALF_LEN_M + 1600, Math.abs(northM))
-  const e = smoothstep(700, 1500, Math.abs(eastM))
+  const n = smoothstep(RUNWAY_HALF_LEN_M + 600, RUNWAY_HALF_LEN_M + 1600, Math.abs(northM) * northScale)
+  // Home's west perimeter road and utility poles extend to 1169 m.
+  const edge = eastM < 0 ? Math.max(1200, 700 / eastScale) : 700 / eastScale
+  const e = smoothstep(edge, 1500 / eastScale, Math.abs(eastM))
   return Math.max(n, e)
 }
 

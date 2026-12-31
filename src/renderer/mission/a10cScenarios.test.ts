@@ -144,7 +144,7 @@ describe('later wave messages and spotter calls', () => {
     }
     expect(spotterMentions(CAP_WITH_WINGMAN)).toBeGreaterThan(0)
     expect(spotterMentions(BASE_DEFENSE)).toBeGreaterThan(0)
-    expect(scenarioForAircraft(CAP_WITH_WINGMAN, A10C).briefing).toContain('AWACS will call them well before you can see them')
+    expect(scenarioForAircraft(CAP_WITH_WINGMAN, A10C).briefing).toContain('AWACS will call them before you can see them')
     expect(scenarioForAircraft(BASE_DEFENSE, A10C).briefing).toContain('AWACS will call out long before you can see them')
     expect(spotterMentions(HEAD_ON_BVR)).toBe(0)
     expect(spotterMentions(scenarioForAircraft(HEAD_ON_BVR, A10C))).toBe(0)

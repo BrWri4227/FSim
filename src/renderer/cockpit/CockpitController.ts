@@ -411,7 +411,9 @@ export class CockpitController {
       this.detailedCockpit.setControls(axes.pitch, axes.roll, state.throttle, axes.yaw)
     }
 
-    if (this.cockpitGroup instanceof DetailedCockpit) this.updateInstruments(this.cockpitGroup, player)
+    if (this.cockpitGroup instanceof DetailedCockpit || this.cockpitGroup instanceof B738Cockpit) {
+      this.updateInstruments(this.cockpitGroup, player)
+    }
 
     const time = preferences.reducedMotion ? 0 : seconds
     this.pilot?.update(time, preferences.pilotBody)
@@ -448,7 +450,8 @@ export class CockpitController {
   }
 
   /** Drive the cockpit's own dials and secondary screens. */
-  private updateInstruments(cockpit: DetailedCockpit, player: PlayerAircraft): void {
+  private updateInstruments(cockpit: DetailedCockpit | B738Cockpit, player: PlayerAircraft): void {
+    if (cockpit instanceof B738Cockpit) cockpit.updateModePanel(player.autopilot)
     const s = player.state
     const { idleThrustN, maxThrustDryN } = player.spec.engine
     const thrustN = player.getEngineThrustN()
