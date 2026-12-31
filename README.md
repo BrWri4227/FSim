@@ -2,7 +2,7 @@
 
 Combat flight simulator pitting US and Russian fighters against each other. Fly modern jets with a simplified but responsive flight model, radar and weapons systems, AI opponents, and optional multiplayer over a LAN or the internet — all in a desktop app built with Electron and Three.js.
 
-**Version:** 0.4.0
+**Version:** 0.4.1
 
 Track planned improvements in the [flight experience checklist](docs/flight-experience-checklist.md).
 
