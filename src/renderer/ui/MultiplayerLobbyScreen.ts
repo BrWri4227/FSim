@@ -24,6 +24,7 @@ import { MAX_CALLSIGN_LENGTH, sanitizeCallsign } from '../../shared/network/vali
 import { MULTIPLAYER_SCENARIOS, getMultiplayerScenario } from '../mission/scenarios'
 import { matchConfigForScenario, scenarioRules } from '../../shared/combat/groundRules'
 import { lobbyRules, type LobbyRules } from './lobbyRules'
+import { CasDefaultLoad } from './casDefaultLoad'
 import { CAS_START_LABELS, casStartScenario, type CasStart } from './CasBriefingScreen'
 
 export interface LobbyLaunchArgs {
@@ -56,6 +57,8 @@ const TEAM_ACCENT: Record<Team, string> = { BLUE: '#4d9dff', RED: '#ff6666' }
  * is built anew after each flight. Nobody else needs to know, so the server is not told.
  */
 const casStarts = new WeakMap<MultiplayerClient, CasStart>()
+/** Kept as long as [casStarts], so a jet picked for the mission still stands after a flight. */
+const casLoads = new WeakMap<MultiplayerClient, CasDefaultLoad>()
 
 /**
  * Electron wraps anything thrown inside an `ipcMain.handle` as
@@ -538,13 +541,24 @@ export class MultiplayerLobbyScreen {
     return wrap
   }
 
-  /** Some missions are for named aircraft only: a pilot in another one is moved to the first that can fly it. */
+  /**
+   * Some missions are for named aircraft only: a pilot in another one is moved to the first that can fly it.
+   * A CAS mission moves a pilot without ground weapons to its recommended jet; see [CasDefaultLoad].
+   */
   private matchAircraftToMission(client: MultiplayerClient): void {
-    const roster = missionRoster(this.selectedScenario(client))
-    if (roster.includes(this.spec)) return
-    this.spec = roster[0]!
-    this.preset = presetForAircraft(this.spec, this.preset)
-    client.updateProfile({ aircraftId: this.spec.id })
+    const scenario = this.selectedScenario(client)
+    let casLoad = casLoads.get(client)
+    if (!casLoad) casLoads.set(client, casLoad = new CasDefaultLoad())
+    let { spec, preset } = casLoad.forMission(scenario, { spec: this.spec, preset: this.preset })
+    const roster = missionRoster(scenario)
+    if (!roster.includes(spec)) {
+      spec = roster[0]!
+      preset = presetForAircraft(spec, preset)
+    }
+    const newJet = spec !== this.spec
+    this.spec = spec
+    this.preset = preset
+    if (newJet) client.updateProfile({ aircraftId: spec.id })
   }
 
   private render(): void {

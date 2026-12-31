@@ -30,6 +30,7 @@ import { freeRunwayPlace, runwayPlace } from '../mission/missionSpawn'
 import { initialSpawn } from '../mission/multiplayerSpawn'
 import { applyRunwaySpawn } from '../mission/ScenarioSpawner'
 import { OPEN_FIELD, TIMBER_EDGE } from '../mission/scenarios'
+import { saveSettings } from '../persistence'
 import { createMemoryBackend, setStorageBackend } from '../persistence/Storage'
 import { getGroundClearance } from '../scene/PlaceholderMeshes'
 import { RWY_HALF_W } from '../scene/airbase/AirbaseLayout'
@@ -52,10 +53,10 @@ const listen = (pilots: readonly CoopPilot[], predicate: () => boolean, message:
 }, message)
 const times = (pilot: CoopPilot, text: string) => pilot.texts().filter(t => t === text).length
 
-async function lobby(count: number, scenario: ScenarioDescriptor) {
+async function lobby(count: number, scenario: ScenarioDescriptor, aircraftId = 'a10c') {
   const server = await startServer({ msgRateLimit: 100_000 })
   const clients: MultiplayerClient[] = []
-  for (let i = 0; i < count; i++) clients.push(await joinClient(server.port, `Pilot${i + 1}`, 'a10c'))
+  for (let i = 0; i < count; i++) clients.push(await joinClient(server.port, `Pilot${i + 1}`, aircraftId))
   const host = clients[0]!
   const choose = async (id: string) => {
     host.setMatchConfig(matchConfigForScenario(host.getMatchConfig(), id))
@@ -122,6 +123,7 @@ function lobbyScreen(client: MultiplayerClient) {
       screen.dispose()
       return onLaunch.mock.lastCall![0].scenario
     },
+    launched: () => onLaunch.mock.lastCall![0],
     dispose: () => screen.dispose(),
   }
 }
@@ -171,6 +173,23 @@ describe('the choice in the lobby', () => {
     const { playerSpawn, id } = alpha.launch()
     expect(id).toBe('iron_hand')
     expect(playerSpawn.onRunway).toBeUndefined()
+  })
+
+  it('a pilot without ground weapons gets the recommended jet, and can still change it', async () => {
+    saveSettings({ lastAircraftId: 'f22', lastLoadoutPreset: 'BALANCED' })
+    const { clients, start } = await lobby(2, OPEN_FIELD, 'f22')
+    const [alpha, bravo] = clients as [MultiplayerClient, MultiplayerClient]
+    const [a, b] = [lobbyScreen(alpha), lobbyScreen(bravo)]
+    await start()
+    b.press('Air-to-air')
+
+    a.launch()
+    expect(a.launched().spec.id).toBe('a10c')
+    expect(a.launched().stores.some(s => s.weaponId.startsWith('agm65'))).toBe(true)
+    await waitFor(() => bravo.getRemoteSnapshots().some(r => r.profile.aircraftId === 'a10c'),
+      'the other pilot was not told of the new jet')
+    b.launch()
+    expect(b.launched().stores.every(s => s.weaponId === 'aim9x')).toBe(true)
   })
 })
 
