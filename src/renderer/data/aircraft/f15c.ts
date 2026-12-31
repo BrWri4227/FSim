@@ -75,6 +75,8 @@ export const F15C: AircraftSpec = {
   gunMuzzleBodyM: [1.3, 1.05, -0.5],
   heatSignatureBaseKW: 55,
   rcsTableM2: [5.0, 8.0, 15.0, 9.0, 4.0, 9.0, 15.0, 8.0],
+  // AN/APG-63(V)1 (ESTIMATE).
+  radarRangeM: 160_000,
   pilotEyePointM: [4.0, 0, -1.4],
   cockpitFovDeg: 62,
   cmdsFlareCount: 120,

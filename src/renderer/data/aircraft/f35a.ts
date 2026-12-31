@@ -77,6 +77,8 @@ export const F35A: AircraftSpec = {
   gunMuzzleBodyM: [1.6, 0.75, -0.55],
   heatSignatureBaseKW: 22,
   rcsTableM2: [0.08, 0.12, 0.22, 0.14, 0.06, 0.14, 0.22, 0.12],
+  // AN/APG-81 (ESTIMATE).
+  radarRangeM: 225_000,
   pilotEyePointM: [3.8, 0, -1.25],
   cockpitFovDeg: 70,
   cmdsFlareCount: 72,

@@ -10,15 +10,15 @@ import { checkARHLock, targetRadialSpeedMS, targetRcsM2 } from './ActiveRadarSee
 import { evaluateFlareSeduction, selectBestFlare, computeHeatSignatureKW, irradiance, flareAspectEffectiveness } from './IRSeeker'
 import { advanceFlare, advanceChaff } from '../avionics/CMDS'
 import { computeLethality, hitZoneFromMissileApproach } from './Warhead'
-import { v3add, v3scale, v3norm, v3sub, v3dist, nedToThree, v3len, v3dot, quatRotateVec } from '../utils/MathUtils'
+import { v3add, v3scale, v3norm, v3sub, v3dist, nedToThree, nedQuatToThree, v3len, v3dot, quatRotateVec } from '../utils/MathUtils'
 import type { MissileSpec } from '../types/weapons'
 import { MISSILE_SPECS, LAUNCHER_DATALINK_MISSILES } from '../data/weapons/catalog'
 import { SAM_MISSILE_SPECS } from '../data/weapons/samMissiles'
 import { missileGroundDamageKind } from '../combat/DamageTable'
 import { ExplosionManager, impactSurface } from '../scene/ExplosionEffect'
-import { ThrusterEffect } from '../scene/ThrusterEffect'
-import { getTrailFields, layDetonationCloud, layMissileSmoke, PathEmitter, type TrailFields } from '../scene/TrailSmoke'
-import { missileDragAccel, LAUNCH_IMPULSE_MS, MIN_CONTROL_SPEED_MS, INDUCED_DRAG_FRACTION } from './MissileKinematics'
+import { MissileMotor } from '../scene/MissileMotor'
+import { getTrailFields, layDetonationCloud, type TrailFields } from '../scene/TrailSmoke'
+import { missileDragAccel, BOOST_SEC, EJECT_SPEED_MS, LAUNCH_IMPULSE_MS, LAUNCH_TIMING, MIN_CONTROL_SPEED_MS, INDUCED_DRAG_FRACTION, type LaunchMode } from './MissileKinematics'
 import { getTerrainHeightAtNED } from '../scene/Terrain'
 import { structureHit } from '../scene/StructureColliders'
 import { reportNearMiss } from './NearMiss'
@@ -32,6 +32,11 @@ import { getFlyingMunitionMaterials } from './munitions/Munitions'
 // Reusable temporaries for mesh orientation — avoids per-frame Vector3 allocations
 const _missileDir    = new THREE.Vector3()
 const _missileLookAt = new THREE.Vector3()
+const _missileFlight = new THREE.Quaternion()
+/** Missile models point along +Z, jets along −Z. */
+const NOSE_FLIP = new THREE.Quaternion(0, 1, 0, 0)
+/** How long a missile takes to swing from the jet's attitude to its own flight path. */
+const WEATHERCOCK_SEC = 0.6
 
 /** Zones that fragments of a close detonation reach, in the order they are applied. */
 const FRAGMENT_ZONES: readonly DamageZone[] = ['FUSELAGE', 'ENGINE', 'WING_LEFT', 'WING_RIGHT']
@@ -73,20 +78,12 @@ export function buildMissileMesh(paintMat: THREE.Material, glassMat: THREE.Mater
   return buildMissileModel(weaponId, { paint: paintMat, glass: glassMat })
 }
 
-/** Attach a thruster plume at the missile's nozzle. */
-export function attachMissileThruster(mesh: THREE.Group): ThrusterEffect {
-  const rearMount = new THREE.Object3D()
-  rearMount.position.set(0, 0, (mesh.userData.tailZ as number | undefined ?? -1.2) - 0.12)
-  mesh.add(rearMount)
-  return new ThrusterEffect(rearMount, 1.4)
-}
-
 /** Every missile model with its thruster, for the shader warm-up at session start. */
 export function missileWarmupModels(paintMat: THREE.Material, glassMat: THREE.Material): THREE.Object3D {
   const root = new THREE.Group()
   // Building every model here also front-loads its geometry, not just the shaders.
   for (const id of missileModelIds()) root.add(buildMissileMesh(paintMat, glassMat, id))
-  attachMissileThruster(root.children[0] as THREE.Group)
+  new MissileMotor(root.children[0] as THREE.Group, null, 1)
   return root
 }
 
@@ -105,8 +102,7 @@ export type DatalinkTrackLookup = (entityId: string) => {
 export class MissileSystem {
   private missiles: MissileState[] = []
   private meshes: THREE.Group[] = []
-  private thrusters: ThrusterEffect[] = []
-  private trails: PathEmitter[] = []
+  private motors: MissileMotor[] = []
   private readonly trailFields: TrailFields
   private scene: THREE.Scene
   private explosions: ExplosionManager
@@ -212,15 +208,21 @@ export class MissileSystem {
     shooterEntityId: string,
     initialTargetPos?: [number,number,number],
     initialTargetVel?: [number,number,number],
-    hardpointPosBody?: [number,number,number]
+    hardpointPosBody?: [number,number,number],
+    launchMode?: LaunchMode,
   ): void {
     const spec = (MISSILE_SPECS[weaponId] ?? SAM_MISSILE_SPECS[weaponId]) as MissileSpec | undefined
     if (!spec) return
 
-    // Initial velocity: shooter velocity + muzzle impulse along body axis
+    const mode = launchMode ?? (!Object.hasOwn(MISSILE_SPECS, weaponId) ? 'SURFACE' : spec.category === 'ARH_MISSILE' ? 'EJECT' : 'RAIL')
+    // Off a jet it leaves with the jet's own speed (plus the ejector's push);
+    // a surface launcher throws it out at full launch speed.
     const bodyForward: [number,number,number] = [1, 0, 0]
     const forwardNED = quatRotateVec(shooterState.attitudeQuat, bodyForward)
-    const initVel = v3add(shooterState.velocityNED, v3scale(forwardNED, LAUNCH_IMPULSE_MS))
+    const initVel = v3add(shooterState.velocityNED,
+      mode === 'SURFACE' ? v3scale(forwardNED, LAUNCH_IMPULSE_MS)
+        : mode === 'EJECT' ? v3scale(quatRotateVec(shooterState.attitudeQuat, [0, 0, 1]), EJECT_SPEED_MS)
+          : [0, 0, 0])
 
     // Launch position: aircraft centre + hardpoint offset rotated into NED frame.
     // Without this all missiles appear to spawn from the fuselage centreline.
@@ -249,6 +251,7 @@ export class MissileSystem {
       attitudeQuat: [...shooterState.attitudeQuat] as [number,number,number,number],
       ageSec: 0,
       burnActive: true,
+      ...(mode !== 'SURFACE' ? { launch: LAUNCH_TIMING[mode] } : {}),
       targetEntityId: targetId,
       // ARH starts in INERTIAL (switches to ACTIVE at terminal range)
       // IR starts in IR_TRACK
@@ -271,6 +274,7 @@ export class MissileSystem {
       shooterId: shooterEntityId,
       weaponId: spec.id,
       weaponClass: this.eventWeaponClass,
+      ...(missile.launch?.igniteSec ? { motorDelaySec: missile.launch.igniteSec } : {}),
       shooterState: {
         positionNED: [shooterState.positionNED[0], shooterState.positionNED[1], shooterState.positionNED[2]],
         velocityNED: [shooterState.velocityNED[0], shooterState.velocityNED[1], shooterState.velocityNED[2]],
@@ -282,12 +286,9 @@ export class MissileSystem {
     this.scene.add(mesh)
     this.meshes.push(mesh)
 
-    // Thruster glow at the nozzle
-    this.thrusters.push(attachMissileThruster(mesh))
-
-    // Smoke trail — laid into the shared scene field, so it hangs in the air
-    // after the missile is gone.
-    this.trails.push(new PathEmitter())
+    // Flame at the nozzle, and smoke laid into the shared scene field, so it
+    // hangs in the air after the missile is gone.
+    this.motors.push(new MissileMotor(mesh, this.trailFields, spec.burnTimeSec))
   }
 
   // datalink: the launcher radar's midcourse support, asked per missile by its
@@ -321,8 +322,11 @@ export class MissileSystem {
       m.ageSec += dt
 
       // Engine burn
-      if (m.burnActive && m.ageSec > m.spec.burnTimeSec) m.burnActive = false
-      const thrustAccel = m.burnActive ? m.spec.maxThrustN / m.spec.massKg : 0
+      const litSec = m.ageSec - (m.launch?.igniteSec ?? 0)
+      if (m.burnActive && litSec > m.spec.burnTimeSec) m.burnActive = false
+      const thrustAccel = m.burnActive && litSec > 0 ? m.spec.maxThrustN / m.spec.massKg : 0
+      // Share of this step spent in the boost, so its total never depends on the step.
+      const boostSec = m.launch && m.burnActive ? Math.max(0, Math.min(litSec, BOOST_SEC) - Math.max(litSec - dt, 0)) : 0
 
       // Resolve target aircraft using the pre-built map
       const target: Aircraft | undefined =
@@ -389,7 +393,7 @@ export class MissileSystem {
           // IR seeker: allow 0.8 s for the missile to physically turn toward
           // the target after launch before the gimbal check engages.
           // This simulates the pilot having a seeker-slew lock before firing.
-          if (m.guidanceMode === 'IR_TRACK' && m.ageSec > 0.8) {
+          if (m.guidanceMode === 'IR_TRACK' && m.ageSec > 0.8 + (m.launch?.guideSec ?? 0)) {
             if (!guidanceTargetPos || !checkIRSeekerLock(m, guidanceTargetPos)) {
               m.locked = false
               m.guidanceMode = 'COAST'
@@ -541,8 +545,9 @@ export class MissileSystem {
         guidanceAccel = guideMissileCoast(m, dt)
       } else if (guidanceTargetPos && guidanceTargetVel) {
         guidanceAccel = guideMissile(m, guidanceTargetPos, guidanceTargetVel, dt)
-
       }
+      // Fins locked until it is clear of the jet. Guidance still runs, so its line of sight stays current.
+      if (m.launch && m.ageSec < m.launch.guideSec) guidanceAccel = [0, 0, 0]
 
       // ── Physics integration (Euler) ────────────────────────────────────────
       const speed = v3len(m.velocityNED)
@@ -557,7 +562,9 @@ export class MissileSystem {
         : [0, 0, 0]
 
       const gravity: [number,number,number] = [0, 0, G0]
-      const thrustVec = v3scale(v3norm(m.velocityNED) as [number,number,number], thrustAccel) as [number,number,number]
+      let thrustVec = v3scale(v3norm(m.velocityNED) as [number,number,number], thrustAccel) as [number,number,number]
+      // The boost pushes along the way it was pointed on the jet.
+      if (boostSec > 0) thrustVec = v3add(thrustVec, v3scale(quatRotateVec(m.attitudeQuat, [1, 0, 0]), LAUNCH_IMPULSE_MS / BOOST_SEC * boostSec / dt))
 
       const totalAccel = v3add(v3add(v3add(thrustVec, dragDir), gravity), guidanceAccel)
       m.velocityNED = v3add(m.velocityNED, v3scale(totalAccel, dt)) as [number,number,number]
@@ -710,24 +717,15 @@ export class MissileSystem {
         _missileLookAt.addVectors(mesh.position, _missileDir)
         mesh.lookAt(_missileLookAt)
       }
-
-      // Thruster glow fades out after burnout; smoke only during burn
-      const thrusterIntensity = m.burnActive ? 1.0 : Math.max(0, 1 - (m.ageSec - m.spec.burnTimeSec) * 2)
-      this.thrusters[i]?.update(thrusterIntensity, false, dt)
-      const trail = this.trails[i]
-      if (trail) {
-        if (m.burnActive && speed > 1) {
-          // Smoke starts at the nozzle, ~1.4 m behind the missile's centre.
-          const back = 1.4 / speed
-          layMissileSmoke(this.trailFields, trail,
-            worldPos.x - m.velocityNED[1] * back,
-            worldPos.y + m.velocityNED[2] * back,
-            worldPos.z + m.velocityNED[0] * back,
-            m.velocityNED[1], -m.velocityNED[2], -m.velocityNED[0])
-        } else {
-          trail.reset()
+      if (m.launch) {
+        // It keeps the attitude it had on the jet until it may steer, then turns into the airflow.
+        const t = THREE.MathUtils.smoothstep(m.ageSec, m.launch.guideSec, m.launch.guideSec + WEATHERCOCK_SEC)
+        if (t < 1) {
+          _missileFlight.copy(mesh.quaternion)
+          mesh.quaternion.copy(nedQuatToThree(m.attitudeQuat)).multiply(NOSE_FLIP).slerp(_missileFlight, t)
         }
       }
+      this.motors[i]!.update(m.ageSec - (m.launch?.igniteSec ?? 0), m.velocityNED, dt)
     }
   }
 
@@ -768,11 +766,9 @@ export class MissileSystem {
     this.explosions.spawn(pos, 'missile', atSurface ? impactSurface(m.positionNED[0], m.positionNED[1]) : solidHit ? 'skin' : 'air')
     layDetonationCloud(this.trailFields, pos.x, pos.y, pos.z)
     this.scene.remove(this.meshes[i]!)
-    this.thrusters[i]?.dispose()
     this.missiles.splice(i, 1)
     this.meshes.splice(i, 1)
-    this.thrusters.splice(i, 1)
-    this.trails.splice(i, 1)
+    this.motors.splice(i, 1)
   }
 
   getMissiles(): MissileState[] { return this.missiles }
@@ -784,11 +780,9 @@ export class MissileSystem {
    */
   clear(): void {
     for (const m of this.meshes) this.scene.remove(m)
-    for (const t of this.thrusters) t.dispose()
     this.missiles.length = 0
     this.meshes.length = 0
-    this.thrusters.length = 0
-    this.trails.length = 0
+    this.motors.length = 0
   }
 
   dispose(): void {

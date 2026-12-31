@@ -46,6 +46,8 @@ export const FA18E: AircraftSpec = {
   maxAoADeg: 30, approachAoADeg: 8.1, onSpeedBandDeg: 0.7, maxGPositive: 7.5, maxGNegative: -3.0,
   heatSignatureBaseKW: 48,
   rcsTableM2: [1.1, 2.0, 3.9, 2.4, 1.0, 2.4, 3.9, 2.0],
+  // AN/APG-79 (ESTIMATE).
+  radarRangeM: 150_000,
   pilotEyePointM: [3.8, 0, -1.3],
   cockpitFovDeg: 64,
   cmdsFlareCount: 60,

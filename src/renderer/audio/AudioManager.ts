@@ -4,6 +4,7 @@ import type { ControlInputs } from '../types/aircraft'
 import { getMissileSpec } from '../data/weapons/catalog'
 import { AircraftAudio } from './AircraftAudio'
 import { impactSoundParams, type ImpactFamily, type ImpactSurfaceKind } from './ImpactSound'
+import { RENDERED_GAP_SEC, renderSonicBoom, sonicBoomParams } from './SonicBoom'
 import { positiveGLimit } from '../systems/OverGModel'
 import { RadioVoice, type RadioStart } from './RadioVoice'
 
@@ -158,6 +159,8 @@ export class AudioManager {
   private explosionVoices = 0
   private cannonImpactVoices = 0
   private lastNearMissRoundMs = 0
+  /** The boom, synthesised the first time one is heard. */
+  private sonicBoom: AudioBuffer | null = null
   private lastHeavyCannonMs = -Infinity
   private launchPanSide = 1
   private prevEngineFailed = false
@@ -557,14 +560,15 @@ export class AudioManager {
 
   // ── One-shot audio events ─────────────────────────────────────────────────
 
-  play(event: AudioEvent): void {
+  /** `motorDelaySec`: how long a launched missile falls before its motor is heard. */
+  play(event: AudioEvent, motorDelaySec = 0): void {
     switch (event) {
       case 'MISSILE_LAUNCH_IR':
-        this.playMissileLaunch('IR')
+        this.playMissileLaunch('IR', motorDelaySec)
         this.speak('Fox Two')
         break
       case 'MISSILE_LAUNCH_ARH':
-        this.playMissileLaunch('ARH')
+        this.playMissileLaunch('ARH', motorDelaySec)
         this.speak('Fox Three')
         break
       case 'PITBULL':
@@ -614,15 +618,16 @@ export class AudioManager {
    * now each one varies in pitch, alternates sides like the rails, and an
    * AMRAAM-class motor sits lower and heavier than a Sidewinder.
    */
-  private playMissileLaunch(kind: 'IR' | 'ARH'): void {
+  private playMissileLaunch(kind: 'IR' | 'ARH', delaySec: number): void {
     this.launchPanSide = -this.launchPanSide
     const heavy = kind === 'ARH'
     const played = this.playOnce('missile_launch', {
       gain: heavy ? 0.9 : 0.8,
       rate: jitter(heavy ? 0.88 : 1.04, 0.05),
       pan: this.launchPanSide * 0.35,
+      delaySec,
     })
-    if (!played) this.synthWhoosh(heavy ? 0.9 : 0.75, heavy ? 1.6 : 1.2, this.launchPanSide * 0.35)
+    if (!played) this.synthWhoosh(heavy ? 0.9 : 0.75, heavy ? 1.6 : 1.2, this.launchPanSide * 0.35, delaySec)
   }
 
   /**
@@ -723,6 +728,31 @@ export class AudioManager {
     osc.connect(lp); lp.connect(g)
     this.toPanned(g, pan)
     osc.start(t0); osc.stop(t0 + 0.85)
+  }
+
+  /** A jet's sonic boom arriving from `distanceM` away: a double crack and a long roll. */
+  playSonicBoom(distanceM: number, pan = 0): void {
+    const p = sonicBoomParams(distanceM, this.inside)
+    if (!p) return
+    const ctx = this.ctx
+    const t0 = ctx.currentTime
+    if (!this.sonicBoom) {
+      const samples = renderSonicBoom(ctx.sampleRate)
+      this.sonicBoom = ctx.createBuffer(1, samples.length, ctx.sampleRate)
+      this.sonicBoom.getChannelData(0).set(samples)
+    }
+    const src = ctx.createBufferSource()
+    src.buffer = this.sonicBoom
+    src.playbackRate.value = RENDERED_GAP_SEC / p.gapSec
+    const lp = ctx.createBiquadFilter()
+    lp.type = 'lowpass'
+    lp.frequency.value = p.lowpassHz
+    const g = ctx.createGain()
+    g.gain.value = p.gain
+    src.connect(lp); lp.connect(g)
+    this.toPanned(g, pan)
+    src.start(t0)
+    this.subThump(p.thump, 0)
   }
 
   /** Route `node` to the master bus through a stereo panner when one exists. */

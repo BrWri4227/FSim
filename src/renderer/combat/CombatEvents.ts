@@ -62,6 +62,8 @@ export type CombatEvent =
     releaseId?: string
     /** The unit a guided missile was launched at, kept after the missile is gone. */
     aimTargetId?: string
+    /** Missiles dropped before they light: seconds from release to ignition. */
+    motorDelaySec?: number
   }
   | {
     kind: 'HIT'

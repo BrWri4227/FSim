@@ -303,7 +303,7 @@ describe('combat feedback tracer: player missile hit to HUD, audio, stats and re
     expect(deps.stats.onWeaponHit).toHaveBeenCalledTimes(1)
     expect(deps.stats.onWeaponHit).toHaveBeenCalledWith('MISSILE')
     expect(deps.hud.notifyHitDealt).not.toHaveBeenCalled()
-    expect(deps.audio.play.mock.calls).toEqual([['MISSILE_LAUNCH_ARH']])
+    expect(deps.audio.play.mock.calls).toEqual([['MISSILE_LAUNCH_ARH', 0.4]])
     expect(deps.stats.onMissileLaunch).toHaveBeenCalledTimes(1)
     expect(deps.replay.mark).toHaveBeenCalledTimes(1)
     expect(deps.replay.mark).toHaveBeenCalledWith(CLOCK_T, 'hit-dealt', 'Missile hit')

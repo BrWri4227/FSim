@@ -3,8 +3,7 @@ import * as THREE from 'three'
 const up = new THREE.Vector3(0, 1, 0)
 const V = THREE.Vector3
 
-/** The control pivots are direct children of cockpit_root. Read their local
- * matrices so the pilot tracks even smoothed controls without world-space jitter. */
+/** Follow local control pivots without introducing world-space jitter. */
 export class PilotBody {
   readonly group = new THREE.Group()
   private readonly suit = new THREE.MeshStandardMaterial({ color: 0x505638, roughness: 0.92 })
@@ -19,7 +18,8 @@ export class PilotBody {
     this.group.visible = false
     const pedals = root.getObjectsByProperty('name', 'RudderPedal')
     for (const side of [-1, 1]) {
-      const grip = root.getObjectByName(side > 0 ? 'ControlStickGrip' : 'ThrottleGrip')
+      const grip = root.getObjectByName(side > 0 ? 'YokeRight' : 'YokeLeft')
+        ?? root.getObjectByName(side > 0 ? 'ControlStickGrip' : 'ThrottleGrip')
       if (grip) this.arm(side, grip)
       const pedal = pedals.find(obj => Math.sign(obj.parent!.position.x + obj.position.x) === side)
       if (pedal) this.leg(side, pedal)
@@ -51,12 +51,15 @@ export class PilotBody {
   }
 
   private anchor(control: THREE.Object3D, point: THREE.Vector3): void {
-    const pivot = control.parent!
-    pivot.updateMatrix()
-    point.copy(control.position).applyMatrix4(pivot.matrix)
+    point.copy(control.position)
+    for (let pivot = control.parent; pivot && pivot !== this.group.parent; pivot = pivot.parent) {
+      pivot.updateMatrix()
+      point.applyMatrix4(pivot.matrix)
+    }
   }
 
   private arm(side: number, grip: THREE.Object3D): void {
+    const overhand = grip.name === 'ThrottleGrip'
     const shoulder = new V(side * 0.21, 1.23, 0.51)
     const elbow = new V(), wrist = new V()
     const upper = this.limb(0.072), lower = this.limb(0.059)
@@ -78,7 +81,7 @@ export class PilotBody {
       palm.position.copy(wrist)
       palm.position.z += 0.042
       palm.position.x += side * 0.032
-      if (side < 0) {
+      if (overhand) {
         // A horizontal throttle bar is held overhand.
         palm.position.x += 0.055
         palm.position.y += 0.042
@@ -92,7 +95,7 @@ export class PilotBody {
       thumb.position.x -= side * 0.034
       thumb.position.y += 0.032
       thumb.position.z += 0.028
-      if (side < 0) thumb.position.x += 0.046
+      if (overhand) thumb.position.x += 0.046
       for (let i = 0; i < fingers.length; i++) {
         const finger = fingers[i]!
         finger.position.copy(wrist)
@@ -100,7 +103,7 @@ export class PilotBody {
         finger.position.x += side * 0.031
         finger.position.z -= 0.012
         finger.scale.set(0.03, 0.014, 0.045)
-        if (side < 0) {
+        if (overhand) {
           finger.position.set(palm.position.x + (i - 1.5) * 0.029, wrist.y + 0.034, wrist.z - 0.036)
           finger.scale.set(0.015, 0.04, 0.034)
           finger.rotation.x = 0.58

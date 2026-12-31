@@ -41,6 +41,8 @@ export class AIAircraft extends Aircraft {
    * the radar and react to the launch warning.
    */
   bvrFireCooldownSec = SPAWN_FIRE_DELAY_SEC
+  /** Who each station's last shot was aimed at, for those still waiting on bay doors. */
+  private readonly pendingShotTargets = new Map<string, string>()
   /** Cooldown (sec) until next WVR IR shot is allowed. */
   wvrFireCooldownSec = 0
   /** Skips physics/AI when the player is beyond sim cull range. */
@@ -160,6 +162,8 @@ export class AIAircraft extends Aircraft {
       this.bailOutSec ??= 1.5 + Math.random() * 2.5
       this.bailOutSec -= dt
     }
+    // Before the jet moves, so jet and new missile fly this tick together.
+    this.bayDoors.step(dt)
     this.integrate(controls, dt)
     if (crippled && this.bailOutSec !== null && this.bailOutSec <= 0) {
       this.state.ejected = true
@@ -213,7 +217,7 @@ export class AIAircraft extends Aircraft {
   getRemainingARH(): number {
     let n = 0
     for (const s of this.state.loadedStores) {
-      if (s.category === 'ARH_MISSILE' && s.remainingRounds > 0) n++
+      if (s.category === 'ARH_MISSILE' && this.canFire(s)) n++
     }
     return n
   }
@@ -229,6 +233,8 @@ export class AIAircraft extends Aircraft {
     for (const m of this.missiles.getMissiles()) {
       if (m.active && m.targetEntityId === targetEntityId) n++
     }
+    // One waiting for its bay doors is as good as fired.
+    for (const [station, id] of this.pendingShotTargets) if (id === targetEntityId && this.bayDoors.isPending(station)) n++
     return n
   }
 
@@ -236,7 +242,7 @@ export class AIAircraft extends Aircraft {
   getRemainingIR(): number {
     let n = 0
     for (const s of this.state.loadedStores) {
-      if (s.category === 'IR_MISSILE' && s.remainingRounds > 0) n++
+      if (s.category === 'IR_MISSILE' && this.canFire(s)) n++
     }
     return n
   }
@@ -247,39 +253,31 @@ export class AIAircraft extends Aircraft {
    * Returns true if a missile was actually launched.
    */
   fireBVRMissile(target: Aircraft): boolean {
-    const store = this.state.loadedStores.find(s => s.category === 'ARH_MISSILE' && s.remainingRounds > 0)
+    const store = this.state.loadedStores.find(s => s.category === 'ARH_MISSILE' && this.canFire(s))
     if (!store) return false
-    const hpDef = this.spec.hardpoints.find(h => h.id === store.hardpointId)
-    const hpBody = hpDef?.posBodyM as [number, number, number] | undefined
-    this.missiles.launch(
+    this.launchAt(store, target)
+    return true
+  }
+
+  private launchAt(store: LoadedStore, target: Aircraft): void {
+    this.pendingShotTargets.set(store.hardpointId, target.entityId)
+    this.fireFromStation(store, (bodyM, mode) => this.missiles.launch(
       store.weaponId,
       this.state,
       target.entityId,
       this.entityId,
       [...target.state.positionNED] as [number, number, number],
       [...target.state.velocityNED] as [number, number, number],
-      hpBody,
-    )
-    store.remainingRounds = 0
-    return true
+      bodyM,
+      mode,
+    ))
   }
 
   /** Launch one IR missile at the supplied target. */
   fireIRMissile(target: Aircraft): boolean {
-    const store = this.state.loadedStores.find(s => s.category === 'IR_MISSILE' && s.remainingRounds > 0)
+    const store = this.state.loadedStores.find(s => s.category === 'IR_MISSILE' && this.canFire(s))
     if (!store) return false
-    const hpDef = this.spec.hardpoints.find(h => h.id === store.hardpointId)
-    const hpBody = hpDef?.posBodyM as [number, number, number] | undefined
-    this.missiles.launch(
-      store.weaponId,
-      this.state,
-      target.entityId,
-      this.entityId,
-      [...target.state.positionNED] as [number, number, number],
-      [...target.state.velocityNED] as [number, number, number],
-      hpBody,
-    )
-    store.remainingRounds = 0
+    this.launchAt(store, target)
     return true
   }
 

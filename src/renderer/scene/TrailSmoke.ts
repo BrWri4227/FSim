@@ -26,6 +26,8 @@ export interface TrailFields {
 
 const fieldsByScene = new WeakMap<THREE.Scene, TrailFields>()
 const tintByScene = new WeakMap<THREE.Scene, [number, number, number]>()
+const sunByScene = new WeakMap<THREE.Scene, THREE.Vector3>()
+const OVERHEAD = new THREE.Vector3(0, 1, 0)
 
 export function getTrailFields(scene: THREE.Scene): TrailFields {
   let f = fieldsByScene.get(scene)
@@ -66,8 +68,10 @@ export function disposeTrailFields(scene: THREE.Scene): void {
 /**
  * Light smoke for the time of day: white smoke under a night sky must not glow.
  * `light` is roughly 1 at noon and 0.2 at night; `color` is the sun's colour.
+ * `sunDir` points at the sun.
  */
-export function setTrailLighting(scene: THREE.Scene, light: number, color: THREE.Color): void {
+export function setTrailLighting(scene: THREE.Scene, light: number, color: THREE.Color, sunDir: THREE.Vector3): void {
+  sunByScene.set(scene, sunDir)
   const k = Math.max(0.12, Math.min(1, light))
   // Mostly neutral, with a hint of the sun's colour (warm at dawn and dusk).
   const tint: [number, number, number] = [
@@ -83,6 +87,11 @@ export function setTrailLighting(scene: THREE.Scene, light: number, color: THREE
 /** The current smoke tint for the time of day (white if never set). */
 export function trailTint(scene: THREE.Scene): [number, number, number] {
   return tintByScene.get(scene) ?? [1, 1, 1]
+}
+
+/** World direction towards the sun (overhead if never set). */
+export function trailSunDir(scene: THREE.Scene): THREE.Vector3 {
+  return sunByScene.get(scene) ?? OVERHEAD
 }
 
 function applyTint(f: TrailFields, t: [number, number, number]): void {
@@ -178,7 +187,7 @@ export function layMissileSmoke(
   if (f.frozen || intensity <= 0) return
   // Burning tail: rides with the missile for a moment, so it streaks.
   f.fire.pushTransient(nx, ny, nz, 1.6, 1.0, 0.85, 0.55, 0.9 * intensity)
-  const n = em.step(nx, ny, nz, 3.2)
+  const n = em.step(nx, ny, nz, 2.8)
   for (let k = 0; k < n; k++) {
     const x = em.out[k * 3]!, y = em.out[k * 3 + 1]!, z = em.out[k * 3 + 2]!
     const shade = rnd(0.84, 0.95)
@@ -187,7 +196,8 @@ export function layMissileSmoke(
       vx: rnd(-1.5, 1.5), vy: rnd(-1.5, 1.5), vz: rnd(-1.5, 1.5),
       life: rnd(7, 10),
       fadeIn: 0.06,
-      size0: 1.0,
+      // Wide enough from the start that the puffs merge into one trail.
+      size0: 3.0,
       size1: rnd(9, 13),
       r: shade, g: shade, b: shade * 0.99,
       alpha: 0.5 * intensity,
@@ -204,6 +214,35 @@ export function layMissileSmoke(
       r: 1.0, g: rnd(0.55, 0.75), b: 0.25,
       alpha: 0.75 * intensity,
       drag: 6,
+    })
+  }
+}
+
+/**
+ * The motor lighting: a flash, and a ball of smoke blown back out of the nozzle
+ * that the air stops almost at once. `d*` is the missile's nose direction.
+ */
+export function layIgnitionBurst(
+  f: TrailFields, x: number, y: number, z: number,
+  vx: number, vy: number, vz: number, dx: number, dy: number, dz: number,
+): void {
+  if (f.frozen) return
+  for (let k = 0; k < 18; k++) {
+    const back = rnd(5, 45), shade = rnd(0.8, 0.95)
+    f.smoke.spawn({
+      x, y, z,
+      vx: vx * 0.7 - dx * back + rnd(-7, 7), vy: vy * 0.7 - dy * back + rnd(-7, 7), vz: vz * 0.7 - dz * back + rnd(-7, 7),
+      life: rnd(1.2, 2.6), fadeIn: 0.03, size0: 0.6, size1: rnd(4, 7),
+      r: shade, g: shade, b: shade, alpha: 0.5, drag: 5, rise: 0.3,
+    })
+  }
+  for (let k = 0; k < 10; k++) {
+    const back = rnd(4, 22)
+    f.fire.spawn({
+      x, y, z,
+      vx: vx - dx * back + rnd(-3, 3), vy: vy - dy * back + rnd(-3, 3), vz: vz - dz * back + rnd(-3, 3),
+      life: rnd(0.08, 0.2), size0: rnd(1.4, 2.4), size1: 0.5,
+      r: 1, g: rnd(0.6, 0.85), b: 0.4, alpha: 0.9, drag: 1,
     })
   }
 }

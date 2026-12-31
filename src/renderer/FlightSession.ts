@@ -17,6 +17,7 @@ import * as THREE from 'three'
 import { nedToThree, quatConjugate, quatRotateVec } from './utils/MathUtils'
 import { setNearMissListener } from './weapons/NearMiss'
 import { panFor } from './audio/ImpactSound'
+import { SonicBoomTracker } from './audio/SonicBoom'
 import { damageReport, ZONE_LABELS } from './mission/DamageReport'
 import { SceneManager } from './scene/SceneManager'
 import { CameraManager } from './camera/CameraManager'
@@ -77,7 +78,7 @@ import { FlareEffect } from './scene/FlareEffect'
 import { ChaffEffect } from './scene/ChaffEffect'
 import { stepTrailFields, disposeTrailFields } from './scene/TrailSmoke'
 import { EjectionSequence } from './scene/EjectionSequence'
-import { setLODCamera } from './entities/Aircraft'
+import { setLODCamera, type Aircraft } from './entities/Aircraft'
 import { missileWarmupModels } from './weapons/MissileSystem'
 import { drawExplosionPool, stepExplosionPool, setExplosionAudioHook } from './scene/ExplosionEffect'
 import { DrawPoses, type PoseVisitor } from './scene/DrawPoses'
@@ -199,6 +200,7 @@ export class FlightSession {
   private hud: HUD
   private debugOverlay: DebugOverlay
   private debugVisuals: DebugVisuals
+  private readonly sonicBooms = new SonicBoomTracker<Aircraft>()
   private audioManager: AudioManager
   private postFX: PostFXManager
   private awacs: AWACS = new AWACS()
@@ -2607,6 +2609,7 @@ export class FlightSession {
       gearDown: this.player.state.gearDown,
       speedBrake: this.player.state.speedBrake,
       deckGear: encodeDeckGear(this.player.state.deck),
+      openBays: this.player.bayDoors.openMask,
       damageParts: encodeDamageParts(this.player.damage),
       gunRounds: (this.player.spec.gunSpec?.totalRounds ?? 0) - this.player.gun.getRoundsRemaining(),
       stores: netStores(this.player.state.loadedStores),
@@ -2624,6 +2627,7 @@ export class FlightSession {
           targetEntityId: m.targetEntityId,
           active: m.active,
           weaponId: m.spec.id,
+          motorSec: m.ageSec - (m.launch?.igniteSec ?? 0),
         })),
       countermeasures: {
         flares: this.player.cmds.getActiveFlares().map(f => ({
@@ -2855,6 +2859,7 @@ export class FlightSession {
           ejected: ai.state.ejected,
           structuralFailure: ai.damage.structuralFailure,
           gearDown: ai.state.gearDown,
+          openBays: ai.bayDoors.openMask,
           damageParts: encodeDamageParts(ai.damage),
           stores: netStores(ai.state.loadedStores),
           // Real radar state, so a pilot the AI has locked gets an RWR warning.
@@ -2870,6 +2875,7 @@ export class FlightSession {
             targetEntityId: toNetId(m.targetEntityId) ?? m.targetEntityId,
             active: true,
             weaponId: m.spec.id,
+            motorSec: m.ageSec - (m.launch?.igniteSec ?? 0),
           })),
           countermeasures: this.aiCountermeasures(ai.entityId, ai.cmds, FlightSession.AI_SEND_INTERVAL_SEC),
         }),
@@ -3201,6 +3207,7 @@ export class FlightSession {
     // Countermeasure visual effects: ours, local AI, other players and the simulator's AI
     // Frozen while paused: render() still runs then, but frameDt is stale.
     const fxDt = this.paused ? 0 : this.frameDt
+    this.hearSonicBooms(fxDt)
     this.flareEffect.update([
       ...this.player.cmds.getActiveFlares(),
       ...this.entityManager.getAllAIFlares(),
@@ -3243,6 +3250,22 @@ export class FlightSession {
       this.player.radar.state,
       this.player.missiles.getMissiles()
     )
+  }
+
+  /** Play the boom of any jet whose shock cone reaches the camera this frame. */
+  private hearSonicBooms(dt: number): void {
+    if (dt <= 0) return
+    const cam = this.sceneManager.camera
+    const ears = [-cam.position.z, cam.position.x, -cam.position.y] as const
+    for (const jet of [this.player, ...this.entityManager.getAllAircraft(), ...this.entityManager.getWingmen()]) {
+      const s = jet.state
+      const riding = jet === this.player && this.cameraManager.ridesWithJet()
+      if (!this.sonicBooms.step(jet, s.positionNED, s.velocityNED, s.mach, ears, riding, dt)) continue
+      _toBlast.copy(nedToThree(s.positionNED)).sub(cam.position)
+      const distanceM = _toBlast.length()
+      _toBlast.applyQuaternion(_camInverse.copy(cam.quaternion).invert())
+      this.audioManager.playSonicBoom(distanceM, riding ? 0 : panFor(_toBlast.x, distanceM))
+    }
   }
 
   /**

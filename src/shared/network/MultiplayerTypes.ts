@@ -376,6 +376,8 @@ export interface NetMissileState {
   active: boolean
   /** Weapon id, so peers draw the right missile model. Optional for older clients. */
   weaponId?: string
+  /** Seconds since its motor lit; negative while it falls clear of the jet. Optional for older peers. */
+  motorSec?: number
 }
 
 /** A surface-to-air missile in flight, fired by the ground unit `shooterId`. */
@@ -482,6 +484,8 @@ export interface NetPlayerState {
    * bitmask (renderer `encodeDeckGear`). Omitted when all are clear; older peers send none.
    */
   deckGear?: number
+  /** Weapon bays commanded open, one bit each. Omitted when all are shut; older peers send none. */
+  openBays?: number
   /**
    * Parts the jet has lost — wings, fins, engines out or burning — and each
    * engine's smoke level, as a bitmask (renderer `encodeDamageParts`), so
@@ -803,6 +807,7 @@ export function cloneNetPlayerState(s: NetPlayerState): NetPlayerState {
     gearDown: s.gearDown,
     speedBrake: s.speedBrake,
     ...(s.deckGear ? { deckGear: s.deckGear } : {}),
+    ...(s.openBays ? { openBays: s.openBays } : {}),
     ...(s.damageParts !== undefined ? { damageParts: s.damageParts } : {}),
     ...(s.gunRounds !== undefined ? { gunRounds: s.gunRounds } : {}),
     ...(s.stores !== undefined ? { stores: s.stores.map(t => [t[0], t[1], t[2]] as NetStore) } : {}),
@@ -818,6 +823,7 @@ export function cloneNetPlayerState(s: NetPlayerState): NetPlayerState {
       targetEntityId: m.targetEntityId,
       active: m.active,
       ...(m.weaponId !== undefined ? { weaponId: m.weaponId } : {}),
+      ...(m.motorSec !== undefined ? { motorSec: m.motorSec } : {}),
     })),
     countermeasures: s.countermeasures
       ? {

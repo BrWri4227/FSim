@@ -2,6 +2,8 @@ import * as THREE from 'three'
 import { viewScale } from '../camera/ExternalCamera'
 import { buildStoreMesh, createPlaceholderAircraftMesh, createNozzlePoints, getGroundClearance, setFlapsVisible, setGearAnimT, setGearVisible } from '../scene/PlaceholderMeshes'
 import { GunDoor } from '../scene/GunPorts'
+import { WeaponBayRig } from '../scene/WeaponBays'
+import { weaponBaysOf } from '../data/weaponBays'
 import { AfterburnerEffect } from '../scene/AfterburnerEffect'
 import { getAfterburnerProfile } from '../data/afterburnerProfiles'
 import { getAircraftById } from '../data/aircraft/catalog'
@@ -75,6 +77,8 @@ function load(): void {
   setFlapsVisible(model, flapsBox.checked)
   rig = createControlSurfaceRig(model)
   gunDoor = new GunDoor(model)
+  // ?bays=1 opens every weapon bay (0..1 for part way).
+  new WeaponBayRig(model).pose(weaponBaysOf(id).map(() => Number(params.get('bays') ?? 0)))
   for (const f of flames) f.dispose()
   flames = params.get('throttle') ? createNozzlePoints(model).map((n, i) => new AfterburnerEffect(n, getAfterburnerProfile(id), i * 1.7)) : []
   model.position.y = getGroundClearance(id, gearBox.checked)

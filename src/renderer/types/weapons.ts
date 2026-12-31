@@ -90,7 +90,10 @@ export interface MissileState {
   velocityNED: Vec3
   attitudeQuat: Quat
   ageSec: number
+  /** False once the motor has burnt out; still true while it waits to light. */
   burnActive: boolean
+  /** How it left the jet; unset for surface launches, whose motor lights at once. */
+  launch?: { igniteSec: number; guideSec: number }
   targetEntityId: string
   guidanceMode: MissileGuidanceMode
   seekerAzDeg: number

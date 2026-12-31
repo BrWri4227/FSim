@@ -15,17 +15,22 @@ import { computeMassProperties, computeTotalMass, computeStoreDrag } from '../ph
 import { getTerrainHeightAtNED } from '../scene/Terrain'
 import { firstContact, solidsNear, type Solid } from '../scene/StructureColliders'
 import { GunDoor } from '../scene/GunPorts'
+import { WeaponBayRig } from '../scene/WeaponBays'
+import { WeaponBayDoors } from '../weapons/WeaponBayDoors'
+import type { LaunchMode } from '../weapons/MissileKinematics'
+import { weaponBaysOf } from '../data/weaponBays'
 import { createPlaceholderAircraftMesh, buildDistantAircraftMesh, buildStoreMesh, disposeStoreMesh, createNozzlePoints, applyDamageTint, setGearAnimT, setFlapsVisible, setStoreMeshRounds } from '../scene/PlaceholderMeshes'
-import { detachStore, isStoreAttached } from '../data/weapons/racks'
+import { detachStore, isStoreAttached, spendStoreRound } from '../data/weapons/racks'
 import { getContactHull, groundContact, type ContactHull } from '../scene/ContactHull'
-import { nosewheelYawRate } from '../physics/NosewheelSteering'
+import { NOSEWHEEL_MAX_RAD, nosewheelSteering, stepSteering } from '../physics/NosewheelSteering'
 import { createControlSurfaceRig, updateControlSurfaceRig, type ControlSurfaceCommand, type ControlSurfaceRig } from '../scene/ControlSurfaces'
 import { createDeckGearRig, updateDeckGearRig, type DeckGearRig } from '../scene/DeckGearRig'
 import type { Vec3 } from '../types/common'
 import { nedToThree, nedQuatToThree, quatRotateVec, makeStateVec, quatFromEulerZYX, clamp, MESH_BIAS_QUAT, RAD2DEG, DEG2RAD } from '../utils/MathUtils'
 import { applyHit, computeFlightPenalties, flameOutAllEngines, overallDamage, relightEngines, updateDamage } from '../systems/DamageModel'
 import { AfterburnerEffect } from '../scene/AfterburnerEffect'
-import { VaporConeEffect, vaporConeStrength } from '../scene/VaporConeEffect'
+import { getWeather } from '../physics/WeatherState'
+import { airHumidity, VaporConeEffect } from '../scene/VaporConeEffect'
 import { getAfterburnerProfile } from '../data/afterburnerProfiles'
 import { getTrailFields, PathEmitter, layContrail, layDamageSmoke, layFuelDump, layWingtipVapor, spawnRidingVapor, type TrailFields } from '../scene/TrailSmoke'
 import { JettisonedStores } from '../scene/JettisonedStores'
@@ -53,6 +58,9 @@ export let _lodCamera: THREE.Camera | null = null
 export function setLODCamera(cam: THREE.Camera): void { _lodCamera = cam }
 
 let _entityCounter = 0
+
+/** Stations further out than this share of the span are wingtip rails. */
+const TIP_RAIL_SPAN_FRACTION = 0.44
 
 // Scratch for trail emission — no per-frame allocation.
 const _fwd = new THREE.Vector3()
@@ -174,6 +182,9 @@ export class Aircraft {
   /** Standing on its wheels, so a lowered hook trails along the ground. */
   protected hookOnDeck(): boolean { return this.state.onGround }
   private readonly gunDoor: GunDoor
+  /** Weapon bay doors, and the shots waiting for them. */
+  readonly bayDoors: WeaponBayDoors
+  private readonly bayRig: WeaponBayRig
   private storeMeshes = new Map<string, THREE.Group>()  // hardpointId → store mesh
   /** Where the airframe and gear can touch the ground (built once per type). */
   private contactHullCache: ContactHull | null = null
@@ -263,6 +274,8 @@ export class Aircraft {
     this.controlSurfaceRig = createControlSurfaceRig(this.mesh)
     this.deckGearRig = createDeckGearRig(this.mesh)
     this.gunDoor = new GunDoor(this.mesh)
+    this.bayDoors = new WeaponBayDoors(weaponBaysOf(spec.id))
+    this.bayRig = new WeaponBayRig(this.mesh)
 
     this.lodMesh = buildDistantAircraftMesh(spec.id, spec.nation)
     // LOD mesh starts hidden; swapped in at distance
@@ -372,6 +385,8 @@ export class Aircraft {
   }
 
   private readonly suspension = new LandingGear()
+  private steeringTravel = 0
+  private steeringRad = 0
   private groundContactNow() {
     const contact = groundContact(this.contactHull, this.state.attitudeQuat, this.state.gearPosition, this.state.gearCollapsed)
     if (contact.onWheels) contact.clearanceM -= this.suspension.travel
@@ -606,6 +621,10 @@ export class Aircraft {
     // Ground roll: rolling + lateral tire friction whenever on ground.
     // Decompose velocity into longitudinal (along nose) and lateral (perpendicular)
     // and decay each separately — much higher coefficient laterally so tires grip.
+    this.steeringTravel = this.state.onGround && wheelsOk && !this.state.gearCollapsed
+      ? stepSteering(this.steeringTravel, controls.yaw, dt)
+      : 0
+    this.steeringRad = this.steeringTravel * NOSEWHEEL_MAX_RAD
     if (this.state.onGround) {
       const vN = this.state.velocityNED[0]
       const vE = this.state.velocityNED[1]
@@ -617,9 +636,10 @@ export class Aircraft {
         const vFwd = vN * fwdN + vE * fwdE
         const vLat = -vN * fwdE + vE * fwdN
 
-        const gearOk = wheelsOk
+        const gearOk = wheelsOk && !this.state.gearCollapsed
+        const wet = isRaining(terrainNowM)
         const [newVFwd, newVLat] = this.suspension.friction(
-          vFwd, vLat, dt, isRaining(terrainNowM), gearOk,
+          vFwd, vLat, dt, wet, gearOk,
         )
 
         const newVN = newVFwd * fwdN - newVLat * fwdE
@@ -629,13 +649,21 @@ export class Aircraft {
         this.state.sv[3] = newVN
         this.state.sv[4] = newVE
 
-        // Nosewheel steering from the pedals.
+        // Relax the integrated yaw rate toward the rolling constraint. As
+        // the nose rises off the runway, leave yaw to the rudder and mains.
         if (gearOk) {
-          const r = nosewheelYawRate(controls.yaw, newVFwd, this.contactHull.wheelbaseM)
+          const pitchAboveRest = this.state.pitchDeg - (this.spec.groundRestPitchDeg ?? 0)
+          const load = Math.max(0, Math.min(1, 1 - pitchAboveRest / 2))
+          const grip = (wet ? 0.7 : 1) * Math.sqrt(1 - 0.5 * this.suspension.pressure ** 2)
+          const steering = nosewheelSteering(this.steeringTravel, newVFwd, this.contactHull.wheelbaseM, grip)
+          this.steeringRad = steering.angle
+          const current = this.state.sv[12]!
+          const r = newVFwd === 0 ? 0 : current + (steering.yawRate - current) * (1 - Math.exp(-12 * load * dt))
           this.state.sv[12] = r
           this.state.angularRateBody[2] = r
         }
       } else {
+        if (wheelsOk) this.state.angularRateBody[2] = this.state.sv[12] = 0
         this.state.velocityNED[0] = 0
         this.state.velocityNED[1] = 0
         this.state.sv[3] = 0
@@ -740,6 +768,7 @@ export class Aircraft {
       const storeMesh = this.storeMeshes.get(store.hardpointId)
       if (storeMesh) setStoreMeshRounds(storeMesh, store.remainingRounds)
       detachStore(store)
+      this.bayDoors.hold(store.hardpointId)
       if (!storeMesh) continue
       _p.copy(storeMesh.position).multiply(this.mesh.scale).applyQuaternion(_meshQ).add(pos)
       _storeQ.copy(_meshQ).multiply(storeMesh.quaternion)
@@ -747,6 +776,31 @@ export class Aircraft {
       storeMesh.visible = false
     }
     return live.length
+  }
+
+  /** Live and not already waiting for its bay doors: a store the trigger can still use. */
+  protected canFire(store: LoadedStore): boolean {
+    return store.remainingRounds > 0 && !this.bayDoors.isPending(store.hardpointId)
+  }
+
+  /**
+   * Fire a missile from its station: at once from a rail or pylon, or once the
+   * doors are open from a bay. `launch` gets where the missile is by then and
+   * how it leaves. A store lost in the meantime is not fired.
+   */
+  protected fireFromStation(store: LoadedStore, launch: (bodyM: Vec3 | undefined, mode: LaunchMode) => void): void {
+    this.bayDoors.request(store.hardpointId, () => {
+      if (store.remainingRounds <= 0 || !this.state.loadedStores.includes(store)) return
+      const hp = this.spec.hardpoints.find(h => h.id === store.hardpointId)
+      const swing = this.bayDoors.swing(store.hardpointId)
+      const at = hp?.posBodyM
+      const onTipRail = hp !== undefined && Math.abs(hp.posBodyM[1]) > this.spec.mass.wingspanM * TIP_RAIL_SPAN_FRACTION
+      launch(
+        at && swing ? [at[0] + swing[0], at[1] + swing[1], at[2] + swing[2]] : at,
+        store.category === 'ARH_MISSILE' && !onTipRail ? 'EJECT' : 'RAIL',
+      )
+      spendStoreRound(store)
+    })
   }
 
   /** Selective jettison: drop tanks only, missiles stay on the rails. */
@@ -1085,7 +1139,7 @@ export class Aircraft {
 
     // Gear travel is physics state (it sets ride height), so the model shows
     // exactly what the ground contact uses.
-    setGearAnimT(this.mesh, this.state.gearPosition)
+    setGearAnimT(this.mesh, this.state.gearPosition, this.steeringRad)
 
     // Flap visibility (generic fallback mesh only; roster jets hinge real panels)
     setFlapsVisible(this.mesh, this.state.flaps > 0)
@@ -1093,6 +1147,7 @@ export class Aircraft {
     if (!useLOD) updateControlSurfaceRig(this.controlSurfaceRig, this.surfaceCommand(dt), dt)
     if (!useLOD && this.state.deck) updateDeckGearRig(this.deckGearRig, this.state.deck, this.hookOnDeck())
     this.gunDoor.update(this.gunFiring() && !this.state.ejected, dt)
+    this.bayRig.pose(this.bayDoors.openFractions)
 
     // Keep attached adapters and empty pods, and hide each fired round.
     for (const store of this.state.loadedStores) {
@@ -1100,6 +1155,9 @@ export class Aircraft {
       if (!mesh) continue
       mesh.visible = isStoreAttached(store)
       setStoreMeshRounds(mesh, store.remainingRounds)
+      const swing = this.bayDoors.swing(store.hardpointId)
+      const at = swing && this.spec.hardpoints.find(h => h.id === store.hardpointId)?.posBodyM
+      if (swing && at) mesh.position.set(at[0] + swing[0], -(at[2] + swing[2]), at[1] + swing[1])
     }
   }
 
@@ -1275,10 +1333,10 @@ export class Aircraft {
       this.wingFogDebt = 0
     }
 
-    // ── Transonic vapour cone (Prandtl–Glauert condensation), low and humid ─
+    // ── Transonic vapour clouds (Prandtl–Glauert condensation), low and humid ─
     _vel.set(vx, vy, vz)
     this.vaporCone.update(f, pos, _meshQ, _fwd, _right, _up, _vel,
-      st.mach, vaporConeStrength(st.mach, alt), dt)
+      st.mach, airHumidity(getWeather().cloudCover, alt), load, dt)
   }
 
   /** Returns the minimal radar info the RWR needs. Overridden by NetworkAircraft. */

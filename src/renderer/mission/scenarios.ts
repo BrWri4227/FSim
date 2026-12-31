@@ -22,7 +22,7 @@ import {
  *
  * At 40 km the engagement opens where the avionics are actually useful. The
  * bandit is inside detection range on contact (a MiG-29's 5 m² head-on return
- * is visible to ~65 km) and inside the AIM-120's 50 km Rmax, so the player
+ * is visible to 80 km or more) and inside the AIM-120's 50 km Rmax, so the player
  * gets to shoot first, crank, and choose whether to merge at all.
  *
  * Tune here rather than per scenario — the reason is the same in all of them.
@@ -159,7 +159,7 @@ export const CAP_WITH_WINGMAN: ScenarioDescriptor = {
   description: 'Combat air patrol — wingman on your left, two Su-57 bandits ahead.',
   briefing:
     'Maintain CAP with your wingman off the left wing. Two Su-57 contacts at 40 km — ' +
-    'they are low-observable, so AWACS will call them well before your own radar ' +
+    'they are low-observable, so AWACS will call them before your own radar ' +
     'picks them up. Destroy all bandits. Use wingman commands (HUD) to coordinate.',
   playerSpawn: {
     positionNED: [0, 0, -6000],

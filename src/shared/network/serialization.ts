@@ -53,6 +53,7 @@ function quantizeMissile(m: NetMissileState): NetMissileState {
     targetEntityId: m.targetEntityId,
     active: m.active,
     ...(m.weaponId !== undefined ? { weaponId: m.weaponId } : {}),
+    ...(m.motorSec !== undefined ? { motorSec: round(m.motorSec, 2) } : {}),
   }
 }
 
@@ -134,6 +135,7 @@ export function quantizePlayerState(s: NetPlayerState): NetPlayerState {
     gearDown: s.gearDown,
     speedBrake: s.speedBrake,
     ...(s.deckGear ? { deckGear: s.deckGear } : {}),
+    ...(s.openBays ? { openBays: s.openBays } : {}),
     ...(s.damageParts !== undefined ? { damageParts: s.damageParts } : {}),
     ...(s.gunRounds !== undefined ? { gunRounds: s.gunRounds } : {}),
     ...(s.stores !== undefined ? { stores: s.stores } : {}),
