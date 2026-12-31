@@ -241,8 +241,7 @@ export const STRIKE_PACKAGE: ScenarioDescriptor = {
   winConditions: ['primary_objectives_complete'],
   loseConditions: ['player_killed', 'player_ejected', 'time_limit'],
   timeLimitSec: 900,
-  // Ground targets are not replicated: only the host would see anything to strike.
-  multiplayer: 'none',
+  multiplayer: 'coop',
 }
 
 // ── Chained missions ──────────────────────────────────────────────────────────
@@ -349,7 +348,7 @@ export const DEEP_STRIKE: ScenarioDescriptor = chainedMission({
   loseConditions: ['player_killed', 'player_ejected'],
   timeOfDay: 'DAY',
   weather: 'CLEAR',
-  multiplayer: 'none',
+  multiplayer: 'coop',
 })
 
 export const SEA_LANE: ScenarioDescriptor = chainedMission({
@@ -424,7 +423,7 @@ export const SEA_LANE: ScenarioDescriptor = chainedMission({
   loseConditions: ['player_killed', 'player_ejected'],
   timeOfDay: 'DAY',
   weather: 'CLEAR',
-  multiplayer: 'none',
+  multiplayer: 'coop',
 })
 
 export const BASE_DEFENSE: ScenarioDescriptor = chainedMission({
@@ -497,7 +496,7 @@ export const BASE_DEFENSE: ScenarioDescriptor = chainedMission({
   loseConditions: ['player_killed', 'player_ejected'],
   timeOfDay: 'DUSK',
   weather: 'CLEAR',
-  multiplayer: 'none',
+  multiplayer: 'coop',
 })
 
 export const IRON_HAND: ScenarioDescriptor = chainedMission({
@@ -571,7 +570,7 @@ export const IRON_HAND: ScenarioDescriptor = chainedMission({
   loseConditions: ['player_killed', 'player_ejected'],
   timeOfDay: 'DAWN',
   weather: 'CLEAR',
-  multiplayer: 'none',
+  multiplayer: 'coop',
 })
 
 /**
@@ -628,7 +627,7 @@ export const VALLEY_SHIELD: ScenarioDescriptor = chainedMission({
   loseConditions: ['player_killed', 'player_ejected'],
   timeOfDay: 'DAY',
   weather: 'CLEAR',
-  multiplayer: 'none',
+  multiplayer: 'coop',
 })
 
 /** A CAS mission from the catalog (`cas/CasCatalog`) as a solo card. */
@@ -723,7 +722,7 @@ export const BARRIER_CAP: ScenarioDescriptor = chainedMission({
   loseConditions: ['player_killed', 'player_ejected'],
   timeOfDay: 'DAY',
   weather: 'CLEAR',
-  multiplayer: 'none',
+  multiplayer: 'coop',
 })
 
 /**

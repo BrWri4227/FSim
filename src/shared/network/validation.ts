@@ -159,6 +159,13 @@ export function isValidGroundManifest(units: unknown, scenarioId: string): units
   })
 }
 
+/** Whether the objective exists and is open is for the mission to say. */
+export function isValidObjectiveMet(msg: Record<string, unknown>): boolean {
+  const { startedAtMs, leg, objectiveId } = msg
+  return Number.isFinite(startedAtMs) && Number.isInteger(leg) && (leg as number) >= 0 &&
+    typeof objectiveId === 'string' && objectiveId.length > 0 && objectiveId.length <= 64
+}
+
 export const MAX_AI_LABEL_LENGTH = 24
 
 export function isValidAIEntity(v: unknown): v is NetAIEntity {

@@ -196,6 +196,21 @@ export interface TeamScores {
   RED: number
 }
 
+/** How far the team has come in a co-op mission. The server keeps it. */
+export interface MissionProgress {
+  leg: number
+  /** Objectives met in every leg so far. */
+  done: string[]
+  /** This leg's figures. */
+  bandits: number
+  airKills: number
+  groundKills: number
+  /** Pilots down on the last leg. */
+  landed: string[]
+  /** Server time at which the others are no longer waited for; null until only their landings are left. */
+  landByMs: number | null
+}
+
 export interface MatchState {
   relay?: import('./Formation').RelayStatus
   phase: MatchPhase
@@ -206,6 +221,10 @@ export interface MatchState {
   winner: Team | null
   /** Set only in ENDED, for FFA: the winning pilot's id, null on a draw. */
   winnerId?: string | null
+  /** A co-op mission's progress, from the start of the match to its end. */
+  mission?: MissionProgress
+  /** Set only in ENDED, for a co-op mission. */
+  outcome?: 'success' | 'failure'
 }
 
 /**
@@ -493,6 +512,11 @@ export type ClientMessage =
    * and there is no peer whose death count should rise.
    */
   | { type: 'ai-death'; epoch: number; aiId: string; killerId: string | null }
+  /**
+   * Co-op missions: the sender is airborne, at the waypoint or down. The stamp and
+   * the leg keep a late report from counting for another match or another leg.
+   */
+  | { type: 'objective-met'; startedAtMs: number; leg: number; objectiveId: string }
   /**
    * Simulator only, once per live match. The ground units everyone fights over;
    * the server takes their health and armour from its own table.

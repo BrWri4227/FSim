@@ -56,6 +56,18 @@ describe('multiplayer session (client ↔ server, end to end)', () => {
     expect(guest.getRemoteSnapshots()).toHaveLength(1)
   })
 
+  it('a pilot moved to the only side of a mission learns of it', async () => {
+    const srv = await startServer()
+    const host = await joinClient(srv.port, 'Host')
+    const guest = await joinClient(srv.port, 'Guest', 'f16c', 'RED')
+    let told = 0
+    guest.onRosterChanged(() => told++)
+    host.setMatchConfig({ ...host.getMatchConfig(), scenarioId: 'iron_hand' })
+    await waitFor(() => guest.getProfile().team === 'BLUE', 'the guest still thinks he is RED')
+    expect(told).toBeGreaterThan(0)
+    expect(guest.getRemoteSnapshots()).toHaveLength(1)
+  })
+
   it('lets two players see each other by callsign', async () => {
     const srv = await startServer()
     const alice = await joinClient(srv.port, 'Alice')

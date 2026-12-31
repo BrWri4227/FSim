@@ -224,8 +224,9 @@ the lobby, the next flying player takes over.
 - Wrecks, unit health and remaining ammunition stay.
 - In a live match, players see `Host left. Battlefield handed over.`, ground fire
   still in the air is removed and no unit fires for 5 seconds.
-- The old owner's AI aircraft are removed. A co-op mission sends its next wave
-  after the usual pause; an AI wingman does not come back.
+- The old owner's AI aircraft are removed. *Head-On BVR* and *CAP with Wingman*
+  send their next wave after the usual pause. A co-op mission sends the bandits
+  that were still to be beaten. An AI wingman does not come back.
 - A player who returns does not take the battlefield back.
 - A link that dies without closing keeps the role until the heartbeat removes
   it, up to about 30 seconds. Air defences and AI stand still until then.
@@ -239,8 +240,38 @@ battlefield owner's next updates.
 to a ground unit by the server's tally. Damage to an AI aircraft is decided by
 the battlefield owner. AI aircraft kills give personal credit and a kill-feed
 line but no team score, so that a match cannot be won without meeting anyone.
-Co-op missions are the exception: every aircraft lost, AI or player, is a point
-for the other side, and the score or time limit decides who wins.
+*Head-On BVR* and *CAP with Wingman* are the exception: every aircraft lost, AI
+or player, is a point for the other side, and the score or time limit decides
+who wins.
+
+## Co-op missions
+
+Strike Package, Operation Long Reach, Iron Hand, Valley Shield, Sea Lane
+Interdiction, Scramble: Base Defense and Barrier CAP are flown by the whole
+session together, from the first leg to a shared ending.
+
+- **One side.** Everyone flies BLUE. The server moves a pilot who picks RED.
+- **The server keeps the progress.** It counts ground units from its own tally
+  and bandits from the battlefield owner's reports, crashes included. Pilots
+  report only what their own game can see: takeoff, reaching a waypoint and
+  landing. Every game then follows the server's leg.
+- **Team size.** An air fight has its solo number of bandits for one or two
+  pilots, and one more for each further pilot. The number is fixed when the leg
+  begins. They come from the north of where the leg takes place, wherever the
+  battlefield owner is.
+- **Lost jets.** Respawns are unlimited. A pilot comes back near the leg the
+  others are flying, and so does one who joins late.
+- **The ending.** The last objective ends the mission for everyone. Where that is
+  a landing, the others have 3 minutes to land once a pilot is down and the
+  leg's other objectives are met.
+- **Time limit.** 45 minutes, 15 for Strike Package. Running out of time is the
+  only way to fail, and the host can change the limit in the lobby.
+
+Nobody can launch before the host starts the match.
+
+The server has its own list of these missions. Update the server and every game
+to the same version; a server from before this feature runs them as an ordinary
+match that has no legs.
 
 ## Netcode notes (for tuning latency)
 

@@ -9,7 +9,8 @@ import type { Vec3 } from '../types/common'
 import type { MissionPhase, ScenarioDescriptor, ScenarioGroundSpawn } from '../types/mission'
 import { groundPlacements } from './groundPlacement'
 import { applyPlayerSpawn, spawnPhase, spawnScenario } from './ScenarioSpawner'
-import { FREE_FLIGHT, SOLO_SCENARIOS } from './scenarios'
+import { COOP_MISSIONS } from '../../shared/combat/coopMissions'
+import { FREE_FLIGHT, getScenarioById, SOLO_SCENARIOS } from './scenarios'
 
 it('uses the scenario heading and keeps stable ids for opening and phase units', () => {
   const unit: ScenarioGroundSpawn = { targetId: 'ural', team: 'BLUE', group: 'test-column', offsetM: { forward: 300, right: 200 } }
@@ -53,6 +54,27 @@ function expectedSoloPlacements(scenario: ScenarioDescriptor, player: PlayerAirc
     }
   })
 }
+
+it('a co-op mission has its ground units where they are solo', () => {
+  for (const id of Object.keys(COOP_MISSIONS)) {
+    const scenario = getScenarioById(id)!
+    const scene = new Scene()
+    const player = new PlayerAircraft(F16C, [], scene, true, false)
+    try {
+      applyPlayerSpawn(player, scenario)
+      const solo = scenario.phases
+        ? scenario.phases.flatMap(phase => expectedSoloPlacements(scenario, player, phase))
+        : expectedSoloPlacements(scenario, player)
+      const shared = groundPlacements(scenario)
+      expect(shared.map(u => [u.id, u.unitType])).toEqual(solo.map(u => [u.id, u.targetId]))
+      for (const [i, { positionNED }] of shared.entries()) {
+        expect(Math.hypot(positionNED[0] - solo[i]!.position[0], positionNED[1] - solo[i]!.position[1]), solo[i]!.id).toBeLessThan(1)
+      }
+    } finally {
+      player.dispose()
+    }
+  }
+})
 
 it('single-player ground units have not moved', () => {
   for (const scenario of SOLO_SCENARIOS) {

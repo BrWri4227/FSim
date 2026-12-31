@@ -18,6 +18,7 @@ import {
   sanitizeCallsign,
   sanitizeProfile,
   isValidGroundFire,
+  isValidObjectiveMet,
 } from './validation'
 
 function makeState(pos: [number, number, number], overrides: Partial<NetPlayerState> = {}): NetPlayerState {
@@ -204,6 +205,15 @@ describe('network validation', () => {
         expect(isValidCombatBatch({ air: [airHit, { ...airHit, targetId: 'peer_3', parts: [part] }] })).toBe(false)
       }
     })
+  })
+
+  it('takes a pilot\'s objective report only when it is well formed', () => {
+    const report = { startedAtMs: 1, leg: 0, objectiveId: 'ih_push' }
+    expect(isValidObjectiveMet(report)).toBe(true)
+    for (const bad of [
+      { leg: -1 }, { leg: 0.5 }, { objectiveId: '' }, { objectiveId: 'x'.repeat(65) }, { objectiveId: 1 },
+      { startedAtMs: undefined }, { startedAtMs: NaN },
+    ]) expect(isValidObjectiveMet({ ...report, ...bad })).toBe(false)
   })
 
   describe('isValidGroundFire', () => {

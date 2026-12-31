@@ -3,7 +3,7 @@ import { MAX_CALLSIGN_LENGTH } from '../../../shared/network/validation'
 import { AIRCRAFT_ROSTER } from '../../data/aircraft/catalog'
 import { FlightSession } from '../../FlightSession'
 import type { MatchState } from '../../network/MultiplayerTypes'
-import { MatchEndScreen, pickMVP } from '../MatchEndScreen'
+import { MatchEndScreen, pickMVP, type MatchEndOptions } from '../MatchEndScreen'
 import { drawScoreboard, sortStandings, type ScoreboardRow } from './Scoreboard'
 
 const row = (playerId: string, over: Partial<ScoreboardRow> = {}): ScoreboardRow => ({
@@ -61,13 +61,16 @@ function element(): FakeElement {
 }
 
 /** Every piece of text on the end-of-match screen, in document order. */
-function endScreen(standings: ScoreboardRow[], groundScoring: boolean): string[] {
+function endScreen(
+  standings: ScoreboardRow[], groundScoring: boolean,
+  over: Partial<MatchState> = {}, options: Partial<MatchEndOptions> = {},
+): string[] {
   const body = element()
   vi.stubGlobal('document', { createElement: element, body })
   const match = {
-    phase: 'ENDED', winner: 'BLUE', winnerId: null, teamScores: { BLUE: 1, RED: 0 },
+    phase: 'ENDED', winner: 'BLUE', winnerId: null, teamScores: { BLUE: 1, RED: 0 }, ...over,
   } as MatchState
-  new MatchEndScreen({ match, standings, ownStats: null, isHost: false, groundScoring }, {
+  new MatchEndScreen({ match, standings, ownStats: null, isHost: false, groundScoring, ...options }, {
     onRematch() {}, onShuffleAndRematch() {}, onLeave() {},
   })
   const walk = (node: FakeElement): string[] =>
@@ -78,6 +81,16 @@ function endScreen(standings: ScoreboardRow[], groundScoring: boolean): string[]
 afterEach(() => { vi.unstubAllGlobals() })
 
 describe('standings', () => {
+  it('a co-op mission ends on its result and its objectives, with no sides to shuffle', () => {
+    const objectives = ['[x] Fly to the IP', '[ ] Destroy 5 vehicles']
+    const texts = endScreen([row('Viper')], true, { outcome: 'failure', winner: null }, { objectives, isHost: true })
+    expect(texts[0]).toBe('MISSION FAILED')
+    expect(texts).toContain(objectives.join('\n'))
+    expect(texts).toContain('REMATCH')
+    expect(texts.join('|')).not.toMatch(/SHUFFLE|BLUE \d|DRAW/)
+    expect(endScreen([row('Viper')], true, { outcome: 'success' }, { objectives })[0]).toBe('MISSION COMPLETE')
+  })
+
   it('the board shows ground kills in Ground War and is unchanged elsewhere', () => {
     const rows = [row('Viper', { aircraft: 'F-22A Raptor', kills: 2, groundKills: 7, deaths: 1 })]
 
