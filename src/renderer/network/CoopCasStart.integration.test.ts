@@ -308,10 +308,12 @@ describe('the brief', () => {
   }, 20_000)
 
   it('a pilot who joined late and lost his jet is still not read to', async () => {
-    const { pilots, join } = await team(OPEN_FIELD, 'air', 'runway')
+    const { clients, pilots, join } = await team(OPEN_FIELD, 'air', 'runway')
     await join()
     pilots[0]!.bomb([ARMOUR.targetIds[0]!])
-    await until(pilots, () => pilots[0]!.wrecks().length > 0, 'the target did not fall')
+    // Alpha's own game may know before the one who is about to launch.
+    await until(pilots, () => pilots[0]!.wrecks().length > 0 &&
+      clients[1]!.getGroundSnapshot().some(([,, destroyed]) => destroyed), 'the target did not fall')
     await join()
     const late = pilots[1]!
     expect(late.flight.briefing.delivered).toHaveLength(9)
