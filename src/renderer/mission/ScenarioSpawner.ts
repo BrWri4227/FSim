@@ -258,7 +258,7 @@ export function spawnScenario(
 /**
  * Spawn one leg of a chained mission. Enemies keep the player's altitude even
  * in the world frame, so a bandit pair does not appear at 5 km above a pilot
- * who is down in the weeds for a strike.
+ * who is down in the weeds for a strike. In a shared mission `origin` sets it.
  */
 export function spawnPhase(
   phase: MissionPhase,

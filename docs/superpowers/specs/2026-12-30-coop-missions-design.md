@@ -21,7 +21,7 @@ and rockets in flight (Part 2 adds that; the damage is already shared).
 1. **Progress.** Everyone is on the same leg. Any pilot's kill, waypoint or takeoff counts for the team. A late joiner
    starts on the current leg, with earlier wrecks in place.
 2. **Ending.** The mission ends for everyone at once. A mission that ends with a landing gives the other pilots
-   3 minutes after the first one lands, and ends sooner once everyone flying is down.
+   3 minutes once one has landed and the leg's other objectives are met, and ends sooner once everyone flying is down.
 3. **Losing.** Respawns are unlimited, near the current leg. Only the time limit fails a mission.
 4. **Difficulty.** Solo enemy numbers for one or two pilots. Each further pilot adds one bandit to every air fight.
 5. **Runway starts.** Each pilot has a place of their own on the runway.
@@ -44,6 +44,10 @@ and rockets in flight (Part 2 adds that; the damage is already shared).
 - "Pilots" for the extra bandits means everyone in the session when the leg begins. The number is fixed for that leg.
 - A bandit that crashes counts as destroyed. If the player running the AI drops out, the next one gets only the
   bandits still to be beaten.
+- Bandits without a fixed place in the mission start 40 km north of the last waypoint reached or targets destroyed, not
+  of the player running the AI. With a pilot up to 40 km further north, they start 40 km north of that pilot.
+  Bandits with a fixed place keep it. The height of neither depends on the player running the AI: 3,000 m or higher,
+  give or take what the mission sets for them.
 - A respawn or late join is in the air, 10 km back toward base from the last waypoint reached: 600 m above ground on
   legs with ground targets, to hide behind terrain, and 3,000 m or higher otherwise. During the takeoff leg it is on the runway.
 - An AI wingman stays, as in CAP with Wingman. It does not come back after a handover.

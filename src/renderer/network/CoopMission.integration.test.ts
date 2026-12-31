@@ -3,9 +3,13 @@ import { afterEach, expect, it, vi } from 'vitest'
 import { coopGame } from '../../test/coopGame'
 import { multiplayerClients, waitFor } from '../../test/multiplayerClients'
 import type { MultiplayerClient } from './MultiplayerClient'
+import type { AircraftSpec } from '../types/aircraft'
 import type { ScenarioDescriptor } from '../types/mission'
+import { A10C } from '../data/aircraft/a10c'
 import { legStart } from '../mission/missionSpawn'
-import { BARRIER_CAP, DEEP_STRIKE, IRON_HAND, SEA_LANE, STRIKE_PACKAGE, VALLEY_SHIELD } from '../mission/scenarios'
+import {
+  BARRIER_CAP, BASE_DEFENSE, DEEP_STRIKE, DOGFIGHT, getMultiplayerScenario, IRON_HAND, SEA_LANE, STRIKE_PACKAGE, VALLEY_SHIELD,
+} from '../mission/scenarios'
 import { MatchEndScreen } from '../ui/MatchEndScreen'
 
 vi.mock('../ui/MatchEndScreen', () => ({
@@ -31,14 +35,14 @@ const flyUntil = (flying: Game[], predicate: () => boolean, message: string) => 
   return predicate()
 }, message, 15_000)
 
-async function takeOff(client: Parameters<typeof coopGame>[0]): Promise<Game> {
-  const game = await coopGame(client)
+async function takeOff(client: Parameters<typeof coopGame>[0], spec?: AircraftSpec): Promise<Game> {
+  const game = await coopGame(client, spec)
   games.push(game)
   return game
 }
 
 /** `count` pilots in the air in a live match of this mission. The first runs the battlefield. */
-async function flight(scenario: ScenarioDescriptor, count: number) {
+async function flight(scenario: ScenarioDescriptor, count: number, spec?: AircraftSpec) {
   const server = await startServer()
   const clients: MultiplayerClient[] = []
   for (let i = 0; i < count; i++) clients.push(await joinClient(server.port, `Pilot${i}`))
@@ -49,7 +53,7 @@ async function flight(scenario: ScenarioDescriptor, count: number) {
   await waitFor(() => clients.every(c => c.getMatchState().phase === 'LIVE'), 'the match did not start')
   const flying: Game[] = []
   for (const client of clients) {
-    flying.push(await takeOff(client))
+    flying.push(await takeOff(client, spec))
     await flyUntil(flying, () => client.getRemoteSnapshots().length === count - 1 && host.isSimulator(), 'not flying')
   }
   await flyUntil(flying, () => clients.every(c => c.getRemoteSnapshots().every(p => p.state)), 'not everyone is flying')
@@ -135,6 +139,80 @@ it('three pilots meet three bandits, and a new owner gets only those left', asyn
   for (const bandit of owner.ai()) bandit.damage.structuralFailure = true
   await flyUntil(left, () => left.every(g => legOf(g) === 'antiship'), 'the fight did not end')
 }, 40_000)
+
+it('the bandits come at the team, not at an owner who is rearming at base', async () => {
+  const { flying } = await flight(SEA_LANE, 2)
+  const [a, b] = flying as [Game, Game]
+  Object.assign(a.player.state, { positionNED: [-1000, 0, -20], velocityNED: [0, 0, 0], onGround: true })
+  reachWaypoint(b)
+  const [north, east] = b.player.state.positionNED
+  await flyUntil(flying, () => a.ai().length > 0, 'no bandits')
+  for (const { state: { positionNED, velocityNED } } of a.ai()) {
+    expect(positionNED[0] - north).toBeCloseTo(40_000, 0)
+    expect(Math.abs(positionNED[1] - east)).toBeLessThan(5000)
+    expect(-positionNED[2]).toBeGreaterThanOrEqual(5000)
+    expect(velocityNED[0]).toBeLessThan(0)
+  }
+}, 40_000)
+
+it('Strike Package\'s bandit is where it is solo, whichever way its new owner faces', async () => {
+  const { flying } = await flight(STRIKE_PACKAGE, 1)
+  const [a] = flying as [Game]
+  await flyUntil(flying, () => a.ai().length > 0, 'no bandit')
+  const spawn = vi.spyOn(a.manager, 'spawnEnemy')
+  Object.assign(a.player.state, { positionNED: [-1000, 5000, -20], velocityNED: [-200, 0, 0] })
+  const { mission, startedAtMs } = a.client.getMatchState()
+  a.session['spawnLegBandits'](mission!, startedAtMs + 1)
+  const [n, e, d] = spawn.mock.calls[0]![3]
+  expect([n, e, d]).toEqual([40_000, 0, -4000])
+})
+
+it.each([DEEP_STRIKE, BASE_DEFENSE])('$name: bandits with a fixed place come in high, with their owner on the runway', async scenario => {
+  const { flying } = await flight(scenario, 1)
+  const [a] = flying as [Game]
+  expect(a.player.state.onGround).toBe(true)
+  const spawn = vi.spyOn(a.manager, 'spawnEnemy')
+  const { mission, startedAtMs } = a.client.getMatchState()
+  const legs = scenario.phases!.map((phase, leg) => ({ leg, enemies: phase.enemies ?? [] })).filter(l => l.enemies.length > 0)
+  for (const { leg, enemies } of legs) {
+    const spawned = (match: number) => {
+      spawn.mockClear()
+      a.session['spawnLegBandits']({ ...mission!, leg, bandits: enemies.length, airKills: 0 }, match)
+      return spawn.mock.calls.map(call => ({ positionNED: call[3], velocityNED: call[4] }))
+    }
+    a.player.state.positionNED = [-1000, 0, -20]
+    const bandits = spawned(startedAtMs + 1)
+    expect(bandits).toHaveLength(enemies.length)
+    bandits.forEach(({ positionNED: [n, e, d], velocityNED }, i) => {
+      const { forward, right, up = 0 } = enemies[i]!.offsetM
+      expect([n, e]).toEqual([forward, right])
+      expect(-d).toBeGreaterThanOrEqual(3000 - up)
+      expect(velocityNED[0]).toBeLessThan(0)
+      expect(velocityNED[1]).toBeCloseTo(0)
+    })
+    a.player.state.positionNED = [30_000, 8000, -9000]
+    expect(spawned(startedAtMs + 2)).toEqual(bandits)
+  }
+})
+
+it.each([
+  DOGFIGHT, ...['ground_war', 'head_on_bvr', 'cap_wingman'].map(getMultiplayerScenario),
+])('$name: a slow jet starts and comes back at its own speed', async scenario => {
+  const { flying } = await flight(scenario, 1, A10C)
+  const [a] = flying as [Game]
+  const speed = () => Math.hypot(...a.player.state.velocityNED)
+  expect(speed(), 'first start').toBeCloseTo(170)
+  Object.assign(a.session, { clearPilotOut() {} })
+  a.session['completeRespawn']()
+  expect(speed(), 'respawn').toBeCloseTo(170)
+})
+
+it('a slow jet starts a mission at its own speed', async () => {
+  const { flying } = await flight(SEA_LANE, 1, A10C)
+  const [vn, ve] = flying[0]!.player.state.velocityNED
+  expect(vn).toBeCloseTo(170)
+  expect(ve).toBeCloseTo(0)
+})
 
 it('Strike Package sends no second wave', async () => {
   const { flying } = await flight(STRIKE_PACKAGE, 1)
@@ -251,6 +329,40 @@ it('a pilot still on the last result goes to the lobby when the mission starts a
   }, 'no rematch')
   expect(b.session['leaveOtherMission']()).toBe(true)
   expect(b.onComplete).toHaveBeenCalledWith(expect.objectContaining({ outcome: 'success', fromMatchEnd: true }))
+}, 40_000)
+
+/** Two pilots, one of them back in the lobby when the other ends the mission. */
+async function endedWithoutHim() {
+  vi.mocked(MatchEndScreen).mockClear()
+  const { clients, flying } = await flight(STRIKE_PACKAGE, 2)
+  const [a, b] = flying as [Game, Game]
+  await flyUntil(flying, () => a.ai().length > 0, 'no bandit')
+  b.leaveCockpit()
+  a.client.sendCombatBatch({ ground: units(a).map(targetId => ({ targetId, kind: 'BOMB', raw: 8000, rounds: 1 })) })
+  a.ai()[0]!.damage.structuralFailure = true
+  await flyUntil([a], () => clients.every(c => c.getMatchState().phase === 'ENDED'), 'the mission did not end')
+  a.tick()
+  expect(MatchEndScreen).toHaveBeenCalledTimes(1)
+  return { host: clients[0]!, him: clients[1]! }
+}
+
+it('the end of a match missed in the lobby does not end the next flight', async () => {
+  const { host, him } = await endedWithoutHim()
+  host.requestRematch()
+  await waitFor(() => him.getMatchState().phase === 'LOBBY', 'the room did not go back')
+  host.startMatch()
+  await waitFor(() => him.getMatchState().phase === 'LIVE', 'no new match')
+  const next = await takeOff(him)
+  next.tick()
+  expect(MatchEndScreen).toHaveBeenCalledTimes(1)
+  expect(next.player.weaponsSafe).toBe(false)
+}, 40_000)
+
+it('a flight that starts as the match ends still shows the result', async () => {
+  const { him } = await endedWithoutHim()
+  const late = await takeOff(him)
+  late.tick()
+  expect(MatchEndScreen).toHaveBeenCalledTimes(2)
 }, 40_000)
 
 it('a jet already parked at base does not start the wait for the last landings', async () => {

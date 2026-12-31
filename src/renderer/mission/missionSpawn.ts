@@ -24,6 +24,8 @@ const CRUISE_ALT_M = 3000
 /** Straight ahead this far, a low start clears the highest ground by this much. */
 const LOOK_AHEAD_M = 2500
 const RIDGE_CLEAR_M = 150
+/** A pilot further ahead of the fight than this has left it. */
+const FIGHT_AHEAD_M = 40_000
 
 /** A place on the runway: metres ahead of the solo start, and east of the centreline. */
 export function runwayPlace(slot: number): { forwardM: number; rightM: number } {
@@ -41,6 +43,35 @@ export function freeRunwayPlace(slot: number, others: readonly (readonly [number
   return slot % RUNWAY_PLACES
 }
 
+/** The middle of a phase's ground units, or null if it has none. */
+function targetCentre(scenario: ScenarioDescriptor, phaseId: string | null): [number, number] | null {
+  const targets = groundPlacements(scenario).filter(u => u.phaseId === phaseId)
+  if (targets.length === 0) return null
+  const mean = (axis: 0 | 1) => targets.reduce((sum, u) => sum + u.positionNED[axis], 0) / targets.length
+  return [mean(0), mean(1)]
+}
+
+/**
+ * What the bandits of a leg are laid out from: where the leg before left the
+ * team, facing north like everyone who joins the leg. `team` is where the pilots
+ * are: with one of them further north, the bandits still start ahead of him.
+ */
+export function fightOrigin(
+  scenario: ScenarioDescriptor, leg: number, team: readonly Vec3[],
+): { positionNED: Vec3; velocityNED: Vec3 } {
+  const own = scenario.playerSpawn.positionNED
+  let [n, e] = own ?? [0, 0]
+  for (const { id, objectives } of scenario.phases?.slice(0, leg) ?? []) {
+    const waypoint = objectives.find(o => o.type === 'reach_waypoint')?.waypoint
+    ;[n, e] = waypoint ? [waypoint.north, waypoint.east] : targetCentre(scenario, id) ?? [n, e]
+  }
+  const ahead = Math.max(0, ...team.map(([north]) => north - n))
+  return {
+    positionNED: [n + Math.min(ahead, FIGHT_AHEAD_M), e, -Math.max(CRUISE_ALT_M, -(own?.[2] ?? 0))],
+    velocityNED: [230, 0, 0],
+  }
+}
+
 /** In the air for this leg: on the way from the last waypoint, facing what comes next. */
 export function legStart(scenario: ScenarioDescriptor, leg: number, slot: number, speedMS: number): SpawnPose {
   const phases = scenario.phases ?? []
@@ -56,16 +87,15 @@ export function legStart(scenario: ScenarioDescriptor, leg: number, slot: number
     e = last.east * scale
   }
 
-  const targets = groundPlacements(scenario).filter(u => u.phaseId === (phases[leg]?.id ?? null))
+  const targets = targetCentre(scenario, phases[leg]?.id ?? null)
   const next = waypointOf(leg)
-  const mean = (axis: 0 | 1) => targets.reduce((sum, u) => sum + u.positionNED[axis], 0) / targets.length
-  const [toN, toE] = next ? [next.north, next.east] : targets.length > 0 ? [mean(0), mean(1)] : [n + 1, e]
+  const [toN, toE] = next ? [next.north, next.east] : targets ?? [n + 1, e]
   // On top of the waypoint there is no way to it.
   const heading = Math.hypot(toN - n, toE - e) < 1 ? 0 : Math.atan2(toE - e, toN - n)
 
   const side = lateralOffset(slot)
   const at: Vec3 = [n - Math.sin(heading) * side, e + Math.cos(heading) * side, 0]
-  if (targets.length > 0) {
+  if (targets) {
     let ridgeM = -Infinity
     for (let ahead = 0; ahead <= LOOK_AHEAD_M; ahead += 100) {
       const groundM = getTerrainHeightAtNED([at[0] + Math.cos(heading) * ahead, at[1] + Math.sin(heading) * ahead, 0])

@@ -71,7 +71,7 @@ import {
   type MultiplayerSpawnInput,
   type SpawnPose,
 } from './mission/multiplayerSpawn'
-import { freeRunwayPlace, legStart } from './mission/missionSpawn'
+import { fightOrigin, freeRunwayPlace, legStart } from './mission/missionSpawn'
 import { casRespawn } from './mission/casRespawn'
 import type { Vec3 } from './types/common'
 import { FlareEffect } from './scene/FlareEffect'
@@ -1233,6 +1233,7 @@ export class FlightSession {
       slot: spawnSlot(this.localNetworkId, sharing),
       scenarioPositionNED: spawn.positionNED ?? [0, 0, -5000],
       scenarioVelocityNED: spawn.velocityNED ?? [250, 0, 0],
+      maxSpeedMS: this.player.spec.airStartSpeedMS,
     }
   }
 
@@ -1269,7 +1270,7 @@ export class FlightSession {
     // A runway mission has set the jet up for takeoff by now.
     Object.assign(this.player.state, { onGround: false, gearDown: false, gearPosition: 0, flaps: 0 })
     this.hasBeenAirborne = true
-    this.applySpawnPose(legStart(this.scenario, leg, input.slot, Math.min(230, this.player.spec.airStartSpeedMS ?? 230)))
+    this.applySpawnPose(legStart(this.scenario, leg, input.slot, Math.min(230, input.maxSpeedMS ?? 230)))
   }
 
   /** Where the other pilots' jets are. */
@@ -1975,9 +1976,15 @@ export class FlightSession {
     this.legBanditsFor = key
     const { id, name, message, objectives, enemies = [], anchor } = this.scenario.phases?.[leg] ??
       { ...this.scenario, message: '', anchor: undefined }
+    const { positionNED, ejected } = this.player.state
+    const team = ejected ? this.remoteJets() : [positionNED, ...this.remoteJets()]
     spawnPhase({
       id, name, message, objectives, ...(anchor && { anchor }), enemies: legBandits(enemies, bandits).slice(airKills),
-    }, this.entityManager, this.player, this.scenario.id, { aiOnly: true })
+    }, this.entityManager, this.player, this.scenario.id, {
+      aiOnly: true,
+      // This pilot may be rearming at base while the others fight. A world anchor takes only the height.
+      origin: fightOrigin(this.scenario, leg, team),
+    })
   }
 
   /**

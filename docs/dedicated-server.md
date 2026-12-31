@@ -265,11 +265,13 @@ session together, from the first leg to a shared ending.
   landing. Every game then follows the server's leg.
 - **Team size.** An air fight has its solo number of bandits for one or two
   pilots, and one more for each further pilot. The number is fixed when the leg
-  begins.
+  begins. They come from the north of where the leg takes place, wherever the
+  battlefield owner is.
 - **Lost jets.** Respawns are unlimited. A pilot comes back near the leg the
   others are flying, and so does one who joins late.
 - **The ending.** The last objective ends the mission for everyone. Where that is
-  a landing, the others have 3 minutes to land after the first one is down.
+  a landing, the others have 3 minutes to land once a pilot is down and the
+  leg's other objectives are met.
 - **Time limit.** 45 minutes, 15 for Strike Package. Running out of time is the
   only way to fail, and the host can change the limit in the lobby.
 

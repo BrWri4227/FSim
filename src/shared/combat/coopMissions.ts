@@ -25,7 +25,7 @@ export interface CoopLeg {
   objectives: readonly CoopObjective[]
 }
 
-/** How long the others have to land once the first pilot is down. */
+/** How long the others have to land once a pilot is down and the rest of the leg is done. */
 export const LANDING_WINDOW_MS = 180_000
 
 /** Bandits in an air fight: the solo number for two pilots, and one more for each further pilot. */

@@ -309,7 +309,7 @@ export interface MissionProgress {
   groundKills: number
   /** Pilots down on the last leg. */
   landed: string[]
-  /** Server time at which the others are no longer waited for; null until the first landing. */
+  /** Server time at which the others are no longer waited for; null until only their landings are left. */
   landByMs: number | null
   /** CAS: the last mark given in the open tasking, burnt out or not. Absent before the first and once withdrawn. */
   mark?: CasMark

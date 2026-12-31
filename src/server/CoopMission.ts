@@ -50,7 +50,6 @@ export class CoopMission {
     if (objective.kind !== 'land') return this.meet(objective, nowMs)
     if (this.state.landed.includes(pilotId)) return false
     this.state.landed.push(pilotId)
-    this.state.landByMs ??= nowMs + LANDING_WINDOW_MS
     this.meet(objective, nowMs)
     return true
   }
@@ -97,8 +96,10 @@ export class CoopMission {
     this.state.done.push(objective.id)
     if (this.leg.objectives.every(o => this.state.done.includes(o.id))) {
       this.legDoneAtMs = nowMs
+      if (!this.finished) return true
       // Without a landing there is nobody to wait for.
-      if (this.finished && this.state.landByMs === null) this.over = true
+      if (this.state.landed.length === 0) this.over = true
+      else this.state.landByMs = nowMs + LANDING_WINDOW_MS
     }
     return true
   }
