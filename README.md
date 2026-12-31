@@ -204,8 +204,9 @@ for the systemd template unit, TLS with a reverse proxy, and
   host's AI, with a new wave once the last is down. Seven missions, from *Strike
   Package* to *Barrier CAP*, are flown together as one team on shared objectives.
   The close air support missions *Open Field*, *Timber Edge* and *Depot Ridge*
-  are also flown as one team, with one JTAC and one grade. A pilot whose loadout
-  has no ground weapons is moved to the recommended jet, and can change it.
+  are also flown as one team, with one JTAC and one grade.
+  When the host picks a mission with ground targets, a pilot whose loadout has no
+  ground weapons is moved to the recommended jet, and can change it.
   Most training missions are single-player only.
 - On a LAN, all players must be on the same subnet. Discovery uses UDP port
   45453; if it is blocked, joining by address still works.
