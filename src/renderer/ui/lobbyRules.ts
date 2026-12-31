@@ -15,14 +15,18 @@ export interface LobbyRules {
 
 export function lobbyRules(scenario: ScenarioDescriptor, hostTeam: Team | null): LobbyRules {
   const { kind, soleSide } = scenarioRules(scenario.id)
-  const mission = kind === 'MISSION'
+  const cas = kind === 'CAS'
+  const mission = kind === 'MISSION' || cas
   const coop = scenario.multiplayer === 'coop'
   return {
     // The host's AI fights the other side, so a co-op session is on his.
     side: soleSide ?? (coop ? hostTeam : null),
     showScoreLimit: !mission,
     launchNeedsMatch: mission || scenario.id === 'formation',
-    note: mission
+    note: cas
+      ? 'Close air support: everyone flies BLUE with one JTAC, one 9-line and one set of targets. You can respawn as ' +
+        'often as you like. The mission fails if a friendly vehicle is destroyed or time runs out.'
+      : mission
       ? 'Co-op mission: everyone flies BLUE on one shared set of objectives. You can respawn as often as you like; ' +
         'only the time limit fails the mission.'
       : !coop ? ''

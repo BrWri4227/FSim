@@ -26,7 +26,8 @@ import { nedToThree, nedQuatToThree, MESH_BIAS_QUAT } from '../utils/MathUtils'
 import { GroundTarget } from './GroundTarget'
 import { AirDefence, type AirTarget } from '../battlefield/AirDefence'
 import { RemoteGroundFire } from '../network/RemoteGroundFire'
-import type { NetGroundAmmo, NetGroundFire } from '../network/MultiplayerTypes'
+import { RemoteOrdnance } from '../network/RemoteOrdnance'
+import type { NetGroundAmmo, NetGroundFire, NetWeaponFx } from '../network/MultiplayerTypes'
 import {
   MAX_NET_GROUND_AMMO, MAX_NET_GROUND_BURSTS, MAX_NET_GROUND_MISSILES, MAX_NET_GROUND_TRACKS,
 } from '../../shared/network/validation'
@@ -111,6 +112,8 @@ export class EntityManager {
   private groundDefenceEnabled = true
   /** The simulator's ground fire, when that is another machine. */
   readonly remoteGroundFire: RemoteGroundFire
+  /** Other players' weapons, for show only. */
+  readonly remoteOrdnance: RemoteOrdnance
   /** Burning wrecks the destroyed ground units leave behind. */
   private readonly wrecks: GroundWrecks
   /** Bandits the local player is credited with destroying. */
@@ -205,6 +208,7 @@ export class EntityManager {
       () => [this.player, ...this.remotePlayers.values()].map(jet => jet.state.positionNED),
       id => this.groundTargets.find(g => g.entityId === id),
     )
+    this.remoteOrdnance = new RemoteOrdnance(scene)
   }
 
   /** The bus this manager publishes on: the session's once injected, else its own. */
@@ -429,6 +433,7 @@ export class EntityManager {
     this.groundTargets.length = 0
     this.airDefence.reset()
     this.remoteGroundFire.clear()
+    this.remoteOrdnance.clear()
     this.wrecks.dispose()
   }
 
@@ -595,8 +600,9 @@ export class EntityManager {
       ...credit,
     })
     this.leaveGroundWreck(gt)
-    // A friendly is a casualty, not a kill: nothing is counted or credited.
-    if (!friendly) {
+    // A friendly is a casualty, not a kill: nothing is counted or credited. In a
+    // session the server counts no neutral either.
+    if (!friendly && !(gt.serverOwned && gt.role === 'NEUTRAL')) {
       this.groundKillCount++
       if (credit.killerId === LOCAL_PLAYER_SOURCE_ID) {
         this.playerGroundKillCount++
@@ -952,6 +958,7 @@ export class EntityManager {
     // Same reverse site order as the loop above: each site's engagement reads
     // only its own freshly stepped state and its own rounds in the air.
     this.remoteGroundFire.update(dt)
+    this.remoteOrdnance.update(dt)
     if (this.groundDefenceEnabled) this.airDefence.tick(dt, this.airTargets(player), this.groundTargets)
     else this.pushRemoteEmitters(player)
     this.wrecks.update(dt)
@@ -1025,13 +1032,12 @@ export class EntityManager {
     for (const sys of this.looseMissiles()) for (const m of sys.getMissiles()) v.body(m)
     for (const r of this.airDefence.getRounds()) v.body(r)
     for (const r of this.remoteGroundFire.getRounds()) v.body(r)
+    for (const r of this.remoteOrdnance.getRounds()) v.body(r)
+    for (const c of this.remoteOrdnance.getCopies()) v.body(c)
     this.wreckage.visitMovers(v)
   }
 
-  /**
-   * Every missile and gun round in the air, for the replay. Other players' gun
-   * rounds are missing: they are not sent.
-   */
+  /** Every missile and gun round in the air, for the replay. */
   visitShots(player: PlayerAircraft, v: ShotVisitor): void {
     const teamSide = (team: Team | null | undefined): ShotSide => team === this.localTeam ? 'friendly' : 'enemy'
     const missiles = (system: MissileSystem, side: ShotSide): void => {
@@ -1050,6 +1056,7 @@ export class EntityManager {
     for (const m of this.samMissiles.getMissiles()) v(m.id, 'missile', unitSide(m.shooterEntityId), m)
     for (const r of this.airDefence.getRounds()) v(r, 'round', teamSide(r.side), r, r.tracer)
     for (const r of this.remoteGroundFire.getRounds()) v(r, 'round', teamSide(r.side), r, r.tracer)
+    for (const r of this.remoteOrdnance.getRounds()) v(r, 'round', teamSide(this.teamOf(r.playerId)), r, r.tracer)
     for (const m of this.remoteGroundFire.getMissiles()) v(m.id, 'missile', unitSide(m.shooterEntityId), m)
     for (const [id, remote] of this.remotePlayers) {
       for (const m of remote.getNetMissiles()) v(m.id, 'missile', teamSide(this.teamOf(id)), m)
@@ -1084,6 +1091,7 @@ export class EntityManager {
     for (const gt of this.groundTargets) gt.updateMesh()
     this.airDefence.updateMeshes()
     this.remoteGroundFire.updateMeshes(meshDt)
+    this.remoteOrdnance.updateMeshes()
   }
 
   /**
@@ -1284,6 +1292,13 @@ export class EntityManager {
       this.invalidateContactCaches()
     }
     remote.applyNetworkState(state)
+    this.remoteOrdnance.gunState(playerId, aircraftSpec, state, remote.interpolationDelayMs / 1000)
+  }
+
+  /** Show a remote player's bombs and rockets; one who is not in the world has none. */
+  applyWeaponFx(playerId: string, fx: NetWeaponFx): void {
+    const remote = this.remotePlayers.get(playerId)
+    if (remote) this.remoteOrdnance.weaponFx(playerId, fx, remote.interpolationDelayMs / 1000)
   }
 
   removeRemotePlayer(playerId: string): void {
@@ -1291,6 +1306,7 @@ export class EntityManager {
     if (!remote) return
     remote.dispose()
     this.remotePlayers.delete(playerId)
+    this.remoteOrdnance.removePlayer(playerId)
     this.invalidateContactCaches()
   }
 
@@ -1313,6 +1329,7 @@ export class EntityManager {
     this.wreckage.dispose()
     this.airDefence.dispose()
     this.remoteGroundFire.dispose()
+    this.remoteOrdnance.dispose()
     this.wrecks.dispose()
     this.samMissiles.dispose()
   }

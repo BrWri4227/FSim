@@ -2,6 +2,8 @@
  * The rules an attack on a CAS tasking is judged by. A task's requested weapons
  * are families, so a rule and the card never name single stores.
  */
+import { CORRECTION_MAX_M } from '../../../shared/combat/groundRules'
+import { CAS_WEAPON_FAMILIES } from '../../../shared/network/MultiplayerTypes'
 import type { WeaponId } from '../../../shared/registry/ids'
 import type { CombatEvent, WeaponClass } from '../../combat/CombatEvents'
 import { AGM65 } from '../../data/weapons/agm65'
@@ -12,11 +14,9 @@ import type { AISkill } from '../../types/mission'
 import { mToFt } from '../../utils/Units'
 import { bearingDeg, distanceM, type CasBrief, type MapPoint, type RestrictedBearings } from './Brief'
 
-export const WEAPON_FAMILIES = [
-  'gun', 'maverick', 'bomb', 'lgb', 'jdam', 'cluster', 'rocket', 'rocket_wp', 'aam',
-] as const
+export { CAS_WEAPON_FAMILIES as WEAPON_FAMILIES }
 
-export type WeaponFamily = typeof WEAPON_FAMILIES[number]
+export type WeaponFamily = typeof CAS_WEAPON_FAMILIES[number]
 
 const STORE_FAMILIES: Record<WeaponId, WeaponFamily> = {
   aim9x: 'aam', aim9m: 'aam', aim120b: 'aam', aim260: 'aam', r73: 'aam', r77: 'aam',
@@ -105,7 +105,7 @@ export function mergeDetonations(
 
 /** A correction is called only for places and a target this far apart, both ends included. */
 export const CORRECTION_MIN_M = 50
-export const CORRECTION_MAX_M = 9900
+export { CORRECTION_MAX_M }
 
 /** The middle value, or the mean of the middle two. */
 function median(values: readonly number[]): number {

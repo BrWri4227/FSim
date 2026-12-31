@@ -90,6 +90,21 @@ it('ground units and aircraft score their points in Ground War', async () => {
   }
 })
 
+it('Ground War still names every killer', async () => {
+  const { blue, red, blueId, redId } = await startLive('ground_war')
+  const [redTruck, blueTruck] = [unitId('RED', 'ural'), unitId('BLUE', 'ural')]
+  blue.sendGroundManifest(UNITS)
+  blue.sendCombatBatch({ ground: [bombHit(redTruck)] })
+  await teamScores([blue, red], { BLUE: 1, RED: 0 })
+  red.sendCombatBatch({ ground: [bombHit(blueTruck)] })
+  await teamScores([blue, red], { BLUE: 1, RED: 1 })
+  for (const client of [blue, red]) {
+    expect(client.consumeGroundDeltas().map(({ id, killerId }) => [id, killerId]))
+      .toEqual([[redTruck, blueId], [blueTruck, redId]])
+    for (const id of [blueId, redId]) expect(client.getScore(id)).toEqual(score(0, 0, 1))
+  }
+})
+
 it('Dogfight still scores one point per aircraft', async () => {
   const { blue, red, blueId } = await startLive('dogfight')
   red.sendDeath(blueId)

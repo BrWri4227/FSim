@@ -2240,6 +2240,25 @@ describe('every pass, to the end of the sortie', () => {
     vi.useRealTimers()
   })
 
+  it('a pilot back on the same task is judged again, on a fresh run', async () => {
+    const s = await sortie()
+    await s.drop('mk82', s.tank, DIVE)
+    await s.quiet()
+    expect(s.wrong()).toHaveLength(1)
+    s.assessor().silence()
+    await s.drop('mk82', s.tank, DIVE)
+    expect(s.wrong()).toHaveLength(1)
+    await s.quiet()
+
+    s.assessor().resume()
+    await s.drop('mk82', s.tank2, DIVE)
+    await s.quiet()
+
+    expect(s.wrong().length).toBeGreaterThan(1)
+    expect(s.passes().map(pass => pass.passId)).toEqual([1, 2, 3])
+    expect(s.assessor().buildDebrief().tasks.map(task => task.id)).toEqual(['armour'])
+  })
+
   it("keeps the first task's passes after a re-task", async () => {
     vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] })
     const s = await sortie(TIMBER_LOAD, TIMBER_EDGE, { judged: true })
@@ -2354,7 +2373,7 @@ describe('the record of the first verdict', () => {
     expect(lost!.cas!.verdictTimeSec).toBe(lost!.flightTimeSec)
     expect(lost!.cas!.passes).toHaveLength(1)
     expect(lost!.cas!.score).toMatchObject({ grade: 'F', restrictions: 100, ordnance: 100, usedUnits: 1 })
-    expect(lost!.cas!.score.collateral).toBeLessThanOrEqual(50)
+    expect(lost!.cas!.score!.collateral).toBeLessThanOrEqual(50)
   })
 
   it('a late threat effect cannot change the first real penalty or economy', async () => {

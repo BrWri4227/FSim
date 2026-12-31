@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest'
-import type { NetPlayerState } from './MultiplayerTypes'
-import { quantizePlayerState, missileSetKey } from './serialization'
+import { cloneNetPlayerState, type NetPlayerState } from './MultiplayerTypes'
+import { quantizePlayerState, quantizeWeaponFx, missileSetKey } from './serialization'
 
 function baseState(overrides: Partial<NetPlayerState> = {}): NetPlayerState {
   return {
@@ -36,6 +36,13 @@ describe('quantizePlayerState', () => {
     const input = baseState()
     quantizePlayerState(input)
     expect(input.positionNED[0]).toBe(1234.56789012)
+  })
+
+  it('keeps the exact round count through quantising and cloning', () => {
+    for (const gunRounds of [0, 1, 1173, 100000]) {
+      expect(cloneNetPlayerState(quantizePlayerState(baseState({ gunRounds }))).gunRounds).toBe(gunRounds)
+    }
+    expect(cloneNetPlayerState(quantizePlayerState(baseState()))).not.toHaveProperty('gunRounds')
   })
 
   it('passes a null countermeasure payload through untouched', () => {
@@ -89,5 +96,18 @@ describe('missileSetKey', () => {
 
   it('is stable for the same set', () => {
     expect(missileSetKey([mk('x'), mk('y')])).toBe(missileSetKey([mk('x'), mk('y')]))
+  })
+})
+
+describe('quantizeWeaponFx', () => {
+  it('rounds to a decimal, leaves empty lists out and keeps nothing else', () => {
+    const store = { id: 'b1', weaponId: 'gbu38', positionNED: [1.26, -2.34, 3.06] as [number, number, number] }
+    expect(quantizeWeaponFx({
+      release: [{ ...store, velocityNED: [200.04, 0.06, 0], aimNED: [9.99, 0, 0], ageSec: 0.0833, extra: 'x' } as never],
+      impact: [],
+    })).toEqual({
+      release: [{ id: 'b1', weaponId: 'gbu38', positionNED: [1.3, -2.3, 3.1], velocityNED: [200, 0.1, 0], aimNED: [10, 0, 0], ageSec: 0.08 }],
+    })
+    expect(quantizeWeaponFx({ impact: [store] })).toEqual({ impact: [{ ...store, positionNED: [1.3, -2.3, 3.1] }] })
   })
 })

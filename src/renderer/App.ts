@@ -309,9 +309,9 @@ export class App {
     if (solo && result.outcome === 'success' && !result.fromMatchEnd) {
       const { id } = this.selectedScenario
       // A graded mission ranks the grade, at the time of its verdict: flying on does not add to it.
-      if (result.cas) {
+      if (result.cas?.score) {
         casBest = recordCasBest(id, result.aircraftName, result.cas.score.grade, result.cas.verdictTimeSec)
-      } else {
+      } else if (!result.cas) {
         best = recordBest(id, result.aircraftName, result.flightTimeSec)
       }
     }
@@ -351,8 +351,9 @@ export class App {
 
     this.lobbyRestore = bundle?.client.isConnected() ? bundle : null
     // A LAN sortie goes back to the lobby with the socket intact — that is what
-    // makes REMATCH a single click instead of a re-handshake.
-    const backToLobby = this.lobbyRestore !== null && this.inMultiplayer
+    // makes REMATCH a single click instead of a re-handshake. Without one, the
+    // lobby is where the next session is joined or hosted.
+    const backToLobby = this.inMultiplayer
 
     // The pilot has already read the end-of-match board; a personal debrief on
     // top of it would put a second click in front of the next match. The sortie
@@ -385,7 +386,9 @@ export class App {
       flightTimeSec: result.flightTimeSec,
       landingSinkMS: result.landing?.sinkMS ?? null,
       stats: result.stats ?? EMPTY_SORTIE_STATS,
-      ...(result.cas ? { casGrade: result.cas.score.grade } : {}),
+      // A grade in the logbook was earned alone.
+      ...(!this.inMultiplayer && result.cas?.score ? { casGrade: result.cas.score.grade } : {}),
+      ...(result.incomplete && { incomplete: true }),
     })
   }
 }

@@ -1,12 +1,12 @@
 import type {
-  AirHit, GroundHit, GroundManifestUnit, CombatBatch, HitEvent, MatchConfig, NetAIEntity, NetGroundFire, NetPlayerProfile, NetPlayerState,
-  NetRadarState,
+  AirHit, CasPassFacts, CasTally, GroundHit, GroundManifestUnit, CombatBatch, HitEvent, MatchConfig, NetAIEntity, NetGroundFire, NetPlayerProfile, NetPlayerState,
+  NetCasPass, NetCasPasses, NetCasResult, NetCasResultPass, NetCasWeapon, NetRadarState, NetWeaponFx, NetWeaponImpact,
 } from './MultiplayerTypes'
-import { DEFAULT_TEAM, MAX_NET_AI_ENTITIES, MAX_NET_RADAR_TRACKS, MAX_NET_STORES, MAX_NET_DAMAGE_PARTS, isTeam } from './MultiplayerTypes'
+import { CAS_DEVIATION_KINDS, CAS_END_REASONS, CAS_PASS_EFFECTS, CAS_WEAPON_FAMILIES, DEFAULT_TEAM, MAX_CAS_LOST_JETS, MAX_CAS_PASSES, MAX_CAS_PASSES_PER_PILOT, GROUND_SPAWN_ROLES, type GroundSpawnRole, MAX_NET_AI_ENTITIES, MAX_NET_RADAR_TRACKS, MAX_NET_STORES, MAX_NET_DAMAGE_PARTS, isTeam } from './MultiplayerTypes'
 // Wire ids only: the registry is pure literals, so the standalone server stays
 // independent of renderer assets.
-import { isAircraftId } from '../registry/ids'
-import { GROUND_UNIT_RULES, isGroundDamageKind } from '../combat/groundRules'
+import { isAircraftId, WEAPON_IDS } from '../registry/ids'
+import { COMPASS, CORRECTION_MAX_M, GROUND_UNIT_RULES, isGroundDamageKind, scenarioRules } from '../combat/groundRules'
 
 export const MAX_MESSAGE_BYTES = 64 * 1024
 export const MAX_BATCH_AIR = 32
@@ -148,15 +148,21 @@ export function isValidCombatBatch(batch: unknown): batch is CombatBatch {
 export function isValidGroundManifest(units: unknown, scenarioId: string): units is GroundManifestUnit[] {
   const prefix = `gt:${scenarioId}:`
   const seen = new Set<string>()
-  return isBoundedList(units, MAX_GROUND_UNITS, (entry): entry is GroundManifestUnit => {
+  const { casTasks } = scenarioRules(scenarioId)
+  const valid = isBoundedList(units, MAX_GROUND_UNITS, (entry): entry is GroundManifestUnit => {
     if (typeof entry !== 'object' || entry === null) return false
-    const { id, unitType, team, positionNED, phaseId } = entry as Record<string, unknown>
+    const { id, unitType, team, positionNED, phaseId, role } = entry as Record<string, unknown>
     if (typeof id !== 'string' || id.length > 96 || !id.startsWith(prefix) || seen.has(id)) return false
     seen.add(id)
     return typeof unitType === 'string' && Object.hasOwn(GROUND_UNIT_RULES, unitType) &&
       isTeam(team) && isVec3(positionNED) &&
-      (phaseId === null || (typeof phaseId === 'string' && phaseId.length <= 64))
+      (phaseId === null || (typeof phaseId === 'string' && phaseId.length <= 64)) &&
+      (role === undefined ? !casTasks : GROUND_SPAWN_ROLES.includes(role as GroundSpawnRole)) &&
+      (role !== 'TARGET' || team === 'RED') && (role !== 'FRIENDLY' || team === 'BLUE') &&
+      (!casTasks || casTasks.some(t => t.id === phaseId))
   })
+  // A tasking with nothing to destroy could never be finished.
+  return valid && (!casTasks || casTasks.every(t => units.some(u => u.phaseId === t.id && u.role === 'TARGET')))
 }
 
 /** Whether the objective exists and is open is for the mission to say. */
@@ -164,6 +170,42 @@ export function isValidObjectiveMet(msg: Record<string, unknown>): boolean {
   const { startedAtMs, leg, objectiveId } = msg
   return Number.isFinite(startedAtMs) && Number.isInteger(leg) && (leg as number) >= 0 &&
     typeof objectiveId === 'string' && objectiveId.length > 0 && objectiveId.length <= 64
+}
+
+/** Whether the target is one of the open task is for the mission to say. */
+export function isValidCasMarkRequest(msg: Record<string, unknown>): boolean {
+  const { startedAtMs, task, aimId } = msg
+  return Number.isFinite(startedAtMs) && Number.isInteger(task) && (task as number) >= 0 &&
+    typeof aimId === 'string' && aimId.length > 0 && aimId.length <= 96
+}
+
+/** Known unit types, each once; left out, not empty, when there are none. */
+function isCasTallyList(v: unknown): boolean {
+  const seen = new Set<string>()
+  return v === undefined || isBoundedList(v, MAX_GROUND_UNITS, (entry): entry is CasTally => {
+    if (typeof entry !== 'object' || entry === null) return false
+    const { targetId, count } = entry as Record<string, unknown>
+    if (typeof targetId !== 'string' || !Object.hasOwn(GROUND_UNIT_RULES, targetId) || seen.has(targetId)) return false
+    seen.add(targetId)
+    return Number.isInteger(count) && (count as number) >= 1 && (count as number) <= MAX_GROUND_UNITS
+  })
+}
+
+/** Only what the JTAC has words for: fifty metres, then the hundreds. */
+function isCasCorrection(v: unknown): boolean {
+  if (typeof v !== 'object' || v === null) return false
+  const { direction, metres } = v as Record<string, unknown>
+  return COMPASS.includes(direction as string) && typeof metres === 'number' &&
+    (metres === 50 || (metres >= 100 && metres <= CORRECTION_MAX_M && metres % 100 === 0))
+}
+
+/** Either way over the wire. Whether the sender destroyed that much is for the ledger to say. */
+export function isValidCasReport(msg: object): msg is { startedAtMs: number } & CasPassFacts {
+  const { startedAtMs, task, effect, destroyed, correction, remaining } = msg as Record<string, unknown>
+  return Number.isFinite(startedAtMs) && Number.isInteger(task) && (task as number) >= 0 &&
+    CAS_PASS_EFFECTS.includes(effect as CasPassFacts['effect']) &&
+    (effect === 'destroyed') === (destroyed !== undefined) && isCasTallyList(destroyed) && isCasTallyList(remaining) &&
+    (correction === undefined || (destroyed === undefined && isCasCorrection(correction)))
 }
 
 export const MAX_AI_LABEL_LENGTH = 24
@@ -276,6 +318,86 @@ export function isValidGroundFire(frame: unknown): frame is NetGroundFire {
     Array.isArray(bursts) && bursts.length <= MAX_NET_GROUND_BURSTS && bursts.every(isNetGunBurst)
 }
 
+/** Releases, or impacts, in one `weapon-fx`. */
+export const MAX_WEAPON_FX = 16
+/** Far outside the world, far faster than a rocket and far longer than a message is held: beyond these is junk. */
+const MAX_FX_COORDINATE_M = 1e7
+const MAX_FX_SPEED_MS = 3000
+const MAX_FX_AGE_SEC = 10
+const WEAPON_ID_SET: ReadonlySet<unknown> = new Set(WEAPON_IDS)
+
+const isFxPoint = (v: unknown): boolean => isVec3(v) && v.every(x => Math.abs(x) <= MAX_FX_COORDINATE_M)
+
+/** All or nothing: known weapons, each id once in a list, and no empty list. */
+export function isValidWeaponFx(fx: unknown): fx is NetWeaponFx {
+  if (typeof fx !== 'object' || fx === null) return false
+  const { release, impact } = fx as Record<string, unknown>
+  if (release === undefined && impact === undefined) return false
+  const isList = (list: unknown, isEntry: (entry: Record<string, unknown>) => boolean): boolean => {
+    const seen = new Set<unknown>()
+    return isBoundedList(list, MAX_WEAPON_FX, (entry): entry is NetWeaponImpact => {
+      if (typeof entry !== 'object' || entry === null) return false
+      const { id, weaponId, positionNED, ageSec } = entry as Record<string, unknown>
+      if (!isEntityId(id) || seen.has(id)) return false
+      seen.add(id)
+      return WEAPON_ID_SET.has(weaponId) && isFxPoint(positionNED) &&
+        (ageSec === undefined || (typeof ageSec === 'number' && ageSec >= 0 && ageSec <= MAX_FX_AGE_SEC)) &&
+        isEntry(entry as Record<string, unknown>)
+    })
+  }
+  return (release === undefined || isList(release, ({ velocityNED, aimNED }) =>
+    isVec3(velocityNED) && Math.hypot(...velocityNED) <= MAX_FX_SPEED_MS &&
+    (aimNED === undefined || isFxPoint(aimNED)))) &&
+    (impact === undefined || isList(impact, () => true))
+}
+
+/** Each entry once; empty when there are none. */
+function isDistinctList(v: unknown, max: number, isEntry: (entry: unknown) => boolean): boolean {
+  return Array.isArray(v) && v.length <= max && new Set(v).size === v.length && v.every(isEntry)
+}
+
+function isCasWeapon(v: unknown): v is NetCasWeapon {
+  if (typeof v !== 'object' || v === null) return false
+  const { weaponId, family, count, onThreat, exemptWp } = v as Record<string, unknown>
+  const isCount = (n: unknown): n is number => Number.isInteger(n) && (n as number) >= 0 && (n as number) <= MAX_GUN_ROUNDS
+  return CAS_WEAPON_FAMILIES.includes(family as NetCasWeapon['family']) &&
+    (family === 'gun' ? weaponId === 'gun' : WEAPON_ID_SET.has(weaponId)) &&
+    isCount(count) && isCount(onThreat) && isCount(exemptWp) && onThreat + exemptWp <= count
+}
+
+function isCasResultPass(v: unknown): v is NetCasResultPass {
+  if (typeof v !== 'object' || v === null) return false
+  const { taskId, weapons, deviations, wrongIds, friendlyIds } = v as Record<string, unknown>
+  return typeof taskId === 'string' && taskId.length > 0 && taskId.length <= 64 &&
+    isBoundedList(weapons, WEAPON_IDS.length + 1, isCasWeapon) && new Set(weapons.map(w => w.weaponId)).size === weapons.length &&
+    isDistinctList(deviations, CAS_DEVIATION_KINDS.length, kind =>
+      CAS_DEVIATION_KINDS.includes(kind as NetCasResultPass['deviations'][number])) &&
+    isDistinctList(wrongIds, MAX_GROUND_UNITS, isEntityId) && isDistinctList(friendlyIds, MAX_GROUND_UNITS, isEntityId)
+}
+
+/** Whether the task is open and the units are what he says they are is for the server to look up. */
+export function isValidCasPasses(msg: object): msg is NetCasPasses {
+  const { startedAtMs, sortie, passes, final } = msg as Record<string, unknown>
+  const numbers = new Set<number>()
+  return Number.isFinite(startedAtMs) && Number.isSafeInteger(sortie) && (sortie as number) >= 0 && typeof final === 'boolean' &&
+    ((final && Array.isArray(passes) && passes.length === 0) ||
+      isBoundedList(passes, MAX_CAS_PASSES_PER_PILOT, (entry): entry is NetCasPass => {
+        if (!isCasResultPass(entry)) return false
+        const { passId } = entry as NetCasPass
+        if (!Number.isSafeInteger(passId) || passId < 1 || numbers.has(passId)) return false
+        numbers.add(passId)
+        return true
+      }))
+}
+
+export function isValidCasResult(msg: object): msg is NetCasResult {
+  const { startedAtMs, outcome, reason, passes, lostJets } = msg as Record<string, unknown>
+  return Number.isFinite(startedAtMs) && (outcome === 'success' || outcome === 'failure') &&
+    CAS_END_REASONS.includes(reason as NetCasResult['reason']) &&
+    Array.isArray(passes) && passes.length <= MAX_CAS_PASSES && passes.every(isCasResultPass) &&
+    Number.isInteger(lostJets) && (lostJets as number) >= 0 && (lostJets as number) <= MAX_CAS_LOST_JETS
+}
+
 function isNetGroundAmmo(v: unknown): boolean {
   if (typeof v !== 'object' || v === null) return false
   const { unitId, sam, gun } = v as Record<string, unknown>
@@ -320,6 +442,8 @@ function isNetCountermeasures(v: unknown): boolean {
 
 /** Ten bits: see the renderer's `encodeDeckGear`. */
 const MAX_NET_DECK_GEAR = 1023
+/** Far above any magazine: a count over this is junk. */
+export const MAX_GUN_ROUNDS = 100_000
 /** More bays than any airframe has. */
 const MAX_NET_OPEN_BAYS = 255
 
@@ -349,6 +473,8 @@ export function isValidPlayerState(s: unknown): s is NetPlayerState {
       (o['openBays'] as number) >= 0 && (o['openBays'] as number) <= MAX_NET_OPEN_BAYS)) &&
     (o['damageParts'] === undefined || (Number.isInteger(o['damageParts']) &&
       (o['damageParts'] as number) >= 0 && (o['damageParts'] as number) <= MAX_NET_DAMAGE_PARTS)) &&
+    (o['gunRounds'] === undefined || (Number.isInteger(o['gunRounds']) &&
+      (o['gunRounds'] as number) >= 0 && (o['gunRounds'] as number) <= MAX_GUN_ROUNDS)) &&
     (o['stores'] === undefined || isNetStoreList(o['stores'])) &&
     isValidRadarState(o['radar']) &&
     Array.isArray(o['missiles']) && o['missiles'].length <= MAX_NET_MISSILES &&

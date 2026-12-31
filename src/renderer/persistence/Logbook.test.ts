@@ -99,6 +99,28 @@ describe('Logbook', () => {
     expect(summariseCareer(loaded)).toMatchObject({ sorties: 6, wins: 6, kills: 24 })
   })
 
+  it('an incomplete sortie adds hours and kills but no win', () => {
+    recordSortie(rec({ flightTimeSec: 1800, landingSinkMS: 3 }))
+    // Whatever outcome came with it, nobody saw the mission through.
+    for (const outcome of ['aborted', 'success'] as const) {
+      recordSortie(rec({ outcome, incomplete: true, kills: 2, groundKills: 1, deaths: 1, flightTimeSec: 900, landingSinkMS: 1 }))
+    }
+    expect(summariseCareer(loadLogbook())).toMatchObject({
+      sorties: 3, wins: 1, kills: 5, groundKills: 2, deaths: 2, flightHours: 1, bestLandingSinkMS: 3,
+    })
+  })
+
+  it('a stored mark for incomplete that is not true is dropped, and old entries load unchanged', () => {
+    const old = rec({ stats: { ...EMPTY_SORTIE_STATS, minAglM: 30 } })
+    const stored = [old, ...[false, 'yes', 1, null].map(incomplete => ({ ...old, incomplete })),
+      { ...old, incomplete: 1, casGrade: 'S' }, { ...old, incomplete: true }]
+    backend.setItem('fsim.v1.logbook', JSON.stringify(stored))
+
+    expect(loadLogbook()).toEqual([old, old, old, old, old, old, { ...old, incomplete: true }])
+    expect(loadLogbook().filter(r => 'incomplete' in r)).toHaveLength(1)
+    expect(summariseCareer(loadLogbook())).toMatchObject({ sorties: 7, wins: 6 })
+  })
+
   it('skips entries that are not records and keeps the rest', () => {
     const kept = rec({ kills: 3, stats: { ...EMPTY_SORTIE_STATS, minAglM: 30 } })
     backend.setItem('fsim.v1.logbook', JSON.stringify([null, 1, 'x', [], kept]))

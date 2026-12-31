@@ -24,6 +24,10 @@ export const MAX_SESSION_PORT = 65535
  */
 export const PROTOCOL_VERSION = 3
 
+/** How every socket is closed when the host quits. Only the two together mean that; a crash says nothing. */
+export const HOST_ENDED_CODE = 1001
+export const HOST_ENDED_REASON = 'The host ended the session.'
+
 /**
  * What a build calls itself when it cannot tell: vitest, the standalone
  * browser renderer, a head-less server started without one. Matches anything,
@@ -196,8 +200,106 @@ export interface TeamScores {
   RED: number
 }
 
+/**
+ * The JTAC's one mark for the team. The number and the target decide where it
+ * stands, so every game puts it at the same point.
+ */
+export interface CasMark {
+  /** Counts the marks of a match, from 1. */
+  seq: number
+  /** The target it is aimed at. */
+  aimId: string
+  /** Seconds since it was granted, as the message was sent. Machines' clocks differ, so no time is given. */
+  ageSec: number
+}
+
+/** What a pass did to its task's targets: `other` struck only some other enemy unit. */
+export const CAS_PASS_EFFECTS = ['destroyed', 'damaged', 'other', 'none'] as const
+
+/** How many ground units of one type. */
+export interface CasTally {
+  targetId: string
+  count: number
+}
+
+/** The JTAC's damage report on one pass, as facts: every game makes the call out of them itself. */
+export interface CasPassFacts {
+  /** Index of the tasking it was flown on. */
+  task: number
+  effect: typeof CAS_PASS_EFFECTS[number]
+  /** Targets the pilot destroyed; left out when there are none. */
+  destroyed?: readonly CasTally[]
+  /** Where to move the next weapon, for a pass that destroyed nothing. */
+  correction?: { direction: string; metres: number }
+}
+
+/** Weapons as a CAS attack is judged by them. */
+export const CAS_WEAPON_FAMILIES = [
+  'gun', 'maverick', 'bomb', 'lgb', 'jdam', 'cluster', 'rocket', 'rocket_wp', 'aam',
+] as const
+/** The mistakes a CAS pass can hold. */
+export const CAS_DEVIATION_KINDS = [
+  'ATTACK_HEADING', 'MIN_ALTITUDE', 'MAX_ALTITUDE', 'RESTRICTED_SECTOR', 'WRONG_ORDNANCE',
+  'WRONG_TARGET', 'RELEASED_AFTER_ABORT', 'DANGER_CLOSE', 'FRIENDLY_DAMAGED',
+] as const
+
+export interface NetCasWeapon {
+  /** A store's own id; 'gun' for any gun, whose own id would tell whose jet it is in. */
+  weaponId: string
+  family: typeof CAS_WEAPON_FAMILIES[number]
+  /** Stores, or gun rounds; then how many of them went to listed defences, and how many only marked. */
+  count: number
+  onThreat: number
+  exemptWp: number
+}
+
+/** A pass as everyone gets it once the mission is over: what the grade is made of, and nothing of whose it was. */
+export interface NetCasResultPass {
+  taskId: string
+  weapons: readonly NetCasWeapon[]
+  deviations: readonly typeof CAS_DEVIATION_KINDS[number][]
+  /** Neutral and friendly vehicles it damaged. */
+  wrongIds: readonly string[]
+  friendlyIds: readonly string[]
+}
+
+/** A pass as its pilot's game tells the server, which keeps its number to itself. */
+export interface NetCasPass extends NetCasResultPass {
+  passId: number
+}
+
+/** What ended a CAS mission: every target destroyed, a friendly lost, or the clock. */
+export const CAS_END_REASONS = ['targets', 'friendly', 'time'] as const
+
+/** What the team is graded on, the same for everybody. The passes are in the order of their own text. */
+export interface NetCasResult {
+  startedAtMs: number
+  outcome: 'success' | 'failure'
+  reason: typeof CAS_END_REASONS[number]
+  passes: readonly NetCasResultPass[]
+  /** Jets the team lost while the mission was on. */
+  lostJets: number
+}
+
+/** A pilot's passes that are new or have changed. */
+export interface NetCasPasses {
+  startedAtMs: number
+  /** Drawn at launch: a pilot who launches again numbers his passes from 1 again. */
+  sortie: number
+  passes: readonly NetCasPass[]
+  /** The mission is over and he has nothing more to tell. */
+  final: boolean
+}
+
+/** Passes the server keeps of one pilot, over all his sorties in a match, and of all together. */
+export const MAX_CAS_PASSES_PER_PILOT = 64
+export const MAX_CAS_PASSES = 256
+/** Far more than any grade survives; the server counts no further. */
+export const MAX_CAS_LOST_JETS = 999
+
 /** How far the team has come in a co-op mission. The server keeps it. */
 export interface MissionProgress {
+  /** In a CAS mission, the index of the tasking. */
   leg: number
   /** Objectives met in every leg so far. */
   done: string[]
@@ -209,6 +311,8 @@ export interface MissionProgress {
   landed: string[]
   /** Server time at which the others are no longer waited for; null until only their landings are left. */
   landByMs: number | null
+  /** CAS: the last mark given in the open tasking, burnt out or not. Absent before the first and once withdrawn. */
+  mark?: CasMark
 }
 
 export interface MatchState {
@@ -314,6 +418,29 @@ export interface NetGroundAmmo {
   gun?: number
 }
 
+/** Where a bomb or a rocket ended, as its shooter's game reports it. */
+export interface NetWeaponImpact {
+  /** The sender's own release id: unique among his weapons only. */
+  id: string
+  weaponId: string
+  positionNED: [number, number, number]
+  /** How long it waited in the sender's game for its message (s). None when unset. */
+  ageSec?: number
+}
+
+/** A bomb or a rocket as it left the jet. */
+export interface NetWeaponRelease extends NetWeaponImpact {
+  velocityNED: [number, number, number]
+  /** The point it steers for, for a weapon that flies to coordinates. */
+  aimNED?: [number, number, number]
+}
+
+/** What a pilot's bombs and rockets did since his last message, for the others to draw. */
+export interface NetWeaponFx {
+  release?: NetWeaponRelease[]
+  impact?: NetWeaponImpact[]
+}
+
 export interface NetFlareState {
   positionNED: [number, number, number]
   velocityNED: [number, number, number]
@@ -365,6 +492,11 @@ export interface NetPlayerState {
    * peers draw a one-winged, smoking jet the way its pilot sees it. Optional; older peers send none and are drawn intact.
    */
   damageParts?: number
+  /**
+   * Gun rounds fired since the magazine was last filled. Peers draw the rise since
+   * the last state as tracers, for show only. Optional; without it none are drawn.
+   */
+  gunRounds?: number
   /**
    * Stores still on the rails, so peers draw the jet as it is actually loaded
    * rather than clean. Omitted when unchanged since the last snapshot that
@@ -422,6 +554,10 @@ export interface CombatBatch {
   epoch?: number
 }
 
+/** What a ground unit is to a close air support tasking. */
+export const GROUND_SPAWN_ROLES = ['TARGET', 'THREAT', 'FRIENDLY', 'NEUTRAL'] as const
+export type GroundSpawnRole = typeof GROUND_SPAWN_ROLES[number]
+
 /** One ground unit as the simulator's game placed it. */
 export interface GroundManifestUnit {
   id: string
@@ -429,6 +565,8 @@ export interface GroundManifestUnit {
   team: Team
   positionNED: [number, number, number]
   phaseId: string | null
+  /** Every unit of a CAS mission has one; the server judges by it. */
+  role?: GroundSpawnRole
 }
 
 /** The server's word on one ground unit after a hit. */
@@ -485,6 +623,8 @@ export type ClientMessage =
   | { type: 'return-to-lobby' }
   /** Joined players report their own hits. The server authorizes each source. */
   | { type: 'combat-batch'; batch: CombatBatch }
+  /** The sender's bombs and rockets, for show only: their damage travels in the batch. `startedAtMs`: the match they are of. */
+  | ({ type: 'weapon-fx'; startedAtMs?: number } & NetWeaponFx)
   /**
    * "I was shot down." The victim reports its own death because damage is
    * client-authoritative — only the victim knows its damage state crossed the
@@ -517,6 +657,14 @@ export type ClientMessage =
    * the leg keep a late report from counting for another match or another leg.
    */
   | { type: 'objective-met'; startedAtMs: number; leg: number; objectiveId: string }
+  /** Co-op CAS: the sender is heading in and no mark is up. `aimId` is the target his game would mark. */
+  | { type: 'cas-mark-request'; startedAtMs: number; task: number; aimId: string }
+  /** Co-op CAS: a pass of the sender's is over. His own game has told him already. */
+  | ({ type: 'cas-report'; startedAtMs: number } & CasPassFacts)
+  /** Co-op CAS: a weapon of the sender's went off too close to a friendly and damaged none. */
+  | { type: 'cas-check-fire'; startedAtMs: number }
+  /** Co-op CAS: for the server alone until the mission is over. A later version of a pass replaces the one before. */
+  | ({ type: 'cas-passes' } & NetCasPasses)
   /**
    * Simulator only, once per live match. The ground units everyone fights over;
    * the server takes their health and armour from its own table.
@@ -606,7 +754,10 @@ export type ServerMessage =
     }
   /** Server only. Delivers accepted hits to the peer that applies their damage. */
   | { type: 'combat-hits'; hits: AirHit[] }
-  /** Server only, to everyone: a ground unit lost health. */
+  /**
+   * Server only, to everyone: a ground unit lost health. In a CAS match only the
+   * pilot who destroyed a friendly or a neutral is told that it was him.
+   */
   | ({
       type: 'ground-delta'
       /** The match the change belongs to; unit ids repeat from one to the next. */
@@ -618,6 +769,14 @@ export type ServerMessage =
   | { type: 'ai-state'; entities: NetAIEntity[] }
   /** Relayed from the simulator, to draw and warn of; hits travel as `combat-hits`. */
   | ({ type: 'ground-fire'; epoch: number } & Omit<NetGroundFire, 'ammo'>)
+  /** Relayed from a pilot, to draw only. */
+  | ({ type: 'weapon-fx'; playerId: string } & NetWeaponFx)
+  /** Relayed from a pilot. `remaining` is the server's own count of the task's targets, left out when none stand. */
+  | ({ type: 'cas-report'; startedAtMs: number; playerId: string; remaining?: readonly CasTally[] } & CasPassFacts)
+  /** Relayed to the others with no word of whose weapon it was: that is between him and the JTAC. */
+  | { type: 'cas-check-fire'; startedAtMs: number }
+  /** Once, to everybody, after a co-op CAS match has ended. */
+  | ({ type: 'cas-result' } & NetCasResult)
   /** An AI was destroyed. `killerScore` is the killer's new authoritative total. */
   | {
       type: 'ai-death'
@@ -650,6 +809,7 @@ export function cloneNetPlayerState(s: NetPlayerState): NetPlayerState {
     ...(s.deckGear ? { deckGear: s.deckGear } : {}),
     ...(s.openBays ? { openBays: s.openBays } : {}),
     ...(s.damageParts !== undefined ? { damageParts: s.damageParts } : {}),
+    ...(s.gunRounds !== undefined ? { gunRounds: s.gunRounds } : {}),
     ...(s.stores !== undefined ? { stores: s.stores.map(t => [t[0], t[1], t[2]] as NetStore) } : {}),
     radar: {
       mode: s.radar.mode,

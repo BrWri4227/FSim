@@ -111,6 +111,50 @@ describe('the personal best a debrief records', () => {
     expect('casGrade' in loadLogbook()[2]!).toBe(false)
   })
 
+  it('a co-op CAS win sets no personal best and logs no grade', () => {
+    const app = newApp()
+    app['inMultiplayer'] = true
+    // Even one that came with a grade in the place of a solo pilot's.
+    const flown = { ...cas('A', 300), team: { score: { grade: 'A' }, groundKills: 3 } } as CasDebrief
+    app['enterDebrief'](result({ cas: flown, deaths: 2 }))
+
+    expect(backend.getItem('fsim.v1.casBests')).toBeNull()
+    expect(backend.getItem('fsim.v1.bests')).toBeNull()
+    expect(shown()[3]).toMatchObject({ casBest: null, personalBest: null })
+    expect(loadLogbook()).toHaveLength(1)
+    expect(loadLogbook()[0]).toMatchObject({ outcome: 'success', flightTimeSec: 600, groundKills: 3, deaths: 2 })
+    expect('casGrade' in loadLogbook()[0]!).toBe(false)
+  })
+
+  it.each([[true, 'B'], [false, 'B'], [true, null]] as const)('takes nothing from a team\'s grade (in a session: %s, %s)', (inMultiplayer, grade) => {
+    const app = newApp()
+    app['inMultiplayer'] = inMultiplayer
+    const flown = { team: { score: grade && { grade }, groundKills: 1 }, verdictTimeSec: 300 } as CasDebrief
+    app['enterDebrief'](result({ cas: flown }))
+
+    expect(backend.getItem('fsim.v1.casBests')).toBeNull()
+    expect(backend.getItem('fsim.v1.bests')).toBeNull()
+    expect(shown()[3]).toMatchObject({ casBest: null, personalBest: null })
+    expect(loadLogbook()).toHaveLength(1)
+    expect('casGrade' in loadLogbook()[0]!).toBe(false)
+  })
+
+  it('an incomplete sortie is logged without a grade or a best', () => {
+    const app = newApp()
+    app['inMultiplayer'] = true
+    const flown = { ...cas('A', 300), team: { score: null, groundKills: 3 } } as CasDebrief
+    app['enterDebrief'](result({ outcome: 'aborted', incomplete: true, sessionNotice: 'The host ended the session.', cas: flown }))
+    app['enterDebrief'](result({ outcome: 'aborted' }))
+
+    expect(backend.getItem('fsim.v1.casBests')).toBeNull()
+    expect(backend.getItem('fsim.v1.bests')).toBeNull()
+    expect(shown()[3]).toMatchObject({ casBest: null, personalBest: null })
+    const [cutShort, left] = loadLogbook()
+    expect(cutShort).toMatchObject({ incomplete: true, flightTimeSec: 600, groundKills: 3 })
+    expect('casGrade' in cutShort!).toBe(false)
+    expect('incomplete' in left!).toBe(false)
+  })
+
   it.each([
     ['a failure', { outcome: 'failure' }, false],
     ['an abort', { outcome: 'aborted' }, false],
@@ -128,4 +172,25 @@ describe('the personal best a debrief records', () => {
     expect(backend.getItem('fsim.v1.bests')).toBeNull()
     expect(shown()[3]).toMatchObject({ casBest: null, personalBest: null })
   })
+})
+
+it.each([true, false])('a co-op CAS debrief leads back to the lobby (still connected: %s)', connected => {
+  showDebrief.mockClear()
+  vi.stubGlobal('document', { getElementById: () => ({}) })
+  setStorageBackend(createMemoryBackend())
+  const app = newApp()
+  app['inMultiplayer'] = true
+  const bundle = connected ? { client: { isConnected: () => true } } : undefined
+  app['flightSession'] = { dispose: vi.fn(() => bundle) } as unknown as FlightSession
+  app['enterLobby'] = vi.fn()
+  app['enterLoadout'] = vi.fn()
+
+  app['enterDebrief'](result({ outcome: 'failure', fromMatchEnd: false }))
+  expect(shown()[3]?.primaryButtonLabel).toBe('RETURN TO LOBBY')
+  expect(shown()[3]?.onRetry).toBeUndefined()
+  shown()[2]()
+  expect(app['enterLobby']).toHaveBeenCalledTimes(1)
+  expect(app['enterLoadout']).not.toHaveBeenCalled()
+  setStorageBackend(null)
+  vi.unstubAllGlobals()
 })

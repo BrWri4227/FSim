@@ -22,6 +22,7 @@ import type { ScenarioDescriptor } from '../../types/mission'
 import { briefNavigation, drawBriefMap, taskingView } from '../../ui/BriefNavigation'
 import { nedToThree } from '../../utils/MathUtils'
 import { DEFAULT_LASER_CODE, stepLaserCode } from '../../battlefield/Marks'
+import { scenarioRules } from '../../../shared/combat/groundRules'
 import { applyPlayerSpawn, spawnPhase, spawnScenario } from '../ScenarioSpawner'
 import { casMapItems } from '../../ui/CasBriefingScreen'
 import type { InstancedMesh, Mesh } from 'three'
@@ -294,11 +295,22 @@ describe('what the later screens read', () => {
     expect(scenario.briefing).toContain(cas.threats)
   })
 
-  it('adds no card for the development tasking and no CAS card to the lobby', () => {
+  it('adds no card for the development tasking, and offers the CAS cards in the lobby', () => {
     expect(SCENARIO_CATALOG).not.toContain(CAS_BRIEF_DEV)
     expect(SCENARIO_CATALOG.filter(s => s.cas || s.brief).map(s => s.id)).toEqual(
       ['cas_open_field', 'cas_timber_edge', 'cas_depot_ridge'])
-    expect(MULTIPLAYER_SCENARIOS.filter(s => s.cas)).toEqual([])
+    expect(MULTIPLAYER_SCENARIOS.filter(s => s.cas).map(s => s.name)).toEqual(['Open Field', 'Timber Edge', 'Depot Ridge'])
+    expect(MULTIPLAYER_SCENARIOS).not.toContain(CAS_BRIEF_DEV)
+  })
+})
+
+describe('the server\'s copy', () => {
+  it('the shared CAS task list matches the mission catalog', () => {
+    for (const { id, cas } of SCENARIO_CATALOG.filter(s => s.cas)) {
+      expect(scenarioRules(id).casTasks).toEqual(cas!.tasks.map(({ id, brief }) => ({
+        id, mark: brief.mark === 'laser' || brief.mark === 'none' ? brief.mark : 'smoke',
+      })))
+    }
   })
 })
 
@@ -659,10 +671,10 @@ describe('Timber Edge', () => {
 describe('the three cards', () => {
   const cards = SCENARIO_CATALOG.filter(s => s.cas)
 
-  it('are solo only, with four taskings and two starts each', () => {
+  it('are flown alone or as a team, with four taskings and two starts each', () => {
     expect(cards.map(s => s.name)).toEqual(['Open Field', 'Timber Edge', 'Depot Ridge'])
     expect(cards.map(s => s.cas!.tasks.length)).toEqual([1, 2, 1])
-    expect(MULTIPLAYER_SCENARIOS.filter(s => cards.some(card => card.id === s.id))).toEqual([])
+    expect(cards.map(s => s.multiplayer)).toEqual(['coop', 'coop', 'coop'])
     for (const { cas } of cards) expect(cas!.starts.runway).toEqual({ onRunway: true })
     const airStarts = cards.map(s => String(s.cas!.starts.air.positionNED))
     expect(new Set(airStarts).size).toBe(3)

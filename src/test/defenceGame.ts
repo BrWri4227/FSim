@@ -4,6 +4,7 @@ import { groundPlacements } from '../renderer/mission/groundPlacement'
 import { GROUND_WAR } from '../renderer/mission/groundWar'
 import type { MultiplayerClient } from '../renderer/network/MultiplayerClient'
 import { getTerrainHeightAtNED } from '../renderer/scene/TerrainHeight'
+import type { AircraftSpec } from '../renderer/types/aircraft'
 import type { Team } from '../shared/network/MultiplayerTypes'
 import { coopGame } from './coopGame'
 import { multiplayerClients, waitFor } from './multiplayerClients'
@@ -26,8 +27,8 @@ export function defenceGames() {
     for (const pilot of games.splice(0)) pilot.dispose()
   })
 
-  async function game(client: MultiplayerClient): Promise<Game> {
-    const pilot = await coopGame(client)
+  async function game(client: MultiplayerClient, spec?: AircraftSpec): Promise<Game> {
+    const pilot = await coopGame(client, spec)
     // What the session's constructor does.
     Object.assign(pilot.session, { combatEvents: pilot.manager.combatEvents })
     pilot.session['wireHitReports']()

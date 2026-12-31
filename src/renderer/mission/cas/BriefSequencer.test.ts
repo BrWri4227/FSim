@@ -204,7 +204,7 @@ function wholeSession(scenario = CAS_BRIEF_DEV) {
     openChecklist: vi.fn(), onVisibility: vi.fn(), loop: vi.fn(), multiplayerConfig: { mode: 'single' },
     missionAccomplished: false, missionTracker: null, sessionDeaths: 0, onComplete: vi.fn(), paused: false,
     pilotOutHandled: false, ejection: null, pauseMenu: null, respawnOverlay: null, matchEndScreen: null,
-    checklistPanel: null, completionTimer: null, respawnTimer: null, unsubscribeDisconnect: null, wreckFocus: null,
+    checklistPanel: null, completionTimer: null, casSync: null, casEnd: null, respawnTimer: null, unsubscribeDisconnect: null, wreckFocus: null,
     localDisplayName: () => 'Pilot', combatEvents: { emit: vi.fn() },
   })
   return { ...made, flight: lenient(flight) }
@@ -448,6 +448,19 @@ describe('the full brief', () => {
     expect(numbers()).toEqual([1, 2, 3, 4, 5, 6, 7, 8, 9])
     expect(sequencer.onAir).toBeNull()
     expect(context.playing()).toEqual([])
+  })
+
+  it('taken as read, it is all there without a word, until Say Again', async () => {
+    const { sequencer, finishLines, texts, numbers } = briefing()
+    sequencer.takeAsRead(DEV_TASKING)
+    sequencer.tick(60, { north: DEV_TASKING.ip.north, east: DEV_TASKING.ip.east, airborne: true })
+    await finishLines(1)
+    expect(sequencer.brief).toBe(DEV_TASKING)
+    expect(numbers()).toEqual([1, 2, 3, 4, 5, 6, 7, 8, 9])
+    expect(texts()).toEqual([])
+    sequencer.sayAgain()
+    await finishLines(9)
+    expect(texts()).toEqual(ALL_TEXT)
   })
 
   it('delivers a line when it goes on the air, not before', async () => {

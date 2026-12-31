@@ -355,7 +355,7 @@ describe('the grade on the debrief', () => {
     const result = await s.leave()
 
     for (const grade of ['A', 'B', 'C', 'D', 'F'] as const) {
-      const score = { ...result.cas!.score, grade, restrictions: 80, ordnance: 45, collateral: 25, usedUnits: 7.75 }
+      const score = { ...result.cas!.score!, grade, restrictions: 80, ordnance: 45, collateral: 25, usedUnits: 7.75 }
       expect(leading(render({ ...result, cas: { ...result.cas!, score } }), 4)).toEqual([
         `GRADE ${grade}`, 'Restrictions: 80/100', 'Ordnance: 45/100 (7.75 used / 5 par)', 'Collateral: 25/100',
       ])
@@ -374,6 +374,55 @@ describe('the grade on the debrief', () => {
   })
 })
 
+describe('the CAS block of a co-op debrief', () => {
+  /** A solo sortie's result as a team's: his own passes under a grade that is not his. */
+  async function flown(graded: boolean, lostJets = 0) {
+    const s = await sortie()
+    await s.drop('mk82', s.tank, { heightM: 700, diveDeg: 30 })
+    await s.quiet()
+    const result = await s.leave()
+    const { score, ...own } = result.cas!
+    const team = { score: graded ? { ...score!, grade: 'B' as const, ordnance: 45, usedUnits: 7.75, lostJets } : null, groundKills: 2 }
+    const cas = { ...own, destroyed: [{ targetId: 't90', count: 2 }], remaining: [{ targetId: 'ural', count: 1 }], team }
+    return { cas, screen: render({ ...result, cas }) }
+  }
+  const ownPart = (cas: Parameters<typeof casDebriefRows>[0]) => [
+    'YOUR PASSES', 'Your ground kills: 2', 'Weapons used: Mk-82 (500 lb) x1',
+    'Pass 1   0:00   Mk-82 (500 lb) x1', 'Wrong ordnance', cas.passes[0]!.report!.call.text,
+  ]
+
+  it('shows the team grade above the pilot\'s own passes', async () => {
+    const { cas, screen } = await flown(true)
+    const parts = cas.team.score!
+    expect(leading(screen, 13)).toEqual([
+      'TEAM GRADE B', `Restrictions: ${parts.restrictions}/100`, 'Ordnance: 45/100 (7.75 used / 5 par)',
+      `Collateral: ${parts.collateral}/100`, 'Team jets lost: 0', 'Destroyed: two tanks', 'Remaining: one truck', ...ownPart(cas),
+    ])
+    expect(screen.filter(text => /^GRADE/.test(text))).toEqual([])
+  })
+
+  it('the debrief gives the number of lost jets and names nobody', async () => {
+    const { screen } = await flown(true, 3)
+    expect(screen.filter(text => /jets?/i.test(text))).toEqual(['Team jets lost: 3 (-15)'])
+  })
+
+  it('says NOT GRADED when there is no team grade', async () => {
+    const { cas, screen } = await flown(false)
+    expect(leading(screen, 9)).toEqual(['NOT GRADED', 'Destroyed: two tanks', 'Remaining: one truck', ...ownPart(cas)])
+    expect(screen.filter(text => /GRADE [A-F]/.test(text))).toEqual([])
+  })
+
+  it('a solo debrief still leads with its own grade', async () => {
+    const s = await sortie()
+    const screen = render(await s.leave())
+    expect(leading(screen, 8)).toEqual([
+      'GRADE F', 'Restrictions: 100/100', 'Ordnance: 100/100 (0 used / 5 par)', 'Collateral: 100/100',
+      'Destroyed: none', 'Remaining: two tanks, one truck', 'Weapons used: none', 'No attack passes',
+    ])
+    expect(screen.filter(text => /TEAM|YOUR|NOT GRADED|jets lost/.test(text))).toEqual([])
+  })
+})
+
 describe('the CAS best on the debrief', () => {
   it('shows the grade beside the best at the verdict time, in place of the time-only line', async () => {
     const s = await sortie()
@@ -381,7 +430,7 @@ describe('the CAS best on the debrief', () => {
     // Left long after the verdict: the line reads the verdict's time.
     const result: FlightResult = {
       ...flown, outcome: 'success', flightTimeSec: 600,
-      cas: { ...flown.cas!, verdictTimeSec: 372, score: { ...flown.cas!.score, grade: 'A' } },
+      cas: { ...flown.cas!, verdictTimeSec: 372, score: { ...flown.cas!.score!, grade: 'A' } },
     }
     const line = (casBest: { previous: { grade: 'A' | 'B'; seconds: number } | null; improved: boolean }) =>
       screenElements(result, { casBest }).map(el => el.textContent)

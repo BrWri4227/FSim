@@ -284,6 +284,12 @@ it('a change of owner takes the copies with it', async () => {
   expect(bursts).not.toHaveBeenCalled()
 })
 
+/** The harness leaves the session deaf to the link; give it back its ears. The debrief that follows is SessionEnd's to test. */
+function hearTheLink({ session }: Game): void {
+  Object.assign(session, { finishMission() {} })
+  FlightSession.prototype['watchForDisconnect'].call(session)
+}
+
 it('a new match, the end of the sortie and a lost link take the copies with them', async () => {
   const { server, guest, third } = await underFire()
   const held = replicas(guest)[0]!
@@ -297,8 +303,7 @@ it('a new match, the end of the sortie and a lost link take the copies with them
   guest.leaveCockpit()
   expect(replicas(guest)).toEqual([])
 
-  // The harness leaves the session deaf to the link; give it back its ears.
-  FlightSession.prototype['watchForDisconnect'].call(third.session)
+  hearTheLink(third)
   await server.close()
   await waitFor(() => !third.client.isConnected(), 'the link never dropped')
   expect(replicas(third)).toEqual([])
@@ -406,7 +411,7 @@ it('a change of owner, a new match and a lost link take the drawn rounds with th
     id => id,
   )
   expect(drawn(third)).toHaveLength(3)
-  FlightSession.prototype['watchForDisconnect'].call(third.session)
+  hearTheLink(third)
   await server.close()
   await waitFor(() => !third.client.isConnected(), 'the link never dropped')
   expect(drawn(third)).toEqual([])

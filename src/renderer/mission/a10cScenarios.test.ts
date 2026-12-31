@@ -397,12 +397,12 @@ const openField = (): ScenarioDescriptor => {
 describe('Open Field', () => {
   afterEach(() => vi.unstubAllGlobals())
 
-  it('is one solo daylight card with a red smoke 9-line and nothing friendly', () => {
+  it('is one daylight card, solo or co-op, with a red smoke 9-line and nothing friendly', () => {
     const scenario = openField()
     expect(SOLO_SCENARIOS).toContain(scenario)
-    expect(MULTIPLAYER_SCENARIOS).not.toContain(scenario)
+    expect(MULTIPLAYER_SCENARIOS).toContain(scenario)
     expect(scenario.name).toBe('Open Field')
-    expect(scenario.multiplayer).toBe('none')
+    expect(scenario.multiplayer).toBe('coop')
     expect(scenario.timeOfDay).toBe('DAY')
     expect(scenario.weather).toBe('SCATTERED')
     expect(scenario.loseConditions).toEqual(['player_killed', 'player_ejected'])

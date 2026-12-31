@@ -70,6 +70,15 @@ async function nextMessageOfType(ws: WebSocket, type: string): Promise<Record<st
   throw new Error(`never received a "${type}" message`)
 }
 
+/** The next match state, however long the server holds the match open. */
+async function nextLong(ws: WebSocket): Promise<Record<string, unknown>> {
+  const inbox = inboxes.get(ws)!
+  for (;;) {
+    const msg = inbox.queue.shift() ?? await new Promise<Record<string, unknown>>(resolve => inbox.waiters.push(resolve))
+    if (msg['type'] === 'match-state') return msg
+  }
+}
+
 /** Everything that reached `ws` before the server's answer to a ping sent now. */
 async function drain(ws: WebSocket): Promise<Record<string, unknown>[]> {
   const t = Math.random()
@@ -488,6 +497,39 @@ describe('GameServer', () => {
     const closeCode = await new Promise<number>(resolve => idle.once('close', resolve))
     expect(closeCode).toBe(1002)
     expect(srv.playerCount()).toBe(0)
+  })
+
+  it('a stopped server tells every player that the host ended the session', async () => {
+    const srv = await startServer()
+    const host = await connect(srv.port)
+    const flying = await connect(srv.port)
+    const silent = await connect(srv.port)
+    for (const ws of [host, flying, silent]) {
+      ws.send(JSON.stringify(joinMsg(PROFILE)))
+      await nextMessageOfType(ws, 'welcome')
+    }
+    host.send(JSON.stringify({ type: 'start-match' }))
+    await nextMessageOfType(flying, 'match-state')
+    await takeOff(flying, [host])
+
+    const ended = { code: 1001, reason: 'The host ended the session.' }
+    const closed = [host, flying].map(ws => new Promise(resolve => {
+      ws.once('close', (code, reason) => resolve({ code, reason: reason.toString() }))
+    }))
+    // ws answers a close frame by calling close() with what it carried. Replacing
+    // that shows the frame arrived, and leaves the server without an answer.
+    const heard = new Promise(resolve => {
+      silent.close = (code, reason) => resolve({ code, reason: String(reason) })
+    })
+    let stopped = false
+    const stopping = srv.close().then(() => { stopped = true })
+
+    expect(await Promise.all(closed)).toEqual([ended, ended])
+    expect(await heard).toEqual(ended)
+    expect(stopped).toBe(false)
+
+    silent.terminate()
+    await stopping
   })
 })
 
@@ -1110,6 +1152,273 @@ describe('GameServer match', () => {
     })
   })
 
+  describe('close air support', () => {
+    async function cas(limits = {}, send = true, server = {}) {
+      const srv = await startServer(server)
+      const pilots = await twoSides(srv.port)
+      const { host, other } = pilots
+      const config = { mode: 'TDM', scoreLimit: 1, timeLimitSec: 0, scenarioId: 'cas_open_field', ...limits }
+      host.send(JSON.stringify({ type: 'set-match-config', config }))
+      host.send(JSON.stringify({ type: 'start-match' }))
+      const { startedAtMs } = (await nextMessageOfType(other, 'match-state'))['match'] as { startedAtMs: number }
+      const epoch = await takeOff(host, [host, other])
+      const units = (['TARGET', 'FRIENDLY'] as const).map((role, i) => ({
+        id: `gt:cas_open_field:armour:${i}`, unitType: 'ural', team: role === 'TARGET' ? 'RED' : 'BLUE',
+        positionNED: [0, 0, 0], phaseId: 'armour', role,
+      }))
+      if (send) host.send(JSON.stringify({ type: 'ground-manifest', epoch, units }))
+      const bomb = (index: number) => host.send(JSON.stringify({
+        type: 'combat-batch',
+        batch: { ground: [{ targetId: units[index]!.id, kind: 'BOMB', raw: 150, rounds: 1, startedAtMs }] },
+      }))
+      const state = async () => (await nextMessageOfType(other, 'match-state'))['match']
+      return { ...pilots, server: srv, bomb, state, startedAtMs }
+    }
+
+    it('a lost friendly ends the match for everyone as a failure with no winner', async () => {
+      const m = await cas()
+      m.bomb(1)
+      const atMs = Date.now()
+      const ended = (await nextLong(m.other))['match']
+      expect(ended).toMatchObject({ phase: 'ENDED', outcome: 'failure', winner: null })
+      expect(Date.now() - atMs).toBeGreaterThan(3500)
+      m.host.close(); m.other.close()
+    }, 10_000)
+
+    const pass = (count: number, more = {}) => ({
+      passId: count, taskId: 'armour', weapons: [{ weaponId: 'mk82', family: 'bomb', count, onThreat: 0, exemptWp: 0 }],
+      deviations: [], wrongIds: [], friendlyIds: [], ...more,
+    })
+    const tell = (ws: WebSocket, startedAtMs: number, passes: object[], more = {}) =>
+      ws.send(JSON.stringify({ type: 'cas-passes', startedAtMs, sortie: 1, final: false, passes, ...more }))
+    const loads = (result: Record<string, unknown>) =>
+      (result['passes'] as { weapons: { count: number }[] }[]).map(p => p.weapons[0]!.count)
+    /** A mission that the clock ends after a second. */
+    async function toTheEnd(server = {}) {
+      const m = await cas({ timeLimitSec: 1 }, true, server)
+      m.other.send(JSON.stringify({ type: 'state', state: playerState([0, 0, -5000]) }))
+      await drain(m.other)
+      /** Both have been told that it is over. */
+      const over = () => Promise.all([m.host, m.other].map(async ws => {
+        while (((await nextLong(ws))['match'] as { phase: string }).phase !== 'ENDED');
+      }))
+      return { ...m, over, end: () => { m.host.close(); m.other.close() } }
+    }
+
+    it('sends one result to all when every flying pilot has told his last passes', async () => {
+      const m = await toTheEnd()
+      tell(m.host, m.startedAtMs, [pass(1, { friendlyIds: ['gt:cas_open_field:armour:1'], playerId: m.hostId, text: 'mine' })])
+      await expectNo('cas-passes', m.host, m.other)
+      await m.over()
+      const atMs = Date.now()
+      tell(m.host, m.startedAtMs, [], { final: true })
+      await expectNo('cas-result', m.host, m.other)
+      tell(m.other, m.startedAtMs, [pass(2)], { final: true })
+      const [first, second] = [await nextMessageOfType(m.host, 'cas-result'), await nextMessageOfType(m.other, 'cas-result')]
+      expect(Date.now() - atMs).toBeLessThan(1500)
+      expect(second).toEqual(first)
+      const { passId: _one, ...one } = pass(1, { friendlyIds: ['gt:cas_open_field:armour:1'] })
+      const { passId: _two, ...two } = pass(2)
+      expect(first).toEqual({
+        type: 'cas-result', startedAtMs: m.startedAtMs, outcome: 'failure', reason: 'time', passes: [one, two], lostJets: 0,
+      })
+      // It is out, and it is sent once.
+      tell(m.other, m.startedAtMs, [pass(3)], { final: true })
+      await expectNo('cas-result', m.other, m.host)
+      m.end()
+    }, 10_000)
+
+    it('waits two seconds for a pilot who hangs, and not at all for one who is gone', async () => {
+      const m = await toTheEnd()
+      tell(m.other, m.startedAtMs, [pass(2)])
+      await m.over()
+      const atMs = Date.now()
+      tell(m.host, m.startedAtMs, [pass(1)], { final: true })
+      await new Promise(resolve => setTimeout(resolve, 1000))
+      expect(loads(await nextMessageOfType(m.host, 'cas-result'))).toEqual([1, 2])
+      expect(Date.now() - atMs).toBeGreaterThan(1800)
+      expect(Date.now() - atMs).toBeLessThan(2600)
+      m.end()
+
+      for (const go of [(ws: WebSocket) => ws.send(JSON.stringify({ type: 'return-to-lobby' })), (ws: WebSocket) => ws.terminate()]) {
+        const n = await toTheEnd()
+        tell(n.other, n.startedAtMs, [pass(2)])
+        await n.over()
+        const goneMs = Date.now()
+        tell(n.host, n.startedAtMs, [pass(1)], { final: true })
+        go(n.other)
+        expect(loads(await nextMessageOfType(n.host, 'cas-result'))).toEqual([1, 2])
+        expect(Date.now() - goneMs).toBeLessThan(1000)
+        n.end()
+      }
+    }, 15_000)
+
+    it('keeps the passes and losses of a pilot whose seat has expired', async () => {
+      const m = await toTheEnd({ reconnectGraceMs: 150 })
+      tell(m.other, m.startedAtMs, [pass(2)])
+      m.other.send(JSON.stringify({ type: 'death', killerId: null }))
+      await drain(m.other)
+      m.other.terminate()
+      while (!String((await nextMessageOfType(m.host, 'notice'))['message']).includes('reconnect window closed'));
+      expect(((await nextLong(m.host))['match'] as { phase: string }).phase).toBe('ENDED')
+      const atMs = Date.now()
+      tell(m.host, m.startedAtMs, [pass(1)], { final: true })
+      const result = await nextMessageOfType(m.host, 'cas-result')
+      expect(Date.now() - atMs).toBeLessThan(1000)
+      expect(loads(result)).toEqual([1, 2])
+      expect(result['lostJets']).toBe(1)
+      m.host.close()
+    }, 10_000)
+
+    it('a loss during the hold counts and one after the end does not', async () => {
+      const m = await toTheEnd()
+      const die = (ws: WebSocket) => ws.send(JSON.stringify({ type: 'death', killerId: null }))
+      const lobby = await connect(m.server.port)
+      lobby.send(JSON.stringify(joinMsg(BLUE)))
+      await nextMessageOfType(lobby, 'welcome')
+      m.bomb(0)
+      // Said twice, it is one loss; and who sits in the lobby has no jet to lose.
+      die(m.other)
+      die(m.other)
+      die(lobby)
+      expect(((await nextLong(m.host))['match'] as { phase: string; mission: object })).toMatchObject({ phase: 'LIVE', mission: { done: ['cas_open_field_armour'] } })
+      await m.over()
+      die(m.host)
+      for (const ws of [m.host, m.other]) tell(ws, m.startedAtMs, [], { final: true })
+      expect(await nextMessageOfType(m.host, 'cas-result')).toMatchObject({ outcome: 'success', lostJets: 1 })
+      lobby.close()
+      m.end()
+    }, 10_000)
+
+    it('refuses passes of another match, on a closed task, at an unknown unit or in a flood', async () => {
+      const m = await toTheEnd()
+      const [target, friendly] = ['gt:cas_open_field:armour:0', 'gt:cas_open_field:armour:1']
+      tell(m.host, m.startedAtMs - 1, [pass(10)])
+      for (const bad of [{ taskId: 'column' }, { wrongIds: ['ufo'] }]) tell(m.host, m.startedAtMs, [pass(11, bad)])
+      await new Promise(resolve => setTimeout(resolve, 1050))
+      await m.over()
+      // A friendly is no neutral, and a target neither.
+      for (const bad of [{ wrongIds: [friendly] }, { friendlyIds: [target] }]) tell(m.other, m.startedAtMs, [pass(12, bad)])
+      for (let i = 1; i <= 8; i++) tell(m.host, m.startedAtMs, [pass(i)])
+      await new Promise(resolve => setTimeout(resolve, 1000))
+      expect(loads(await nextMessageOfType(m.host, 'cas-result'))).toEqual([1, 2, 3, 4])
+      m.end()
+    }, 10_000)
+
+    it('forgets the passes and the result it owes when the room goes back to the lobby', async () => {
+      const m = await toTheEnd()
+      tell(m.host, m.startedAtMs, [pass(1)])
+      await m.over()
+      m.host.send(JSON.stringify({ type: 'request-rematch' }))
+      tell(m.host, m.startedAtMs, [], { final: true })
+      await new Promise(resolve => setTimeout(resolve, 2300))
+      await expectNo('cas-result', m.host, m.other)
+      m.end()
+    }, 10_000)
+
+    it('the last target is told at once and kept open for the reports', async () => {
+      const m = await cas()
+      m.bomb(0)
+      expect(await m.state()).toMatchObject({ phase: 'LIVE', mission: { leg: 0, done: ['cas_open_field_armour'] } })
+      m.host.close(); m.other.close()
+    })
+
+    it('relays a damage report with its sender and the targets the server still counts', async () => {
+      const m = await cas()
+      const report = { type: 'cas-report', startedAtMs: m.startedAtMs, task: 0, effect: 'none' }
+      const truck = [{ targetId: 'ural', count: 1 }]
+      m.host.send(JSON.stringify({
+        ...report, playerId: m.otherId, remaining: [{ targetId: 't90', count: 9 }], text: 'Bandit on your six',
+      }))
+      expect(await nextMessageOfType(m.other, 'cas-report')).toEqual({ ...report, playerId: m.hostId, remaining: truck })
+      await expectNo('cas-report', m.host, m.host)
+      // The last target ends the task at once; the report on it comes later.
+      m.bomb(0)
+      m.host.send(JSON.stringify({ ...report, effect: 'destroyed', destroyed: truck }))
+      expect(await nextMessageOfType(m.other, 'cas-report'))
+        .toEqual({ ...report, effect: 'destroyed', destroyed: truck, playerId: m.hostId })
+      m.host.close(); m.other.close()
+    })
+
+    it('drops a damage report that claims too much, comes too often or is not of this match', async () => {
+      const m = await cas()
+      const report = { type: 'cas-report', startedAtMs: m.startedAtMs, task: 0, effect: 'none' }
+      const claim = { ...report, effect: 'destroyed', destroyed: [{ targetId: 'ural', count: 1 }] }
+      for (const bad of [
+        claim, { ...report, task: 1 }, { ...report, startedAtMs: m.startedAtMs - 1 },
+      ]) {
+        m.host.send(JSON.stringify(bad))
+        await expectNo('cas-report', m.host, m.other)
+      }
+      m.bomb(0)
+      // More than he destroyed, and another pilot's kill.
+      m.host.send(JSON.stringify({ ...claim, destroyed: [{ targetId: 'ural', count: 2 }] }))
+      await expectNo('cas-report', m.host, m.other)
+      m.other.send(JSON.stringify({ type: 'state', state: playerState([0, 0, -5000]) }))
+      m.other.send(JSON.stringify(claim))
+      await expectNo('cas-report', m.other, m.host)
+      await new Promise(resolve => setTimeout(resolve, 1100))
+      for (let i = 0; i < 4; i++) m.host.send(JSON.stringify(report))
+      const relayed = [...await drain(m.host), ...await drain(m.other)].filter(msg => msg['type'] === 'cas-report')
+      expect(relayed).toHaveLength(2)
+      m.host.close(); m.other.close()
+    }, 10_000)
+
+    it('relays a near miss without its sender, once in two seconds', async () => {
+      const m = await cas()
+      const warning = { type: 'cas-check-fire', startedAtMs: m.startedAtMs }
+      for (const stale of [{ startedAtMs: m.startedAtMs - 1 }, { startedAtMs: String(m.startedAtMs) }]) {
+        m.host.send(JSON.stringify({ ...warning, ...stale }))
+        await expectNo('cas-check-fire', m.host, m.other)
+      }
+      const shoot = () => m.host.send(JSON.stringify({ ...warning, playerId: m.hostId, text: 'Pilot1 did it' }))
+      const relayed = async (listener: WebSocket) => {
+        await drain(m.host)
+        return (await drain(listener)).filter(msg => msg['type'] === 'cas-check-fire')
+      }
+      shoot()
+      shoot()
+      expect(await relayed(m.other)).toEqual([warning])
+      m.other.send(JSON.stringify({ type: 'state', state: playerState([0, 0, -5000]) }))
+      m.other.send(JSON.stringify(warning))
+      expect((await drain(m.other)).filter(msg => msg['type'] === 'cas-check-fire')).toEqual([])
+      expect(await nextMessageOfType(m.host, 'cas-check-fire')).toEqual(warning)
+      await new Promise(resolve => setTimeout(resolve, 2050))
+      shoot()
+      expect(await relayed(m.other)).toEqual([warning])
+      m.host.close(); m.other.close()
+    }, 10_000)
+
+    it('tells only the shooter that he destroyed a friendly, and a late joiner nobody\'s name', async () => {
+      const m = await cas()
+      m.bomb(1)
+      const lost = { id: expect.stringMatching(/:1$/), destroyed: true }
+      expect(await nextMessageOfType(m.host, 'ground-delta'))
+        .toMatchObject({ ...lost, killerId: m.hostId, killerScore: { groundKills: 0 } })
+      expect(await nextMessageOfType(m.other, 'ground-delta')).toMatchObject({ ...lost, killerId: null, killerScore: null })
+      const late = await connect(m.server.port)
+      late.send(JSON.stringify(joinMsg(BLUE)))
+      const { ground, peers } = await nextMessageOfType(late, 'welcome') as { ground: { units: unknown[] }; peers: { score: unknown }[] }
+      expect(ground.units).toEqual([[lost.id, 0, true]])
+      expect(peers.map(p => p.score)).toEqual([0, 0].map(groundKills => ({ kills: 0, deaths: 0, groundKills })))
+      m.host.close(); m.other.close(); late.close()
+    })
+
+    it('the time limit fails a CAS mission and names no winner', async () => {
+      const m = await cas({ timeLimitSec: 1 })
+      expect(await m.state()).toMatchObject({ phase: 'ENDED', outcome: 'failure', winner: null })
+      m.host.close(); m.other.close()
+    })
+
+    it('a time limit that runs out during the success hold keeps the success', async () => {
+      const m = await cas({ timeLimitSec: 1 })
+      m.bomb(0)
+      await m.state()
+      expect(await m.state()).toMatchObject({ phase: 'ENDED', outcome: 'success', winner: 'BLUE' })
+      m.host.close(); m.other.close()
+    })
+  })
+
   it('ignores an AI death for something that was never alive', async () => {
     const srv = await startServer()
     const { host, other, otherId } = await twoSides(srv.port)
@@ -1712,5 +2021,84 @@ describe('GameServer — reconnect grace period', () => {
     expect(welcome['resumed']).toBe(false)
     expect(welcome['playerId']).not.toBe(bId)
     a.close(); late.close()
+  })
+})
+
+describe('weapon-fx', () => {
+  const release = (id: string, north = 0) =>
+    ({ id, weaponId: 'mk82', positionNED: [north, 0, -5000], velocityNED: [200, 0, 0] })
+  const impact = (id: string) => ({ id, weaponId: 'mk82', positionNED: [9000, 0, 0] })
+
+  /** Two pilots, the sender in the air unless told otherwise. */
+  async function pilots(airborne = true) {
+    const server = await startServer()
+    const [sender, other] = [await connect(server.port), await connect(server.port)]
+    sender.send(JSON.stringify(joinMsg(PROFILE)))
+    const id = (await nextMessageOfType(sender, 'welcome'))['playerId'] as string
+    other.send(JSON.stringify(joinMsg(PROFILE)))
+    await nextMessageOfType(other, 'welcome')
+    const state = (over: object = {}) => sender.send(JSON.stringify({ type: 'state', state: { ...playerState([0, 0, -5000]), ...over } }))
+    if (airborne) state()
+    return {
+      sender, other, id, state,
+      send: (fx: object) => sender.send(JSON.stringify({ type: 'weapon-fx', ...fx })),
+      /** What the other pilot was passed on of everything sent so far. */
+      async relayed() {
+        await drain(sender)
+        return (await drain(other)).filter(m => m['type'] === 'weapon-fx')
+      },
+    }
+  }
+
+  it('relays a release within 500 m of the jet and drops one beyond it', async () => {
+    const p = await pilots()
+    p.send({ playerId: 'peer_x', release: [release('near', 500), release('far', 501)] })
+    p.send({ release: [release('far', 501)] })
+    p.send({ release: [release('far', 501)], impact: [impact('b1')] })
+    expect(await p.relayed()).toEqual([
+      { type: 'weapon-fx', playerId: p.id, release: [release('near', 500)] },
+      { type: 'weapon-fx', playerId: p.id, impact: [impact('b1')] },
+    ])
+    expect((await drain(p.sender)).filter(m => m['type'] === 'weapon-fx')).toEqual([])
+  })
+
+  it('drops the 21st weapon message of a second', async () => {
+    const p = await pilots()
+    for (let i = 1; i <= 21; i++) p.send({ impact: [impact(`b${i}`)] })
+    expect((await p.relayed()).map(m => (m['impact'] as Array<{ id: string }>)[0]!.id))
+      .toEqual(Array.from({ length: 20 }, (_, i) => `b${i + 1}`))
+    expect(p.sender.readyState).toBe(WebSocket.OPEN)
+    // His other messages still count.
+    p.state()
+    await nextMessageOfType(p.other, 'state')
+  })
+
+  it('an impact is relayed for a pilot who is down, a release only for one who flies', async () => {
+    const p = await pilots(false)
+    p.send({ release: [release('b1')], impact: [impact('b2')] })
+    p.state({ ejected: true })
+    p.send({ impact: [impact('b3')] })
+    expect(await p.relayed()).toEqual([
+      { type: 'weapon-fx', playerId: p.id, impact: [impact('b2')] },
+      { type: 'weapon-fx', playerId: p.id, impact: [impact('b3')] },
+    ])
+  })
+
+  it('weapons of an earlier match are dropped, and unmarked ones pass', async () => {
+    const p = await pilots()
+    p.send({ startedAtMs: 1, impact: [impact('b1')] })
+    p.send({ startedAtMs: 0, impact: [impact('b2')] })
+    p.send({ impact: [impact('b3')] })
+    expect(await p.relayed()).toEqual([
+      { type: 'weapon-fx', playerId: p.id, impact: [impact('b2')] },
+      { type: 'weapon-fx', playerId: p.id, impact: [impact('b3')] },
+    ])
+  })
+
+  it('a broken weapon message is refused whole', async () => {
+    const p = await pilots()
+    p.send({ release: [release('b1'), { ...release('b2'), weaponId: 'nuke' }], impact: [impact('b3')] })
+    p.send({})
+    expect(await p.relayed()).toEqual([])
   })
 })

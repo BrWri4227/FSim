@@ -10,6 +10,7 @@
  * `phrase` and `spoken` values into tools/tts/catalog.json (tools/tts/cas11.json
  * for a CAS mission) and regenerate; Brief.test.ts fails until they agree.
  */
+import { COMPASS } from '../../../shared/combat/groundRules'
 
 export interface MapPoint {
   north: number
@@ -93,7 +94,7 @@ export const DEV_TASKING: RestrictedBrief = {
 }
 
 const DIGITS = ['zero', 'one', 'two', 'three', 'four', 'fife', 'six', 'seven', 'eight', 'niner']
-export const COMPASS = ['north', 'north east', 'east', 'south east', 'south', 'south west', 'west', 'north west']
+export { COMPASS }
 const METRES_PER_NM = 1852
 
 /** Line 7 as the card shows it, as comms text and as it is said. */

@@ -14,6 +14,13 @@ function ledgerWith(unitType: string): GroundLedger {
 const above: GroundShooter = { id: 'pilot', team: 'BLUE', positionNED: [0, 0, -5000] }
 const hit = (kind: GroundDamageKind, raw: number, rounds = 1): GroundHit => ({ targetId: 'unit', kind, raw, rounds })
 
+it('keeps the role and task of each unit', () => {
+  const ledger = new GroundLedger()
+  ledger.load([{ id: 'unit', unitType: 'ural', team: 'BLUE', positionNED: [0, 0, 0], phaseId: 'depot', role: 'FRIENDLY' }])
+  expect(ledger.get('unit')).toMatchObject({ role: 'FRIENDLY', phaseId: 'depot' })
+  expect(ledgerWith('ural').get('unit')).toMatchObject({ role: null, phaseId: null })
+})
+
 describe('GroundLedger limits', () => {
   it('cuts an impossible claim to what the weapon can do', () => {
     // A tank takes 0.3 of 30 mm armour-piercing fire; two rounds are at most 7.8 raw.

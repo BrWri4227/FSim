@@ -41,6 +41,17 @@ describe('scenario rules', () => {
   })
 })
 
+describe('close air support rules', () => {
+  it('the three missions are flown by BLUE as a team for 45 minutes', () => {
+    for (const id of ['cas_open_field', 'cas_timber_edge', 'cas_depot_ridge']) {
+      expect(scenarioRules(id)).toMatchObject({
+        kind: 'CAS', soleSide: 'BLUE', teamsRequired: false, friendlyGroundHits: true, timeLimitSec: 45 * 60,
+      })
+    }
+    expect(scenarioRules('iron_hand').casTasks).toBeUndefined()
+  })
+})
+
 describe('ground unit rules', () => {
   it('the shared rules match the ground unit catalog', () => {
     expectTypeOf<ArmourClass>().toEqualTypeOf<CatalogArmourClass>()

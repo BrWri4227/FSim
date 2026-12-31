@@ -156,3 +156,6 @@ export function jtacCall(jtac: string, ...sentences: (CallSentence | null)[]): C
     clips: said.every(s => s.parts) ? said.flatMap(s => s.parts!.map(p => p.clipId)) : [],
   }
 }
+
+/** The call as text to one pilot of a team. No clip says a name, so the voice leaves it out. */
+export const addressed = (callsign: string, call: CasCall): CasCall => ({ ...call, text: `${callsign}, ${call.text}` })

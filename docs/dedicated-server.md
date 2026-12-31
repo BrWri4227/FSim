@@ -34,6 +34,8 @@ It holds:
 - the match: phase, rules, scores, team points, the score and time limits
 - each ground unit's health and remaining ammunition, so that wrecks and empty
   magazines stay when the player running the battlefield changes
+- in a close air support (CAS) match, the team's task, mark, passes and lost jets
+  (see [Close air support missions](#close-air-support-missions))
 - who is the room host and who runs the battlefield (see
   [AI in a session](#ai-in-a-session))
 
@@ -45,6 +47,11 @@ It passes on:
   own tally of their health, and everyone gets the result as `ground-delta`
 - `ai-state`, `ai-death`, `ground-manifest` and `ground-fire`, only from the
   player who runs the battlefield
+- `weapon-fx`, each player's bombs and rockets as they leave the jet and burst.
+  These are pictures only: the damage comes in `combat-batch`
+- in a CAS match, `cas-report`, a pilot's damage report, to which the server
+  adds the targets that remain, and `cas-check-fire`, a near miss on friendlies,
+  without the name of the pilot
 
 It also:
 
@@ -67,6 +74,7 @@ Run the server and every game from the same version and build.
 
 - **A server from an earlier version must be updated.** It refuses new games,
   and a new server refuses old games. Both say `version`.
+- This is protocol version 3. It covers the weapon and CAS messages as well.
 - All players need the same build. The first to join sets it and a different
   one is refused with `build`.
 
@@ -273,6 +281,32 @@ The server has its own list of these missions. Update the server and every game
 to the same version; a server from before this feature runs them as an ordinary
 match that has no legs.
 
+## Close air support missions
+
+Open Field, Timber Edge and Depot Ridge are flown by the whole session as one
+team with one JTAC. As in the co-op missions, everyone flies BLUE, respawns are
+unlimited and nobody can launch before the host starts the match.
+
+- **The server keeps the progress**: the open task, the targets left and the
+  JTAC's mark. There is one mark for the team. The first pilot to head in gets
+  it, and a new one is given only once it has burnt out or was withdrawn.
+- **The ending.** The server ends the match for everyone at once.
+  - Success: all targets of the last task are destroyed. The match ends 15
+    seconds later, so that the last report is heard.
+  - Failure: a friendly unit is destroyed, also within those 15 seconds. The
+    match ends 4 seconds later.
+  - Failure: the time limit runs out before the last target falls. It is 45
+    minutes, and the host can change it in the lobby.
+- **One grade for the team.** The server counts the lost jets and collects every
+  pilot's passes (`cas-passes`). After the end it sends them to everyone in
+  `cas-result`, and each game works out the same grade. It waits up to 2 seconds
+  for the last of them. The passes of a pilot who has left count too.
+- **Mistakes stay private.** The server passes on no pilot's mistakes during the
+  mission. `cas-result` lists them without names. When a friendly or a neutral
+  unit is hit, only the pilot who hit it is told that it was him.
+- **Handover and joining late.** The progress stays when the battlefield changes
+  owner. A pilot who joins late, or gets a new jet, takes up the open task.
+
 ## Netcode notes (for tuning latency)
 
 - Clients send state at 20 Hz; countermeasure payloads go out only on change
@@ -288,11 +322,16 @@ match that has no legs.
   because a browser `WebSocket` cannot observe the protocol-level pong. It is
   shown bottom-left in flight as `LINK <n>ms`, turning amber past 120 ms and red
   past 250 ms or whenever snapshots stop arriving.
-- A server that stops, restarts, or becomes unreachable ends the sortie with the
-  reason on screen and returns to the lobby with the address still filled in.
-  After an unexpected network drop during a live match, keep FSim open and
-  rejoin the same address within 60 seconds. The running server reserves the
-  pilot's ID, team and score. The recovery key stays in memory and is lost
-  when you reload or close the game. Leaving deliberately, ending the match
-  or restarting the server releases the seat. Other pilots see drop, recovery
-  and expiry notices in the lobby and in flight.
+- A server that is stopped or restarted ends the session, and so does an in-game
+  host who quits. The other players read `The host ended the session.` and get a
+  debrief up to that point, marked incomplete and without a grade. A match that
+  was already over keeps its result.
+- A server that crashes or becomes unreachable, or an in-game host whose game
+  crashes, ends the sortie with the reason on screen and returns to the lobby
+  with the address still filled in. After an unexpected network drop during a
+  live match, keep FSim open and rejoin the same address within 60 seconds. The
+  running server reserves the pilot's ID, team and score; one that crashed has
+  forgotten them. The recovery key stays in memory and is lost when you reload
+  or close the game. Leaving deliberately, ending the match or restarting the
+  server releases the seat. Other pilots see drop, recovery and expiry notices
+  in the lobby and in flight.

@@ -1,13 +1,17 @@
-import type { AirHit, CombatBatch, MultiplayerConfig, NetPlayerProfile, NetPlayerState, ServerMessage, ClientMessage, NetScore, MatchConfig, MatchState, JoinRejectionReason, NetAIEntity, GroundDelta, GroundManifestUnit, GroundSnapshotUnit, NetGroundFire, NetGroundAmmo } from './MultiplayerTypes'
+import type { AirHit, CombatBatch, MultiplayerConfig, NetPlayerProfile, NetPlayerState, ServerMessage, ClientMessage, NetScore, MatchConfig, MatchState, JoinRejectionReason, NetAIEntity, GroundDelta, GroundManifestUnit, GroundSnapshotUnit, NetGroundFire, NetGroundAmmo, NetWeaponFx, CasPassFacts, NetCasPasses, NetCasResult } from './MultiplayerTypes'
 
-import { DEFAULT_MATCH_CONFIG, PROTOCOL_VERSION, lobbyMatchState, isTeam } from './MultiplayerTypes'
+import { DEFAULT_MATCH_CONFIG, HOST_ENDED_CODE, HOST_ENDED_REASON, PROTOCOL_VERSION, lobbyMatchState, isTeam } from './MultiplayerTypes'
 
 /** The server's `death` broadcast, as handed to the session. */
 export type DeathEvent = Extract<ServerMessage, { type: 'death' }>
+/** One pilot's bombs and rockets, as handed to the session. */
+export type WeaponFxEvent = Extract<ServerMessage, { type: 'weapon-fx' }>
+/** What a teammate's pass did, as handed to the session. */
+export type CasReportEvent = Extract<ServerMessage, { type: 'cas-report' }>
 /** The server's `ai-death` broadcast, as handed to the session. */
 export type AIDeathEvent = Extract<ServerMessage, { type: 'ai-death' }>
-import { quantizeGroundFire, quantizePlayerState, missileSetKey } from '../../shared/network/serialization'
-import { isValidCombatBatch } from '../../shared/network/validation'
+import { quantizeGroundFire, quantizePlayerState, quantizeWeaponFx, missileSetKey } from '../../shared/network/serialization'
+import { isValidCasReport, isValidCasResult, isValidCombatBatch, isValidWeaponFx } from '../../shared/network/validation'
 import { resolveSessionUrl } from './sessionAddress'
 export { resolveSessionUrl } from './sessionAddress'
 import { APP_BUILD } from '../buildInfo'
@@ -29,6 +33,8 @@ const PING_INTERVAL_MS = 1000
 const RTT_SMOOTHING = 0.3
 const MAX_INBOUND_HITS = 256
 const MAX_INBOUND_BURSTS = 256
+const MAX_INBOUND_WEAPON_FX = 256
+const MAX_INBOUND_CAS_REPORTS = 16
 /** Deaths are far rarer than hits, but the queue still needs a ceiling. */
 const MAX_INBOUND_DEATHS = 64
 /** Ground changes wait here while the player is in the lobby. */
@@ -59,6 +65,8 @@ export interface DisconnectInfo {
   reason: string
   /** False for a drop; true when either side closed deliberately. */
   wasClean: boolean
+  /** The host quit: there is no session to rejoin. */
+  hostEnded: boolean
   /** Ready to show on screen. */
   message: string
 }
@@ -138,6 +146,8 @@ export class MultiplayerClient {
   private simHandover = false
   private matchConfig: MatchConfig = { ...DEFAULT_MATCH_CONFIG }
   private matchState: MatchState = lobbyMatchState()
+  /** `performance.now()` when it came. */
+  private matchStateAtMs = 0
   /** Set once when the match ends; drained by the session. */
   private pendingMatchEnd: MatchState | null = null
   private connected = false
@@ -156,6 +166,12 @@ export class MultiplayerClient {
   private remoteAI: NetAIEntity[] = []
   /** The simulator's newest ground fire, until the session takes it. */
   private inboundGroundFire: NetGroundFire | null = null
+  private inboundWeaponFx: WeaponFxEvent[] = []
+  private inboundCasReports: CasReportEvent[] = []
+  /** A teammate's near miss has come in. */
+  private inboundCasCheckFire = false
+  /** What the match that has ended is graded on. */
+  private inboundCasResult: NetCasResult | null = null
   /** What the units of this match had left when the battlefield last changed hands. */
   private groundAmmo: NetGroundAmmo[] = []
   private inboundAIDeaths: AIDeathEvent[] = []
@@ -305,6 +321,7 @@ export class MultiplayerClient {
         this.simHandover = false
         this.matchConfig = msg.config
         this.matchState = msg.match
+        this.matchStateAtMs = performance.now()
         this.scores.set(msg.playerId, msg.score)
         for (const peer of msg.peers) {
           this.remotePlayers.set(peer.playerId, {
@@ -409,6 +426,27 @@ export class MultiplayerClient {
         return
       }
 
+      if (msg.type === 'weapon-fx') {
+        if (this.inboundWeaponFx.length < MAX_INBOUND_WEAPON_FX && isValidWeaponFx(msg)) this.inboundWeaponFx.push(msg)
+        return
+      }
+
+      if (msg.type === 'cas-report') {
+        if (msg.startedAtMs !== this.matchState.startedAtMs || !isValidCasReport(msg)) return
+        if (this.inboundCasReports.length < MAX_INBOUND_CAS_REPORTS) this.inboundCasReports.push(msg)
+        return
+      }
+
+      if (msg.type === 'cas-result') {
+        if (msg.startedAtMs === this.matchState.startedAtMs && isValidCasResult(msg)) this.inboundCasResult = msg
+        return
+      }
+
+      if (msg.type === 'cas-check-fire') {
+        if (msg.startedAtMs === this.matchState.startedAtMs) this.inboundCasCheckFire = true
+        return
+      }
+
       if (msg.type === 'ai-death') {
         if (msg.killerId && msg.killerScore) this.scores.set(msg.killerId, msg.killerScore)
         if (this.inboundAIDeaths.length < MAX_INBOUND_DEATHS) {
@@ -448,11 +486,16 @@ export class MultiplayerClient {
           this.groundField.clear()
           this.groundAmmo = []
           this.inboundGroundFire = null
+          this.inboundWeaponFx.length = 0
+          this.inboundCasReports.length = 0
+          this.inboundCasCheckFire = false
+          this.inboundCasResult = null
         }
         // The server zeroes every tally for a new match and for the lobby before
         // it, and sends no scores then.
         if (msg.match.startedAtMs !== this.matchState.startedAtMs || msg.match.phase === 'LOBBY') this.scores.clear()
         this.matchState = msg.match
+        this.matchStateAtMs = performance.now()
         // The transition into ENDED is the moment the session has to react to —
         // queue it the way deaths are queued rather than making the session poll.
         if (previousPhase !== 'ENDED' && msg.match.phase === 'ENDED') {
@@ -489,6 +532,10 @@ export class MultiplayerClient {
       this.rttMs = null
       this.remoteAI = []
       this.inboundGroundFire = null
+      this.inboundWeaponFx.length = 0
+      this.inboundCasReports.length = 0
+      this.inboundCasCheckFire = false
+      this.inboundCasResult = null
       this.notifyRosterChanged()
 
       // A close we asked for is not news. One we did not is the thing that used
@@ -502,7 +549,8 @@ export class MultiplayerClient {
         code,
         reason,
         wasClean: event.wasClean === true,
-        message: held ? 'Connection lost. Keep FSim open and rejoin this address within 60 seconds to recover your score. Closing the app clears your seat key.' : describeClose(code, reason),
+        hostEnded: code === HOST_ENDED_CODE && reason === HOST_ENDED_REASON,
+        message: held ? "Connection lost. If the session is still running, rejoin this address within 60 seconds to get your seat and score back. Keep FSim open until then. If the host's game or the server crashed, that session is gone." : describeClose(code, reason),
       }
       for (const listener of [...this.disconnectListeners]) listener(info)
     })
@@ -671,6 +719,16 @@ export class MultiplayerClient {
     })
   }
 
+  /** Our bombs and rockets, for the others to draw. */
+  sendWeaponFx(fx: NetWeaponFx): void {
+    if (!this.isConnected()) return
+    this.send({ type: 'weapon-fx', startedAtMs: this.matchState.startedAtMs, ...quantizeWeaponFx(fx) })
+  }
+
+  consumeWeaponFx(): WeaponFxEvent[] {
+    return this.inboundWeaponFx.splice(0)
+  }
+
   consumeInboundHits(): AirHit[] {
     const out = [...this.inboundHits]
     this.inboundHits.length = 0
@@ -723,6 +781,52 @@ export class MultiplayerClient {
     this.send({ type: 'objective-met', startedAtMs: this.matchState.startedAtMs, leg, objectiveId })
   }
 
+  /** Co-op CAS: ask for the team's mark on this target. The server gives one or ignores it. */
+  sendCasMarkRequest(task: number, aimId: string): void {
+    if (!this.isConnected()) return
+    this.send({ type: 'cas-mark-request', startedAtMs: this.matchState.startedAtMs, task, aimId })
+  }
+
+  /** Co-op CAS: tell the others what a pass of this pilot's did. The server adds what remains. */
+  sendCasReport({ task, effect, destroyed, correction }: CasPassFacts): void {
+    if (!this.isConnected()) return
+    this.send({
+      type: 'cas-report', startedAtMs: this.matchState.startedAtMs, task, effect,
+      ...(destroyed?.length && { destroyed }), ...(correction && { correction }),
+    })
+  }
+
+  /** Teammates' reports since the last call, oldest first. */
+  consumeCasReports(): CasReportEvent[] {
+    return this.inboundCasReports.splice(0)
+  }
+
+  /** Co-op CAS: a weapon of this pilot's went off too close to a friendly. The others are not told whose. */
+  sendCasCheckFire(): void {
+    if (!this.isConnected()) return
+    this.send({ type: 'cas-check-fire', startedAtMs: this.matchState.startedAtMs })
+  }
+
+  /** Whether a teammate has had a near miss since the last call. */
+  consumeCasCheckFire(): boolean {
+    const heard = this.inboundCasCheckFire
+    this.inboundCasCheckFire = false
+    return heard
+  }
+
+  /** Co-op CAS: this pilot's passes, for the server to keep until the end. */
+  sendCasPasses({ sortie, passes, final }: Omit<NetCasPasses, 'startedAtMs'>): void {
+    if (!this.isConnected()) return
+    this.send({ type: 'cas-passes', startedAtMs: this.matchState.startedAtMs, sortie, passes, final })
+  }
+
+  /** The result of the match that has just ended, once it is here. */
+  consumeCasResult(): NetCasResult | null {
+    const out = this.inboundCasResult
+    this.inboundCasResult = null
+    return out
+  }
+
   // ── Ground units (server-owned) ────────────────────────────────────────────
 
   /** Simulator only. False when the frame did not leave this machine. */
@@ -748,7 +852,8 @@ export class MultiplayerClient {
     this.send({
       type: 'ground-manifest',
       epoch: this.simEpoch,
-      units: units.map(({ id, unitType, team, positionNED, phaseId }) => ({ id, unitType, team, positionNED, phaseId })),
+      units: units.map(({ id, unitType, team, positionNED, phaseId, role }) =>
+        ({ id, unitType, team, positionNED, phaseId, ...(role && { role }) })),
     })
   }
 
@@ -765,6 +870,8 @@ export class MultiplayerClient {
 
   getMatchConfig(): MatchConfig { return this.matchConfig }
   getMatchState(): MatchState { return this.matchState }
+  /** Seconds since the match state came: what an age in it has grown by. */
+  matchStateAgeSec(): number { return (performance.now() - this.matchStateAtMs) / 1000 }
   getHostId(): string | null { return this.hostId }
 
   /** True when this client owns the rules — gates the lobby's host controls. */

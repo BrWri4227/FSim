@@ -18,7 +18,7 @@ import type { AircraftSpec } from '../types/aircraft'
 
 export type CasStart = 'air' | 'runway'
 
-const START_LABELS: Record<CasStart, string> = { air: 'AIR START NEAR IP', runway: 'RUNWAY START' }
+export const CAS_START_LABELS: Record<CasStart, string> = { air: 'AIR START NEAR IP', runway: 'RUNWAY START' }
 
 /** The mission as flown from the chosen start. The authored start is copied, never shared. */
 export function casStartScenario(scenario: ScenarioDescriptor, start: CasStart): ScenarioDescriptor {
@@ -282,7 +282,7 @@ export class CasBriefingScreen {
       }
     }
     for (const start of ['air', 'runway'] as const) {
-      const toggle = this.menuButton(START_LABELS[start], () => {
+      const toggle = this.menuButton(CAS_START_LABELS[start], () => {
         this.start = start
         show()
       })

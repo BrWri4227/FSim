@@ -41,6 +41,9 @@ const TEAM_COLOR: Record<Team, string> = {
  */
 export class MatchEndScreen {
   private el: HTMLDivElement
+  private title: HTMLElement
+  /** What only a living session has: the way to the next match. */
+  private nextMatch: HTMLElement[] = []
 
   constructor(opts: MatchEndOptions, actions: MatchEndActions) {
     const { match, standings, ownStats, isHost } = opts
@@ -58,7 +61,7 @@ export class MatchEndScreen {
       overflowY: 'auto', padding: '32px 16px',
     })
 
-    const title = document.createElement('h1')
+    const title = this.title = document.createElement('h1')
     if (ffa) {
       const champ = match.winnerId ? standings.find(r => r.playerId === match.winnerId) : undefined
       title.textContent = champ ? (champ.isLocal ? 'YOU WIN' : `${champ.name.toUpperCase()} WINS`) : 'DRAW'
@@ -80,12 +83,7 @@ export class MatchEndScreen {
     }
     this.el.appendChild(title)
     // A departure or expired seat can end a relay before the HUD paints again.
-    if (opts.sessionNotice) {
-      const notice = document.createElement('div')
-      notice.style.color = '#ffcc77'
-      notice.textContent = opts.sessionNotice
-      this.el.appendChild(notice)
-    }
+    if (opts.sessionNotice) this.el.appendChild(this.notice(opts.sessionNotice))
 
     const score = document.createElement('div')
     score.style.cssText = 'font-size:20px;letter-spacing:4px;display:flex;gap:14px;align-items:center'
@@ -126,18 +124,32 @@ export class MatchEndScreen {
     const buttons = document.createElement('div')
     buttons.style.cssText = 'display:flex;gap:10px;flex-wrap:wrap;justify-content:center;margin-top:6px'
     if (isHost) {
-      buttons.appendChild(this.button('REMATCH', actions.onRematch, true))
-      if (!ffa && !match.outcome) buttons.appendChild(this.button('SHUFFLE TEAMS + REMATCH', actions.onShuffleAndRematch))
+      this.nextMatch.push(this.button('REMATCH', actions.onRematch, true))
+      if (!ffa && !match.outcome) this.nextMatch.push(this.button('SHUFFLE TEAMS + REMATCH', actions.onShuffleAndRematch))
     } else {
       const waiting = document.createElement('div')
       waiting.textContent = 'Waiting for the host to start the next match…'
       waiting.style.cssText = 'font-size:11px;color:#88bb88;letter-spacing:1px'
-      buttons.appendChild(waiting)
+      this.nextMatch.push(waiting)
     }
+    buttons.append(...this.nextMatch)
     buttons.appendChild(this.button('LEAVE', actions.onLeave))
     this.el.appendChild(buttons)
 
     document.body.appendChild(this.el)
+  }
+
+  /** The session is gone: the result stands, and the only way on is out. */
+  sessionGone(text: string): void {
+    this.title.after(this.notice(text))
+    for (const el of this.nextMatch.splice(0)) el.remove()
+  }
+
+  private notice(text: string): HTMLDivElement {
+    const el = document.createElement('div')
+    el.style.color = '#ffcc77'
+    el.textContent = text
+    return el
   }
 
   private board(rows: readonly ScoreboardRow[], ground: boolean): HTMLDivElement {

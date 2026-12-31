@@ -12,6 +12,7 @@ import { respawnPose } from './mission/multiplayerSpawn'
 import { CAP_WITH_WINGMAN, DOGFIGHT } from './mission/scenarios'
 import { EntityManager } from './entities/EntityManager'
 import { CombatBatcher } from './network/CombatBatcher'
+import { WeaponFxBatcher } from './network/WeaponFxBatcher'
 import { MultiplayerClient } from './network/MultiplayerClient'
 import type { AirHit, NetPlayerState } from './network/MultiplayerTypes'
 import type { DamageZone } from './types/damage'
@@ -147,7 +148,7 @@ describe('multiplayer respawn', () => {
       player,
       scenario: DOGFIGHT,
       localNetworkId: 'peer_2',
-      combatBatcher: new CombatBatcher(),
+      combatBatcher: new CombatBatcher(), weaponFxBatcher: new WeaponFxBatcher(),
       multiplayerConfig: { mode: 'join' },
       multiplayer: {
         sendDeath,
@@ -429,7 +430,7 @@ describe('change of battlefield owner', () => {
     let epoch = 0
     const session: FlightSession = Object.assign(Object.create(FlightSession.prototype), {
       player, entityManager, scenario: CAP_WITH_WINGMAN, localNetworkId: null,
-      combatBatcher: new CombatBatcher(), multiplayerConfig: { mode: 'join' },
+      combatBatcher: new CombatBatcher(), weaponFxBatcher: new WeaponFxBatcher(), multiplayerConfig: { mode: 'join' },
       trackedAIIds: new Set(), _aiIdSwap: new Set(), reportedAIDeaths: new Set(), aiLastDamageBy: new Map(),
       aiSendAccumSec: 0, aiCmSync: new Map(),
       multiplayer: {

@@ -24,6 +24,7 @@ import { MAX_CALLSIGN_LENGTH, sanitizeCallsign } from '../../shared/network/vali
 import { MULTIPLAYER_SCENARIOS, getMultiplayerScenario } from '../mission/scenarios'
 import { matchConfigForScenario, scenarioRules } from '../../shared/combat/groundRules'
 import { lobbyRules, type LobbyRules } from './lobbyRules'
+import { CAS_START_LABELS, casStartScenario, type CasStart } from './CasBriefingScreen'
 
 export interface LobbyLaunchArgs {
   spec: AircraftSpec
@@ -31,7 +32,7 @@ export interface LobbyLaunchArgs {
   team: Team
   config: MultiplayerConfig
   client: MultiplayerClient
-  /** The scenario the host chose, which everyone flies. */
+  /** The scenario the host chose, which everyone flies; a CAS mission from this pilot's own start. */
   scenario: ScenarioDescriptor
 }
 
@@ -49,6 +50,12 @@ type Bridge = {
 }
 
 const TEAM_ACCENT: Record<Team, string> = { BLUE: '#4d9dff', RED: '#ff6666' }
+
+/**
+ * Where this pilot starts a CAS mission, kept for as long as he is in the session: the screen
+ * is built anew after each flight. Nobody else needs to know, so the server is not told.
+ */
+const casStarts = new WeakMap<MultiplayerClient, CasStart>()
 
 /**
  * Electron wraps anything thrown inside an `ipcMain.handle` as
@@ -845,6 +852,21 @@ export class MultiplayerLobbyScreen {
     box.appendChild(teamRow)
 
     const scenario = this.selectedScenario(client)
+    if (scenario.cas) {
+      const startRow = document.createElement('div')
+      startRow.style.cssText = 'display:flex;align-items:center;gap:8px;flex-wrap:wrap;margin-bottom:8px'
+      const startLbl = document.createElement('span')
+      startLbl.textContent = 'Start'
+      startLbl.style.cssText = 'font-size:11px;color:#88bb88;min-width:70px'
+      startRow.appendChild(startLbl)
+      for (const start of ['air', 'runway'] as const) {
+        startRow.appendChild(this.toggleButton(CAS_START_LABELS[start], this.casStart(client) === start, '#00ff88', () => {
+          casStarts.set(client, start)
+          this.render()
+        }))
+      }
+      box.appendChild(startRow)
+    }
     const pickHeading = document.createElement('div')
     pickHeading.textContent = 'Recommended for this mission'
     pickHeading.style.cssText = 'font-size:11px;color:#88bb88;margin-bottom:6px'
@@ -1001,7 +1023,8 @@ export class MultiplayerLobbyScreen {
         `border:1px solid ${active ? '#00ff88' : '#226644'};padding:6px;` +
         `background:${active ? '#0f2a1a' : '#0a150a'};` +
         `cursor:${isHost ? 'pointer' : 'default'};${isHost ? '' : 'opacity:0.55'}`
-      const mission = scenarioRules(scenario.id).kind === 'MISSION'
+      const { kind } = scenarioRules(scenario.id)
+      const mission = kind === 'MISSION' || kind === 'CAS'
       card.innerHTML =
         `<div style="font-size:11px;color:${active ? '#00ff88' : '#cceecc'}">${scenario.name}` +
         `<span style="font-size:9px;color:#66886e;margin-left:6px">${scenario.multiplayer === 'coop' ? 'CO-OP' : 'VERSUS'}</span></div>` +
@@ -1034,6 +1057,10 @@ export class MultiplayerLobbyScreen {
    */
   private selectedScenario(client: MultiplayerClient): ScenarioDescriptor {
     return getMultiplayerScenario(client.getMatchConfig().scenarioId)
+  }
+
+  private casStart(client: MultiplayerClient): CasStart {
+    return casStarts.get(client) ?? 'air'
   }
 
   private isFreeForAll(client: MultiplayerClient): boolean {
@@ -1127,7 +1154,7 @@ export class MultiplayerLobbyScreen {
         spec: this.spec,
         stores: loadout.stores,
         team: this.team,
-        scenario,
+        scenario: scenario.cas ? casStartScenario(scenario, this.casStart(client)) : scenario,
         config: {
           mode: this.mode,
           host: this.mode === 'host' ? this.hostLanIp : this.joinHost,

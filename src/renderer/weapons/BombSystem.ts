@@ -29,6 +29,8 @@ interface BombInstance {
   laseCheckSec: number
   mesh: THREE.Object3D
   active: boolean
+  /** Another player's bomb, for show: it ends at the ground without an effect. */
+  copy?: boolean
 }
 
 /** What a laser bomb's seeker sees from where it is now: its spot, or null. */
@@ -127,6 +129,34 @@ export class BombSystem {
     })
   }
 
+  /**
+   * Show another player's bomb, from where it left his jet. It raises no event
+   * and does not burst: its owner says where and when it did ({@link burst}).
+   */
+  launchCopy(spec: BombSpec, releaseId: string, positionNED: Vec3, velocityNED: Vec3, aimNED: Vec3 | null = null): void {
+    const mesh = buildMunition(FALLING[spec.id] ?? 'mk82', getFlyingMunitionMaterials())
+    this.scene.add(mesh)
+    this.bombs.push({
+      releaseId, spec, positionNED: [...positionNED], velocityNED: [...velocityNED], ageSec: 0,
+      aimNED: spec.gpsGuided && aimNED ? [...aimNED] : null, terminal: false, laseCheckSec: 0, mesh, active: true, copy: true,
+    })
+  }
+
+  /** Take a copy away, or the bomblets it has let go. */
+  removeCopy(releaseId: string): void {
+    const i = this.bombs.findIndex(b => b.releaseId === releaseId)
+    if (i >= 0) this.scene.remove(this.bombs.splice(i, 1)[0]!.mesh)
+    const open = this.pendingClusters.findIndex(c => c.releaseId === releaseId)
+    if (open >= 0) this.pendingClusters.splice(open, 1)
+  }
+
+  /** Draw a bomb going off, or burying itself when its fuze had not armed. */
+  burst(atNED: Vec3, armed: boolean, wall: boolean): void {
+    const pos = nedToThree(atNED)
+    pos.y = Math.max(pos.y, getTerrainHeightAtNED(atNED))
+    this.explosions.spawn(pos, armed ? 'bomb' : 'cannon', wall ? 'skin' : impactSurface(atNED[0], atNED[1]))
+  }
+
   /** Bombs still falling, and dispensers whose bomblets have yet to land. */
   get outstandingCount(): number {
     return this.bombs.length + this.pendingClusters.length
@@ -190,6 +220,11 @@ export class BombSystem {
       // Bombs have contact fuzes: they fly to the ground and splash from there,
       // rather than going off at the edge of their own blast on the way in.
       if (wall || -b.positionNED[2] <= height) {
+        if (b.copy) {
+          this.scene.remove(b.mesh)
+          this.bombs.splice(i, 1)
+          continue
+        }
         // Apply splash damage to nearby ground targets too — unless the fuze
         // never armed, when the bomb just buries itself.
         if (armed && !c) {
@@ -211,19 +246,8 @@ export class BombSystem {
           impactNED: [b.positionNED[0], b.positionNED[1], b.positionNED[2]],
           releaseId: b.releaseId,
         })
-        if (!armed) {
-          this.duds++
-          const pos = nedToThree(b.positionNED)
-          pos.y = Math.max(pos.y, height)
-          this.explosions.spawn(pos, 'cannon', wall ? 'skin' : impactSurface(b.positionNED[0], b.positionNED[1]))
-          this.scene.remove(b.mesh)
-          b.active = false
-          this.bombs.splice(i, 1)
-          continue
-        }
-        const pos = nedToThree(b.positionNED)
-        pos.y = Math.max(pos.y, height)
-        this.explosions.spawn(pos, 'bomb', wall ? 'skin' : impactSurface(b.positionNED[0], b.positionNED[1]))
+        if (!armed) this.duds++
+        this.burst(b.positionNED, armed, wall !== null)
         this.scene.remove(b.mesh)
         b.active = false
         this.bombs.splice(i, 1)
@@ -347,7 +371,7 @@ export class BombSystem {
     })
   }
 
-  getBombs(): ReadonlyArray<{ positionNED: Vec3; velocityNED: Vec3; spec: BombSpec }> {
+  getBombs(): ReadonlyArray<{ releaseId: string; positionNED: Vec3; velocityNED: Vec3; aimNED: Vec3 | null; spec: BombSpec }> {
     return this.bombs
   }
 

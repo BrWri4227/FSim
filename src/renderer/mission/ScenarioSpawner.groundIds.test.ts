@@ -5,8 +5,8 @@ import { F22 } from '../data/aircraft/f22'
 import { GROUND_TARGET_SPECS } from '../data/groundTargets/catalog'
 import { EntityManager } from '../entities/EntityManager'
 import { PlayerAircraft } from '../entities/PlayerAircraft'
-import { DEEP_STRIKE, FREE_FLIGHT, SCENARIO_CATALOG, STRIKE_PACKAGE } from './scenarios'
-import { spawnPhase, spawnScenario } from './ScenarioSpawner'
+import { DEEP_STRIKE, DEPOT_RIDGE, FREE_FLIGHT, OPEN_FIELD, SCENARIO_CATALOG, STRIKE_PACKAGE, TIMBER_EDGE } from './scenarios'
+import { respawnSharedGroundTargets, spawnPhase, spawnScenario } from './ScenarioSpawner'
 
 function session() {
   const scene = new Scene()
@@ -64,5 +64,37 @@ describe('scenario ground IDs', () => {
       expect(new Set(groups).size).toBe(groups.length)
       for (const group of groups) expect(() => groundUnitId(scenario.id, group, 0)).not.toThrow()
     }
+  })
+})
+
+describe('shared CAS units', () => {
+  const looks = (manager: EntityManager) => manager.getGroundTargets().map(unit => {
+    let panels = false
+    unit.mesh.traverse(o => { panels ||= o.name === 'recognition-panel' })
+    return { id: unit.entityId, role: unit.role, panels }
+  })
+
+  it('a shared CAS unit has the role and panels of its solo twin', () => {
+    for (const scenario of [OPEN_FIELD, TIMBER_EDGE, DEPOT_RIDGE]) {
+      const [solo, shared] = [session(), session()]
+      spawnScenario(scenario, solo.manager, solo.player)
+      spawnScenario(scenario, shared.manager, shared.player, { multiplayer: true, suppressAI: true })
+      for (const phase of scenario.phases!.slice(1)) {
+        spawnPhase(phase, solo.manager, solo.player, scenario.id)
+        spawnPhase(phase, shared.manager, shared.player, scenario.id, { multiplayerScenario: scenario })
+      }
+      expect(looks(shared.manager)).toEqual(looks(solo.manager))
+      for (const { role, panels } of looks(shared.manager)) expect(panels).toBe(role === 'FRIENDLY')
+      expect(shared.manager.getGroundTargets().every(u => u.serverOwned)).toBe(true)
+    }
+  })
+
+  it('units placed again for a new match keep their roles', () => {
+    const { manager, player } = session()
+    spawnScenario(DEPOT_RIDGE, manager, player, { multiplayer: true, suppressAI: true })
+    const before = looks(manager)
+    respawnSharedGroundTargets(DEPOT_RIDGE, manager)
+    expect(looks(manager)).toEqual(before)
+    expect(before.some(u => u.role === 'TARGET')).toBe(true)
   })
 })

@@ -95,12 +95,29 @@ export const GROUND_UNIT_RULES: Readonly<Record<GroundTargetId, Readonly<GroundU
   ural: { hpMax: 25, armour: 'SOFT', worth: 'truck' },
 })
 
+/** Seconds from the JTAC's "mark on the way" to the mark on its target, and how long it then stays. */
+export const CAS_MARK_TRANSIT_SEC = 4
+export const CAS_MARK_BURN_SEC = 60
+
+/** The directions a JTAC gives, clockwise from north. */
+export const COMPASS = ['north', 'north east', 'east', 'south east', 'south', 'south west', 'west', 'north west']
+/** The furthest a JTAC moves the next weapon. */
+export const CORRECTION_MAX_M = 9900
+
+/** A CAS tasking as the server knows it; a test keeps these equal to the mission catalog. */
+export interface CasTaskRule {
+  id: string
+  /** What the JTAC marks its target with; smoke of any colour is one kind. */
+  mark: 'smoke' | 'laser' | 'none'
+}
+
 export interface ScenarioRules {
   /**
    * COOP: everyone on one side against the AI, scored by aircraft lost on each side.
    * MISSION: everyone on one side, flying a mission's legs together to its end.
+   * CAS: everyone on one side with one JTAC and one target set; a lost friendly fails it.
    */
-  kind: 'STANDARD' | 'GROUND_WAR' | 'COOP' | 'MISSION'
+  kind: 'STANDARD' | 'GROUND_WAR' | 'COOP' | 'MISSION' | 'CAS'
   /** The only side anyone flies for, or null where there is a choice. */
   soleSide: Team | null
   teamsRequired: boolean
@@ -109,6 +126,8 @@ export interface ScenarioRules {
   /** Default limits, applied when the host picks the scenario. */
   scoreLimit: number
   timeLimitSec: number
+  /** CAS only: the taskings in order. */
+  casTasks?: readonly CasTaskRule[]
 }
 
 const STANDARD: ScenarioRules = Object.freeze({
@@ -122,11 +141,16 @@ const MISSION: ScenarioRules = Object.freeze({
   ...STANDARD, kind: 'MISSION', soleSide: 'BLUE', timeLimitSec: 45 * 60,
 })
 
+const cas = (...casTasks: CasTaskRule[]): ScenarioRules => Object.freeze({ ...MISSION, kind: 'CAS', casTasks })
+
 const SPECIAL: Readonly<Record<string, ScenarioRules>> = Object.freeze({
   head_on_bvr: COOP,
   cap_wingman: COOP,
   ...Object.fromEntries(Object.keys(COOP_MISSIONS).map(id => [id, MISSION])),
   strike_package: Object.freeze({ ...MISSION, timeLimitSec: 15 * 60 }),
+  cas_open_field: cas({ id: 'armour', mark: 'smoke' }),
+  cas_timber_edge: cas({ id: 'treeline', mark: 'laser' }, { id: 'column', mark: 'smoke' }),
+  cas_depot_ridge: cas({ id: 'depot', mark: 'none' }),
   ground_war: Object.freeze({
     kind: 'GROUND_WAR', soleSide: null, teamsRequired: true, friendlyGroundHits: false,
     scoreLimit: 40, timeLimitSec: 20 * 60,

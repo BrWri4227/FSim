@@ -4,6 +4,7 @@ import { AIRCRAFT_IDS } from '../registry/ids'
 import {
   GUN_HIT_MAX_RANGE_M,
   HIT_RANGE_SLACK_M,
+  MAX_GUN_ROUNDS,
   MAX_HIT_SEVERITY,
   MAX_NET_FLARES,
   MAX_NET_MISSILES,
@@ -17,8 +18,15 @@ import {
   MAX_CALLSIGN_LENGTH,
   sanitizeCallsign,
   sanitizeProfile,
+  isValidCasMarkRequest,
+  isValidCasPasses,
+  isValidCasReport,
+  isValidCasResult,
   isValidGroundFire,
+  isValidGroundManifest,
   isValidObjectiveMet,
+  isValidWeaponFx,
+  MAX_WEAPON_FX,
 } from './validation'
 
 function makeState(pos: [number, number, number], overrides: Partial<NetPlayerState> = {}): NetPlayerState {
@@ -216,6 +224,94 @@ describe('network validation', () => {
     ]) expect(isValidObjectiveMet({ ...report, ...bad })).toBe(false)
   })
 
+  it('takes a request for a mark only when it is well formed', () => {
+    const request = { startedAtMs: 1, task: 0, aimId: 'x'.repeat(96) }
+    expect(isValidCasMarkRequest(request)).toBe(true)
+    for (const bad of [
+      { task: -1 }, { task: 0.5 }, { task: '0' }, { aimId: '' }, { aimId: 'x'.repeat(97) }, { aimId: 1 },
+      { startedAtMs: undefined }, { startedAtMs: NaN },
+    ]) expect(isValidCasMarkRequest({ ...request, ...bad })).toBe(false)
+  })
+
+  it('refuses a damage report with anything but known facts', () => {
+    const tank = { targetId: 't90', count: 1 }
+    const report = { startedAtMs: 1, task: 0, effect: 'none' }
+    const hit = { ...report, effect: 'destroyed', destroyed: [tank, { targetId: 'ural', count: 2 }] }
+    for (const good of [
+      report, hit, { ...report, effect: 'damaged' }, { ...report, effect: 'other', correction: { direction: 'north west', metres: 50 } },
+      { ...report, correction: { direction: 'south', metres: 9900 } },
+    ]) expect(isValidCasReport(good), JSON.stringify(good)).toBe(true)
+    for (const bad of [
+      { task: -1 }, { task: 0.5 }, { startedAtMs: NaN }, { effect: 'splendid' }, { effect: undefined },
+      { destroyed: [tank] }, { effect: 'destroyed' }, { effect: 'destroyed', destroyed: [] },
+    ]) expect(isValidCasReport({ ...report, ...bad }), JSON.stringify(bad)).toBe(false)
+    for (const list of [
+      [{ targetId: 'ufo', count: 1 }], [{ targetId: 'toString', count: 1 }], [{ targetId: 't90', count: 0 }],
+      [{ targetId: 't90', count: 1.5 }], [{ targetId: 't90', count: 65 }], [tank, tank], [null], 'tank',
+    ]) {
+      expect(isValidCasReport({ ...hit, destroyed: list }), JSON.stringify(list)).toBe(false)
+      expect(isValidCasReport({ ...report, remaining: list }), JSON.stringify(list)).toBe(false)
+    }
+    for (const correction of [
+      null, 'north', { direction: 'up', metres: 100 }, { direction: 'north', metres: 0 }, { direction: 'north', metres: 150 },
+      { direction: 'north', metres: 10_000 }, { direction: 'north', metres: '100' },
+    ]) expect(isValidCasReport({ ...report, correction }), JSON.stringify(correction)).toBe(false)
+    // Whoever hits nothing is told where to aim, not one who destroyed something.
+    expect(isValidCasReport({ ...hit, correction: { direction: 'north', metres: 100 } })).toBe(false)
+  })
+
+  describe('the passes of a CAS pilot', () => {
+    const bomb = { weaponId: 'mk82', family: 'bomb', count: 2, onThreat: 1, exemptWp: 0 }
+    const gun = { weaponId: 'gun', family: 'gun', count: 100_000, onThreat: 0, exemptWp: 0 }
+    const flown = {
+      taskId: 'armour', weapons: [bomb, gun], deviations: ['WRONG_TARGET', 'DANGER_CLOSE'],
+      wrongIds: ['gt:x:1'], friendlyIds: ['gt:x:2'],
+    }
+    const pass = { passId: 1, ...flown }
+    const passes = { startedAtMs: 1, sortie: 0, final: false, passes: [pass] }
+    const result = { startedAtMs: 1, outcome: 'success', reason: 'targets', passes: [flown, flown], lostJets: 3 }
+    const many = (count: number) => Array.from({ length: count }, (_, i) => ({ ...pass, passId: i + 1 }))
+
+    it('are taken when well formed, and an empty list only as the last word', () => {
+      for (const good of [
+        passes, { ...passes, passes: many(64) }, { ...passes, passes: [], final: true },
+        { ...passes, passes: [{ ...pass, deviations: [], wrongIds: [], friendlyIds: [] }] },
+      ]) expect(isValidCasPasses(good)).toBe(true)
+      for (const bad of [
+        { passes: [] }, { passes: many(65) }, { passes: [pass, pass] }, { passes: 'none' }, { passes: undefined },
+        { final: undefined }, { final: 1 }, { sortie: -1 }, { sortie: 0.5 }, { sortie: undefined }, { startedAtMs: NaN },
+      ]) expect(isValidCasPasses({ ...passes, ...bad }), JSON.stringify(bad)).toBe(false)
+    })
+
+    it('are refused with an unknown weapon or mistake, or a count that cannot be', () => {
+      const bad: object[] = [
+        { passId: 0 }, { passId: 1.5 }, { taskId: '' }, { taskId: 'x'.repeat(65) },
+        { deviations: ['SPLENDID'] }, { deviations: ['DANGER_CLOSE', 'DANGER_CLOSE'] }, { deviations: {} },
+        { wrongIds: [''] }, { wrongIds: ['a', 'a'] }, { friendlyIds: ['x'.repeat(97)] }, { friendlyIds: null },
+        { wrongIds: Array.from({ length: 65 }, (_, i) => String(i)) },
+        { weapons: [] }, { weapons: [bomb, bomb] },
+        ...[
+          { weaponId: 'nuke' }, { weaponId: 'gun' }, { family: 'gun' }, { family: 'toString' }, { count: -1 }, { count: 1.5 },
+          { count: 100_001 }, { onThreat: 3 }, { onThreat: 2, exemptWp: 1 }, { exemptWp: -1 }, { count: null },
+        ].map(change => ({ weapons: [{ ...bomb, ...change }] })),
+      ]
+      for (const change of bad) {
+        expect(isValidCasPasses({ ...passes, passes: [{ ...pass, ...change }] }), JSON.stringify(change)).toBe(false)
+        if ('passId' in change) continue
+        expect(isValidCasResult({ ...result, passes: [{ ...flown, ...change }] }), JSON.stringify(change)).toBe(false)
+      }
+    })
+
+    it('come back as a result with a known outcome and reason', () => {
+      expect(isValidCasResult(result)).toBe(true)
+      expect(isValidCasResult({ ...result, passes: [], outcome: 'failure', reason: 'time', lostJets: 0 })).toBe(true)
+      for (const bad of [
+        { outcome: 'aborted' }, { reason: 'boredom' }, { startedAtMs: undefined }, { passes: undefined }, { passes: Array(257).fill(flown) },
+        { lostJets: undefined }, { lostJets: -1 }, { lostJets: 1.5 }, { lostJets: 1000 }, { lostJets: '3' },
+      ]) expect(isValidCasResult({ ...result, ...bad }), JSON.stringify(bad).slice(0, 80)).toBe(false)
+    })
+  })
+
   describe('isValidGroundFire', () => {
     const missile = (id = 'm') => ({
       id, shooterId: 'gt:site', positionNED: [0, 0, -3000], velocityNED: [500, 0, 0],
@@ -297,6 +393,13 @@ describe('network validation', () => {
       expect(isValidPlayerState({ ...makeState([0, 0, -1000]), damageParts: -1 })).toBe(false)
       expect(isValidPlayerState({ ...makeState([0, 0, -1000]), damageParts: 1.5 })).toBe(false)
       expect(isValidPlayerState({ ...makeState([0, 0, -1000]), damageParts: '3' })).toBe(false)
+    })
+
+    it('accepts a round count from 0 to 100000 and nothing else', () => {
+      const base = makeState([0, 0, -1000])
+      expect(MAX_GUN_ROUNDS).toBe(100000)
+      for (const gunRounds of [undefined, 0, 511, 100000]) expect(isValidPlayerState({ ...base, gunRounds })).toBe(true)
+      for (const gunRounds of [-1, 100001, 1.5, '20', null, NaN]) expect(isValidPlayerState({ ...base, gunRounds })).toBe(false)
     })
 
     it('accepts a well-formed player state', () => {
@@ -452,5 +555,70 @@ describe('network validation', () => {
       expect(nedDistanceM([0, 0, 0], [3, 4, 0])).toBe(5)
       expect(nedDistanceM([0, 0, -1000], [0, 0, -1500])).toBe(500)
     })
+  })
+})
+
+describe('the ground unit list', () => {
+  const unit = (index: number, patch: Record<string, unknown> = {}) => ({
+    id: `gt:cas_timber_edge:treeline:${index}`, unitType: 'ural', team: 'RED', positionNED: [0, 0, 0],
+    phaseId: 'treeline', role: 'TARGET', ...patch,
+  })
+  const list = () => [unit(0), unit(1, { phaseId: 'column' })]
+  const valid = (...units: unknown[]) => isValidGroundManifest(units, 'cas_timber_edge')
+
+  it('refuses a CAS unit list with a missing or impossible role', () => {
+    expect(valid(...list())).toBe(true)
+    expect(valid(...list(), unit(2, { role: 'FRIENDLY', team: 'BLUE' }), unit(3, { role: 'NEUTRAL' }), unit(4, { role: 'THREAT' }))).toBe(true)
+    for (const patch of [
+      { role: undefined }, { role: 'BOSS' }, { role: 7 }, { team: 'BLUE' }, { role: 'FRIENDLY' }, { phaseId: 'elsewhere' }, { phaseId: null },
+    ]) expect(valid(...list(), unit(2, patch)), JSON.stringify(patch)).toBe(false)
+    // Every tasking needs something to destroy.
+    expect(valid(unit(0))).toBe(false)
+    expect(valid()).toBe(false)
+  })
+
+  it('a Ground War unit list needs no roles', () => {
+    expect(isValidGroundManifest([{
+      id: 'gt:ground_war:main:0', unitType: 'ural', team: 'BLUE', positionNED: [0, 0, 0], phaseId: null,
+    }], 'ground_war')).toBe(true)
+  })
+})
+
+describe('isValidWeaponFx', () => {
+  const release = (id: unknown = 'player:BOMB:1', over: object = {}) =>
+    ({ id, weaponId: 'mk82', positionNED: [0, 0, -1000], velocityNED: [200, 0, 0], ageSec: 0.1, ...over })
+  const impact = (id: unknown = 'player:BOMB:1', over: object = {}) => ({ id, weaponId: 'mk82', positionNED: [0, 0, 0], ...over })
+  const many = <T>(count: number, entry: (id: string) => T) => Array.from({ length: count }, (_, i) => entry(`b${i}`))
+
+  it('accepts 16 weapon entries of a kind and refuses 17', () => {
+    expect(MAX_WEAPON_FX).toBe(16)
+    expect(isValidWeaponFx({ release: many(16, release), impact: many(16, impact) })).toBe(true)
+    expect(isValidWeaponFx({ release: many(17, release), impact: many(1, impact) })).toBe(false)
+    expect(isValidWeaponFx({ release: many(1, release), impact: many(17, impact) })).toBe(false)
+  })
+
+  it('needs one list, with something in it', () => {
+    expect(isValidWeaponFx({ release: [release()] })).toBe(true)
+    expect(isValidWeaponFx({ impact: [impact()] })).toBe(true)
+    // The same weapon may leave and land in one message.
+    expect(isValidWeaponFx({ release: [release()], impact: [impact()] })).toBe(true)
+    for (const fx of [null, 'x', {}, { release: [] }, { impact: [] }, { release: [release()], impact: [] }]) {
+      expect(isValidWeaponFx(fx)).toBe(false)
+    }
+  })
+
+  it('one bad entry refuses the whole message', () => {
+    for (const bad of [
+      null, release('b0'), release(''), release('x'.repeat(97)), release(7),
+      ...[
+        { weaponId: 'nuke' }, { weaponId: undefined }, { positionNED: [0, 0] }, { positionNED: [0, NaN, 0] },
+        { positionNED: [0, 0, 1e9] }, { velocityNED: [Infinity, 0, 0] }, { velocityNED: undefined }, { velocityNED: [0, 1e5, 0] },
+        { aimNED: [0, 0, '0'] }, { ageSec: -1 }, { ageSec: NaN }, { ageSec: 1e9 },
+      ].map(over => release('b1', over)),
+    ]) expect(isValidWeaponFx({ release: [release('b0'), bad] })).toBe(false)
+    for (const bad of [impact('b0'), impact('b1', { weaponId: 'toString' }), impact('b1', { positionNED: null })]) {
+      expect(isValidWeaponFx({ impact: [impact('b0'), bad] })).toBe(false)
+    }
+    expect(isValidWeaponFx({ release: [release('b0', { aimNED: [0, 0, 0], ageSec: undefined })] })).toBe(true)
   })
 })

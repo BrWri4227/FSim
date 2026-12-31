@@ -1,5 +1,6 @@
 /**
- * Judges how the player attacks on a solo CAS sortie, one release at a time.
+ * Judges how the player attacks on a CAS sortie, one release at a time. In a team
+ * every pilot is judged in his own game, and only he is told.
  *
  * On the run-in `tick` also warns of a limit the pilot is outside, while he can
  * still correct, and at any time of a lock held on a vehicle nobody briefed. A
@@ -41,7 +42,7 @@ import {
 } from './attackRules'
 import { distanceM, restrictedBearings, type MapPoint, type RestrictedBearings } from './Brief'
 import type { BriefRadio } from './BriefSequencer'
-import type { CasReport } from './CasBda'
+import { CHECK_FIRE_GAP_SEC, type CasReport } from './CasBda'
 import type { TargetTally } from './CasCalls'
 import type { CasRosterUnit, CasTask } from './CasCatalog'
 import type {
@@ -50,7 +51,7 @@ import type {
 import {
   JtacCallPolicy, checkFireCall, directionAndDistance, wrongTargetCall, type DirectionAndDistance, type WrongVehicle,
 } from './JtacCalls'
-import { scoreSortie } from './CasScore'
+import { scoreSortie, type CasScore } from './CasScore'
 
 type CarriedStore = Pick<LoadedStore, 'hardpointId' | 'weaponId' | 'remainingRounds'>
 
@@ -126,8 +127,14 @@ export interface AttackAssessorDeps {
   parUnits: number
   /** Sim seconds per real second, for time acceleration: speech does not speed up. */
   simRate?: () => number
+  /**
+   * In a team only: the pilot is being called off for a near miss. That call and
+   * the damage reports' then cover each other, so one attack draws one.
+   */
+  onNearMiss?: () => void
 }
 
+type SoloDebrief = CasDebrief & { score: CasScore }
 type Release = Extract<CombatEvent, { kind: 'RELEASE' }>
 type Effect = Extract<CombatEvent, { kind: 'HIT' | 'IMPACT' }>
 
@@ -261,10 +268,10 @@ export class AttackAssessor {
   /** When the jet came onto the line it has held since. */
   private onLineSec: number | null = null
   private rangeM = Infinity
-  /** Silenced: there are no more run-ins to warn of until the next tasking. */
+  /** Silenced: there are no more run-ins to warn of until the next tasking or jet. */
   private stoodDown = false
   /** The first verdict's record; once it is made there are no more mistakes to find. */
-  private graded: CasDebrief | null = null
+  private graded: SoloDebrief | null = null
   private readonly off: (() => void)[]
 
   constructor(private readonly deps: AttackAssessorDeps) {
@@ -285,22 +292,31 @@ export class AttackAssessor {
     ]
   }
 
-  /** Judge by a new tasking from now on. Passes of the last one are filed as they stand. */
-  startTask(task: CasTask): void {
+  /**
+   * Judge by a new tasking from now on. Passes of the last one are filed as they
+   * stand. `gone`: units lost before this pilot came.
+   */
+  startTask(task: CasTask, gone: readonly string[] = []): void {
     this.drain()
     for (const pass of [...this.open.values()]) this.file(pass, null)
     this.silence()
     this.task = task
+    this.resume()
+    this.tasks.push({ id: task.id, name: task.name })
+    this.warned.clear()
+    for (const unit of task.roster) this.roster.set(unit.id, unit)
+    for (const id of task.targetIds) this.targets.add(id)
+    for (const id of gone) if (!this.dead.has(id)) this.dead.set(id, this.nowSec)
+  }
+
+  /** Judge and warn again on a fresh run: a new tasking, or the same one with a new jet. */
+  resume(): void {
     this.run = newRun()
     this.runningIn = false
     this.onLineSec = null
     this.rangeM = Infinity
     this.stoodDown = false
-    this.tasks.push({ id: task.id, name: task.name })
     this.holds.clear()
-    this.warned.clear()
-    for (const unit of task.roster) this.roster.set(unit.id, unit)
-    for (const id of task.targetIds) this.targets.add(id)
   }
 
   /** One sim step, after this tick's events. */
@@ -365,7 +381,7 @@ export class AttackAssessor {
    * The record and grade of the first verdict, made once and the same from then
    * on. `endSec` times a sortie that was not won.
    */
-  verdict(outcome: MissionOutcome, endSec: number): CasDebrief {
+  verdict(outcome: MissionOutcome, endSec: number): SoloDebrief {
     if (this.graded) return this.graded
     const attacks = this.buildDebrief()
     // A win is timed by the death that won it, however late the debrief opens.
@@ -584,8 +600,8 @@ export class AttackAssessor {
         entry.pass.friendlyIds.add(effect.targetId)
         this.note(entry.pass, 'FRIENDLY_DAMAGED', entry.t)
         entry.hurtFriendly = true
-        // The damage has a check-fire of its own, which must not wait behind this one.
-        this.nearMissCall?.abort()
+        // The damage has a check-fire of its own, which must not wait behind this one. In a team this one stands.
+        if (!this.deps.onNearMiss) this.nearMissCall?.abort()
         entry.run.hurtSec = effect.t
       } else if (role === 'NEUTRAL') {
         entry.pass.wrongIds.add(effect.targetId)
@@ -610,7 +626,12 @@ export class AttackAssessor {
       const deviation = this.note(entry.pass, 'DANGER_CLOSE', entry.t)
       const where = directionAndDistance(task.brief.target, near)
       if (this.stoodDown || entry.run.dangerCalled || !where) continue
+      if (this.deps.onNearMiss && this.nowSec - entry.run.hurtSec < CHECK_FIRE_GAP_SEC) {
+        deviation.spoken = true // By the call for the damage.
+        continue
+      }
       entry.run.dangerCalled = true
+      this.deps.onNearMiss?.()
       const call = this.nearMissCall = new AbortController()
       void this.transmit(checkFireCall(task.brief.jtac, where), () => { deviation.spoken = true }, entry.run, call)
         .then(() => { if (this.nearMissCall === call) this.nearMissCall = null })

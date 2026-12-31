@@ -10,7 +10,7 @@ import type { MissionPhase, ScenarioDescriptor, ScenarioGroundSpawn } from '../t
 import { groundPlacements } from './groundPlacement'
 import { applyPlayerSpawn, spawnPhase, spawnScenario } from './ScenarioSpawner'
 import { COOP_MISSIONS } from '../../shared/combat/coopMissions'
-import { FREE_FLIGHT, getScenarioById, SOLO_SCENARIOS } from './scenarios'
+import { DEPOT_RIDGE, FREE_FLIGHT, getScenarioById, getMultiplayerScenario, OPEN_FIELD, SOLO_SCENARIOS, TIMBER_EDGE } from './scenarios'
 
 it('uses the scenario heading and keeps stable ids for opening and phase units', () => {
   const unit: ScenarioGroundSpawn = { targetId: 'ural', team: 'BLUE', group: 'test-column', offsetM: { forward: 300, right: 200 } }
@@ -102,4 +102,22 @@ it('single-player ground units have not moved', () => {
       player.dispose()
     }
   }
+})
+
+const CAS = [OPEN_FIELD, TIMBER_EDGE, DEPOT_RIDGE]
+
+it('every CAS unit stands at its briefed coordinates in a session', () => {
+  for (const scenario of CAS) {
+    const briefed = scenario.cas!.tasks.flatMap(task => task.roster.map(({ id, targetId, team, positionNED }) =>
+      ({ id, targetId, team, north: positionNED[0], east: positionNED[1], phaseId: task.id })))
+    expect(groundPlacements(scenario).map(({ id, unitType, team, positionNED, phaseId }) =>
+      ({ id, targetId: unitType, team, north: positionNED[0], east: positionNED[1], phaseId }))).toEqual(briefed)
+  }
+})
+
+it('a CAS placement carries its role and other placements carry none', () => {
+  for (const scenario of CAS) {
+    expect(groundPlacements(scenario).map(u => u.role)).toEqual(scenario.cas!.tasks.flatMap(t => t.roster.map(u => u.role)))
+  }
+  for (const unit of groundPlacements(getMultiplayerScenario('ground_war'))) expect(unit).not.toHaveProperty('role')
 })

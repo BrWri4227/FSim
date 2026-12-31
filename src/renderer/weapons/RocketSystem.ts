@@ -33,12 +33,16 @@ interface Rocket {
   trail: PathEmitter
   /** Its model, once it has been drawn. */
   body?: THREE.Object3D
+  /** Another player's rocket, for show: it ends at the ground without an effect. */
+  copy?: boolean
 }
 
 interface Mark {
   p: Vec3
   ageSec: number
   owed: number
+  /** The other player whose rocket made it; unset for this system's own. */
+  playerId?: string | undefined
 }
 
 /** Nose and tail of the model from the rocket's position (m). */
@@ -117,6 +121,32 @@ export class RocketSystem {
     })
   }
 
+  /**
+   * Show another player's rocket, as it left his pod: `velocityNED` already has
+   * its spread. It raises no event and does not burst; see {@link burst}.
+   */
+  launchCopy(spec: RocketSpec, releaseId: string, positionNED: Vec3, velocityNED: Vec3): void {
+    this.rockets.push({
+      releaseId, spec, positionNED: [...positionNED], velocityNED: [...velocityNED], ageSec: 0, trail: new PathEmitter(), copy: true,
+    })
+  }
+
+  removeCopy(releaseId: string): void {
+    const i = this.rockets.findIndex(r => r.releaseId === releaseId)
+    if (i >= 0) this.rockets.splice(i, 1)[0]!.body?.removeFromParent()
+  }
+
+  /** Draw a warhead going off: a blast, or the start of a white phosphorus mark. */
+  burst(spec: RocketSpec, atNED: Vec3, wall: boolean, playerId?: string): void {
+    if (spec.marking) this.marks.push({ p: atNED, ageSec: 0, owed: 0, playerId })
+    else this.explosions.spawn(nedToThree(atNED), 'missile', wall ? 'skin' : impactSurface(atNED[0], atNED[1]))
+  }
+
+  /** Another player's marks stop smoking; what they have laid drifts off. */
+  removeMarks(playerId: string): void {
+    for (let i = this.marks.length - 1; i >= 0; i--) if (this.marks[i]!.playerId === playerId) this.marks.splice(i, 1)
+  }
+
   getRockets(): ReadonlyArray<Rocket> {
     return this.rockets
   }
@@ -143,7 +173,7 @@ export class RocketSystem {
       const onGround = wall !== null || -r.positionNED[2] <= ground
       if (!onGround && r.ageSec < 25) continue
       r.body?.removeFromParent()
-      if (!onGround) {
+      if (!onGround || r.copy) {
         this.rockets.splice(i, 1)
         continue
       }
@@ -179,9 +209,7 @@ export class RocketSystem {
       })
       // Unresolved until its effects are out.
       this.rockets.splice(i, 1)
-      const pos = nedToThree(at)
-      if (r.spec.marking) this.marks.push({ p: at, ageSec: 0, owed: 0 })
-      else this.explosions.spawn(pos, 'missile', wall ? 'skin' : impactSurface(at[0], at[1]))
+      this.burst(r.spec, at, wall !== null)
     }
 
     this.stepMarks(dt)

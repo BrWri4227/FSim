@@ -3,6 +3,8 @@ import type {
   NetCountermeasureState,
   NetGroundFire,
   NetMissileState,
+  NetWeaponFx,
+  NetWeaponImpact,
 } from './MultiplayerTypes'
 
 /**
@@ -39,6 +41,8 @@ const CM_POS_DP = 1   // 10 cm — decoys don't need better
 const CM_VEL_DP = 2
 const CM_SCALAR_DP = 2
 const GROUND_FIRE_DP = 1   // 10 cm and 10 cm/s: only drawn and warned of
+const WEAPON_FX_DP = 1     // 10 cm and 10 cm/s: only drawn
+const WEAPON_FX_AGE_DP = 2
 const BURST_DIR_DP = 4     // 0.1 mrad, well inside a gun's spread
 
 function quantizeMissile(m: NetMissileState): NetMissileState {
@@ -85,6 +89,29 @@ export function quantizeGroundFire({ missiles, tracks, bursts, ammo }: NetGround
   }
 }
 
+function quantizeWeaponImpact({ id, weaponId, positionNED, ageSec }: NetWeaponImpact): NetWeaponImpact {
+  return {
+    id,
+    weaponId,
+    positionNED: roundVec3(positionNED, WEAPON_FX_DP),
+    ...(ageSec !== undefined && { ageSec: round(ageSec, WEAPON_FX_AGE_DP) }),
+  }
+}
+
+/** Bombs and rockets as they are sent, without empty lists or any field the message does not have. */
+export function quantizeWeaponFx({ release, impact }: NetWeaponFx): NetWeaponFx {
+  return {
+    ...(release?.length && {
+      release: release.map(r => ({
+        ...quantizeWeaponImpact(r),
+        velocityNED: roundVec3(r.velocityNED, WEAPON_FX_DP),
+        ...(r.aimNED && { aimNED: roundVec3(r.aimNED, WEAPON_FX_DP) }),
+      })),
+    }),
+    ...(impact?.length && { impact: impact.map(quantizeWeaponImpact) }),
+  }
+}
+
 /**
  * Quantise a full snapshot for transmission. `countermeasures` is passed
  * through as-is when `null` (the "unchanged since last send" sentinel — see
@@ -110,6 +137,7 @@ export function quantizePlayerState(s: NetPlayerState): NetPlayerState {
     ...(s.deckGear ? { deckGear: s.deckGear } : {}),
     ...(s.openBays ? { openBays: s.openBays } : {}),
     ...(s.damageParts !== undefined ? { damageParts: s.damageParts } : {}),
+    ...(s.gunRounds !== undefined ? { gunRounds: s.gunRounds } : {}),
     ...(s.stores !== undefined ? { stores: s.stores } : {}),
     radar: s.radar.trackIds !== undefined
       ? { mode: s.radar.mode, sttTargetId: s.radar.sttTargetId, trackIds: s.radar.trackIds }

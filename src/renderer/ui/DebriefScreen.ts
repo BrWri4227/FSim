@@ -1,5 +1,5 @@
 import { plan } from '../mission/Excursion'
-import type { FlightResult, MissionOutcome } from '../types/mission'
+import type { FlightResult } from '../types/mission'
 import { formatTime, loadLogbook, summariseCareer, type BestResult, type CasBestResult } from '../persistence'
 import { trapGrade } from '../mission/CarrierApproach'
 import { landingReview } from '../mission/Practice'
@@ -8,7 +8,8 @@ import { damageBar, inspectAirframe } from '../mission/DamageReport'
 import { mToFt } from '../utils/Units'
 import { casDebriefSection } from './CasDebriefSection'
 
-function debriefTitle(outcome: MissionOutcome): string {
+function debriefTitle({ incomplete, outcome }: FlightResult): string {
+  if (incomplete) return 'SESSION ENDED'
   switch (outcome) {
     case 'success':
       return 'MISSION COMPLETE'
@@ -25,7 +26,8 @@ function debriefTitle(outcome: MissionOutcome): string {
   }
 }
 
-function titleColor(outcome: MissionOutcome): string {
+function titleColor({ incomplete, outcome }: FlightResult): string {
+  if (incomplete) return '#ffaa44'
   switch (outcome) {
     case 'success':
       return '#00ff88'
@@ -78,9 +80,14 @@ export class DebriefScreen {
     })
 
     const title = document.createElement('h1')
-    title.textContent = debriefTitle(stats.outcome)
-    title.style.cssText = `color:${titleColor(stats.outcome)};letter-spacing:4px;font-size:20px;margin:0;text-align:center`
+    title.textContent = debriefTitle(stats)
+    title.style.cssText = `color:${titleColor(stats)};letter-spacing:4px;font-size:20px;margin:0;text-align:center`
     this.el.appendChild(title)
+
+    if (stats.sessionNotice) {
+      const text = stats.incomplete ? `${stats.sessionNotice}\nIncomplete sortie: no result and no grade.` : stats.sessionNotice
+      this.el.appendChild(this.panel(text, { small: true, color: '#ffcc77' }))
+    }
 
     const minutes = Math.floor(stats.flightTimeSec / 60)
     const secs = Math.floor(stats.flightTimeSec % 60)
@@ -99,7 +106,7 @@ export class DebriefScreen {
 
     const best = options?.personalBest
     const casBest = options?.casBest
-    if (casBest && stats.cas) {
+    if (casBest && stats.cas?.score) {
       const text = (grade: string, sec: number) => `${grade} in ${formatTime(sec)}`
       const run = text(stats.cas.score.grade, stats.cas.verdictTimeSec)
       const was = casBest.previous && text(casBest.previous.grade, casBest.previous.seconds)

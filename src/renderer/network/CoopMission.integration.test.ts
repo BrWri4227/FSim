@@ -266,13 +266,16 @@ it('ends for everyone at once, and each logbook has the same result', async () =
   reachWaypoint(b)
   await flyUntil(flying, () => vi.mocked(MatchEndScreen).mock.calls.length === 2, 'the mission did not end for both')
 
-  for (const [i, [options, actions]] of vi.mocked(MatchEndScreen).mock.calls.entries()) {
+  // Either pilot may hear of the end first.
+  for (const [options, actions] of vi.mocked(MatchEndScreen).mock.calls) {
     expect(options).toMatchObject({
       match: { outcome: 'success' }, groundScoring: true,
       objectives: VALLEY_SHIELD.objectives.map(o => `[x] ${o.description}`),
     })
     actions.onLeave()
-    expect(flying[i]!.onComplete).toHaveBeenCalledWith(expect.objectContaining({
+  }
+  for (const { onComplete } of flying) {
+    expect(onComplete).toHaveBeenCalledExactlyOnceWith(expect.objectContaining({
       outcome: 'success', fromMatchEnd: true, objectivesCompleted: 3, objectivesTotal: 3,
     }))
   }
