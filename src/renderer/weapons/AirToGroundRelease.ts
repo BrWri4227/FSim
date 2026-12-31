@@ -22,10 +22,11 @@ import { LAUNCH_REFUSAL, type LaunchRefusal } from '../combat/CombatEvents'
 import { quatRotateVec } from '../utils/MathUtils'
 import type { MaverickSeeker } from './MaverickSeeker'
 
-/** Air-to-ground missile target cone: cos 30 degrees off the nose. */
+/** Air-to-ground missile target cone, degrees off the nose, and its cosine. */
+export const AGM_TARGET_CONE_DEG = 30
 const AGM_TARGET_MIN_DOT = 0.866
 /** Air-to-ground missile maximum target range (m). */
-const AGM_MAX_RANGE_M = 12000
+export const AGM_MAX_RANGE_M = 12000
 
 export type AirToGroundReleaseResult =
   | { kind: 'RELEASED' }

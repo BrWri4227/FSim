@@ -28,6 +28,7 @@ import type { ScenarioDescriptor } from '../types/mission'
 import { menuRadarNote, scenarioForAircraft } from '../mission/scenarios'
 import { isRecommendedAircraft, recommendedPicks, type RecommendedPick } from '../mission/recommendations'
 import { missionPickButtons } from './missionPicks'
+import { storeGuideList, storeTooltip, type StoreGuideContext } from './storeGuide'
 
 type LaunchCallback = (
   spec: AircraftSpec,
@@ -517,6 +518,16 @@ export class LoadoutScreen {
     loadoutIssue.setAttribute('aria-live', 'polite')
     hpSection.appendChild(loadoutIssue)
 
+    // What each store aboard does and needs, with anything this load cannot meet in amber.
+    const guideFor = (selection: Iterable<string>): StoreGuideContext => ({
+      spec: this.selectedSpec, selections: [...selection],
+      jtac: this.scenario.cas !== undefined, night: this.timeOfDay === 'NIGHT',
+    })
+    const guideEl = element('div', '',
+      'display:grid;grid-template-columns:repeat(auto-fit,minmax(min(280px,100%),1fr));gap:8px 14px;margin-bottom:10px')
+    hpSection.appendChild(guideEl)
+    const stationSelects: HTMLSelectElement[] = []
+
     // Station-by-station editing is still here for anyone who wants it, just no
     // longer the first thing between a new pilot and the launch button.
     const stationDetails = document.createElement('details')
@@ -555,6 +566,7 @@ export class LoadoutScreen {
       heading.textContent = preset.hint
       previewPanel.appendChild(heading)
       const rows = document.createElement('ul')
+      const previewGuide = guideFor(Object.values(selection))
       rows.style.cssText = 'list-style:none;margin:6px 0;padding:0;line-height:1.5'
       let changed = false
       for (const { id: hpId } of this.selectedSpec.hardpoints) {
@@ -564,6 +576,7 @@ export class LoadoutScreen {
         changed ||= change !== null
         const row = document.createElement('li')
         row.textContent = `${hpId}  ${storeLabel(after)}`
+        row.title = storeTooltip(after, previewGuide)
         if (change) {
           const detail = document.createElement('span')
           detail.style.color = '#ffc76a'
@@ -618,6 +631,12 @@ export class LoadoutScreen {
       launch.title = errors.join(' · ')
       loadoutIssue.textContent = launch.title || this.launchError
       loadoutIssue.hidden = !loadoutIssue.textContent
+      const guide = guideFor(this.selectedWeaponByHardpoint.values())
+      guideEl.replaceChildren(...storeGuideList(guide))
+      for (const select of stationSelects) {
+        select.title = storeTooltip(select.value, guide)
+        for (const option of Array.from(select.options)) option.title = storeTooltip(option.value, guide)
+      }
     }
     this.refreshSummary = refreshSummary
 
@@ -653,6 +672,7 @@ export class LoadoutScreen {
         ? addOption(priorWeapon, `Saved: ${storeLabel(priorWeapon)}`) : null
       if (invalid) invalid.disabled = true
       sel.value = priorWeapon
+      stationSelects.push(sel)
       sel.onchange = () => {
         this.selectedWeaponByHardpoint.set(hp.id, sel.value)
         invalid?.remove()
@@ -761,7 +781,10 @@ export class LoadoutScreen {
       'Time of day', TIME_OF_DAY_PRESETS,
       v => TIME_OF_DAY[v as TimeOfDayPreset].label,
       this.timeOfDay,
-      v => { this.timeOfDay = v as TimeOfDayPreset },
+      v => {
+        this.timeOfDay = v as TimeOfDayPreset
+        this.refreshSummary()
+      },
       envLocked,
     )
     mkSelectRow(
