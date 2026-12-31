@@ -4,7 +4,7 @@ import type { Aircraft } from '../entities/Aircraft'
 import { v3sub, v3len, quatRotateVec, offAxisDeg } from '../utils/MathUtils'
 
 /** With nothing designated, a heat-seeker only takes a bandit this close to the nose. */
-const BORESIGHT_CONE_DEG = 30
+export const BORESIGHT_CONE_DEG = 30
 
 export interface SeekerDesignations {
   lockedId: string | null

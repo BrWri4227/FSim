@@ -17,6 +17,7 @@ import { MULTIPLAYER_ROSTER, getAircraftById, missionRoster } from '../data/airc
 import { deriveAircraftIdentity } from '../data/aircraft/identity'
 import { buildPreset, presetForAircraft, presetsFor, type LoadoutPreset } from '../data/hardpoints/presets'
 import { buildStationLoadout } from '../data/weapons/stationLoadout'
+import { storeGuideList } from './storeGuide'
 import { isRecommendedAircraft, recommendedPicks } from '../mission/recommendations'
 import { missionPickButtons } from './missionPicks'
 import { loadSettings, saveSettings, MAX_SAVED_SERVERS, type SavedServer } from '../persistence'
@@ -936,7 +937,8 @@ export class MultiplayerLobbyScreen {
     }
     box.appendChild(presetRow)
 
-    const summary = buildStationLoadout(this.spec, buildPreset(this.spec, this.preset))
+    const stations = buildPreset(this.spec, this.preset)
+    const summary = buildStationLoadout(this.spec, stations)
     const summaryEl = document.createElement('div')
     const limit = summary.maxMassKg === null ? '' : ` of ${Math.round(summary.maxMassKg)} kg`
     summaryEl.textContent =
@@ -944,6 +946,15 @@ export class MultiplayerLobbyScreen {
       (presets.find(p => p.id === this.preset)?.hint ?? '')
     summaryEl.style.cssText = 'font-size:10px;color:#88bb88;margin-top:6px'
     box.appendChild(summaryEl)
+
+    const guideEl = document.createElement('div')
+    guideEl.style.cssText =
+      'display:grid;grid-template-columns:repeat(auto-fit,minmax(min(260px,100%),1fr));gap:8px 14px;margin-top:8px'
+    guideEl.append(...storeGuideList({
+      spec: this.spec, selections: Object.values(stations),
+      jtac: scenario.cas !== undefined, night: scenario.timeOfDay === 'NIGHT',
+    }))
+    box.appendChild(guideEl)
 
     return box
   }
