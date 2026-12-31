@@ -15,8 +15,12 @@ import { computeMassProperties, computeTotalMass, computeStoreDrag } from '../ph
 import { getTerrainHeightAtNED } from '../scene/Terrain'
 import { firstContact, solidsNear, type Solid } from '../scene/StructureColliders'
 import { GunDoor } from '../scene/GunPorts'
+import { WeaponBayRig } from '../scene/WeaponBays'
+import { WeaponBayDoors } from '../weapons/WeaponBayDoors'
+import type { LaunchMode } from '../weapons/MissileKinematics'
+import { weaponBaysOf } from '../data/weaponBays'
 import { createPlaceholderAircraftMesh, buildDistantAircraftMesh, buildStoreMesh, disposeStoreMesh, createNozzlePoints, applyDamageTint, setGearAnimT, setFlapsVisible, setStoreMeshRounds } from '../scene/PlaceholderMeshes'
-import { detachStore, isStoreAttached } from '../data/weapons/racks'
+import { detachStore, isStoreAttached, spendStoreRound } from '../data/weapons/racks'
 import { getContactHull, groundContact, type ContactHull } from '../scene/ContactHull'
 import { NOSEWHEEL_MAX_RAD, nosewheelSteering, stepSteering } from '../physics/NosewheelSteering'
 import { createControlSurfaceRig, updateControlSurfaceRig, type ControlSurfaceCommand, type ControlSurfaceRig } from '../scene/ControlSurfaces'
@@ -54,6 +58,9 @@ export let _lodCamera: THREE.Camera | null = null
 export function setLODCamera(cam: THREE.Camera): void { _lodCamera = cam }
 
 let _entityCounter = 0
+
+/** Stations further out than this share of the span are wingtip rails. */
+const TIP_RAIL_SPAN_FRACTION = 0.44
 
 // Scratch for trail emission — no per-frame allocation.
 const _fwd = new THREE.Vector3()
@@ -175,6 +182,9 @@ export class Aircraft {
   /** Standing on its wheels, so a lowered hook trails along the ground. */
   protected hookOnDeck(): boolean { return this.state.onGround }
   private readonly gunDoor: GunDoor
+  /** Weapon bay doors, and the shots waiting for them. */
+  readonly bayDoors: WeaponBayDoors
+  private readonly bayRig: WeaponBayRig
   private storeMeshes = new Map<string, THREE.Group>()  // hardpointId → store mesh
   /** Where the airframe and gear can touch the ground (built once per type). */
   private contactHullCache: ContactHull | null = null
@@ -264,6 +274,8 @@ export class Aircraft {
     this.controlSurfaceRig = createControlSurfaceRig(this.mesh)
     this.deckGearRig = createDeckGearRig(this.mesh)
     this.gunDoor = new GunDoor(this.mesh)
+    this.bayDoors = new WeaponBayDoors(weaponBaysOf(spec.id))
+    this.bayRig = new WeaponBayRig(this.mesh)
 
     this.lodMesh = buildDistantAircraftMesh(spec.id, spec.nation)
     // LOD mesh starts hidden; swapped in at distance
@@ -756,6 +768,7 @@ export class Aircraft {
       const storeMesh = this.storeMeshes.get(store.hardpointId)
       if (storeMesh) setStoreMeshRounds(storeMesh, store.remainingRounds)
       detachStore(store)
+      this.bayDoors.hold(store.hardpointId)
       if (!storeMesh) continue
       _p.copy(storeMesh.position).multiply(this.mesh.scale).applyQuaternion(_meshQ).add(pos)
       _storeQ.copy(_meshQ).multiply(storeMesh.quaternion)
@@ -763,6 +776,31 @@ export class Aircraft {
       storeMesh.visible = false
     }
     return live.length
+  }
+
+  /** Live and not already waiting for its bay doors: a store the trigger can still use. */
+  protected canFire(store: LoadedStore): boolean {
+    return store.remainingRounds > 0 && !this.bayDoors.isPending(store.hardpointId)
+  }
+
+  /**
+   * Fire a missile from its station: at once from a rail or pylon, or once the
+   * doors are open from a bay. `launch` gets where the missile is by then and
+   * how it leaves. A store lost in the meantime is not fired.
+   */
+  protected fireFromStation(store: LoadedStore, launch: (bodyM: Vec3 | undefined, mode: LaunchMode) => void): void {
+    this.bayDoors.request(store.hardpointId, () => {
+      if (store.remainingRounds <= 0 || !this.state.loadedStores.includes(store)) return
+      const hp = this.spec.hardpoints.find(h => h.id === store.hardpointId)
+      const swing = this.bayDoors.swing(store.hardpointId)
+      const at = hp?.posBodyM
+      const onTipRail = hp !== undefined && Math.abs(hp.posBodyM[1]) > this.spec.mass.wingspanM * TIP_RAIL_SPAN_FRACTION
+      launch(
+        at && swing ? [at[0] + swing[0], at[1] + swing[1], at[2] + swing[2]] : at,
+        store.category === 'ARH_MISSILE' && !onTipRail ? 'EJECT' : 'RAIL',
+      )
+      spendStoreRound(store)
+    })
   }
 
   /** Selective jettison: drop tanks only, missiles stay on the rails. */
@@ -1109,6 +1147,7 @@ export class Aircraft {
     if (!useLOD) updateControlSurfaceRig(this.controlSurfaceRig, this.surfaceCommand(dt), dt)
     if (!useLOD && this.state.deck) updateDeckGearRig(this.deckGearRig, this.state.deck, this.hookOnDeck())
     this.gunDoor.update(this.gunFiring() && !this.state.ejected, dt)
+    this.bayRig.pose(this.bayDoors.openFractions)
 
     // Keep attached adapters and empty pods, and hide each fired round.
     for (const store of this.state.loadedStores) {
@@ -1116,6 +1155,9 @@ export class Aircraft {
       if (!mesh) continue
       mesh.visible = isStoreAttached(store)
       setStoreMeshRounds(mesh, store.remainingRounds)
+      const swing = this.bayDoors.swing(store.hardpointId)
+      const at = swing && this.spec.hardpoints.find(h => h.id === store.hardpointId)?.posBodyM
+      if (swing && at) mesh.position.set(at[0] + swing[0], -(at[2] + swing[2]), at[1] + swing[1])
     }
   }
 

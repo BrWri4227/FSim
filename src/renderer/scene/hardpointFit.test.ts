@@ -105,7 +105,8 @@ describe('hardpoints sit on the exterior models', () => {
           } else {
             // Internal bays: enclosed by the fuselage above and below.
             expect(firstHit(meshes, p, new THREE.Vector3(0, 1, 0)), 'bay open above').not.toBeNull()
-            expect(firstHit(meshes, p, new THREE.Vector3(0, -1, 0)), 'bay open below').not.toBeNull()
+            // Just off the middle, where a pair of doors has its joint.
+            expect(firstHit(meshes, p.clone().add(new THREE.Vector3(0, 0, 0.03)), new THREE.Vector3(0, -1, 0)), 'bay open below').not.toBeNull()
           }
           // Stores clear the ground on their wheels.
           expect(hp.posBodyM[2] + STORE_RADIUS).toBeLessThan(getGroundClearance(spec.id, true) - 0.2)

@@ -15,6 +15,7 @@ import { Su35SExterior } from '../aircraftmodels/su35s/Su35SExterior'
 import { Su57Exterior } from '../aircraftmodels/su57/Su57Exterior'
 import { ProceduralAirframe } from '../aircraftmodels/core/AirframeKit'
 import { addGunPort } from './GunPorts'
+import { addWeaponBays } from './WeaponBays'
 import { tagVectorNozzle } from './ControlSurfaces'
 import { FA18CExterior, FA18EExterior } from '../aircraftmodels/fa18/HornetFamily'
 
@@ -388,6 +389,7 @@ const cannonStations = new Map<string, THREE.Vector3>()
 export function createPlaceholderAircraftMesh(aircraftId: string, nation: 'USA' | 'RUS'): THREE.Group {
   if (!(aircraftId in EXTERIORS)) return buildGeneric(nation)
   const exterior = createExterior(aircraftId as ExteriorId)
+  addWeaponBays(exterior, aircraftId)
   const offset = getAircraftById(aircraftId)?.gunMuzzleBodyM
   if (offset) {
     const port = addGunPort(exterior, aircraftId)

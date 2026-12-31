@@ -236,7 +236,8 @@ function isNetMissile(v: unknown): boolean {
     isVec3(o['velocityNED']) &&
     typeof o['targetEntityId'] === 'string' && o['targetEntityId'].length <= 96 &&
     typeof o['active'] === 'boolean' &&
-    (o['weaponId'] === undefined || (typeof o['weaponId'] === 'string' && o['weaponId'].length <= 32))
+    (o['weaponId'] === undefined || (typeof o['weaponId'] === 'string' && o['weaponId'].length <= 32)) &&
+    (o['motorSec'] === undefined || (typeof o['motorSec'] === 'number' && Number.isFinite(o['motorSec'])))
   )
 }
 
@@ -312,6 +313,8 @@ function isNetCountermeasures(v: unknown): boolean {
 
 /** Ten bits: see the renderer's `encodeDeckGear`. */
 const MAX_NET_DECK_GEAR = 1023
+/** More bays than any airframe has. */
+const MAX_NET_OPEN_BAYS = 255
 
 function isNetStoreList(v: unknown): boolean {
   const short = (x: unknown): boolean => typeof x === 'string' && x.length > 0 && x.length <= 32
@@ -335,6 +338,8 @@ export function isValidPlayerState(s: unknown): s is NetPlayerState {
     (o['speedBrake'] === undefined || typeof o['speedBrake'] === 'boolean') &&
     (o['deckGear'] === undefined || (Number.isInteger(o['deckGear']) &&
       (o['deckGear'] as number) >= 0 && (o['deckGear'] as number) <= MAX_NET_DECK_GEAR)) &&
+    (o['openBays'] === undefined || (Number.isInteger(o['openBays']) &&
+      (o['openBays'] as number) >= 0 && (o['openBays'] as number) <= MAX_NET_OPEN_BAYS)) &&
     (o['damageParts'] === undefined || (Number.isInteger(o['damageParts']) &&
       (o['damageParts'] as number) >= 0 && (o['damageParts'] as number) <= MAX_NET_DAMAGE_PARTS)) &&
     (o['stores'] === undefined || isNetStoreList(o['stores'])) &&

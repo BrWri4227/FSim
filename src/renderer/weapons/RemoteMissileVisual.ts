@@ -1,7 +1,9 @@
 import * as THREE from 'three'
-import { attachMissileThruster, buildMissileMesh, getSharedMissileMaterials } from './MissileSystem'
-import type { ThrusterEffect } from '../scene/ThrusterEffect'
-import { getTrailFields, layDetonationCloud, layMissileSmoke, PathEmitter, type TrailFields } from '../scene/TrailSmoke'
+import { buildMissileMesh, getSharedMissileMaterials } from './MissileSystem'
+import { MISSILE_SPECS } from '../data/weapons/catalog'
+import { SAM_MISSILE_SPECS } from '../data/weapons/samMissiles'
+import { MissileMotor } from '../scene/MissileMotor'
+import { getTrailFields, layDetonationCloud, type TrailFields } from '../scene/TrailSmoke'
 import type { ExplosionManager } from '../scene/ExplosionEffect'
 import { nedToThree } from '../utils/MathUtils'
 
@@ -10,8 +12,12 @@ const _pos = new THREE.Vector3()
 const _dir = new THREE.Vector3()
 const _lookAt = new THREE.Vector3()
 
-/** Approximate rocket-motor burn used to fade the exhaust plume (net state has no burn flag). */
+/** Rocket-motor burn of a missile whose type is unknown. */
 const ASSUMED_BURN_SEC = 5
+/** How long a missile takes to slide from beside the drawn jet to its true position. */
+const CATCH_UP_SEC = 1.5
+/** Further than this from its jet's snapshot is a teleport, not render delay. */
+const MAX_START_OFFSET_M = 250
 
 /**
  * Client-side visual for a missile owned by a remote player.
@@ -25,8 +31,7 @@ const ASSUMED_BURN_SEC = 5
  */
 export class RemoteMissileVisual {
   private readonly group: THREE.Group
-  private readonly thruster: ThrusterEffect
-  private readonly trail = new PathEmitter()
+  private readonly motor: MissileMotor
   private readonly trailFields: TrailFields
   private readonly scene: THREE.Scene
 
@@ -35,7 +40,15 @@ export class RemoteMissileVisual {
   private msSinceNetUpdate = 0
   private ageSec = 0
 
-  constructor(scene: THREE.Scene, posNED: [number, number, number], velNED: [number, number, number], weaponId?: string) {
+  /**
+   * @param motorSec seconds since its motor lit, negative before; unset means it lights now
+   * @param startOffsetNED where to draw it at first, relative to its true position
+   */
+  constructor(
+    scene: THREE.Scene, posNED: [number, number, number], velNED: [number, number, number], weaponId?: string,
+    private readonly motorSec = 0, private readonly startOffsetNED: readonly [number, number, number] = [0, 0, 0],
+  ) {
+    if (Math.hypot(...startOffsetNED) > MAX_START_OFFSET_M) this.startOffsetNED = [0, 0, 0]
     this.scene = scene
     this.netPosNED = [...posNED]
     this.netVelNED = [...velNED]
@@ -45,9 +58,9 @@ export class RemoteMissileVisual {
     this.group.position.copy(nedToThree(posNED))
     scene.add(this.group)
 
-    this.thruster = attachMissileThruster(this.group)
-
     this.trailFields = getTrailFields(scene)
+    const spec = weaponId === undefined ? undefined : MISSILE_SPECS[weaponId] ?? SAM_MISSILE_SPECS[weaponId]
+    this.motor = new MissileMotor(this.group, this.trailFields, spec?.burnTimeSec ?? ASSUMED_BURN_SEC)
   }
 
   /** Fresh network sample for this missile. */
@@ -64,10 +77,11 @@ export class RemoteMissileVisual {
     // Dead-reckon from the last sample. Clamp so a dropped peer doesn't send
     // the mesh flying off — matches NetworkAircraft's extrapolation budget.
     const extrapSec = Math.min(this.msSinceNetUpdate / 1000, 0.3)
+    const lag = 1 - THREE.MathUtils.smoothstep(this.ageSec, 0, CATCH_UP_SEC)
     _pos.set(
-      this.netPosNED[1] + this.netVelNED[1] * extrapSec,
-      -(this.netPosNED[2] + this.netVelNED[2] * extrapSec),
-      -(this.netPosNED[0] + this.netVelNED[0] * extrapSec),
+      this.netPosNED[1] + this.netVelNED[1] * extrapSec + this.startOffsetNED[1] * lag,
+      -(this.netPosNED[2] + this.netVelNED[2] * extrapSec + this.startOffsetNED[2] * lag),
+      -(this.netPosNED[0] + this.netVelNED[0] * extrapSec + this.startOffsetNED[0] * lag),
     )
     this.group.position.copy(_pos)
 
@@ -78,20 +92,7 @@ export class RemoteMissileVisual {
       this.group.lookAt(_lookAt)
     }
 
-    const burnIntensity = Math.max(0, 1 - this.ageSec / ASSUMED_BURN_SEC)
-    this.thruster.update(burnIntensity, false, dtSec)
-    if (burnIntensity > 0.05 && speed > 1) {
-      // Nozzle sits ~1.4 m behind the centre, along -velocity.
-      const back = 1.4 / speed
-      layMissileSmoke(this.trailFields, this.trail,
-        _pos.x - this.netVelNED[1] * back,
-        _pos.y + this.netVelNED[2] * back,
-        _pos.z + this.netVelNED[0] * back,
-        this.netVelNED[1], -this.netVelNED[2], -this.netVelNED[0],
-        Math.min(1, burnIntensity * 2))
-    } else {
-      this.trail.reset()
-    }
+    this.motor.update(this.motorSec + this.ageSec, this.netVelNED, dtSec)
   }
 
   /** Detonation flash at the missile's current position. */
@@ -103,6 +104,5 @@ export class RemoteMissileVisual {
 
   dispose(): void {
     this.scene.remove(this.group)
-    this.thruster.dispose()
   }
 }
