@@ -61,7 +61,7 @@ describe('sonic boom', () => {
     const s = renderSonicBoom(8000)
     expect(s.every(Number.isFinite)).toBe(true)
     expect(s.reduce((a, b) => Math.max(a, Math.abs(b)), 0)).toBeCloseTo(1)
-    expect(s[0]).toBe(0)
+    expect(Math.abs(s[0]!)).toBe(0) // The noise can make it -0.
     expect(Math.abs(s[s.length - 1]!)).toBeLessThan(0.01)
   })
 })
