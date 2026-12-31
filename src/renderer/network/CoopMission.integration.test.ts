@@ -331,6 +331,40 @@ it('a pilot still on the last result goes to the lobby when the mission starts a
   expect(b.onComplete).toHaveBeenCalledWith(expect.objectContaining({ outcome: 'success', fromMatchEnd: true }))
 }, 40_000)
 
+/** Two pilots, one of them back in the lobby when the other ends the mission. */
+async function endedWithoutHim() {
+  vi.mocked(MatchEndScreen).mockClear()
+  const { clients, flying } = await flight(STRIKE_PACKAGE, 2)
+  const [a, b] = flying as [Game, Game]
+  await flyUntil(flying, () => a.ai().length > 0, 'no bandit')
+  b.leaveCockpit()
+  a.client.sendCombatBatch({ ground: units(a).map(targetId => ({ targetId, kind: 'BOMB', raw: 8000, rounds: 1 })) })
+  a.ai()[0]!.damage.structuralFailure = true
+  await flyUntil([a], () => clients.every(c => c.getMatchState().phase === 'ENDED'), 'the mission did not end')
+  a.tick()
+  expect(MatchEndScreen).toHaveBeenCalledTimes(1)
+  return { host: clients[0]!, him: clients[1]! }
+}
+
+it('the end of a match missed in the lobby does not end the next flight', async () => {
+  const { host, him } = await endedWithoutHim()
+  host.requestRematch()
+  await waitFor(() => him.getMatchState().phase === 'LOBBY', 'the room did not go back')
+  host.startMatch()
+  await waitFor(() => him.getMatchState().phase === 'LIVE', 'no new match')
+  const next = await takeOff(him)
+  next.tick()
+  expect(MatchEndScreen).toHaveBeenCalledTimes(1)
+  expect(next.player.weaponsSafe).toBe(false)
+}, 40_000)
+
+it('a flight that starts as the match ends still shows the result', async () => {
+  const { him } = await endedWithoutHim()
+  const late = await takeOff(him)
+  late.tick()
+  expect(MatchEndScreen).toHaveBeenCalledTimes(2)
+}, 40_000)
+
 it('a jet already parked at base does not start the wait for the last landings', async () => {
   const { flying } = await flight(BARRIER_CAP, 2)
   const [a, b] = flying as [Game, Game]

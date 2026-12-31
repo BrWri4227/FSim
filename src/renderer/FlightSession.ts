@@ -879,7 +879,11 @@ export class FlightSession {
     // initMultiplayer has resolved by here, so `multiplayer` is settled.
     const multiplayer = this.isMultiplayerLive()
     // Gun rounds that were fired while he sat in the lobby are long gone.
-    if (multiplayer) this.multiplayer!.consumeGroundFire()
+    if (multiplayer) {
+      this.multiplayer!.consumeGroundFire()
+      // So is the end of a match he was not in. One that came while this flight loaded is his.
+      if (this.multiplayer!.getMatchState().phase !== 'ENDED') this.multiplayer!.consumeMatchEnd()
+    }
     // Most bandits are down and gone between two of publishAI's frames.
     this.entityManager.onEnemyLost = id => this.reportAIDeath(id)
     // In a session the server names who runs the AI only after this pilot's first
