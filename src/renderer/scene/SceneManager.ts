@@ -152,7 +152,7 @@ export class SceneManager {
     this.weatherVisuals.setCloudTint(cloudTint(cfg))
     this.applyWeatherFog()
     // Unlit smoke particles take their brightness from the sky instead.
-    setTrailLighting(this.scene, cfg.sunIntensity / 3 * 0.8 + cfg.ambientIntensity * 0.4, this.sun.color)
+    setTrailLighting(this.scene, cfg.sunIntensity / 3 * 0.8 + cfg.ambientIntensity * 0.4, this.sun.color, this.sunDir)
   }
 
   /** UnrealBloom strength — driven by the time-of-day preset. */

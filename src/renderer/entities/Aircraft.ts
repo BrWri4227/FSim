@@ -29,7 +29,8 @@ import type { Vec3 } from '../types/common'
 import { nedToThree, nedQuatToThree, quatRotateVec, makeStateVec, quatFromEulerZYX, clamp, MESH_BIAS_QUAT, RAD2DEG, DEG2RAD } from '../utils/MathUtils'
 import { applyHit, computeFlightPenalties, flameOutAllEngines, overallDamage, relightEngines, updateDamage } from '../systems/DamageModel'
 import { AfterburnerEffect } from '../scene/AfterburnerEffect'
-import { VaporConeEffect, vaporConeStrength } from '../scene/VaporConeEffect'
+import { getWeather } from '../physics/WeatherState'
+import { airHumidity, VaporConeEffect } from '../scene/VaporConeEffect'
 import { getAfterburnerProfile } from '../data/afterburnerProfiles'
 import { getTrailFields, PathEmitter, layContrail, layDamageSmoke, layFuelDump, layWingtipVapor, spawnRidingVapor, type TrailFields } from '../scene/TrailSmoke'
 import { JettisonedStores } from '../scene/JettisonedStores'
@@ -1332,10 +1333,10 @@ export class Aircraft {
       this.wingFogDebt = 0
     }
 
-    // ── Transonic vapour cone (Prandtl–Glauert condensation), low and humid ─
+    // ── Transonic vapour clouds (Prandtl–Glauert condensation), low and humid ─
     _vel.set(vx, vy, vz)
     this.vaporCone.update(f, pos, _meshQ, _fwd, _right, _up, _vel,
-      st.mach, vaporConeStrength(st.mach, alt), dt)
+      st.mach, airHumidity(getWeather().cloudCover, alt), load, dt)
   }
 
   /** Returns the minimal radar info the RWR needs. Overridden by NetworkAircraft. */

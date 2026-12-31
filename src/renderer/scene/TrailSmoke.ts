@@ -26,6 +26,8 @@ export interface TrailFields {
 
 const fieldsByScene = new WeakMap<THREE.Scene, TrailFields>()
 const tintByScene = new WeakMap<THREE.Scene, [number, number, number]>()
+const sunByScene = new WeakMap<THREE.Scene, THREE.Vector3>()
+const OVERHEAD = new THREE.Vector3(0, 1, 0)
 
 export function getTrailFields(scene: THREE.Scene): TrailFields {
   let f = fieldsByScene.get(scene)
@@ -66,8 +68,10 @@ export function disposeTrailFields(scene: THREE.Scene): void {
 /**
  * Light smoke for the time of day: white smoke under a night sky must not glow.
  * `light` is roughly 1 at noon and 0.2 at night; `color` is the sun's colour.
+ * `sunDir` points at the sun.
  */
-export function setTrailLighting(scene: THREE.Scene, light: number, color: THREE.Color): void {
+export function setTrailLighting(scene: THREE.Scene, light: number, color: THREE.Color, sunDir: THREE.Vector3): void {
+  sunByScene.set(scene, sunDir)
   const k = Math.max(0.12, Math.min(1, light))
   // Mostly neutral, with a hint of the sun's colour (warm at dawn and dusk).
   const tint: [number, number, number] = [
@@ -83,6 +87,11 @@ export function setTrailLighting(scene: THREE.Scene, light: number, color: THREE
 /** The current smoke tint for the time of day (white if never set). */
 export function trailTint(scene: THREE.Scene): [number, number, number] {
   return tintByScene.get(scene) ?? [1, 1, 1]
+}
+
+/** World direction towards the sun (overhead if never set). */
+export function trailSunDir(scene: THREE.Scene): THREE.Vector3 {
+  return sunByScene.get(scene) ?? OVERHEAD
 }
 
 function applyTint(f: TrailFields, t: [number, number, number]): void {
