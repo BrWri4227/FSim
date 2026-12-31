@@ -2,7 +2,7 @@ name: CI
 
 # Pull requests get the quick checks: typecheck, lint, build, and the tests on
 # Linux and Windows. Pushes to main add macOS tests and the installers, which
-# wait up to 15 minutes for a macOS runner. "Run workflow" on the Actions tab runs
+# run after the checks pass. "Run workflow" on the Actions tab runs
 # everything on any branch.
 on:
   push:
@@ -53,7 +53,7 @@ jobs:
         with:
           node-version: lts/*
           cache: npm
-      - run: npm ci
+      - run: npm ci --no-audit --no-fund
       - run: npm test -- --shard=${{ matrix.shard }}/2
 
   # ── macOS distributable build ───────────────────────────────────────────────
@@ -62,13 +62,22 @@ jobs:
     if: github.event_name != 'pull_request'
     runs-on: macos-latest
     needs: [check, test]
+    env:
+      ELECTRON_CACHE: ${{ github.workspace }}/.cache/electron
+      ELECTRON_BUILDER_CACHE: ${{ github.workspace }}/.cache/electron-builder
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-node@v4
         with:
           node-version: lts/*
           cache: npm
-      - run: npm ci
+      - run: npm ci --no-audit --no-fund
+      - uses: actions/cache@v4
+        with:
+          path: |
+            ${{ github.workspace }}/.cache/electron
+            ${{ github.workspace }}/.cache/electron-builder
+          key: package-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('package-lock.json') }}
       - run: npm run build
       - name: Package (unsigned DMG + ZIP)
         env:
@@ -84,6 +93,7 @@ jobs:
           path: |
             release/*.dmg
             release/*.zip
+          compression-level: 0
           if-no-files-found: error
 
   # ── Windows distributable build ─────────────────────────────────────────────
@@ -92,13 +102,22 @@ jobs:
     if: github.event_name != 'pull_request'
     runs-on: windows-latest
     needs: [check, test]
+    env:
+      ELECTRON_CACHE: ${{ github.workspace }}/.cache/electron
+      ELECTRON_BUILDER_CACHE: ${{ github.workspace }}/.cache/electron-builder
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-node@v4
         with:
           node-version: lts/*
           cache: npm
-      - run: npm ci
+      - run: npm ci --no-audit --no-fund
+      - uses: actions/cache@v4
+        with:
+          path: |
+            ${{ github.workspace }}/.cache/electron
+            ${{ github.workspace }}/.cache/electron-builder
+          key: package-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('package-lock.json') }}
       - run: npm run build
       - name: Package (NSIS installer)
         run: npm run dist:win
@@ -109,4 +128,5 @@ jobs:
         with:
           name: FSim-win
           path: release/*.exe
+          compression-level: 0
           if-no-files-found: error

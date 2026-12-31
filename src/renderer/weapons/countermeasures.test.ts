@@ -95,19 +95,26 @@ function intercepted(weaponId: string, defence: Defence, launchRangeM: number, f
   return false
 }
 
+// The 80-shot flare checks are prefixes of the 240-shot comparison. Keep
+// only the outcomes so either test can still run first or on its own.
+const outcomes = new Map<string, boolean[]>()
+
 function hitRate(weaponId: string, defence: Defence, rangeM: number, trials = 40, fromBehind = false): number {
-  let hits = 0
-  const random = vi.spyOn(Math, 'random')
+  const key = JSON.stringify([weaponId, defence, rangeM, fromBehind])
+  const shots = outcomes.get(key) ?? []
+  outcomes.set(key, shots)
+  // A spy would record every draw, including all the Three.js object IDs.
+  const random = Math.random
   try {
-    for (let i = 0; i < trials; i++) {
+    for (let i = shots.length; i < trials; i++) {
       // Shot i gets the same rolls whatever the weapon, so two weapons are compared on equal luck.
-      random.mockImplementation(createSeededRng(i))
-      if (intercepted(weaponId, defence, rangeM, fromBehind)) hits++
+      Math.random = createSeededRng(i)
+      shots.push(intercepted(weaponId, defence, rangeM, fromBehind))
     }
   } finally {
-    random.mockRestore()
+    Math.random = random
   }
-  return hits / trials
+  return shots.slice(0, trials).filter(Boolean).length / trials
 }
 
 const BVR_M = 20000

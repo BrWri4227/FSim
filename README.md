@@ -39,6 +39,15 @@ Start the Electron app with hot reload — works on macOS, Windows, and Linux:
 npm run dev
 ```
 
+## Tests
+
+Run `npm run test:changed` for tests affected by uncommitted changes. To
+include committed branch changes, use `npm run test:changed -- origin/main`.
+Vitest follows imports, so changes to runtime assets may need a full run.
+
+`npm test` runs the full suite. `npm run ci` also checks types and lint.
+GitHub Actions runs all tests across two shards per platform.
+
 ## Production Build
 
 Compile TypeScript and bundle assets, then preview the built output:
