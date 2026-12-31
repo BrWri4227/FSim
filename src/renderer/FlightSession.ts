@@ -906,6 +906,8 @@ export class FlightSession {
     if (multiplayer) {
       this.multiplayer!.consumeGroundFire()
       this.multiplayer!.consumeWeaponFx()
+      // So is the end of a match he was not in. One that came while this flight loaded is his.
+      if (this.multiplayer!.getMatchState().phase !== 'ENDED') this.multiplayer!.consumeMatchEnd()
     }
     // Most bandits are down and gone between two of publishAI's frames.
     this.entityManager.onEnemyLost = id => this.reportAIDeath(id)
@@ -1651,6 +1653,7 @@ export class FlightSession {
     if (this.player.autopilot.spdActive) this.inputManager.setThrottle(this.player.state.throttle)
     // [4] Multiplayer sync.
     this.syncMultiplayer(dt)
+    if (this.disposed) return
     // [5] Entities: AI aircraft, their weapons, ground units and kill credit.
     this.entityManager.update(dt, this.player)
     // [5b] Insertion point: AirDefence.tick (Track 2, Phase 7).
@@ -2774,6 +2777,7 @@ export class FlightSession {
     )
 
     this.takeCasResult(this.multiplayer)
+    if (this.disposed) return // The debrief puts the flight away at once.
     const ended = this.multiplayer.consumeMatchEnd()
     if (ended) this.takeMatchEnd(ended)
   }

@@ -235,7 +235,7 @@ app.whenReady().then(() => {
 })
 
 // Every way out ends in this event: the last window closing, an application quit
-// and an update install. The one place that stops the session before the app goes.
+// and an update install. Only Windows shutting down or logging off may skip it. The one place that stops the session before the app goes.
 app.on('before-quit', createQuitGuard({
   hosting: () => lanServer !== null,
   stop: stopLanHost,

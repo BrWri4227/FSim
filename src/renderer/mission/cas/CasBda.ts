@@ -47,6 +47,8 @@ export const PLAYBACK_GRACE_SEC = 2
 export const TEAM_REPORT_WAIT_SEC = 10
 /** Reports a team may have waiting for the radio. One more is only shown. */
 export const MAX_TEAM_WAITING = 8
+/** Losses closer together than this can reach the games of a team in different steps. */
+const TEAM_SMOKE_TIE_SEC = 0.5
 /** One check-fire covers a team's hits for five seconds, and a little for their way through the server. */
 export const CHECK_FIRE_GAP_SEC = 5.5
 /** Absorbs rounding in the summed sim steps. */
@@ -488,17 +490,18 @@ export class CasBda {
     return Object.freeze([...counts].map(([targetId, count]) => Object.freeze({ targetId, count })))
   }
 
-  /** From the newest wreck to the survivor nearest it; the roster breaks both ties. */
+  /**
+   * From the newest wreck to the survivor nearest it; the roster breaks both ties.
+   * In a team, targets lost almost together tie too: another game may have heard of both at once.
+   */
   private smokeReference(left: readonly string[]): CallSentence | null {
-    let from: MapPoint | null = null
-    let newest = -Infinity
-    for (const id of this.task!.targetIds) {
-      const at = this.dead.get(id)
+    const smoking = this.task!.targetIds.flatMap(id => {
+      const atSec = this.dead.get(id)
       const wreck = this.field.wrecks.find(w => w.entityId === id)
-      if (at === undefined || at <= newest || !wreck) continue
-      newest = at
-      from = mapPoint(wreck.positionNED)
-    }
+      return atSec === undefined || !wreck ? [] : [{ atSec, point: mapPoint(wreck.positionNED) }]
+    })
+    const newest = Math.max(...smoking.map(s => s.atSec))
+    const from = smoking.find(s => s.atSec >= newest - (this.deps.team ? TEAM_SMOKE_TIE_SEC : 0))?.point
     if (!from) return null
     let next: MapPoint | null = null
     for (const id of left) {

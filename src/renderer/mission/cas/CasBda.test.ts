@@ -628,6 +628,24 @@ describe('a team on one target set', () => {
     ])
   })
 
+  it('two targets that fall almost together leave every game the same smoke', async () => {
+    const bearing = async (gapSec: number) => {
+      const b = team()
+      b.destroyed(TANK_A, 'wingman')
+      b.wreck(TANK_A)
+      if (gapSec > 0) await b.step(gapSec)
+      b.destroyed(TANK_B, 'wingman')
+      b.wreck(TANK_B)
+      const call = vi.fn((_: unknown) => ({ text: 'x', clips: [] }))
+      b.bda.heardFromTeam(heard('', { call }))
+      await b.step(0.1)
+      return call.mock.calls[0]![0]
+    }
+    const together = await bearing(0)
+    expect(await bearing(0.2)).toEqual(together)
+    expect(await bearing(2)).not.toEqual(together)
+  })
+
   it('a teammate\'s last report closes the task, and no other does', async () => {
     const b = team()
     b.bda.heardFromTeam(heard('early', { final: true }))

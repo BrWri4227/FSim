@@ -233,7 +233,7 @@ describe('a host who quits in mid-mission', () => {
     for (const [i, [code, reason]] of closes.entries()) {
       const { onMultiplayerFailed, onComplete } = pilots[i]!
       expect(onMultiplayerFailed.mock.calls).toEqual([
-        [code === 1006 ? expect.stringContaining('rejoin this address within 60 seconds') : describeClose(code, reason)],
+        [code === 1006 ? expect.stringMatching(/rejoin this address within 60 seconds.*If the host's game or the server crashed, that session is gone/) : describeClose(code, reason)],
       ])
       expect(onComplete).not.toHaveBeenCalled()
     }

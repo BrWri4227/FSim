@@ -283,6 +283,42 @@ describe('a pilot who is gone', () => {
   }, 15_000)
 })
 
+describe('the end of a match', () => {
+  it('missed in the lobby, it does not end the next flight', async () => {
+    const { pilots, host } = await coopCas(OPEN_FIELD, 2, { timeLimitSec: 2 })
+    const [a, b] = pilots as [CoopPilot, CoopPilot]
+    b.leaveCockpit()
+    await until([a], () => over(a) && over(b), 'the match never ended')
+    a.leaveCockpit()
+    host.requestRematch()
+    await waitFor(() => host.getMatchState().phase === 'LOBBY', 'the room did not go back')
+    host.setMatchConfig({ ...host.getMatchConfig(), timeLimitSec: 600 })
+    host.startMatch()
+    await waitFor(() => b.client.getMatchState().phase === 'LIVE', 'no new match')
+    const again = await launch(b.client, OPEN_FIELD)
+    await step([again], 1)
+    expect(again.flight.casEnd).toBeNull()
+    expect(again.player.weaponsSafe).toBe(false)
+  }, 15_000)
+
+  it('the debrief may put the flight away in the middle of a step', async () => {
+    const { pilots } = await coopCas(OPEN_FIELD, 1, { timeLimitSec: 2 })
+    const [a] = pilots as [CoopPilot]
+    // As the app does it.
+    a.onComplete.mockImplementation(() => { a.flight.dispose({ preserveMultiplayer: true }) })
+    const update = vi.spyOn(a.em, 'update')
+    let stepsBefore = 0
+    await until([a], () => {
+      if (!ended(a)) stepsBefore = update.mock.calls.length
+      return ended(a)
+    }, 'no debrief')
+    expect(team(a).score).not.toBeNull()
+    // Nothing of the step went on without its flight.
+    expect(update.mock.calls.length - stepsBefore).toBeLessThan(6)
+    expect(a.flight.disposed).toBe(true)
+  }, 15_000)
+})
+
 describe('the wait for the result', () => {
   it('a pilot who hangs does not hold up the debrief', async () => {
     const { pilots } = await coopCas(OPEN_FIELD, 2, { timeLimitSec: 4 })
