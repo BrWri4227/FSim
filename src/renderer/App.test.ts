@@ -139,6 +139,22 @@ describe('the personal best a debrief records', () => {
     expect('casGrade' in loadLogbook()[0]!).toBe(false)
   })
 
+  it('an incomplete sortie is logged without a grade or a best', () => {
+    const app = newApp()
+    app['inMultiplayer'] = true
+    const flown = { ...cas('A', 300), team: { score: null, groundKills: 3 } } as CasDebrief
+    app['enterDebrief'](result({ outcome: 'aborted', incomplete: true, sessionNotice: 'The host ended the session.', cas: flown }))
+    app['enterDebrief'](result({ outcome: 'aborted' }))
+
+    expect(backend.getItem('fsim.v1.casBests')).toBeNull()
+    expect(backend.getItem('fsim.v1.bests')).toBeNull()
+    expect(shown()[3]).toMatchObject({ casBest: null, personalBest: null })
+    const [cutShort, left] = loadLogbook()
+    expect(cutShort).toMatchObject({ incomplete: true, flightTimeSec: 600, groundKills: 3 })
+    expect('casGrade' in cutShort!).toBe(false)
+    expect('incomplete' in left!).toBe(false)
+  })
+
   it.each([
     ['a failure', { outcome: 'failure' }, false],
     ['an abort', { outcome: 'aborted' }, false],
@@ -158,13 +174,13 @@ describe('the personal best a debrief records', () => {
   })
 })
 
-it('a co-op CAS debrief leads back to the lobby', () => {
+it.each([true, false])('a co-op CAS debrief leads back to the lobby (still connected: %s)', connected => {
   showDebrief.mockClear()
   vi.stubGlobal('document', { getElementById: () => ({}) })
   setStorageBackend(createMemoryBackend())
   const app = newApp()
   app['inMultiplayer'] = true
-  const bundle = { client: { isConnected: () => true } }
+  const bundle = connected ? { client: { isConnected: () => true } } : undefined
   app['flightSession'] = { dispose: vi.fn(() => bundle) } as unknown as FlightSession
   app['enterLobby'] = vi.fn()
   app['enterLoadout'] = vi.fn()

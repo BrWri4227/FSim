@@ -24,6 +24,10 @@ export const MAX_SESSION_PORT = 65535
  */
 export const PROTOCOL_VERSION = 3
 
+/** How every socket is closed when the host quits. Only the two together mean that; a crash says nothing. */
+export const HOST_ENDED_CODE = 1001
+export const HOST_ENDED_REASON = 'The host ended the session.'
+
 /**
  * What a build calls itself when it cannot tell: vitest, the standalone
  * browser renderer, a head-less server started without one. Matches anything,

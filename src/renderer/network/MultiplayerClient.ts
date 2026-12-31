@@ -1,6 +1,6 @@
 import type { AirHit, CombatBatch, MultiplayerConfig, NetPlayerProfile, NetPlayerState, ServerMessage, ClientMessage, NetScore, MatchConfig, MatchState, JoinRejectionReason, NetAIEntity, GroundDelta, GroundManifestUnit, GroundSnapshotUnit, NetGroundFire, NetGroundAmmo, NetWeaponFx, CasPassFacts, NetCasPasses, NetCasResult } from './MultiplayerTypes'
 
-import { DEFAULT_MATCH_CONFIG, PROTOCOL_VERSION, lobbyMatchState, isTeam } from './MultiplayerTypes'
+import { DEFAULT_MATCH_CONFIG, HOST_ENDED_CODE, HOST_ENDED_REASON, PROTOCOL_VERSION, lobbyMatchState, isTeam } from './MultiplayerTypes'
 
 /** The server's `death` broadcast, as handed to the session. */
 export type DeathEvent = Extract<ServerMessage, { type: 'death' }>
@@ -65,6 +65,8 @@ export interface DisconnectInfo {
   reason: string
   /** False for a drop; true when either side closed deliberately. */
   wasClean: boolean
+  /** The host quit: there is no session to rejoin. */
+  hostEnded: boolean
   /** Ready to show on screen. */
   message: string
 }
@@ -547,6 +549,7 @@ export class MultiplayerClient {
         code,
         reason,
         wasClean: event.wasClean === true,
+        hostEnded: code === HOST_ENDED_CODE && reason === HOST_ENDED_REASON,
         message: held ? 'Connection lost. Keep FSim open and rejoin this address within 60 seconds to recover your score. Closing the app clears your seat key.' : describeClose(code, reason),
       }
       for (const listener of [...this.disconnectListeners]) listener(info)

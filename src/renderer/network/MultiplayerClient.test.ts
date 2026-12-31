@@ -270,6 +270,44 @@ describe('describeClose', () => {
   })
 })
 
+describe('a closed socket', () => {
+  it.each([
+    [1001, 'The host ended the session.', true],
+    [1001, 'Server restarting.', false],
+    [1001, '', false],
+    [1006, '', false],
+    [1008, 'The host ended the session.', false],
+    [1011, '', false],
+  ])('%i with "%s": the host quit: %s', async (code, reason, hostEnded) => {
+    const sockets: EventTarget[] = []
+    vi.stubGlobal('WebSocket', class extends EventTarget {
+      static OPEN = 1
+      readyState = 1
+      send = vi.fn()
+      close = vi.fn()
+      constructor() { super(); sockets.push(this) }
+    })
+    try {
+      const client = new MultiplayerClient({ aircraftId: 'f16c' })
+      const heard = vi.fn()
+      client.onDisconnected(heard)
+      const joined = client.connect({ mode: 'join', host: '127.0.0.1', port: 45454 })
+      const [ws] = sockets as [EventTarget]
+      ws.dispatchEvent(new Event('open'))
+      const welcome = {
+        type: 'welcome', playerId: 'peer_1', peers: [], score: { kills: 0, deaths: 0, groundKills: 0 },
+        config: client.getMatchConfig(), match: client.getMatchState(),
+      }
+      ws.dispatchEvent(Object.assign(new Event('message'), { data: JSON.stringify(welcome) }))
+      await joined
+      ws.dispatchEvent(Object.assign(new Event('close'), { code, reason, wasClean: true }))
+      expect(heard.mock.calls).toEqual([[expect.objectContaining({ code, reason, hostEnded, message: describeClose(code, reason) })]])
+    } finally {
+      vi.unstubAllGlobals()
+    }
+  })
+})
+
 describe('describeJoinRejection', () => {
   it('gives every reason a distinct, actionable line', () => {
     const messages = (['full', 'bad-password', 'version', 'build'] as const).map(r => describeJoinRejection(r))

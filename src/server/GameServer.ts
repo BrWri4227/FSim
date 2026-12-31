@@ -21,6 +21,8 @@ import {
   DEFAULT_MATCH_CONFIG,
   DEFAULT_MATCH_SCENARIO_ID,
   DEFAULT_TEAM,
+  HOST_ENDED_CODE,
+  HOST_ENDED_REASON,
   PROTOCOL_VERSION,
   TEAMS,
   UNKNOWN_BUILD,
@@ -1213,7 +1215,7 @@ export function createGameServer(opts: GameServerOptions): Promise<GameServer> {
             clearTimeLimit()
             dropCasResult()
             for (const peer of peers.values()) {
-              try { peer.socket.close(1001, 'The host ended the session.') } catch { /* noop */ }
+              try { peer.socket.close(HOST_ENDED_CODE, HOST_ENDED_REASON) } catch { /* noop */ }
             }
             peers.clear()
             wss.close(() => res())

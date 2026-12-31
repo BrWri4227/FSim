@@ -26,6 +26,8 @@ export interface SortieRecord {
   stats: SortieStatsResult
   /** CAS sorties only. */
   casGrade?: CasGrade
+  /** Cut short by the end of the session. Written only when true. */
+  incomplete?: true
 }
 
 export interface CareerTotals {
@@ -62,11 +64,11 @@ export function summariseCareer(log: SortieRecord[]): CareerTotals {
     groundKills += r.groundKills
     deaths += r.deaths
     flightSec += r.flightTimeSec
-    if (r.outcome === 'success') wins++
+    if (r.outcome === 'success' && !r.incomplete) wins++
     const s = r.stats ?? EMPTY_SORTIE_STATS
     missilesFired += s.missilesFired
     missileHits += s.missileHits
-    if (r.landingSinkMS !== null && (bestLandingSinkMS === null || r.landingSinkMS < bestLandingSinkMS)) {
+    if (!r.incomplete && r.landingSinkMS !== null && (bestLandingSinkMS === null || r.landingSinkMS < bestLandingSinkMS)) {
       bestLandingSinkMS = r.landingSinkMS
     }
   }
@@ -93,6 +95,11 @@ export function loadLogbook(): SortieRecord[] {
       if (record.casGrade === undefined || isCasGrade(record.casGrade)) return record
       // A bad grade costs only the grade, never the sortie.
       const { casGrade: _bad, ...rest } = record
+      return rest
+    })
+    .map(record => {
+      if (record.incomplete === undefined || record.incomplete === true) return record
+      const { incomplete: _bad, ...rest } = record
       return rest
     })
 }

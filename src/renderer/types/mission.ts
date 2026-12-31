@@ -215,6 +215,10 @@ export interface FlightResult {
    * the one path that has to stay quick.
    */
   fromMatchEnd?: boolean
+  /** The host quit in mid-mission: no result, no grade, neither a win nor a loss. */
+  incomplete?: boolean
+  /** What became of the session, to be read above the result. */
+  sessionNotice?: string
   /**
    * The session is still alive behind the debrief (frozen, not disposed) and
    * can be resumed with FlightSession.continueFlying(). Set for a solo sortie

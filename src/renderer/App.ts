@@ -351,8 +351,9 @@ export class App {
 
     this.lobbyRestore = bundle?.client.isConnected() ? bundle : null
     // A LAN sortie goes back to the lobby with the socket intact — that is what
-    // makes REMATCH a single click instead of a re-handshake.
-    const backToLobby = this.lobbyRestore !== null && this.inMultiplayer
+    // makes REMATCH a single click instead of a re-handshake. Without one, the
+    // lobby is where the next session is joined or hosted.
+    const backToLobby = this.inMultiplayer
 
     // The pilot has already read the end-of-match board; a personal debrief on
     // top of it would put a second click in front of the next match. The sortie
@@ -387,6 +388,7 @@ export class App {
       stats: result.stats ?? EMPTY_SORTIE_STATS,
       // A grade in the logbook was earned alone.
       ...(!this.inMultiplayer && result.cas?.score ? { casGrade: result.cas.score.grade } : {}),
+      ...(result.incomplete && { incomplete: true }),
     })
   }
 }

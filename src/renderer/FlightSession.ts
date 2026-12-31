@@ -36,7 +36,7 @@ import { WeaponFxBatcher } from './network/WeaponFxBatcher'
 import { BattlefieldSync, type GroundLoss } from './network/BattlefieldSync'
 import { scenarioRules } from '../shared/combat/groundRules'
 import type { AirHit, MultiplayerConfig } from './network/MultiplayerTypes'
-import { DEFAULT_TEAM, MAX_NET_RADAR_TRACKS, opposingTeam } from './network/MultiplayerTypes'
+import { DEFAULT_TEAM, HOST_ENDED_REASON, MAX_NET_RADAR_TRACKS, opposingTeam } from './network/MultiplayerTypes'
 import type { NetAIEntity, NetCountermeasureState } from './network/MultiplayerTypes'
 import type { FlareContact } from './types/ir'
 import type { ChaffCloud } from './avionics/CMDS'
@@ -264,6 +264,8 @@ export class FlightSession {
   private respawnOverlay: RespawnOverlay | null = null
   /** Up once the server declares the match over; blocks a second board. */
   private matchEndScreen: MatchEndScreen | null = null
+  /** The board as last drawn. The client forgets the pilots with the session. */
+  private standings: ScoreboardRow[] = []
   /** What the logbook gets when the pilot leaves the board. Nobody wins or loses the other modes on his own. */
   private matchResult: MissionOutcome = 'aborted'
   private static readonly RESPAWN_DELAY_SEC = 5
@@ -1435,8 +1437,30 @@ export class FlightSession {
       this.unsubscribeDisconnect?.()
       this.unsubscribeDisconnect = null
       this.entityManager.remoteGroundFire.clear()
-      this.onMultiplayerFailed?.(info.message)
+      if (info.hostEnded) this.endWithoutHost()
+      else this.onMultiplayerFailed?.(info.message)
     }) ?? null
+  }
+
+  /**
+   * The host has quit, and the server with him (D-16). The debrief is made here,
+   * from this flight alone. A match that was over keeps its result: its board
+   * stays up, and a CAS team reads the outcome it was waiting to have graded.
+   */
+  private endWithoutHost(): void {
+    // The end of the match may have come since the last step.
+    const ended = this.multiplayer?.consumeMatchEnd()
+    if (ended) this.takeMatchEnd(ended)
+    this.endRespawnWait()
+    if (this.completionTimer !== null) clearTimeout(this.completionTimer)
+    this.completionTimer = null
+    // Behind the board the flight goes on, and must not reach a verdict of its own.
+    this.completionScheduled = true
+    this.player.weaponsSafe = true
+    const sessionNotice = HOST_ENDED_REASON
+    if (this.matchEndScreen) this.matchEndScreen.sessionGone(sessionNotice)
+    else if (this.casEnd) this.finishMission(this.casEnd.outcome, false, { sessionNotice })
+    else this.finishMission('aborted', false, { incomplete: true, sessionNotice })
   }
 
   // Solo waits for an explicit Resume. Multiplayer stays live hands-off,
@@ -2457,7 +2481,10 @@ export class FlightSession {
     this.completionTimer = setTimeout(end, delaySec * 1000)
   }
 
-  private finishMission(outcome: MissionOutcome, fromMatchEnd = false): void {
+  private finishMission(
+    outcome: MissionOutcome, fromMatchEnd = false,
+    session: Pick<FlightResult, 'incomplete' | 'sessionNotice'> = {},
+  ): void {
     if (this.disposed) return
     this.exitPodControl()
     // Flying on after completing the mission does not undo it.
@@ -2531,6 +2558,7 @@ export class FlightSession {
       cas: this.casSync ? this.casTeamDebrief(this.casSync, elapsed)
         : this.multiplayerConfig.mode === 'single' ? this.attackAssessor?.verdict(outcome, elapsed) : undefined,
       canContinue,
+      ...session,
     })
 
     // Keep the session alive but frozen behind the debrief, so CONTINUE FLYING
@@ -2678,7 +2706,8 @@ export class FlightSession {
       this.isSimulator() && this.multiplayer.getMatchState().phase === 'LIVE',
     )
     this.hud.setLocalNetworkId(this.localNetworkId)
-    this.hud.setScoreboard(this.collectStandings(), this.groundScoring())
+    this.standings = this.collectStandings()
+    this.hud.setScoreboard(this.standings, this.groundScoring())
 
     for (const hit of this.multiplayer.consumeInboundHits()) this.applyInboundAirHit(hit)
 
@@ -2746,7 +2775,10 @@ export class FlightSession {
 
     this.takeCasResult(this.multiplayer)
     const ended = this.multiplayer.consumeMatchEnd()
-    if (!ended) return
+    if (ended) this.takeMatchEnd(ended)
+  }
+
+  private takeMatchEnd(ended: MatchState): void {
     if (scenarioRules(this.scenario.id).kind === 'CAS') this.finishCasMatch(ended)
     else this.showMatchEnd(ended)
   }
@@ -2957,7 +2989,7 @@ export class FlightSession {
     this.matchEndScreen = new MatchEndScreen(
       {
         match,
-        standings: this.collectStandings(),
+        standings: this.isMultiplayerLive() ? this.collectStandings() : this.standings,
         sessionNotice: match.relay ? this.multiplayer.getNotice() : undefined,
         ownStats: stats,
         isHost: this.multiplayer.isHost(),
