@@ -1,8 +1,8 @@
 # FSim
 
-Combat flight simulator pitting US and Russian fighters against each other. Fly modern jets with a simplified but responsive flight model, radar and weapons systems, AI opponents, and optional LAN multiplayer — all in a desktop app built with Electron and Three.js.
+Combat flight simulator pitting US and Russian fighters against each other. Fly modern jets with a simplified but responsive flight model, radar and weapons systems, AI opponents, and optional multiplayer over a LAN or the internet — all in a desktop app built with Electron and Three.js.
 
-**Version:** 0.2.0
+**Version:** 0.4.0
 
 Track planned improvements in the [flight experience checklist](docs/flight-experience-checklist.md).
 
@@ -203,7 +203,10 @@ for the systemd template unit, TLS with a reverse proxy, and
   (everyone on a ring, every other pilot hostile, first to the score limit wins). *Head-On BVR* and *CAP with Wingman* are co-op against the
   host's AI, with a new wave once the last is down. Seven missions, from *Strike
   Package* to *Barrier CAP*, are flown together as one team on shared objectives.
-  Practice and CAS missions are single-player only.
+  The close air support missions *Open Field*, *Timber Edge* and *Depot Ridge*
+  are also flown as one team, with one JTAC and one grade. A pilot whose loadout
+  has no ground weapons is moved to the recommended jet, and can change it.
+  Most training missions are single-player only.
 - On a LAN, all players must be on the same subnet. Discovery uses UDP port
   45453; if it is blocked, joining by address still works.
 - If the displayed IP looks wrong (VPN active, multiple adapters), enter the
