@@ -344,7 +344,8 @@ describe('delayed, reversed and multiple effects', () => {
     const short = { north: s.place(truck).north - 80, east: s.place(truck).east }
 
     await fire(short)
-    expect(s.of('HIT')).toEqual([])
+    // The guns on the field may hit the jet meanwhile; that is no effect of the rocket.
+    expect(s.of('HIT').filter(hit => hit.shooterId === 'player')).toEqual([])
     expect(s.wrong()).toEqual([])
     expect(s.passes()[0]!.weapons).toEqual([{ weaponId: 'hydra70_wp', family: 'rocket_wp', count: 1, onThreat: 0, exemptWp: 1 }])
 
