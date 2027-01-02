@@ -11,6 +11,7 @@ import { returnToBase }   from './behaviors/ReturnToBase'
 import { evadeMissile, type MissileThreat } from './behaviors/EvadeMissile'
 import { avoidance }      from './behaviors/Avoidance'
 import { takeoff }        from './behaviors/Takeoff'
+import { unknownLoiter, unknownRun } from './behaviors/Unknown'
 import { applyTerrainAvoidance } from './TerrainAvoidance'
 import { obstacleHeightAtNED } from '../scene/StructureColliders'
 
@@ -97,6 +98,8 @@ function chooseControls(
     case 'WINGMAN_REJOIN': return holdSlot(self, player, REJOIN_SLOT, dt)
     case 'WINGMAN_COVER':  return holdSlot(self, player, COVER_SLOT, dt)
     case 'WINGMAN_RTB':    return returnToBase(self, dt)
+    case 'UNKNOWN_LOITER': return unknownLoiter(self, dt)
+    case 'UNKNOWN_RUN':    return unknownRun(self, player, dt)
     case 'AVOIDANCE':      return avoidance(self, dt)
     case 'TAKEOFF':        return takeoff(self, player, dt)
   }

@@ -20,6 +20,8 @@ export type AIBehavior =
   | 'FOLLOW_BEHIND' | 'FOLLOW_IN_FRONT' | 'FLY_STRAIGHT' | 'TURN_CONSTANTLY' | 'BVR_ENGAGE' | 'AVOIDANCE' | 'TAKEOFF'
   // Wingman orders: route formation on the leader, combat spread, return to base.
   | 'WINGMAN_REJOIN' | 'WINGMAN_COVER' | 'WINGMAN_RTB'
+  // An unknown aircraft: holding off the coast, then running. Silent: no radar, no shots.
+  | 'UNKNOWN_LOITER' | 'UNKNOWN_RUN'
 export type AISide = 'HOSTILE' | 'WINGMAN'
 
 export class AIAircraft extends Aircraft {
@@ -52,6 +54,8 @@ export class AIAircraft extends Aircraft {
    * wingman — kept so it does not flip-flop between similar targets.
    */
   targetId: string | null = null
+  /** Gives nothing away: an unknown aircraft keeps its radar off. */
+  get silent(): boolean { return this.behavior === 'UNKNOWN_LOITER' || this.behavior === 'UNKNOWN_RUN' }
   get pilotProfile() { return AI_PROFILES[this.skill] }
   gunBurstLeft = 0
   gunBurstCooldown = 0
@@ -345,7 +349,8 @@ export class AIAircraft extends Aircraft {
    *   just the ones a datalink missile is actually on are tracked).
    */
   updateRadarVsBandit(dt: number, bandit: Aircraft, others: Aircraft[] = []): void {
-    if (this.state.ejected) return
+    if (this.silent) this.radar.state.mode = 'OFF'
+    if (this.state.ejected || this.silent) return
     const bid = bandit.entityId
     const supported = this.datalinkMissileTargetIds()
     supported.delete(bid)

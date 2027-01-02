@@ -54,13 +54,13 @@ import type { AircraftSpec, ControlInputs } from './types/aircraft'
 import type { LoadedStore } from './types/weapons'
 import { getAircraftById } from './data/aircraft/catalog'
 import { netStores } from './data/weapons/netStores'
-import type { FlightResult, MissionOutcome, ScenarioDescriptor } from './types/mission'
+import type { FlightResult, MissionOutcome, MissionPhase, ScenarioDescriptor } from './types/mission'
 import { legBandits } from './mission/legBandits'
 import { MissionTracker } from './mission/MissionTracker'
 import { NO_RADAR_KEY_MESSAGE, getMultiplayerScenario, hasOnboardRadar, phaseMessageFor } from './mission/scenarios'
 import type { MissionHudStatus } from './ui/HUD'
 import {
-  applyPlayerSpawn, applyRunwaySpawn, respawnSharedGroundTargets, spawnEnemies, spawnPhase, spawnScenario, type SpawnOptions,
+  applyPlayerSpawn, applyRunwaySpawn, applyShelterSpawn, respawnSharedGroundTargets, spawnEnemies, spawnPhase, spawnScenario, type SpawnOptions,
 } from './mission/ScenarioSpawner'
 import { groundPlacements } from './mission/groundPlacement'
 import { HANDOVER_HOLD_FIRE_SEC } from './mission/spawnRules'
@@ -71,7 +71,11 @@ import {
   type MultiplayerSpawnInput,
   type SpawnPose,
 } from './mission/multiplayerSpawn'
-import { fightOrigin, freeRunwayPlace, legStart } from './mission/missionSpawn'
+import { fightOrigin, freeParkingSpot, freeRunwayPlace, legStart } from './mission/missionSpawn'
+import { ContactSteps, isContactType } from './mission/contactSteps'
+import { loopPose } from './ai/behaviors/Unknown'
+import { SU27 } from './data/aircraft/su27'
+import { v3dist } from './utils/MathUtils'
 import { casRespawn } from './mission/casRespawn'
 import type { Vec3 } from './types/common'
 import { FlareEffect } from './scene/FlareEffect'
@@ -516,6 +520,15 @@ export class FlightSession {
   private unsubscribeDisconnect: (() => void) | null = null
   /** Ids of replicated AI currently in the world, so departures can be reaped. */
   private trackedAIIds = new Set<string>()
+  /** The mission's unknown aircraft: this pilot's attempts at contact, and the objective they meet now. */
+  private readonly contactSteps = new ContactSteps()
+  private contactMet: string | null = null
+  /** Nobody is cleared to fire on this leg. */
+  private weaponsHeld = false
+  /** Where another pilot's game last had it. */
+  private unknownPose: { positionNED: Vec3; velocityNED: Vec3 } | null = null
+  /** The leg it was cleared to be shot down on. */
+  private unknownFlownFor = ''
   private _aiIdSwap = new Set<string>()
   /** The handover count the ground fire on screen belongs to. */
   private groundFireEpoch = 0
@@ -1263,6 +1276,10 @@ export class FlightSession {
       this.spawnOnRunway(input.slot)
       return
     }
+    if (leg === 0 && this.scenario.playerSpawn.inShelter) {
+      applyShelterSpawn(this.player, freeParkingSpot(input.slot, this.player.spec.mass.wingspanM, this.remoteJets()))
+      return
+    }
     if (leg === 0 && first) {
       this.applySpawnPose(initialSpawn(input))
       return
@@ -1270,7 +1287,8 @@ export class FlightSession {
     // A runway mission has set the jet up for takeoff by now.
     Object.assign(this.player.state, { onGround: false, gearDown: false, gearPosition: 0, flaps: 0 })
     this.hasBeenAirborne = true
-    this.applySpawnPose(legStart(this.scenario, leg, input.slot, Math.min(230, input.maxSpeedMS ?? 230)))
+    this.applySpawnPose(legStart(
+      this.scenario, leg, input.slot, Math.min(230, input.maxSpeedMS ?? 230), this.unknownAircraft()?.state.positionNED))
   }
 
   /** Where the other pilots' jets are. */
@@ -1674,6 +1692,7 @@ export class FlightSession {
       this.player.spec.nation,
       this.entityManager.getLocalTeam(),
       id => this.entityManager.teamOf(id),
+      this.missionTracker?.currentPhase?.weaponsHold ? this.unknownAircraft()?.entityId : null,
     )
     this.updateThreatWarnings()
     // [8] The JTAC (Track 2), after this tick's CombatEvents.
@@ -1798,11 +1817,12 @@ export class FlightSession {
     return this.groundService?.expended() ?? { gunRoundsFired: 0, flaresUsed: 0, chaffUsed: 0 }
   }
 
-  private updateMissionEnd(_dt: number): void {
+  private updateMissionEnd(dt: number): void {
     if (this.completionScheduled) return
     // The others fly on while this pilot is down, so his world keeps up with them.
     const sharedMission = this.isSharedMission()
     if (sharedMission) this.updateSharedMission()
+    this.updateUnknown(dt)
     this.updateCasTeam()
     if (this.respawning) return
 
@@ -1833,6 +1853,7 @@ export class FlightSession {
         hasBeenAirborne: this.hasBeenAirborne,
         landedSafely: this.landedSafely,
         playerPositionNED: this.player.state.positionNED,
+        contactMet: this.contactMet,
         nextTaskReady: !!this.casBda && !!this.casRetask?.due(elapsed, this.casBda),
       })
 
@@ -1917,6 +1938,70 @@ export class FlightSession {
     }
     if (this.isSimulator()) this.spawnLegBandits(mission, startedAtMs)
     if (!this.respawning && !this.player.state.ejected) this.reportObjectives(mission, startedAtMs)
+  }
+
+  /** The unknown aircraft of the mission, whoever flies it, or null while there is none. */
+  private unknownAircraft(): Aircraft | null {
+    if (!this.scenario.phases?.some(p => p.unknown)) return null
+    return this.entityManager.getSimulatedAI()[0] ??
+      this.entityManager.getRemotePlayers().find(r =>
+        // Until it is first drawn, a mirrored jet stands at the base.
+        this.trackedAIIds.has(r.entityId) && r.state.positionNED[2] !== 0) ?? null
+  }
+
+  /** The unknown aircraft's leg: who may fire, what it does, and this pilot's attempts at contact. */
+  private updateUnknown(dt: number): void {
+    const tracker = this.missionTracker
+    const phase = tracker?.currentPhase
+    if (!tracker || !phase || !this.scenario.phases?.some(p => p.unknown)) return
+    const match = this.isMultiplayerLive() ? this.multiplayer!.getMatchState() : null
+    if (match && match.phase !== 'LIVE') return
+    if (phase.weaponsHold || this.weaponsHeld) {
+      this.weaponsHeld = this.player.weaponsSafe = phase.weaponsHold === true
+    }
+    if (!match) this.flyUnknown(tracker, phase, phase.id)
+    else if (this.isSimulator()) {
+      this.flyUnknown(tracker, phase, `${match.startedAtMs}:${phase.id}:${this.multiplayer!.getSimEpoch()}`)
+    }
+
+    const unknown = this.unknownAircraft()
+    if (match && !this.isSimulator() && unknown) {
+      // Should this game have to fly it on, it is from here.
+      const { positionNED, velocityNED } = unknown.state
+      this.unknownPose = { positionNED: [...positionNED], velocityNED: [...velocityNED] }
+    }
+    const step = phase.objectives.find(o => isContactType(o.type) && !tracker.isLatched(o.id)) ?? null
+    const { state } = this.player
+    const met = this.contactSteps.update(step, {
+      dt, rollDeg: state.rollDeg, flares: this.player.cmds.flareCount,
+      rangeM: unknown && !state.ejected && !this.respawning
+        ? v3dist(state.positionNED, unknown.state.positionNED) : Infinity,
+    })
+    this.contactMet = met ? step!.id : null
+  }
+
+  /** This game runs the AI: there is one unknown in the air for as long as the mission needs it. */
+  private flyUnknown(tracker: MissionTracker, phase: MissionPhase, leg: string): void {
+    const mine = this.entityManager.getSimulatedAI()[0]
+    if (!phase.unknown) {
+      // Left over from the match before this one.
+      if (mine && tracker.currentPhaseIndex === 0) this.entityManager.removeSimulatedAI()
+      this.unknownPose = null
+      return
+    }
+    const next = this.scenario.phases![tracker.currentPhaseIndex + 1]
+    const runs = phase.unknown === 'RUN' ||
+      (next?.unknown === 'RUN' && phase.objectives.every(o => tracker.isLatched(o.id)))
+    const behavior = runs ? 'UNKNOWN_RUN' : 'UNKNOWN_LOITER'
+    const cleared = !phase.weaponsHold
+    if (mine) mine.behavior = behavior
+    // Lost before anyone may fire, it is replaced. After that it is gone for good.
+    else if (!cleared || (this.unknownFlownFor !== leg && !phase.objectives.every(o => tracker.isLatched(o.id)))) {
+      const { positionNED, velocityNED } = this.unknownPose ?? loopPose([0, 0])
+      this.entityManager.spawnEnemy(SU27, [], behavior, positionNED, velocityNED)
+    }
+    this.unknownPose = null
+    if (cleared) this.unknownFlownFor = leg
   }
 
   /** Bring this game to the team's tasking: its units at once, its brief after this pilot's own last report. */
@@ -2004,6 +2089,7 @@ export class FlightSession {
       startedOnRunway: this.startedOnRunway,
       hasBeenAirborne: this.hasBeenAirborne,
       landedSafely: this.landedSafely && this.landingCounts(mission),
+      contactMet: this.contactMet,
       playerPositionNED: this.player.state.positionNED,
     })
     for (const id of met) {
@@ -2066,6 +2152,7 @@ export class FlightSession {
     const tracker = this.missionTracker
     if (!tracker || tracker.activeObjectives.length === 0) return null
     const p = this.player.state.positionNED
+    const unknown = tracker.currentPhase?.unknown ? this.unknownAircraft() : null
     const mission = this.sharedProgress()
     return {
       title: tracker.currentPhase
@@ -2078,12 +2165,21 @@ export class FlightSession {
           const dE = o.waypoint.east - p[1]
           const brg = Math.round(((Math.atan2(dE, dN) * 180) / Math.PI + 360) % 360)
           detail = `${o.waypoint.label} ${String(brg).padStart(3, '0')}° ${(Math.hypot(dN, dE) / 1852).toFixed(1)}NM`
+        } else if (unknown && !tracker.isLatched(o.id) && (isContactType(o.type) || o.type === 'destroy_enemies')) {
+          const at = unknown.state.positionNED
+          const brg = Math.round(((Math.atan2(at[1] - p[1], at[0] - p[0]) * 180) / Math.PI + 360) % 360)
+          const rangeM = v3dist(p, at)
+          const range = rangeM < 2000 ? `${Math.round(rangeM / 10) * 10} M` : `${(rangeM / 1852).toFixed(1)}NM`
+          detail = `UNKNOWN ${String(brg).padStart(3, '0')}° ${range} ${isContactType(o.type) ? this.contactSteps.hint(o.type) : ''}`.trim()
         }
         return { text: o.description, done: tracker.isLatched(o.id), optional: Boolean(o.optional), detail }
       }),
       waypoint: tracker.activeObjectives.find(
         o => o.type === 'reach_waypoint' && o.waypoint && !tracker.isLatched(o.id),
-      )?.waypoint ?? null,
+      )?.waypoint ?? (!unknown || unknown.state.ejected ? null : {
+        north: unknown.state.positionNED[0], east: unknown.state.positionNED[1],
+        altitudeM: -unknown.state.positionNED[2], label: 'UNKNOWN',
+      }),
     }
   }
 
@@ -2091,9 +2187,17 @@ export class FlightSession {
     return this.isMultiplayerLive() ? this.multiplayer?.getMatchState().relay : undefined
   }
 
-  /** Optional preflight checklist: solo ground starts only (roadmap 21). */
+  /**
+   * Optional preflight checklist: solo ground starts only (roadmap 21). A mission
+   * with a cold start has it for everyone who starts on the ground.
+   */
   private openChecklist(): void {
-    if (!preferences.checklist || this.multiplayerConfig.mode !== 'single' || !this.startedOnRunway) return
+    if (this.scenario.coldStart) {
+      // A jet that comes back in the air has no use for the one he left.
+      this.checklistPanel?.dispose()
+      this.player.enginesStarted = true
+      if (!this.player.state.onGround) return
+    } else if (!preferences.checklist || this.multiplayerConfig.mode !== 'single' || !this.startedOnRunway) return
     this.player.enginesStarted = false
     const spec = this.player.spec
     const items = startupItems(spec.displayName, spec.engineCount ?? 1, () => {
@@ -2394,6 +2498,7 @@ export class FlightSession {
     this.lastDamageAtMs = 0
     this.shotDownByGround = false
     this.respawning = false
+    if (this.scenario.coldStart) this.openChecklist()
     if (this.casSync) this.rejoinCasTeam(this.casSync, mpSpawn?.slot ?? 0)
   }
 

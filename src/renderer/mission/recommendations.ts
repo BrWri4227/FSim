@@ -81,6 +81,11 @@ export const MISSION_PICKS: Readonly<Record<string, readonly MissionPick[]>> = {
     pick('su35', 'BVR', 'A deep magazine and long legs.'),
     pick('f15c', 'BVR', 'A full radar rack. Add drop tanks if fuel worries you.'),
   ],
+  unknown_contact: [
+    pick('f15c', 'BVR', 'Fast enough to run it down, with plenty of missiles.'),
+    pick('f22', 'BVR', 'The easiest jet to stay alongside in, and to chase with.'),
+    pick('f16c', 'DOGFIGHT', 'Light and nimble for holding close. Shoot early in the chase.'),
+  ],
 
   // Strike with fighters about
   strike_package: [

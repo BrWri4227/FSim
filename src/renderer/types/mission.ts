@@ -16,6 +16,11 @@ export type ObjectiveType =
   | 'land'
   | 'reach_waypoint'
   | 'destroy_target_set'
+  // An unknown aircraft: get it in sight, then try to get an answer. See contactSteps.
+  | 'intercept'
+  | 'hail'
+  | 'wing_rock'
+  | 'signal_flares'
 
 export interface MissionObjective {
   id: string
@@ -64,6 +69,10 @@ export interface MissionPhase {
   objectives: MissionObjective[]
   enemies?: ScenarioEnemySpawn[]
   groundTargets?: ScenarioGroundSpawn[]
+  /** The one unknown aircraft is about: on its loop, or running. It stays from leg to leg. */
+  unknown?: 'LOITER' | 'RUN'
+  /** Nobody is cleared to fire. */
+  weaponsHold?: true
   /**
    * What the phase's spawn offsets are measured from.
    * - `player` (default): the player's position and heading when the phase begins.
@@ -156,6 +165,8 @@ export interface ScenarioDescriptor {
     /** Which way an airborne start points, for finals that are not due north. */
     headingDeg?: number
   }
+  /** Engines off at the start, in a session too, whatever the pilot's checklist setting. */
+  coldStart?: true
   /** Only these aircraft can fly the mission. Absent means any. */
   aircraftIds?: readonly string[]
   enemies: ScenarioEnemySpawn[]

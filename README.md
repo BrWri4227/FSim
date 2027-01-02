@@ -201,8 +201,8 @@ for the systemd template unit, TLS with a reverse proxy, and
 - **Scenarios:** *Dogfight* and *Free Flight* are player versus player. The host
   picks **Team deathmatch** (two sides start 30 km apart) or **Free-for-all**
   (everyone on a ring, every other pilot hostile, first to the score limit wins). *Head-On BVR* and *CAP with Wingman* are co-op against the
-  host's AI, with a new wave once the last is down. Seven missions, from *Strike
-  Package* to *Barrier CAP*, are flown together as one team on shared objectives.
+  host's AI, with a new wave once the last is down. Eight missions, from *Strike
+  Package* to *Scramble: Unknown Contact*, are flown together as one team on shared objectives.
   The close air support missions *Open Field*, *Timber Edge* and *Depot Ridge*
   are also flown as one team, with one JTAC and one grade.
   When the host picks a mission with ground targets, a pilot whose loadout has no

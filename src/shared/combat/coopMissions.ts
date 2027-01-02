@@ -5,7 +5,7 @@
  */
 
 /** Objectives only the pilot's own game can see; he reports them. */
-export type PersonalKind = 'takeoff' | 'reach_waypoint' | 'land'
+export type PersonalKind = 'takeoff' | 'reach_waypoint' | 'land' | 'intercept' | 'hail' | 'wing_rock' | 'signal_flares'
 
 export interface CoopObjective {
   id: string
@@ -22,6 +22,8 @@ export interface CoopLeg {
   delaySec: number
   /** Solo number of bandits. */
   bandits: number
+  /** A bigger team meets no more of them. */
+  fixed?: true
   objectives: readonly CoopObjective[]
 }
 
@@ -30,6 +32,7 @@ export const LANDING_WINDOW_MS = 180_000
 
 /** Bandits in an air fight: the solo number for two pilots, and one more for each further pilot. */
 export function banditsFor(leg: CoopLeg, pilots: number): number {
+  if (leg.fixed) return leg.bandits
   return leg.bandits > 0 ? leg.bandits + Math.max(0, pilots - 2) : 0
 }
 
@@ -84,5 +87,14 @@ export const COOP_MISSIONS: Readonly<Record<string, readonly CoopLeg[]>> = Objec
     leg('east', 4, 0, reach('bc_east')),
     leg('probe2', 12, 3, air('bc_push')),
     leg('recover', 4, 0, reach('bc_rtb'), land('bc_land')),
+  ],
+  unknown_contact: [
+    leg('scramble', 4, 0, takeoff('uc_takeoff')),
+    leg('intercept', 6, 0, { id: 'uc_intercept', kind: 'intercept' }),
+    leg('hail', 3, 0, { id: 'uc_hail', kind: 'hail' }),
+    leg('signal', 8, 0, { id: 'uc_rock', kind: 'wing_rock' }),
+    leg('warning', 8, 0, { id: 'uc_flares', kind: 'signal_flares' }),
+    { ...leg('engage', 12, 1, air('uc_shoot')), fixed: true },
+    leg('recover', 4, 0, reach('uc_rtb'), land('uc_land')),
   ],
 })
