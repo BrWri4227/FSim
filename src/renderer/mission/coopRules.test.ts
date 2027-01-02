@@ -4,7 +4,7 @@ import { scenarioRules } from '../../shared/combat/groundRules'
 import type { MissionObjective } from '../types/mission'
 import { getScenarioById, SCENARIO_CATALOG } from './scenarios'
 
-const MISSIONS = ['strike_package', 'op_long_reach', 'iron_hand', 'valley_shield', 'sea_lane', 'base_defense', 'barrier_cap']
+const MISSIONS = ['strike_package', 'op_long_reach', 'iron_hand', 'valley_shield', 'sea_lane', 'base_defense', 'barrier_cap', 'unknown_contact']
 
 /** The server holds its own list, so a new co-op mission left off it would always end in a draw. */
 it('scores every mission of endless waves as co-op', () => {
@@ -16,7 +16,7 @@ it('scores every mission of endless waves as co-op', () => {
   }
 })
 
-it('gives the seven missions the mission rules', () => {
+it('gives the missions the mission rules', () => {
   expect(Object.keys(COOP_MISSIONS).sort()).toEqual([...MISSIONS].sort())
   for (const id of MISSIONS) {
     expect(scenarioRules(id)).toMatchObject({
@@ -28,7 +28,8 @@ it('gives the seven missions the mission rules', () => {
 
 function toCoopObjective({ id, type, targetCount }: MissionObjective): CoopObjective {
   switch (type) {
-    case 'takeoff': case 'reach_waypoint': case 'land': return { id, kind: type }
+    case 'takeoff': case 'reach_waypoint': case 'land':
+    case 'intercept': case 'hail': case 'wing_rock': case 'signal_flares': return { id, kind: type }
     case 'destroy_enemies': case 'all_enemies_destroyed': return { id, kind: 'air' }
     case 'destroy_ground': return { id, kind: 'ground', count: targetCount! }
     default: throw new Error(`no co-op objective for ${type}`)
@@ -40,6 +41,8 @@ it.each(MISSIONS)('%s: the server table matches the scenario', id => {
   const parts = s.phases ?? [{ ...s, id: null, delaySec: 0 }]
   expect(COOP_MISSIONS[id]).toEqual(parts.map(p => ({
     id: p.id, delaySec: p.delaySec ?? 4, bandits: p.enemies?.length ?? 0,
+    // The unknown is alone, and only counts once it is to be shot down.
+    ...('unknown' in p && p.unknown === 'RUN' && { bandits: 1, fixed: true }),
     objectives: p.objectives.map(toCoopObjective),
   })))
 })

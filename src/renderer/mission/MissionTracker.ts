@@ -5,6 +5,7 @@ import type {
   ScenarioDescriptor,
   WinCondition,
 } from '../types/mission'
+import { isContactType } from './contactSteps'
 
 export interface MissionTickState {
   elapsedSec: number
@@ -24,6 +25,8 @@ export interface MissionTickState {
   playerPositionNED?: readonly [number, number, number]
   /** CAS: the current tasking has been reported and the pause after it is over. */
   nextTaskReady?: boolean
+  /** The contact objective this pilot meets right now (see ContactSteps). */
+  contactMet?: string | null
 }
 
 export interface MissionEvaluation {
@@ -150,7 +153,7 @@ export class MissionTracker {
   personalObjectivesMet(state: MissionTickState): string[] {
     return this.activeObjectives
       .filter(o => o.type === 'land' ||
-        ((o.type === 'takeoff' || o.type === 'reach_waypoint') && !this.latched.has(o.id)))
+        ((o.type === 'takeoff' || o.type === 'reach_waypoint' || isContactType(o.type)) && !this.latched.has(o.id)))
       .filter(o => this.isObjectiveComplete(o, state))
       .map(o => o.id)
   }
@@ -267,6 +270,11 @@ export class MissionTracker {
         const vertical = wp.altitudeM === undefined ? 0 : -p[2] - wp.altitudeM
         return Math.hypot(p[0] - wp.north, p[1] - wp.east, vertical) <= r
       }
+      case 'intercept':
+      case 'hail':
+      case 'wing_rock':
+      case 'signal_flares':
+        return state.contactMet === obj.id
       default:
         return false
     }

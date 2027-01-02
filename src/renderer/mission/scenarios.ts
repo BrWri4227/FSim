@@ -725,6 +725,73 @@ export const BARRIER_CAP: ScenarioDescriptor = chainedMission({
   multiplayer: 'coop',
 })
 
+/** Too slow to catch it, the A-10C and the 737 stay at home. */
+export const UNKNOWN_CONTACT: ScenarioDescriptor = chainedMission({
+  id: 'unknown_contact',
+  name: 'Scramble: Unknown Contact',
+  description: 'Cold start. Intercept a silent aircraft, try to make contact, and shoot it down if it will not answer.',
+  briefing:
+    'An aircraft with no flight plan and no radio is circling off the coast to the north-east. Start up, ' +
+    'taxi to RWY 36 and get airborne. Weapons are locked until you are cleared to fire. Fly alongside, ' +
+    'within 500 m, and try three times to get an answer: hold still for the radio call, rock your wings, then ' +
+    'drop flares. If it runs, chase it down. Then come home and land. The HUD shows its bearing and range. ' +
+    'Bring heat-seeking missiles: the chase starts close.',
+  playerSpawn: { inShelter: true },
+  coldStart: true,
+  aircraftIds: ['f22', 'f35a', 'f16c', 'f15c', 'fa18c', 'fa18e', 'mig29', 'su57', 'su27', 'su35'],
+  wingmen: [],
+  phases: [
+    {
+      id: 'scramble', name: 'Scramble', weaponsHold: true,
+      message: 'Scramble, scramble. Unknown aircraft north-east. Start engines and taxi to runway three six.',
+      objectives: [{ id: 'uc_takeoff', description: 'Start up, taxi out and take off', type: 'takeoff' }],
+    },
+    {
+      id: 'intercept', name: 'Intercept', unknown: 'LOITER', weaponsHold: true,
+      message: 'Airborne. Unknown is sixty kilometres north-east at eighteen thousand feet. Close in and identify. Weapons hold.',
+      objectives: [{ id: 'uc_intercept', description: 'Get the unknown aircraft in sight', type: 'intercept' }],
+      delaySec: 6,
+    },
+    {
+      id: 'hail', name: 'Radio Call', unknown: 'LOITER', weaponsHold: true,
+      message: 'You have it in sight. Move alongside and hold while we call it on the emergency frequency.',
+      objectives: [{ id: 'uc_hail', description: 'Hold alongside for the radio call', type: 'hail' }],
+      delaySec: 3,
+    },
+    {
+      id: 'signal', name: 'Visual Signal', unknown: 'LOITER', weaponsHold: true,
+      message: 'No answer on any frequency. Stay alongside and rock your wings.',
+      objectives: [{ id: 'uc_rock', description: 'Rock your wings alongside', type: 'wing_rock' }],
+      delaySec: 8,
+    },
+    {
+      id: 'warning', name: 'Final Warning', unknown: 'LOITER', weaponsHold: true,
+      message: 'Still no response. Last attempt: drop flares where it can see them.',
+      objectives: [{ id: 'uc_flares', description: 'Drop flares alongside', type: 'signal_flares' }],
+      delaySec: 8,
+    },
+    {
+      id: 'engage', name: 'Shoot Down', unknown: 'RUN',
+      message: 'It is running. All contact attempts have failed. You are cleared to fire. Shoot it down.',
+      objectives: [{ id: 'uc_shoot', description: 'Shoot down the unknown aircraft', type: 'destroy_enemies', targetCount: 1 }],
+      delaySec: 12,
+    },
+    {
+      id: 'recover', name: 'Recovery',
+      message: 'Target destroyed. Return to base and land. Runway three six.',
+      objectives: [
+        { id: 'uc_rtb', description: 'Return to base', type: 'reach_waypoint', waypoint: BASE_WAYPOINT },
+        { id: 'uc_land', description: 'Land on the runway (gear intact)', type: 'land' },
+      ],
+    },
+  ],
+  loseConditions: ['player_killed', 'player_ejected', 'time_limit'],
+  timeLimitSec: 2700,
+  timeOfDay: 'DAWN',
+  weather: 'CLEAR',
+  multiplayer: 'coop',
+})
+
 /**
  * The multiplayer scenario. No AI, no objectives — the mission is the other
  * players, so there is nothing to complete and no win condition. Everything
@@ -906,6 +973,7 @@ export const SCENARIO_CATALOG: ScenarioDescriptor[] = [
   SEA_LANE,
   BASE_DEFENSE,
   BARRIER_CAP,
+  UNKNOWN_CONTACT,
   OPEN_FIELD,
   TIMBER_EDGE,
   DEPOT_RIDGE,

@@ -4,6 +4,7 @@ import { F16C } from '../renderer/data/aircraft/f16c'
 import { EntityManager } from '../renderer/entities/EntityManager'
 import { PlayerAircraft } from '../renderer/entities/PlayerAircraft'
 import { FlightSession } from '../renderer/FlightSession'
+import { ContactSteps } from '../renderer/mission/contactSteps'
 import { applyPlayerSpawn } from '../renderer/mission/ScenarioSpawner'
 import { getMultiplayerScenario } from '../renderer/mission/scenarios'
 import { CombatBatcher } from '../renderer/network/CombatBatcher'
@@ -35,7 +36,7 @@ export async function coopGame(client: MultiplayerClient, spec: AircraftSpec = F
     exitPodControl() {}, endTasking() {},
     replay: { mark() {}, recording: () => null, landing: null, snapshot: () => null, marks: () => [], weapons: { shots: () => ({ paths: [], hits: [] }) } }, combatBatcher: new CombatBatcher(), weaponFxBatcher: new WeaponFxBatcher(),
     sharedMatch: null, matchResult: 'aborted', flownThisLeg: false, sharedLeg: 0, legBanditsFor: '', objectivesReported: new Set(),
-    seenInboundMissileIds: new Set(),
+    seenInboundMissileIds: new Set(), contactSteps: new ContactSteps(),
     coopWaveTimerSec: FlightSession['COOP_WAVE_DELAY_SEC'],
     trackedAIIds: new Set(), _aiIdSwap: new Set(), trackedRemoteIds: new Set(), _remoteIdSwap: new Set(),
     aiSendAccumSec: 0, aiCmSync: new Map(), reportedAIDeaths: new Set(), aiLastDamageBy: new Map(), sessionDeaths: 0,

@@ -42,6 +42,8 @@ export class AWACS {
     playerTeam: Team = DEFAULT_TEAM,
     /** Side of a contact, or null when it has none (AI). */
     teamOf: (entityId: string) => Team | null = () => null,
+    /** A contact nobody has identified yet: shown, but not called out as hostile. */
+    unknownId: string | null = null,
   ): void {
     // Figure-8 orbit approximated as a circle for simplicity
     this.orbitAngle += ORBIT_SPEED * dt
@@ -67,7 +69,7 @@ export class AWACS {
       // no team — and it used to be the only IFF concept in the game, which is
       // why two friends in the same jet were "friendly" and still shootable.
       const team = teamOf(ac.entityId)
-      const classification = team !== null
+      const classification = ac.entityId === unknownId ? 'UNKNOWN' : team !== null
         ? (team === playerTeam ? 'FRIENDLY' : 'HOSTILE')
         : (ac.spec.nation !== playerNation ? 'HOSTILE' : 'FRIENDLY')
       contacts.push({

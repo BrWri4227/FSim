@@ -255,7 +255,7 @@ who wins.
 ## Co-op missions
 
 Strike Package, Operation Long Reach, Iron Hand, Valley Shield, Sea Lane
-Interdiction, Scramble: Base Defense and Barrier CAP are flown by the whole
+Interdiction, Scramble: Base Defense, Barrier CAP and Scramble: Unknown Contact are flown by the whole
 session together, from the first leg to a shared ending.
 
 - **One side.** Everyone flies BLUE. The server moves a pilot who picks RED.

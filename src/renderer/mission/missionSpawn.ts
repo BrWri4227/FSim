@@ -6,6 +6,8 @@
 import { liftSpawnClearOfTerrain } from '../ai/TerrainAvoidance'
 import { getRunwaySpawnNED, getTerrainHeightAtNED } from '../scene/TerrainHeight'
 import type { ScenarioDescriptor } from '../types/mission'
+import { LOOP_CENTRE_NE } from '../ai/behaviors/Unknown'
+import { fitsShelter, parkingSpots, type ParkingSpot } from '../scene/airbase/AirbaseLayout'
 import { groundPlacements } from './groundPlacement'
 import { lateralOffset, levelPose, SLOT_STACK_M, type SpawnPose } from './multiplayerSpawn'
 
@@ -43,6 +45,18 @@ export function freeRunwayPlace(slot: number, others: readonly (readonly [number
   return slot % RUNWAY_PLACES
 }
 
+/** The pilot's own shelter or stand, or the first one after it that is free and wide enough. */
+export function freeParkingSpot(
+  slot: number, wingspanM: number, others: readonly (readonly [number, number, number])[],
+): ParkingSpot {
+  const spots = parkingSpots().filter(s => fitsShelter(wingspanM) || s.name.startsWith('Stand'))
+  for (let i = 0; i < spots.length; i++) {
+    const spot = spots[(slot + i) % spots.length]!
+    if (!others.some(([n, e]) => Math.hypot(n - spot.n, e - spot.e) < RUNWAY_CLEAR_M)) return spot
+  }
+  return spots[slot % spots.length]!
+}
+
 /** The middle of a phase's ground units, or null if it has none. */
 function targetCentre(scenario: ScenarioDescriptor, phaseId: string | null): [number, number] | null {
   const targets = groundPlacements(scenario).filter(u => u.phaseId === phaseId)
@@ -72,11 +86,18 @@ export function fightOrigin(
   }
 }
 
-/** In the air for this leg: on the way from the last waypoint, facing what comes next. */
-export function legStart(scenario: ScenarioDescriptor, leg: number, slot: number, speedMS: number): SpawnPose {
+/**
+ * In the air for this leg: on the way from the last waypoint, facing what comes next.
+ * With an unknown aircraft about, on the way to that: `unknown` is where it was last seen.
+ */
+export function legStart(
+  scenario: ScenarioDescriptor, leg: number, slot: number, speedMS: number, unknown?: Vec3 | null,
+): SpawnPose {
   const phases = scenario.phases ?? []
   const waypointOf = (index: number) => phases[index]?.objectives.find(o => o.type === 'reach_waypoint')?.waypoint
-  const last = phases.slice(0, leg).map((_, i) => waypointOf(i)).filter(w => w !== undefined).at(-1)
+  const [aboutN, aboutE] = unknown ?? LOOP_CENTRE_NE
+  const about = phases[leg]?.unknown ? { north: aboutN, east: aboutE } : undefined
+  const last = about ?? phases.slice(0, leg).map((_, i) => waypointOf(i)).filter(w => w !== undefined).at(-1)
 
   const own = scenario.playerSpawn.positionNED
   let [n, e] = own ?? [0, 0]
@@ -88,7 +109,7 @@ export function legStart(scenario: ScenarioDescriptor, leg: number, slot: number
   }
 
   const targets = targetCentre(scenario, phases[leg]?.id ?? null)
-  const next = waypointOf(leg)
+  const next = about ?? waypointOf(leg)
   const [toN, toE] = next ? [next.north, next.east] : targets ?? [n + 1, e]
   // On top of the waypoint there is no way to it.
   const heading = Math.hypot(toN - n, toE - e) < 1 ? 0 : Math.atan2(toE - e, toN - n)
